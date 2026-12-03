@@ -1,12 +1,12 @@
 // Analyse: one game, move by move, with the engine. The viewer arrives in M2, the engine in M3, labels in M4.
-import { boardPreview, labelList } from "./stage.js";
+import { startBoard, labelList } from "./stage.js";
 
 export default {
   title: "Analyse",
   render(root) {
     root.innerHTML = `
       <section class="stage">
-        <div class="stage-board"><div class="evalbar" aria-hidden="true"><span></span></div>${boardPreview()}</div>
+        <div class="stage-board"><div class="evalbar" aria-hidden="true"><span></span></div><div class="board-stage"></div></div>
         <div class="stage-side">
           <p class="label faint">Analyse</p>
           <h1 class="stage-h">Every game, move by move.</h1>
@@ -15,5 +15,6 @@ export default {
           <p class="row"><a class="bk" href="#/library">Open a game from the library</a></p>
         </div>
       </section>`;
+    return startBoard(root.querySelector(".board-stage"));
   },
 };

@@ -54,34 +54,42 @@ app.revealData = async () => {
   }
 };
 
-// ── views: #/library, #/play, #/analyse, #/guide, #/settings ──
-let cleanup = null, first = true;
+// ── views: #/library, #/play, #/analyse, #/guide, #/settings, each with optional arguments: #/analyse/<game id> ──
+let cleanup = null, first = true, shown = null;
 
-app.go = (id) => {
-  if (location.hash !== "#/" + id) location.hash = "#/" + id;
+// app.go("analyse", id) opens #/analyse/<id>. Arguments are URL-encoded, so any string is safe.
+app.go = (id, ...args) => {
+  const h = "#/" + [id, ...args.map((a) => encodeURIComponent(a))].join("/");
+  if (location.hash !== h) location.hash = h;
 };
 
 function wanted() {
-  const m = location.hash.match(/^#\/([a-z]+)/);
-  return m && VIEWS[m[1]] ? m[1] : "library";
+  const m = location.hash.match(/^#\/([a-z]+)((?:\/[^/]*)*)$/);
+  if (!m || !VIEWS[m[1]]) return { id: "library", args: [] };
+  const args = m[2].split("/").slice(1).map((a) => { try { return decodeURIComponent(a); } catch { return a; } });
+  return { id: m[1], args };
 }
 
+// render(root, args): a view gets the address's arguments, and is drawn again when they change
 function show() {
-  const id = wanted();
-  if (id === S.view) return;
+  const { id, args } = wanted();
+  const key = id + "/" + args.join("/");
+  if (key === shown) return;
+  const same = id === S.view;
   if (cleanup) cleanup();
   cleanup = null;
+  shown = key;
   S.view = id;
   const v = VIEWS[id];
   main.replaceChildren();
   main.className = "view view-" + id;
-  cleanup = v.render(main) || null;
+  cleanup = v.render(main, args) || null;
   document.title = id === "library" ? "Eric's Castle" : v.title + " · Eric's Castle";
   document.querySelectorAll(".tab").forEach((t) => {
     if (t.dataset.view === id) t.setAttribute("aria-current", "page");
     else t.removeAttribute("aria-current");
   });
-  if (!first) {
+  if (!first && !same) {
     scrollTo({ top: 0, behavior: "instant" });
     main.classList.remove("swap");
     void main.offsetWidth;
