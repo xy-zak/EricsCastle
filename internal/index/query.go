@@ -120,11 +120,19 @@ var facetDims = map[string]int{"player": dimPlayer, "result": dimResult, "speed"
 // facet counts. Each facet counts the games that match every filter except
 // its own, so the choices on offer don't vanish once one is picked. Win and
 // loss with no player, and a colour with no player, match everything.
+//
+// Win and loss are part of the player filter (they say who won), so the
+// player facet ignores them too: picking Won doesn't hide the other players.
 func (x *Index) Query(q Query) Page {
 	m := newMatcher(q)
 	counts := map[string]map[string]int{}
-	for name := range facetDims {
+	ignore := map[string][]int{}
+	for name, d := range facetDims {
 		counts[name] = map[string]int{}
+		ignore[name] = []int{d}
+	}
+	if q.Result == "win" || q.Result == "loss" {
+		ignore["player"] = append(ignore["player"], dimResult)
 	}
 	var hits []hit
 	x.mu.RLock()
@@ -132,26 +140,19 @@ func (x *Index) Query(q Query) Page {
 		if e.Broken {
 			continue
 		}
-		var ok [dims]bool
-		fails, failed := 0, -1
+		var failed []int
 		for d := range dims {
-			ok[d] = m.match(d, e)
-			if !ok[d] {
-				fails++
-				failed = d
+			if !m.match(d, e) {
+				failed = append(failed, d)
 			}
 		}
-		if fails == 0 {
+		if len(failed) == 0 {
 			hits = append(hits, hit{e.Row, e.Time})
 		}
-		if fails > 1 {
-			continue
-		}
-		for name, d := range facetDims {
-			if fails == 1 && failed != d {
-				continue
+		for name, ign := range ignore {
+			if allIn(failed, ign) {
+				countFacet(counts[name], name, e.Row)
 			}
-			countFacet(counts[name], name, e.Row)
 		}
 	}
 	x.mu.RUnlock()
@@ -167,6 +168,16 @@ func (x *Index) Query(q Query) Page {
 		page.Facets[name] = topOf(c, name == "player" || name == "eco")
 	}
 	return page
+}
+
+// allIn reports whether every dimension in failed is one of ign.
+func allIn(failed, ign []int) bool {
+	for _, d := range failed {
+		if !slices.Contains(ign, d) {
+			return false
+		}
+	}
+	return true
 }
 
 func countFacet(c map[string]int, name string, r Row) {

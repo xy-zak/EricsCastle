@@ -1,7 +1,7 @@
 // Play's setup sheet: the players, the time, the start position and the options, with a preview board. It remembers
 // the last choices. Start saves the new game on the server (ctx.begin) and the game screen takes over (play.js).
 import { S, app } from "../state.js";
-import { esc, el, toast, ask, dropdown, withKey } from "../ui.js";
+import { esc, el, toast, ask, dropdown, openDropdown, withKey } from "../ui.js";
 import { Board } from "../board/board.js";
 import { START, checkPosition } from "../position.js";
 import { colourName } from "../words.js";
@@ -74,6 +74,8 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
   const startDD = dropdown(STARTS, fen ? "fen" : "standard", { name: "Start" });
   timeDD.setAttribute("aria-labelledby", "pl-l-time");
   startDD.setAttribute("aria-labelledby", "pl-l-start");
+  timeDD.dataset.tip = withKey("The time each player has", "k");
+  startDD.dataset.tip = withKey("Where the game starts", "p");
   $('[data-slot="time"]').replaceWith(timeDD);
   $('[data-slot="start"]').replaceWith(startDD);
   const fenEl = $("#pl-fen"), fenCheck = $("#pl-fen-check");
@@ -170,6 +172,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
   showStart();
   return {
     screen: "setup", root, start,
+    pick: (which) => openDropdown(which === "time" ? timeDD : startDD),
     resume: current && (() => ctx.resume(current)),
     destroy() {
       root.removeEventListener("click", onClick);

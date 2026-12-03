@@ -61,6 +61,8 @@ let live = null;  // { screen: "setup" | "game", … the screen's actions }
 const P = { group: "Play", view: "play" };
 const inGame = () => live?.screen === "game";
 key({ ...P, keys: ["s"], label: "Start the game", when: () => live?.screen === "setup", run: () => live.start() });
+key({ ...P, keys: ["k"], label: "Pick the time (the clocks)", when: () => live?.screen === "setup", run: () => live.pick("time") });
+key({ ...P, keys: ["p"], label: "Pick the start position", when: () => live?.screen === "setup", run: () => live.pick("start") });
 key({ ...P, keys: ["c"], label: "Continue the game in progress", when: () => !!live?.resume, run: () => live.resume() });
 key({ ...P, keys: ["u"], label: "Take back the last move", when: () => inGame() && live.canTakeback(), run: () => live.takeback() });
 key({ ...P, keys: ["h"], label: "Hint (coming with the engine)", when: inGame, run: () => live.root.querySelector('[data-act="hint"]')?.click() });

@@ -2,7 +2,7 @@
 // its own; Play's setup sheet and the Analyse view link here. Whether the position can be played is checkPosition's
 // call (position.js), so the editor and Play's "From FEN" give the same reasons.
 import { S, app } from "../state.js";
-import { esc, el, key, withKey, dropdown, toast } from "../ui.js";
+import { esc, el, key, withKey, dropdown, openDropdown, toast } from "../ui.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { parseFen } from "../board/anim.js";
 import { SQUARES } from "../vendor/chess.js";
@@ -29,6 +29,8 @@ for (const p of PIECES) {
 key({ ...ED, keys: ["e"], label: "Eraser", run: () => live?.setTool("x") });
 key({ ...ED, keys: ["Escape"], label: "Put the tool down", when: () => !!live?.tool, run: () => live?.setTool(null) });
 key({ ...ED, keys: ["w"], label: "Switch the side to move", run: () => live?.setTurn(live.turn === "w" ? "b" : "w") });
+key({ ...ED, keys: ["c"], label: "Castling: go to the boxes (Space ticks, Tab moves on)", run: () => live?.castling() });
+key({ ...ED, keys: ["s"], label: "Pick the en passant square", run: () => live?.pickEp() });
 key({ ...ED, keys: ["f"], label: "Flip the board", run: () => live?.flip() });
 key({ ...ED, keys: ["x"], label: "Clear the board", run: () => live?.clear() });
 key({ ...ED, keys: ["i"], label: "Start position", run: () => live?.load(START) });
@@ -77,7 +79,7 @@ class Editor {
           <p class="ed-hint faint">Pick a piece, then click or drag it onto the board. Drag a piece off the board to take it away.</p>
           <div class="pl-form">
             <div class="pl-row"><span class="label faint" id="ed-l-turn">To move</span><span data-slot="turn"></span></div>
-            <div class="pl-row"><span class="label faint">Castling</span><span class="ed-castle">
+            <div class="pl-row"><span class="label faint" data-tip="${esc(withKey("Castling", "c"))}">Castling</span><span class="ed-castle">
               ${["K", "Q", "k", "q"].map((c) => `<label class="check"><input type="checkbox" data-castle="${c}"> ${c === c.toUpperCase() ? "White" : "Black"} ${c.toLowerCase() === "k" ? "O-O" : "O-O-O"}</label>`).join("")}
             </span></div>
             <div class="pl-row"><span class="label faint" id="ed-l-ep">En passant</span><span data-slot="ep"></span></div>
@@ -219,19 +221,29 @@ class Editor {
       }
       ghost.style.transform = `translate(${m.clientX}px, ${m.clientY}px) translate(-50%, -50%)`;
     };
-    const up = (u) => {
+    // end(): the drag is over, however it ended (a drop, a cancel, or the editor going away mid-drag)
+    const end = () => {
       b.removeEventListener("pointermove", move);
       b.removeEventListener("pointerup", up);
       b.removeEventListener("pointercancel", up);
-      if (!ghost) return;
-      ghost.remove();
+      b.removeEventListener("lostpointercapture", up);
+      ghost?.remove();
+      this.endPalDrag = null;
+    };
+    const up = (u) => {
+      const dragged = !!ghost;
+      end();
+      if (!dragged) return;
       if (u.type === "pointerup") this.put(this.board.sqAt(u.clientX, u.clientY), code);
       setTimeout(() => { this.palDragged = false; });  // the click that follows a drag isn't a pick
     };
+    this.endPalDrag?.();
+    this.endPalDrag = end;
     b.setPointerCapture(e.pointerId);
     b.addEventListener("pointermove", move);
     b.addEventListener("pointerup", up);
     b.addEventListener("pointercancel", up);
+    b.addEventListener("lostpointercapture", up);
   }
 
   // a move on the board (no tool in hand): the piece goes there, replacing whatever stood on it
@@ -244,6 +256,14 @@ class Editor {
   }
 
   // ── the rest of the FEN ──
+  castling() {
+    const box = this.root.querySelector("[data-castle]:not(:disabled)");
+    if (box) box.focus();
+    else toast("No side can castle: the kings and rooks aren't on their squares.");
+  }
+  pickEp() {
+    if (!openDropdown(this.epDD)) toast("No pawn could just have moved two squares, so there's no en passant square.");
+  }
   setTurn(t) {
     this.turn = t;
     this.turnDD.value = t;
@@ -309,7 +329,7 @@ class Editor {
     dd.setAttribute("aria-labelledby", "ed-l-ep");
     dd.dataset.eps = eps.join();
     dd.disabled = !eps.length;
-    dd.dataset.tip = eps.length ? "The square a pawn just passed, if it moved two" : "No pawn could just have moved two squares";
+    dd.dataset.tip = withKey(eps.length ? "The square a pawn just passed, if it moved two" : "No pawn could just have moved two squares", "s");
     dd.addEventListener("change", () => { this.ep = dd.value; this.update(); });
     return dd;
   }
@@ -337,6 +357,7 @@ class Editor {
   }
 
   destroy() {
+    this.endPalDrag?.();
     this.off.forEach((f) => f());
     this.board.destroy();
   }

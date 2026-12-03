@@ -516,7 +516,7 @@ Same roles, inverted paper:
   - **analysis**: the win %/accuracy formulas against Lichess's published values; label fixtures.
   - **lichess**: an `httptest` server for OAuth, the NDJSON stream with resume, 429 backoff and the explorer cache.
   - **server**: guard (Host/Origin/framing), routes, WS messages.
-- **Browser**: Playwright scripts (the Pi has Playwright's Chromium), each against the app on a temp data folder. Since M2 there are three suites, board, play and library (see ARCHITECTURE.md, "Testing"): importing PGN, opening and stepping through games, playing hotseat games to mate and finding them in the library, and the board's moves and animations in each motion mode. Board animation is also reviewed by hand.
+- **Browser**: Playwright scripts (the Pi has Playwright's Chromium), each against the app on a temp data folder. Since M2 there are four suites in `test/e2e/`, board, play, library and a screenshot tour (see ARCHITECTURE.md, "Testing"): importing PGN, opening and stepping through games, playing hotseat games to mate and finding them in the library, and the board's moves and animations in each motion mode. Board animation is also reviewed by hand.
 - **Before each release**: run the binaries on Windows, macOS (Apple silicon) and Linux. Check the first-run download, a bot game, a full analysis and a Lichess sync.
 
 ## Build and release

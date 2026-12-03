@@ -181,6 +181,10 @@ func TestFacets(t *testing.T) {
 	if players[0] != (Facet{"ericthered", 4}) {
 		t.Errorf("player facet = %v", players)
 	}
+	// Won is part of the player filter: the player facet still offers everyone.
+	if won := query(t, x, "player=ericthered&result=win").Facets["player"]; !slices.Equal(won, players) {
+		t.Errorf("player facet under result=win = %v, want %v", won, players)
+	}
 	for _, name := range []string{"player", "result", "speed", "source", "eco"} {
 		if _, ok := p.Facets[name]; !ok {
 			t.Errorf("facet %s missing", name)

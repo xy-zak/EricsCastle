@@ -1,8 +1,10 @@
 package server
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
+	"slices"
 
 	"ericscastle/internal/index"
 	"ericscastle/internal/openings"
@@ -133,16 +135,12 @@ func (s *Server) apiImport(w http.ResponseWriter, r *http.Request) {
 		bodyError(w, err, `{"pgn": "<one or more games>"}`)
 		return
 	}
-	games, errs := pgn.Parse(body.PGN)
-	if len(games) == 0 && len(errs) == 0 {
-		jsonError(w, http.StatusBadRequest, "There are no games in that text.")
-		return
-	}
 	res := importResult{Added: []string{}, Duplicates: []string{}, Errors: []importError{}}
-	for _, e := range errs {
-		res.Errors = append(res.Errors, importError{e.Game, e.Line, e.Message})
-	}
-	for _, g := range games {
+	found := 0
+	// Each game is saved as soon as it is read and then let go, so a big
+	// file never holds every game's plies at once.
+	errs := pgn.Each(body.PGN, func(g *pgn.Game) {
+		found++
 		id := g.ID()
 		err := s.store.AddGame(id, []byte(g.Raw+"\n"))
 		switch {
@@ -154,7 +152,15 @@ func (s *Server) apiImport(w http.ResponseWriter, r *http.Request) {
 			res.Added = append(res.Added, id)
 			s.index.Refresh(id)
 		}
+	})
+	if found == 0 && len(errs) == 0 {
+		jsonError(w, http.StatusBadRequest, "There are no games in that text.")
+		return
 	}
+	for _, e := range errs {
+		res.Errors = append(res.Errors, importError{e.Game, e.Line, e.Message})
+	}
+	slices.SortStableFunc(res.Errors, func(a, b importError) int { return cmp.Compare(a.Game, b.Game) })
 	writeJSON(w, http.StatusOK, res)
 }
 

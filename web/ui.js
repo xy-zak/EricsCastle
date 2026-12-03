@@ -108,9 +108,10 @@ export function keyName(k) { return KEY_NAMES[k] || (k.length === 1 ? k.toUpperC
 // "Settings · 5": a tooltip that names its key
 export function withKey(label, k) { return label + " · " + keyName(k); }
 
-// typing in a field, or picking from an open dropdown: the keys are theirs. A closed dropdown leaves them to the app.
+// typing in a field, or picking from an open dropdown: the keys are theirs. A closed dropdown, and a checkbox (Space
+// ticks it, nothing else is typed), leave them to the app.
 function typing(t) {
-  return t.closest?.("input, textarea, select, [contenteditable], [aria-haspopup='listbox'][aria-expanded='true']");
+  return t.closest?.("input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable], [aria-haspopup='listbox'][aria-expanded='true']");
 }
 
 export function initKeys(viewNow) {
@@ -286,6 +287,14 @@ export function menuButton(b, opts, pick) {
 }
 
 // dropdown(opts, value, { name, cls }): stands in for a <select>. It has .value, and fires "change" when one is picked.
+// openDropdown(dd): what a key does to a dropdown: focus it and open its menu, so the arrows and Enter pick
+export function openDropdown(dd) {
+  if (dd.disabled) return false;
+  dd.focus();
+  if (menuFor !== dd) dd.click();
+  return true;
+}
+
 export function dropdown(opts, value, { name = "", cls = "" } = {}) {
   const b = el("button", ("dd " + cls).trim());
   const shown = el("span", "dd-v");

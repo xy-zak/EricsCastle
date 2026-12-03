@@ -13,25 +13,36 @@ import (
 // Parse reads every game in text, replaying each mainline to check it and
 // to give every ply its SAN, UCI and FEN. A game that can't be read is
 // reported in the errors and skipped; the games around it are still read.
-func Parse(text string) ([]*Game, []*Error) { return parse(text, true) }
+func Parse(text string) ([]*Game, []*Error) { return collect(text, true) }
+
+// Each is Parse that hands over the games one at a time, as each is read,
+// instead of keeping them all: a big file costs one game's plies at a time.
+// The games are numbered as Parse numbers them.
+func Each(text string, fn func(*Game)) []*Error { return parse(text, true, fn) }
 
 // ParseHeaders is a fast Parse for indexing: tags, result, comments, clocks
 // and the mainline's moves as written, without checking that they are
 // legal. Ply.SAN is the text as written; UCI, FEN and Key are empty.
-func ParseHeaders(text string) ([]*Game, []*Error) { return parse(text, false) }
+func ParseHeaders(text string) ([]*Game, []*Error) { return collect(text, false) }
 
-func parse(text string, replay bool) ([]*Game, []*Error) {
+func collect(text string, replay bool) ([]*Game, []*Error) {
+	var games []*Game
+	errs := parse(text, replay, func(g *Game) { games = append(games, g) })
+	return games, errs
+}
+
+func parse(text string, replay bool, emit func(*Game)) []*Error {
 	text = normalise(text)
-	p := &parser{lex: newLexer(text), text: text, replay: replay}
+	p := &parser{lex: newLexer(text), text: text, replay: replay, emit: emit}
 	p.run()
-	return p.games, p.errs
+	return p.errs
 }
 
 type parser struct {
 	lex    *lexer
 	text   string
 	replay bool
-	games  []*Game
+	emit   func(*Game) // called with each game read
 	errs   []*Error
 	number int // games seen so far
 
@@ -148,7 +159,7 @@ func (p *parser) finish() {
 		g.Result = "*"
 	}
 	g.Raw = strings.TrimSpace(p.text[p.start:p.end])
-	p.games = append(p.games, g)
+	p.emit(g)
 }
 
 // setup reads the start position from the FEN tag and refuses variants

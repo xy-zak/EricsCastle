@@ -177,6 +177,10 @@ func (s *Store) SavePlay(ps PlayState) (PlayState, error) {
 func (s *Store) ClearPlay() error {
 	s.playMu.Lock()
 	defer s.playMu.Unlock()
+	return s.clearPlay()
+}
+
+func (s *Store) clearPlay() error {
 	if err := os.Remove(s.path(playFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -186,13 +190,24 @@ func (s *Store) ClearPlay() error {
 // FinishPlay saves a finished game as games/pl-<yyyymmdd>-<random>.pgn,
 // clears the game in progress and returns the new game's id. A checkmate
 // or stalemate must be on the board, and the result must fit the ending.
+// Finishing the same game again returns the id it was saved under.
 func (s *Store) FinishPlay(ps PlayState, result, termination string) (string, error) {
+	known := ps.Started != "" // a game the app began has a start time; check() makes one up otherwise
 	last, err := ps.check()
 	if err != nil {
 		return "", err
 	}
 	if err := checkEnding(last, ps.TimeControl != nil, result, termination); err != nil {
 		return "", err
+	}
+	s.playMu.Lock()
+	defer s.playMu.Unlock()
+	key := ""
+	if known {
+		key = ps.Started + "|" + ps.Start + "|" + strings.Join(ps.Moves, " ")
+		if s.lastFinish.key == key {
+			return s.lastFinish.id, nil
+		}
 	}
 	started, _ := time.Parse(time.RFC3339, ps.Started)
 	l := pgn.Local{
@@ -220,7 +235,8 @@ func (s *Store) FinishPlay(ps PlayState, result, termination string) (string, er
 		if err != nil {
 			return "", err
 		}
-		return id, s.ClearPlay()
+		s.lastFinish.key, s.lastFinish.id = key, id
+		return id, s.clearPlay()
 	}
 	return "", err
 }

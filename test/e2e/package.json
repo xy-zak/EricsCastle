@@ -1,0 +1,11 @@
+{
+  "name": "ericscastle-e2e",
+  "private": true,
+  "description": "Browser tests for Eric's Castle (Playwright's Chromium). Not part of the app.",
+  "scripts": {
+    "test": "node run.js"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}

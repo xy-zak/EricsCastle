@@ -439,3 +439,18 @@ func TestImpossibleRightsAreDropped(t *testing.T) {
 		t.Errorf("rights not tidied: %v %v", pos, err)
 	}
 }
+
+func TestEachMatchesParse(t *testing.T) {
+	text := readFixture(t, "malformed.pgn")
+	games, errs := Parse(text)
+	var seen []*Game
+	eachErrs := Each(text, func(g *Game) { seen = append(seen, g) })
+	if len(seen) != len(games) || len(eachErrs) != len(errs) {
+		t.Fatalf("Each gave %d games and %d errors, Parse %d and %d", len(seen), len(eachErrs), len(games), len(errs))
+	}
+	for i := range games {
+		if seen[i].Number != games[i].Number || seen[i].Raw != games[i].Raw {
+			t.Errorf("game %d differs: %d vs %d", i, seen[i].Number, games[i].Number)
+		}
+	}
+}

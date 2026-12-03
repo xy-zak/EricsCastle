@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -118,6 +119,37 @@ func TestFinishPlay(t *testing.T) {
 	}
 	if _, err := s.Play(); !errors.Is(err, ErrNotFound) {
 		t.Error("finishing didn't clear the game in progress")
+	}
+}
+
+func TestFinishPlayOnce(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	s.SavePlay(foolsMate())
+	ids := make([]string, 8)
+	var wg sync.WaitGroup
+	for i := range ids {
+		wg.Go(func() {
+			id, err := s.FinishPlay(foolsMate(), "0-1", "checkmate")
+			if err != nil {
+				t.Error(err)
+			}
+			ids[i] = id
+		})
+	}
+	wg.Wait()
+	for _, id := range ids[1:] {
+		if id != ids[0] {
+			t.Fatalf("one game finished under several ids: %v", ids)
+		}
+	}
+	if games, _ := s.ListGames(); len(games) != 1 {
+		t.Errorf("%d games saved, want 1", len(games))
+	}
+	// A different game is saved as a new one.
+	other := foolsMate()
+	other.Started = "2026-12-03T16:00:00Z"
+	if id, _ := s.FinishPlay(other, "0-1", "checkmate"); id == ids[0] || id == "" {
+		t.Errorf("a second game got id %q", id)
 	}
 }
 
