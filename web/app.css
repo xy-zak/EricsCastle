@@ -1,0 +1,59 @@
+/* The plain views' layout: the view frame, the library's title page, Guide and Settings. Shared components are in
+   theme.css; the board in board/board.css; Library and Analyse in views/library.css; Play and the editor in views/play.css. */
+
+/* ── a view: one at a time under the top bar. Changing view fades the new one in and lifts it a little, on the spring
+   when motion is expressive. ── */
+.view { flex: 1; outline: none; }
+.view.swap { animation: view-in .55s var(--spring); }
+:root[data-motion="calm"] .view.swap { animation: view-fade .25s var(--ease); }
+@keyframes view-in { from { opacity: 0; transform: translateY(0.625rem); } to { opacity: 1; transform: none; } }
+@keyframes view-fade { from { opacity: 0; } to { opacity: 1; } }
+.pad { padding: 0.75rem var(--gutter) 2rem; }
+.lede { margin: 0 0 1.375rem; max-width: 62ch; color: var(--ink-2); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; margin: 0; }
+
+/* ── the library's title page: paper, the title heavy and round at the bottom, the players beside it ── */
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16.25rem, 30%); align-items: end; gap: 2rem 3.5rem;
+  min-height: calc(72svh - var(--top-h, 3.5rem)); padding: 8vh var(--gutter) 5vh; background: var(--fill); }
+.hero-main { min-width: 0; }
+.title { margin: 0; font-size: clamp(3.25rem, min(10.5vw, 16vh), 10rem); line-height: .9; font-weight: 900; white-space: nowrap; }
+.title .ch { display: inline-block; white-space: pre; }  /* pre: the space between words keeps its width */
+.sub { margin: 1rem 0 0; font-size: clamp(1.125rem, 2.2vw, 1.5rem); letter-spacing: -.01em; }
+.intro { margin: 0.5rem 0 0; color: var(--ink-2); }
+.players h2 { margin: 0 0 0.5rem; }
+.ruled { list-style: none; margin: 0 0 1rem; padding: 0; border-bottom: 0.0625rem solid var(--line-2); }
+.ruled li { padding: 0.5625rem 0; border-top: 0.0625rem solid var(--line-2); font-size: 0.9375rem; line-height: 1.4; }
+.empty-big { margin: 1.25rem 0 0.5rem; font-size: 1.625rem; font-weight: 450; letter-spacing: -.01em; }
+
+/* ── a plain page: Guide and the head of Settings ── */
+.page { padding: 6vh var(--gutter) 1.5rem; }
+.page-h { margin: 0.25rem 0 1rem; font-size: clamp(2rem, 4vw, 3.25rem); font-weight: 450; line-height: 1.05; letter-spacing: -.02em; }
+.guide-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 2rem 3rem; margin-top: 2.5rem; }
+.guide-card { min-width: 0; padding-top: 1rem; border-top: 0.0625rem solid var(--ink); font-size: 0.9375rem; }
+.guide-card h2 { margin: 0 0 .5rem; font-size: 1.25rem; font-weight: 450; }
+.guide-card p { margin: 0 0 .75rem; }
+.ruled-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); margin: 0; }
+.ruled-dl dt, .ruled-dl dd { margin: 0; padding: 0.4375rem 1rem 0.4375rem 0; border-top: 0.0625rem solid var(--line); }
+.ruled-dl dt { font-weight: 600; }
+
+/* ── settings: a caption, the control, then a note, on hairline rows ── */
+.set-rows { padding-bottom: 1.5rem; }
+.set-row { display: grid; grid-template-columns: 11rem minmax(0, 18rem) minmax(0, 1fr); align-items: baseline; gap: 0.5rem 2rem; padding: 0.75rem 0; border-top: 0.0625rem solid var(--line); }
+.set-row:first-child { border-top: 0; }
+.set-row p { margin: 0; font-size: 0.875rem; }
+.set-row code { justify-self: start; }
+.set-row .dd { justify-self: start; min-width: 10rem; }
+
+/* ── footer ── */
+.foot { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 3.75rem var(--gutter) var(--gutter); }
+
+@media (max-width: 900px) {
+  .set-row { grid-template-columns: 9rem minmax(0, 1fr); }
+  .set-row > p { grid-column: 2; }
+}
+@media (max-width: 560px) {
+  .hero { grid-template-columns: minmax(0, 1fr); padding: 7vh var(--gutter) 5vh; }
+  .title { white-space: normal; }
+  .set-row { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
+  .set-row > p { grid-column: auto; }
+}

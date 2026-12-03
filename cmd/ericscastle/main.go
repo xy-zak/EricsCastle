@@ -1,0 +1,145 @@
+// Command ericscastle runs Eric's Castle: a local server for the chess
+// library, opened in the default browser.
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	"ericscastle/internal/index"
+	"ericscastle/internal/openings"
+	"ericscastle/internal/server"
+	"ericscastle/internal/store"
+)
+
+var version = "dev"
+
+func main() {
+	port := flag.Int("port", 8484, "port to listen on (tries the next few if busy)")
+	dataDir := flag.String("data", "", "data folder (default: \"data\" next to the program)")
+	noBrowser := flag.Bool("no-browser", false, "don't open the app in a browser on start")
+	flag.Parse()
+
+	if err := run(*port, *dataDir, !*noBrowser); err != nil {
+		fmt.Fprintln(os.Stderr, "\nericscastle:", err)
+		if runtime.GOOS == "windows" {
+			// Keep a double-clicked console window open long enough to read.
+			fmt.Fprintln(os.Stderr, "Press Enter to close.")
+			bufio.NewReader(os.Stdin).ReadString('\n')
+		}
+		os.Exit(1)
+	}
+}
+
+// defaultDataDir puts data next to the executable so double-clicking works
+// regardless of the working directory. `go run` builds into a temp folder,
+// so in that case the current directory is used instead.
+func defaultDataDir() string {
+	exe, err := os.Executable()
+	if err == nil {
+		if real, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = real
+		}
+		dir := filepath.Dir(exe)
+		if !strings.Contains(dir, string(filepath.Separator)+"go-build") {
+			return filepath.Join(dir, "data")
+		}
+	}
+	return "data"
+}
+
+// listen binds to the loopback address only: Eric's Castle has one user, on
+// this computer, and nothing on the network needs to reach it.
+func listen(port int) (net.Listener, int, error) {
+	var lastErr error
+	for p := port; p < port+10; p++ {
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
+		if err == nil {
+			return ln, p, nil
+		}
+		lastErr = err
+	}
+	return nil, 0, fmt.Errorf("no free port between %d and %d: %w", port, port+9, lastErr)
+}
+
+func run(port int, dataDir string, openBrowser bool) error {
+	if dataDir == "" {
+		dataDir = defaultDataDir()
+	}
+	st, err := store.Open(dataDir)
+	if err != nil {
+		return fmt.Errorf("opening data folder: %w", err)
+	}
+	go openings.Warm() // ~0.2 s on a Raspberry Pi; the first game opened shouldn't wait for it
+	idx := index.New(st)
+	if err := idx.Load(); err != nil {
+		return fmt.Errorf("reading the games folder: %w", err)
+	}
+	ln, port, err := listen(port)
+	if err != nil {
+		return err
+	}
+	srv := server.New(st, idx, version)
+	httpSrv := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// The index watches games/ until the server has stopped, then saves.
+	idxCtx, stopIndex := context.WithCancel(context.Background())
+	idxDone := make(chan struct{})
+	go func() {
+		defer close(idxDone)
+		idx.Run(idxCtx, 2*time.Second, func(format string, a ...any) {
+			fmt.Fprintf(os.Stderr, "  "+format+"\n", a...)
+		})
+	}()
+	defer func() {
+		stopIndex()
+		<-idxDone
+	}()
+
+	url := fmt.Sprintf("http://localhost:%d/", port)
+	fmt.Printf("\n  ERIC'S CASTLE %s\n\n", version)
+	fmt.Printf("  Open           %s\n", url)
+	fmt.Printf("  Data folder    %s\n", st.Root())
+	fmt.Printf("  Games          %d\n\n", idx.Len())
+	fmt.Printf("  Press Ctrl+C or close this window to stop.\n\n")
+
+	errc := make(chan error, 1)
+	go func() { errc <- httpSrv.Serve(ln) }()
+	if openBrowser {
+		go func() {
+			time.Sleep(300 * time.Millisecond)
+			if err := server.OpenInOS(url); err != nil {
+				fmt.Printf("  Couldn't open a browser (%v): open %s yourself.\n", err, url)
+			}
+		}()
+	}
+
+	select {
+	case err := <-errc:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+	}
+	fmt.Println("  Shutting down...")
+	shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = httpSrv.Shutdown(shutCtx)
+	return nil
+}

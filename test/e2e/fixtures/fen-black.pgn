@@ -1,0 +1,10 @@
+[Event "Endgame study"]
+[Site "Eric's study"]
+[Date "2026.10.02"]
+[White "Student"]
+[Black "Teacher"]
+[Result "1/2-1/2"]
+[SetUp "1"]
+[FEN "4k3/8/8/8/8/3K4/4p3/R7 b - - 0 40"]
+
+40... e1=Q { Black promotes first. } 41. Rxe1+ Kd7 42. Re4 Kc6 1/2-1/2

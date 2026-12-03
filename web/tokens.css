@@ -1,0 +1,79 @@
+/* Eric's Castle design tokens: the palette, the semantic colours (light and dark), the type, sizes, motion and layers.
+   No styles of their own (theme.css has those).
+
+   Carried over from the VOPUS Design Changelog (VopusGameDesign/Changelog/assets/changelog.css):
+   - Paper and ink: a white page, near-black type, hairlines, one warm paper fill, one long soft shadow.
+   - Colour is rationed: six bright flat colours in complementary pairs, plus teal (adds) and red (removes).
+     Colour always means something, and a state is never colour alone: it also has a glyph, a shape or a word.
+   - Type: Allo (SIL OFL 1.1, fonts/OFL.txt), variable in weight (wght 100–900), roundness (ROND 0–100) and optical size.
+     Roundness is the motion: things round off when hovered or current (--rond), which never shifts the layout.
+
+   Dark mode is the same paper and ink, inverted: every colour is written once, as light-dark(light, dark).
+   <html data-theme> picks: "system" follows the OS, "light" and "dark" force one. The server writes it before the first paint. */
+@font-face {
+  font-family: "Allo";
+  src: url("fonts/AlloVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#ffffff, #121211);
+  --ink: light-dark(#171717, #ecebe7);
+  --ink-2: light-dark(#4d4d4d, #b3b1ab);
+  --faint: light-dark(#8c8c8c, #7c7a74);
+  --line: light-dark(rgba(23, 23, 23, .09), rgba(236, 235, 231, .11));
+  --line-2: light-dark(rgba(23, 23, 23, .22), rgba(236, 235, 231, .26));  /* scrollbars, a hairline that must read on --fill */
+  --fill: light-dark(#f8f7f4, #1b1a18);  /* warm paper: the title page, the top bar, quoted code */
+  --bar: light-dark(rgba(248, 247, 244, .92), rgba(27, 26, 24, .9));  /* --fill, slightly see-through, under a blur */
+  --veil: light-dark(rgba(255, 255, 255, .78), rgba(18, 18, 17, .78));
+  --shadow: 0 1.375rem 3.75rem -28px light-dark(rgba(23, 23, 23, .3), rgba(0, 0, 0, .8));
+
+  /* the palette: six bright colours in complementary pairs around the wheel. Use only these.
+     Dark mode lifts each one so it reads on near-black. */
+  --violet: light-dark(#8a3ffc, #a97cff);  /* ↔ green */
+  --green: light-dark(#2fb800, #5fd23a);
+  --pink: light-dark(#ff1f8e, #ff5aa8);  /* ↔ cyan */
+  --cyan: light-dark(#00a3d6, #3cc3ee);
+  --orange: light-dark(#ff6a00, #ff8a3d);  /* ↔ blue */
+  --blue: light-dark(#2962ff, #5b8cff);
+  --add: light-dark(#00a67e, #2ec99f);  /* + : puts something into the library */
+  --del: light-dark(#e0242b, #ff5a5f);  /* − × : takes something out; also check and a falling clock */
+
+  /* the board: paper squares on warm grey, framed by a hairline (docs/PLAN.md, "the board and its animation") */
+  --sq-light: light-dark(#fbfaf7, #2b2a27);
+  --sq-dark: light-dark(#e4e0d6, #1e1d1b);
+  --side-white: light-dark(#fbfaf7, #e9e6df);  /* White's and Black's colours where a side is drawn (the eval bar): the same way round in both themes */
+  --side-black: light-dark(#171717, #050505);
+  --sq-tint: light-dark(rgba(23, 23, 23, .08), rgba(236, 235, 231, .1));  /* the last move */
+  /* the pieces (board/pieces.svg): body, outline and inner lines. White is paper with ink lines, Black ink with paper
+     lines, the same way round in both themes. On the dark board a black piece's outline is a mid grey, so its
+     silhouette reads on the dark squares. */
+  --pc-w-body: light-dark(#fbfaf7, #ebe8e1);
+  --pc-w-line: light-dark(#171717, #000000);
+  --pc-b-body: light-dark(#232220, #0b0b0a);
+  --pc-b-rim: light-dark(#171717, #8f8b83);
+  --pc-b-line: light-dark(#fbfaf7, #c9c6bf);
+  --pc-shadow: light-dark(rgba(23, 23, 23, .28), rgba(0, 0, 0, .6));  /* a lifted or dragged piece's shadow */
+
+  --font: "Allo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --gutter: 1.0625rem;
+  --bar-h: 3.25rem;  /* the top bar and section bars */
+
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --spring: cubic-bezier(.34, 1.56, .64, 1);  /* overshoots, then settles: M3 Expressive's spatial spring */
+
+  /* layers, bottom to top (popovers and dialogs are in the browser's top layer, above all of these) */
+  --z-bar: 9;
+  --z-toast: 30;
+  --z-tip: 40;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* motion: "expressive" (the default) springs; "calm" keeps the ease and drops the overshoot; "off" stills everything.
+   The OS's reduced-motion setting always wins. */
+:root[data-motion="calm"] { --spring: var(--ease); }

@@ -1,0 +1,6 @@
+/dist/
+/data/
+*.exe
+/ericscastle
+node_modules/
+/test/e2e/shots/

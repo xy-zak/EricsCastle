@@ -1,0 +1,22 @@
+[Event "Club championship"]
+[Site "https://example.org/club?round=3"]
+[Date "2025.03.14"]
+[Round "3"]
+[White "Silver, Zak"]
+[Black "Castle, Eric"]
+[Result "1/2-1/2"]
+[TimeControl "5400+30"]
+[Termination "Normal"]
+
+{Annotated by hand after the game.} 1. e4 c5 $1 2. Nf3 (2. c3 {Alapin} d5 (2... Nf6 3. e5
+Nd5) 3. exd5) 2... d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 {The Najdorf.} 6. Be3!? e5 ; English Attack
+7. Nb3 $14 Be6 8. f3 {Both sides are happy with the opening.} 1/2-1/2
+
+[Event "Casual <b>bold</b> & \"quoted\""]
+[Site "javascript:alert(1)"]
+[Date "2025.06.01"]
+[White "<img src=x onerror=alert(1)>"]
+[Black "Eve & Mallory"]
+[Result "0-1"]
+
+1. f4 e5 2. g4 Qh4# 0-1

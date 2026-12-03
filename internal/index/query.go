@@ -1,0 +1,327 @@
+package index
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Query is a page of the library: filters, a sort and a window.
+type Query struct {
+	Q      string // every word must appear in the players, opening, ECO, event or site
+	Player string // white or black, any case
+	Colour string // "", white or black: the colour Player had
+	Result string // "", win, loss, draw (win and loss are Player's), 1-0, 0-1 or 1/2-1/2
+	Speed  string
+	ECO    string // a prefix: "B9" finds B90 to B99
+	Source string
+	From   string // YYYY-MM-DD, inclusive
+	To     string // YYYY-MM-DD, inclusive
+	Sort   string // a sort key, "-" first for descending; default -date
+	Offset int
+	Limit  int // default 100, at most MaxLimit
+}
+
+// Facet is how many games (matching the other filters) have a value.
+type Facet struct {
+	Value string `json:"value"`
+	Count int    `json:"count"`
+}
+
+// Page is the answer to a query.
+type Page struct {
+	Rows   []Row              `json:"rows"`
+	Total  int                `json:"total"`
+	Facets map[string][]Facet `json:"facets"`
+}
+
+const (
+	DefaultLimit = 100
+	MaxLimit     = 1000
+	topFacets    = 50 // the player and ECO facets send only the most common this many
+)
+
+var (
+	sortKeys = []string{"date", "white", "black", "result", "opening", "speed", "plies"}
+	results  = []string{"win", "loss", "draw", "1-0", "0-1", "1/2-1/2"}
+	isoDate  = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+)
+
+// ParseQuery reads a query from URL parameters. Its errors are sentences
+// to show as they are.
+func ParseQuery(v url.Values) (Query, error) {
+	q := Query{
+		Q:      strings.TrimSpace(v.Get("q")),
+		Player: strings.TrimSpace(v.Get("player")),
+		Colour: v.Get("colour"),
+		Result: v.Get("result"),
+		Speed:  v.Get("speed"),
+		ECO:    strings.ToUpper(strings.TrimSpace(v.Get("eco"))),
+		Source: v.Get("source"),
+		From:   v.Get("from"),
+		To:     v.Get("to"),
+		Sort:   v.Get("sort"),
+		Limit:  DefaultLimit,
+	}
+	if q.Sort == "" {
+		q.Sort = "-date"
+	}
+	switch {
+	case q.Colour != "" && q.Colour != "white" && q.Colour != "black":
+		return q, errors.New("colour must be white or black")
+	case q.Result != "" && !slices.Contains(results, q.Result):
+		return q, errors.New("result must be win, loss, draw, 1-0, 0-1 or 1/2-1/2")
+	case q.Speed != "" && !slices.Contains(Speeds, q.Speed):
+		return q, fmt.Errorf("speed must be one of %s", strings.Join(Speeds, ", "))
+	case q.Source != "" && !slices.Contains(Sources, q.Source):
+		return q, errors.New("source must be local, import or lichess")
+	case q.From != "" && !isoDate.MatchString(q.From), q.To != "" && !isoDate.MatchString(q.To):
+		return q, errors.New("dates must look like 2026-12-03")
+	case !slices.Contains(sortKeys, strings.TrimPrefix(q.Sort, "-")):
+		return q, fmt.Errorf("sort must be one of %s, with - in front for descending", strings.Join(sortKeys, ", "))
+	}
+	for name, dst := range map[string]*int{"offset": &q.Offset, "limit": &q.Limit} {
+		s := v.Get(name)
+		if s == "" {
+			continue
+		}
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 0 {
+			return q, fmt.Errorf("%s must be a whole number, 0 or more", name)
+		}
+		*dst = n
+	}
+	if q.Limit == 0 || q.Limit > MaxLimit {
+		q.Limit = min(max(q.Limit, DefaultLimit), MaxLimit)
+	}
+	return q, nil
+}
+
+// The facet dimensions; each filter belongs to one.
+const (
+	dimText = iota
+	dimPlayer
+	dimResult
+	dimSpeed
+	dimECO
+	dimSource
+	dimDate
+	dims
+)
+
+var facetDims = map[string]int{"player": dimPlayer, "result": dimResult, "speed": dimSpeed, "source": dimSource, "eco": dimECO}
+
+// Query returns one page of matching rows, the number that match, and
+// facet counts. Each facet counts the games that match every filter except
+// its own, so the choices on offer don't vanish once one is picked. Win and
+// loss with no player, and a colour with no player, match everything.
+//
+// Win and loss are part of the player filter (they say who won), so the
+// player facet ignores them too: picking Won doesn't hide the other players.
+func (x *Index) Query(q Query) Page {
+	m := newMatcher(q)
+	counts := map[string]map[string]int{}
+	ignore := map[string][]int{}
+	for name, d := range facetDims {
+		counts[name] = map[string]int{}
+		ignore[name] = []int{d}
+	}
+	if q.Result == "win" || q.Result == "loss" {
+		ignore["player"] = append(ignore["player"], dimResult)
+	}
+	var hits []hit
+	x.mu.RLock()
+	for _, e := range x.entries {
+		if e.Broken {
+			continue
+		}
+		var failed []int
+		for d := range dims {
+			if !m.match(d, e) {
+				failed = append(failed, d)
+			}
+		}
+		if len(failed) == 0 {
+			hits = append(hits, hit{e.Row, e.Time})
+		}
+		for name, ign := range ignore {
+			if allIn(failed, ign) {
+				countFacet(counts[name], name, e.Row)
+			}
+		}
+	}
+	x.mu.RUnlock()
+
+	sortHits(hits, q.Sort)
+	page := Page{Total: len(hits), Facets: map[string][]Facet{}, Rows: []Row{}}
+	if q.Offset < len(hits) {
+		for _, h := range hits[q.Offset:min(len(hits), q.Offset+q.Limit)] {
+			page.Rows = append(page.Rows, h.Row)
+		}
+	}
+	for name, c := range counts {
+		page.Facets[name] = topOf(c, name == "player" || name == "eco")
+	}
+	return page
+}
+
+// allIn reports whether every dimension in failed is one of ign.
+func allIn(failed, ign []int) bool {
+	for _, d := range failed {
+		if !slices.Contains(ign, d) {
+			return false
+		}
+	}
+	return true
+}
+
+func countFacet(c map[string]int, name string, r Row) {
+	switch name {
+	case "player":
+		c[r.White]++
+		if r.Black != r.White {
+			c[r.Black]++
+		}
+	case "result":
+		c[r.Result]++
+	case "speed":
+		c[r.Speed]++
+	case "source":
+		c[r.Source]++
+	case "eco":
+		if r.ECO != "" {
+			c[r.ECO]++
+		}
+	}
+}
+
+func topOf(c map[string]int, limit bool) []Facet {
+	out := make([]Facet, 0, len(c))
+	for v, n := range c {
+		out = append(out, Facet{v, n})
+	}
+	slices.SortFunc(out, func(a, b Facet) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Value, b.Value))
+	})
+	if limit && len(out) > topFacets {
+		out = out[:topFacets]
+	}
+	return out
+}
+
+type matcher struct {
+	q        Query
+	words    []string
+	from, to string // as PGN dates, 2026.12.03
+}
+
+func newMatcher(q Query) *matcher {
+	return &matcher{
+		q:     q,
+		words: strings.Fields(strings.ToLower(q.Q)),
+		from:  strings.ReplaceAll(q.From, "-", "."),
+		to:    strings.ReplaceAll(q.To, "-", "."),
+	}
+}
+
+// match reports whether e passes the filters of dimension d.
+func (m *matcher) match(d int, e *entry) bool {
+	r, q := &e.Row, &m.q
+	isWhite := q.Player != "" && strings.EqualFold(r.White, q.Player)
+	isBlack := q.Player != "" && strings.EqualFold(r.Black, q.Player)
+	switch d {
+	case dimText:
+		for _, w := range m.words {
+			if !strings.Contains(e.text, w) {
+				return false
+			}
+		}
+	case dimPlayer:
+		switch {
+		case q.Player == "":
+		case q.Colour == "white":
+			return isWhite
+		case q.Colour == "black":
+			return isBlack
+		default:
+			return isWhite || isBlack
+		}
+	case dimResult:
+		switch q.Result {
+		case "":
+		case "draw":
+			return r.Result == "1/2-1/2"
+		case "win", "loss":
+			if q.Player == "" {
+				return true
+			}
+			won := q.Result == "win"
+			white, black := "1-0", "0-1"
+			if !won {
+				white, black = black, white
+			}
+			return isWhite && r.Result == white || isBlack && r.Result == black
+		default:
+			return r.Result == q.Result
+		}
+	case dimSpeed:
+		return q.Speed == "" || r.Speed == q.Speed
+	case dimECO:
+		return strings.HasPrefix(r.ECO, q.ECO)
+	case dimSource:
+		return q.Source == "" || r.Source == q.Source
+	case dimDate:
+		if m.from != "" && (r.Date == "" || r.Date < m.from) {
+			return false
+		}
+		if m.to != "" && (r.Date == "" || r.Date > m.to) {
+			return false
+		}
+	}
+	return true
+}
+
+var resultOrder = map[string]int{"1-0": 0, "1/2-1/2": 1, "0-1": 2, "*": 3}
+
+// hit is a matching row and its UTCTime, which orders games on one day.
+type hit struct {
+	Row
+	time string
+}
+
+// sortHits sorts by key ("-" first for descending). Ties go newest first,
+// then by id, so the order is always the same.
+func sortHits(hits []hit, key string) {
+	desc := strings.HasPrefix(key, "-")
+	key = strings.TrimPrefix(key, "-")
+	speed := func(s string) int { return slices.Index(Speeds, s) }
+	slices.SortFunc(hits, func(a, b hit) int {
+		var c int
+		switch key {
+		case "date":
+			c = cmp.Or(cmp.Compare(a.Date, b.Date), cmp.Compare(a.time, b.time))
+		case "white":
+			c = cmp.Compare(strings.ToLower(a.White), strings.ToLower(b.White))
+		case "black":
+			c = cmp.Compare(strings.ToLower(a.Black), strings.ToLower(b.Black))
+		case "result":
+			c = cmp.Compare(resultOrder[a.Result], resultOrder[b.Result])
+		case "opening":
+			c = cmp.Or(cmp.Compare(a.Opening, b.Opening), cmp.Compare(a.ECO, b.ECO))
+		case "speed":
+			c = cmp.Compare(speed(a.Speed), speed(b.Speed))
+		case "plies":
+			c = cmp.Compare(a.Plies, b.Plies)
+		}
+		if desc {
+			c = -c
+		}
+		newest := cmp.Or(cmp.Compare(b.Date, a.Date), cmp.Compare(b.time, a.time))
+		return cmp.Or(c, newest, cmp.Compare(a.ID, b.ID))
+	})
+}

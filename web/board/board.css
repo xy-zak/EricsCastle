@@ -1,0 +1,131 @@
+/* The board (web/board/board.js) and the pieces of a game shown around it: the move list (web/analysis/movelist.js)
+   and the label marks (web/analysis/labels.js). Owned by web/board and web/analysis.
+
+   Sizes inside the board are in cqw (the board is a container), so everything scales with it. */
+
+/* ── pieces. pieces.svg is an external sprite, so page CSS can't reach inside it: only inherited properties do.
+   Each symbol paints its body with the inherited fill, its outline with the inherited stroke and its inner lines
+   with currentColor; the colours are tokens (--pc-*). ── */
+.pc-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pc-w { fill: var(--pc-w-body); stroke: var(--pc-w-line); color: var(--pc-w-line); }
+.pc-b { fill: var(--pc-b-body); stroke: var(--pc-b-rim); color: var(--pc-b-line); }
+
+/* ── the board: paper squares on warm grey (a1 dark), a hairline ink frame ── */
+.board {
+  --pc-lift: drop-shadow(0 1.1cqw 1cqw var(--pc-shadow));
+  position: relative; width: 100%; aspect-ratio: 1; container-type: inline-size;
+  background: repeating-conic-gradient(var(--sq-dark) 0 25%, var(--sq-light) 0 50%) 0 0 / 25% 25%;
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
+}
+.board::after { content: ""; position: absolute; inset: 0; z-index: 1; box-shadow: inset 0 0 0 0.0625rem var(--ink); pointer-events: none; }  /* the frame, over the highlights */
+.board.b-live { touch-action: none; }  /* an interactive board takes the finger: dragging a piece must not scroll */
+.board:focus-visible { outline-offset: 0.25rem; }
+.b-hl, .b-coords, .b-pieces, .b-top, .b-drag, .b-arrows { position: absolute; inset: 0; pointer-events: none; }
+.b-pieces { z-index: 2; }
+.b-arrows { z-index: 3; width: 100%; height: 100%; overflow: visible; }
+.b-top { z-index: 4; }
+.b-drag { z-index: 5; }
+.b-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* the board wipes in diagonally from a1 when it first appears: a paper cover above everything shrinks away to the h8
+   corner. A cover, not a clip-path on the board, because a clip-path would also clip clicks. */
+.board.b-intro::before { content: ""; position: absolute; inset: 0; z-index: 7; background: var(--bg); pointer-events: none; animation: b-wipe 1s var(--ease) both; }
+@keyframes b-wipe {  /* the cover is everything above the line from (0, 100% − s) to (s, 100%): s runs 0 → 200% */
+  from { clip-path: polygon(0 100%, 0 100%, 300% 100%, 300% -300%, 0 -300%); }
+  60% { clip-path: polygon(0 -20%, 120% 100%, 300% 100%, 300% -300%, 0 -300%); }
+  to { clip-path: polygon(0 -100%, 200% 100%, 300% 100%, 300% -300%, 0 -300%); }
+}
+
+/* ── pieces on the board: one square big, placed by transform ── */
+.pc { position: absolute; left: 0; top: 0; z-index: 1; width: 12.5%; height: 12.5%; }
+.pc.mv { z-index: 3; }   /* moving: above the rest */
+.pc.out { z-index: 0; }  /* captured, on its way out: under the piece taking it */
+.pc.origin { opacity: .28; }  /* where a dragged piece came from */
+.pc > svg { transition: scale .3s var(--spring); }
+.pc.sel > svg { scale: 1.04; }  /* picked up: a touch bigger (the square also gets its ink frame) */
+:root[data-motion="off"] .pc.sel > svg { scale: none; }
+@media (prefers-reduced-motion: reduce) { .pc.sel > svg { scale: none; } }
+.b-ghost { position: absolute; left: 0; top: 0; width: 12.5%; height: 12.5%; filter: var(--pc-lift); will-change: transform; }
+
+/* ── highlights: one square each ── */
+.hl { position: absolute; width: 12.5%; height: 12.5%; }
+.hl-last, .hl-was { background: var(--sq-tint); box-shadow: inset 0 0 0 0.0625rem var(--line-2); }  /* the last move: an ink tint and a hairline */
+.hl-sel { box-shadow: inset 0 0 0 max(2px, .32cqw) var(--ink); }  /* picked up: an ink frame */
+.hl-hover { box-shadow: inset 0 0 0 0.0625rem var(--ink); }      /* where a dragged piece would land: a hairline */
+.hl-dot::before { content: ""; position: absolute; inset: 37.5%; border-radius: 50%; background: color-mix(in srgb, var(--ink) 24%, transparent); }
+.hl-cap { background: radial-gradient(circle, transparent 0 63%, color-mix(in srgb, var(--ink) 22%, transparent) 64%); }  /* a capture: a ring round the piece */
+.hl-check i { position: absolute; inset: 4%; border-radius: 50%; background: color-mix(in srgb, var(--del) 16%, transparent); box-shadow: inset 0 0 0 max(2px, .45cqw) var(--del); }
+.hl-mark::before { content: ""; position: absolute; inset: 5%; border-radius: 50%; box-shadow: inset 0 0 0 max(2px, .5cqw) var(--c); opacity: .9; }
+/* the keyboard cursor: four corner brackets, shown only while the board has keyboard focus */
+.hl-cur { display: none; --b: max(2px, .3cqw); --l: 28%;
+  background:
+    linear-gradient(var(--ink), var(--ink)) top left / var(--l) var(--b), linear-gradient(var(--ink), var(--ink)) top left / var(--b) var(--l),
+    linear-gradient(var(--ink), var(--ink)) top right / var(--l) var(--b), linear-gradient(var(--ink), var(--ink)) top right / var(--b) var(--l),
+    linear-gradient(var(--ink), var(--ink)) bottom left / var(--l) var(--b), linear-gradient(var(--ink), var(--ink)) bottom left / var(--b) var(--l),
+    linear-gradient(var(--ink), var(--ink)) bottom right / var(--l) var(--b), linear-gradient(var(--ink), var(--ink)) bottom right / var(--b) var(--l);
+  background-repeat: no-repeat; }
+.board:focus-visible .hl-cur { display: block; }
+
+/* the palette, for arrows and marks */
+.c-green { --c: var(--green); } .c-blue { --c: var(--blue); } .c-orange { --c: var(--orange); } .c-pink { --c: var(--pink); }
+.c-violet { --c: var(--violet); } .c-cyan { --c: var(--cyan); } .c-faint { --c: var(--faint); } .c-del { --c: var(--del); }
+
+/* ── coordinates: faint Allo inside the edge squares, files bottom right, ranks top left ── */
+.b-coord { position: absolute; font-size: max(0.5625rem, 2.2cqw); font-weight: 450; line-height: 1; color: var(--faint); font-feature-settings: "tnum"; }
+.b-file { bottom: .7cqw; width: 12.5%; padding-right: .8cqw; text-align: right; }
+.b-rank { left: .8cqw; padding-top: .7cqw; }
+
+/* ── arrows ── */
+.ar { opacity: .82; }
+.ar.c-faint { opacity: .6; }
+.ar-preview { opacity: .45; }
+.ar-shaft { fill: none; stroke: var(--c); stroke-linecap: round; }
+.ar-head path { fill: var(--c); stroke: var(--c); stroke-width: 5; stroke-linejoin: round; transform-box: fill-box; transform-origin: center; }
+
+/* ── capture shards: four flecks of faint ink ── */
+.b-shard::before { content: ""; position: absolute; left: 41%; top: 48%; width: 18%; height: 4%; border-radius: 1px; background: var(--faint); }
+
+/* ── the label badge, on the corner of the destination square ── */
+.b-badge .lab-mark { position: absolute; top: -10%; right: -10%; width: 44%; height: 44%; font-size: 2.3cqw; }
+.b-badge .lab-mark svg { stroke: var(--bg); stroke-width: 1.6; paint-order: stroke; }  /* a paper rim lifts it off the piece */
+
+/* a label's mark: its shape in its colour, the glyph on it (labels.js labelMark) */
+.lab-mark { position: relative; display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; vertical-align: middle; line-height: 1; }
+.lab-mark svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: var(--c); }
+.lab-mark b { position: relative; font-weight: 700; font-size: .78em; color: var(--bg); letter-spacing: -.04em; font-feature-settings: "tnum"; --rond: 100; }
+.lab-outline svg { fill: var(--bg); stroke: var(--c); stroke-width: 2; }
+.lab-outline b { color: var(--c); }
+
+/* ── the promotion menu: a framed popover on the square, queen nearest it ── */
+.b-promo { position: absolute; z-index: 6; display: flex; flex-direction: column; width: 12.5%; height: 50%;
+  border: 0.0625rem solid var(--ink); background: var(--bg); box-shadow: var(--shadow); pointer-events: auto; transform-origin: top center; }
+.b-promo.up { transform-origin: bottom center; }
+.b-promo button { flex: 1; display: grid; min-height: 0; padding: 9%; border: 0; background: none; cursor: pointer; transition: background .2s; }
+.b-promo button:hover, .b-promo button:focus-visible { background: var(--fill); outline: none; }
+.b-promo button:focus-visible { box-shadow: inset 0 0 0 0.0625rem var(--ink); }
+.b-promo button > svg { transition: scale .3s var(--spring); }
+.b-promo button:hover > svg, .b-promo button:focus-visible > svg { scale: 1.08; }
+
+/* ── the move list: two columns with move numbers, the label's mark after a move, the current move inked ── */
+.movelist { position: relative; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; font-size: 0.9375rem; }
+.ml-grid { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) minmax(0, 1fr); }
+.ml-n, .ml-m { padding: 0.25rem 0.5rem; border-top: 0.0625rem solid var(--line); line-height: 1.5; }
+.ml-n { padding-left: 0; color: var(--faint); font-feature-settings: "tnum"; }
+.ml-m { display: flex; align-items: center; gap: .35em; min-width: 0; border-left: 0; border-right: 0; border-bottom: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  transition: background .2s, color .2s, --rond .3s var(--ease); }
+.ml-m:hover { background: var(--fill); --rond: 100; }
+.ml-m.cur { background: var(--ink); color: var(--bg); --rond: 100; }
+.ml-skip { color: var(--faint); cursor: default; }
+.ml-san { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 450; }
+.ml-m .lab-mark { flex: none; font-size: 0.75rem; }
+.ml-m.cur .lab-mark svg { stroke: var(--bg); stroke-width: 1.6; paint-order: stroke; }
+.ml-empty { margin: 0; padding: 0.5rem 0; border-top: 0.0625rem solid var(--line); font-size: 0.875rem; }
+/* a variation: a faint indented row under the mainline move it replaces. While the cursor is in it, its move is inked
+   and the mainline move it leaves from keeps a hairline frame. */
+.ml-m.from { box-shadow: inset 0 0 0 0.0625rem var(--line-2); }
+.ml-var { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.125rem; padding: 0.25rem 0.5rem 0.375rem 1.75rem; border-top: 0.0625rem solid var(--line);
+  color: var(--faint); font-size: 0.875rem; }
+.ml-vn { padding: 0 0.125rem 0 0.25rem; font-feature-settings: "tnum"; }
+.ml-vm { padding: 0 0.3rem; border: 0; background: none; font: inherit; color: var(--ink-2); cursor: pointer; transition: background .2s, color .2s, --rond .3s var(--ease); }
+.ml-vm:hover { background: var(--fill); color: var(--ink); --rond: 100; }
+.ml-vm.cur { background: var(--ink); color: var(--bg); --rond: 100; }

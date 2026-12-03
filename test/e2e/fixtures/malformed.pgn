@@ -1,0 +1,16 @@
+[Event "Good one"]
+[White "Gina"]
+[Black "Hal"]
+[Date "2024.02.02"]
+[Result "0-1"]
+
+1. f3 e5 2. g4 Qh4# 0-1
+
+[Event "Bad move"]
+[White "Ivan"]
+[Black "Jo"]
+[Date "2024.02.03"]
+[Result "*"]
+
+1. e4 e5 2. Nf3 Nc6
+3. Bb5 Ke7 4. Qxh7 *

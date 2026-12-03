@@ -1,0 +1,535 @@
+# Eric's Castle: plan
+
+A personal chess library and analysis tool. You play locally, against a friend or a bot. You pull your games from Lichess or import any PGN. You then go through every game move by move with a local engine.
+
+This plan has two parts: **Part 1, high level** (what it is, the decisions, the milestones) and **Part 2, technical** (the code, data, protocols and algorithms).
+
+---
+
+# Part 1: high level
+
+## What it is
+
+Eric's Castle is one program with nothing to install, and it runs the way MotherGoose runs: **one CGO-free Go binary per OS**. When started, it opens the app in the default browser, and a console window shows the address. Everything is kept in a data folder of plain files beside the binary. Closing the console stops it.
+
+| Area | What the user can do |
+|---|---|
+| **Play** | Play a friend on one screen, or the bot at a strength from 1320 to 3190 Elo. Clocks, takebacks and hints are available. You can start from any position (FEN or a board editor), and the board can auto-flip in local play. Every finished game goes into the library. |
+| **Library** | Every game in one searchable, filterable table, sorted by player, opening, result, speed, date and accuracy. Games are kept as standard `.pgn` files. |
+| **Lichess** | Sign in once (OAuth, no password stored). Then sync the games of **any** username, e.g. Eric's own or an opponent's you want to study. A re-sync pulls only new games. |
+| **Import** | Paste PGN, drop `.pgn` files anywhere (multi-game files too), or paste a FEN. Duplicates are recognised. |
+| **Analyse** | Step through a game with an animated board. You get an eval bar, the engine's top lines as arrows, opening names and book moves (offline), and the Lichess explorer's move statistics (online). Move labels run from **Brilliant** to **Blunder**, with an accuracy score per player and an eval graph. Analysis runs **on demand** (Analyse game / Analyse all). |
+
+## Decisions (from the Q&A)
+
+| Topic | Decision |
+|---|---|
+| App shell | MotherGoose model: one binary, embedded UI, opens the default browser, console window. Bound to `127.0.0.1` only, since it is single-user. |
+| Audience | Public, open source on GitHub. Unsigned builds with MotherGoose's first-run instructions. |
+| Licence | **MIT** for the repo. Stockfish (GPL-3) is downloaded at runtime from the official releases rather than shipped, and Settings shows its licence and source link. Allo is OFL, chess.js BSD-2, the openings list CC0, and our pieces are our own (MIT). |
+| Engine | **Stockfish 19**, **downloaded on first run** from the official GitHub release for the OS/CPU, checked against a pinned SHA-256 and kept in the data folder. About 76 MB, once. |
+| Bot | Stockfish's own strength limiter only (`UCI_LimitStrength` + `UCI_Elo`, **1320–3190**). |
+| Storage | **PGN files + JSON**, with no database. An in-memory index is rebuilt from a cached index file at start. |
+| Move labels | **Full set**: Brilliant, Great, Best, Excellent, Good, Book, Inaccuracy, Mistake, Miss, Blunder, plus accuracy %. Built on Lichess's open win-% and accuracy formulas, with our own documented Brilliant, Great and Miss rules. The thresholds are fixed constants. |
+| Analysis | **On demand.** Per game (Analyse), across the library (Analyse all, queued) and live (the engine panel on any position). |
+| Sources | Lichess with OAuth sign-in; a username list for any player. PGN, FEN and file import. No Chess.com. |
+| Book theory | Offline names and Book labels from Lichess's CC0 `chess-openings` list, **plus** the Lichess opening explorer (masters + Lichess games) when online and signed in. The explorer requires a token now. |
+| Theme | Light **and** dark, following the OS, switchable in Settings. |
+| Board | Ink & paper squares, with **our own flat SVG piece set** drawn to Allo's weight. The bright palette is used only for meaning (arrows, highlights, labels). |
+| Motion | Selectable: **Expressive** (default), **Calm**, **Off**. Off is forced by `prefers-reduced-motion`. |
+| Targets | The same 6 as MotherGoose: Windows amd64/arm64, macOS arm64/amd64, Linux amd64/arm64. Stockfish 19 publishes a "universal" build for each of these. |
+
+## The look: carried over from VopusGameDesign
+
+The Design Changelog page (`VopusGameDesign/Changelog/assets/changelog.css`) is the design source. These are its rules, applied here:
+
+1. **Paper and ink.** White page, near-black ink `#171717`, `--ink-2` `#4d4d4d`, `--faint` `#8c8c8c`, hairlines `rgba(23,23,23,.09)`, and the warm paper fill `#f8f7f4` for the hero, the top bar and secondary surfaces. One long soft shadow. No rounded cards and no gradients.
+2. **Colour is rationed.** One fixed palette of six flat colours (violet, green, pink, cyan, orange, blue), with teal `--add` and red `--del`. Colour always means something, and **state is never colour-only**: every label also has a glyph and a shape.
+3. **Type: Allo**, the variable font (wght, ROND, opsz), copied with its OFL. **Roundness is the motion**: hovered or current things go from `ROND 30` to `100`, so the layout never shifts. Labels use uppercase 13px, weight 450 and +.02em tracking. Numbers use tabular figures. The library's big title rests heavy and round, and its letters thin one after another as you scroll.
+4. **Five kinds of control, one look each.**
+   - `[ Quiet ]` brackets for moving, showing and closing. The brackets spread apart on hover.
+   - **Action** ruled boxes that fill on hover: teal `+` adds, red `−` deletes (always last and always asks first), ink for anything else.
+   - **Inline** text actions.
+   - **Dropdown** `VALUE ⌄`, with one shared menu that filters as you type.
+   - **Field**: a hairline under it on hover, ink when focused, saved on blur.
+5. **Surfaces.**
+   - A sticky, blurred paper top bar with underline tabs (the line wipes in from the left).
+   - Sheets that drop down under the bar over a blurred veil.
+   - Framed popovers, dialogs and lightboxes (1px ink border plus the shadow).
+   - Our own toasts (bottom left) and tooltips (after a pause), never the browser's.
+6. **Motion.**
+   - `--ease: cubic-bezier(.2,.8,.2,1)` and `--spring: cubic-bezier(.34,1.56,.64,1)`.
+   - Panels fade in and lift 4–6px. Lines draw in left to right with staggered delays (Vopus's tree draws this way; our eval graph and arrows will too).
+7. **Keyboard first.** Every action has a key, named in its tooltip. `?` lists them all, `/` searches, `Esc` closes the top-most thing, and `← →` step through moves.
+8. **Scaling.** Root font size grows on big screens (Vopus's `html { font-size: max(16px, …) }`). Breakpoints are MotherGoose's 560 / 900 px plus `pointer: coarse`.
+
+Vopus's M3-Expressive **point shapes** (sunburst, cookie, soft square, puffy diamond) also come across. They become the move-label marks on the eval graph, so the tree's visual language carries into the analysis.
+
+## Milestones
+
+Each milestone ends with something usable.
+
+| # | Milestone | Done when |
+|---|---|---|
+| M0 ✓ | **Skeleton** (done) | `go run ./cmd/ericscastle` opens an empty, themed app (top bar, tabs, Allo, light/dark). Build scripts produce 6 binaries. |
+| M1 ✓ | **Board + local play** (done) | Animated board with drag and click to move, the motion settings, arrows, hotseat play with clocks, takebacks, auto-flip and the position editor. Finished games are saved as PGN. |
+| M2 ✓ | **Library + import** (done) | Paste/drop/file import, a dedupe-aware store, the library table with search and filters, a game viewer without engine, opening names and Book labels. |
+| M3 | **Engine** | First-run download with a progress bar, the UCI process manager, the live engine panel (eval bar, top 3 lines, arrows), the bot at any Elo, hints. |
+| M4 | **Game analysis** | Analyse game / Analyse all, move labels, accuracy, the eval graph, labels on the board and in the move list, saved analysis. |
+| M5 | **Lichess** | OAuth sign-in, the username list, incremental streaming sync with progress, the explorer panel. |
+| M6 | **Polish + release** | Keys list, global search, the Guide tab, empty and error states, trash/undo, README and licences, a cross-platform smoke test, a GitHub release. |
+
+**As built (M1–M2), where this plan and the code differ.** [ARCHITECTURE.md](ARCHITECTURE.md) describes what exists.
+- Go: there is no `internal/play` package; the game in progress lives in `store` (`play/current.json`). The dependency direction is `cmd → server → index → store → pgn`, with `openings → pgn`.
+- Web: the game viewer is `views/analyse.js` (not `game.js`), with `views/import.js` and `views/playsetup.js` as helper modules; shared chess and wording helpers are `web/position.js` and `web/words.js`. The move list carries one in-memory variation; saving it is still M6.
+- Game ids may be any `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` (minus Windows device names), so a PGN dropped into `games/` by hand under its own name shows up. The app still writes only `pl-`, `im-` and `li-` ids.
+- A Lichess game pasted or dropped in gets its `li-` id but source `import`; `lichess` is for synced games (M5).
+- `GET /api/play/current` answers 204 when no game is in progress. Settings are `GET`/`PATCH`. Import takes JSON (`{"pgn": …}`, up to 32 MiB), read in the browser from files; no multipart.
+- The index has no `positions` set yet (for "games reaching this position", later), and `library.json` doesn't exist yet (M5/M6).
+- The move spring is ζ 0.67, not 0.72: 0.72 overshoots only about 4%, and the ~6% overshoot was the point.
+
+## Risks to settle early
+
+- **macOS and the downloaded Stockfish.** Files fetched by our own HTTP client get no quarantine flag, so Gatekeeper shouldn't block them. An Apple-silicon binary needs at least an ad-hoc signature (the official build should have one). Test on a real Mac in M3. Fallback: run `codesign -s -` on it after download.
+- **Windows console flashes.** Start the engine with `CREATE_NO_WINDOW`, behind a build tag.
+- **Brilliant and Great tuning.** These are heuristics. Build a fixture set of known brilliancies and non-brilliancies in M4 and tune against it.
+- **Lichess API details.** The rate limits and token scopes in Part 2 need checking against `lichess.org/api` when M5 starts (third-party docs disagree).
+- **The Pi as a dev machine.** Go isn't installed yet: install the arm64 tarball to `/srv/work/opt/go`. Stockfish's `linux-arm64-universal` build runs on the Pi for development. The bot and analysis will be slower there than on Eric's computer.
+
+---
+
+# Part 2: technical plan
+
+## Repository layout
+
+Mirrors MotherGoose:
+
+```
+cmd/ericscastle/        main.go: flags, banner, open browser, shutdown; os_windows.go (console hold)
+internal/
+  store/                everything on disk: games (PGN), analysis (JSON), library.json, trash, atomic writes
+  pgn/                  PGN read/write/normalise, multi-game split, dedupe key (wraps CorentinGS/chess)
+  index/                in-memory library index, query/filter/sort, cached index file
+  openings/             embedded CC0 openings list -> EPD map: name, ECO, is-book
+  engine/               Stockfish install (manifest, download, verify, extract), UCI client, process pool
+  analysis/             full-game pass, win%/accuracy, move classification, job queue
+  lichess/              OAuth PKCE, user game stream (NDJSON), explorer proxy + cache, rate-limit backoff
+  play/                 current local game autosave, bot move, hint
+  server/               routes, guard (Host/Origin/framing), JSON API, WebSocket hub, notifier
+web/                    embedded UI, no build step (plain HTML/CSS/ES modules)
+  index.html            the one shell; views switch by hash route
+  tokens.css            palette + semantic tokens (light/dark), Allo @font-face, sizes, z-ladder
+  theme.css             the Vopus controls and surfaces: .bk .do .inl .dd fields, sheets, menus, ask, toast, tip
+  app.css               layout of the views
+  finder.js             the finder (/): views, settings and actions now; games, players and openings later
+  ui.js                 api(), esc(), keys, toast, tip, menu, ask, sheet, listen() on the WebSocket
+  app.js                entry: router, top bar, search, keys list; app{} hooks (no import cycles)
+  state.js              the one state object S
+  library.js  game.js  play.js  editor.js  settings.js  guide.js
+  board/
+    board.js            render + input (pointer, keyboard), API: set(position, {animate}), arrows, marks
+    anim.js             piece matching (diff), spring easing (CSS linear()), interruptible animations
+    arrows.js           SVG arrows and circles (engine, user, hint), draw-in
+    pieces.svg          our sprite: 12 symbols
+  analysis/
+    evalbar.js  graph.js  movelist.js  enginepanel.js  explorer.js
+  vendor/chess.js       BSD-2, client-side legality/SAN for play and the editor
+  fonts/AlloVariable.woff2 + OFL.txt
+scripts/build.sh  scripts/build.ps1
+docs/ARCHITECTURE.md  docs/NETWORK.md  docs/PLAN.md
+```
+
+**Go dependencies.** Keep this list short, as MotherGoose does:
+- `github.com/coder/websocket` (WebSocket)
+- `github.com/CorentinGS/chess/v2` (MIT, the maintained fork of `notnil/chess`): PGN, SAN, FEN, legality
+- the standard library for everything else (net/http, crypto/sha256, archive/tar+zip, compress/gzip, os/exec)
+
+**Dependency rules** (written into ARCHITECTURE.md):
+- `cmd → server → {store, index, analysis, lichess, play} → {engine, pgn, openings}`. Nothing points back up.
+- The server never touches the data folder itself: only `store` does.
+- `engine` knows UCI only: it knows nothing about games or labels.
+- `analysis` turns engine output into labels and is pure apart from the engine interface, so its tests use a fake engine.
+
+## Startup and flags
+
+```
+ericscastle                  # 127.0.0.1:8484 (tries the next 10 if busy), opens the browser
+ericscastle --port 9000
+ericscastle --data D:\chess  # default: "data" next to the binary (MotherGoose's defaultDataDir)
+ericscastle --no-browser
+```
+
+The banner prints the address and the data folder. If Stockfish isn't installed yet, it says *"Engine: not installed — the app will offer to download it"*.
+
+Shutdown on Ctrl+C or console close does three things:
+- stops the engine processes (`quit`, then kill after 1 s);
+- flushes pending writes;
+- saves the index cache.
+
+When double-clicked on Windows, the console is held open on a fatal error (as MotherGoose's `os_windows.go` does).
+
+## Data folder
+
+```
+data/
+  config.json                 settings: theme, motion, engine threads/hash, last view, board orientation pref
+  auth.json                   Lichess token (0600 perms; never sent to the browser)
+  library.json                user metadata: per game {starred, tags[], collections[]}, Lichess users + sync cursors
+  games/<id>.pgn              one game per file, standard PGN (opens in any chess program)
+  analysis/<id>.json          engine analysis + labels for that game
+  play/current.json           the local game in progress (autosaved every move; survives a crash/refresh)
+  engine/stockfish-19/        the extracted binary + engine.json {version, asset, sha256, path}
+  cache/index.json            header index with file fingerprints (rebuilt if missing/stale)
+  cache/explorer/<hash>.json  explorer responses (TTL 30 days)
+  trash/<stamp>-<id>/         deleted games + their analysis, kept 30 days (MotherGoose rule)
+```
+
+**Game ids** come from the source, which makes dedupe automatic:
+- `li-<lichessId>` for Lichess games (also when one is pasted, from its Site tag). If both players are synced, the game is stored once.
+- `pl-<yyyymmdd>-<6 random>` for games played locally.
+- `im-<12 hex of sha256(normalised movetext + White + Black + Date)>` for imports. Importing the same PGN twice reports a duplicate.
+
+**PGN headers** carry everything the index needs. Seven Roster tags, plus:
+- `TimeControl`, `WhiteElo`/`BlackElo`, `ECO`/`Opening`, `Termination`, `Site`, `UTCDate`/`UTCTime`;
+- our own headers, which other programs ignore: `[EricsCastleSource "lichess:<user>|local|import"]`, `[Variant]`, `[FEN]`/`[SetUp]` for custom starts, `[Bot "stockfish 19 elo 1800"]`, `[Hints "2"]`, `[Takebacks "1"]`.
+
+Clocks are stored as `{[%clk 0:04:58]}` comments (the standard Lichess form). Lichess server evals (`[%eval 0.32]`) are kept when present.
+
+**Writes** are atomic: temp file, fsync, rename, then fsync the folder (`writeAtomic` from MotherGoose). `library.json` changes all go through `updateLibrary` (read-modify-write under a mutex, with a broken file set aside rather than failing), the same as MotherGoose's `updateMeta`.
+
+**The index.** At start, `cache/index.json` is loaded. Every `games/*.pgn` is then checked by (size, mtime), and only changed files are re-parsed, headers only. 20k games take well under a second. Each entry holds:
+- id, white, black, Elos, result, date, speed (from TimeControl), ECO/opening, source, ply count, termination;
+- whether the game has analysis, and the accuracy per side;
+- a `positions` set: Zobrist hashes of the first 30 plies. This makes "games reaching this position" a cheap later feature.
+
+A file dropped into `games/` by hand is picked up by a 2 s watcher (MotherGoose's `Watch`).
+
+## Server and API
+
+As in MotherGoose:
+- Every route goes through `guard` first: Host header must be `localhost`/`127.0.0.1`, the Origin must match on any non-GET, and the page may not be framed.
+- JSON errors are readable sentences: the store wraps `ErrNotFound`, `ErrInvalid` and `ErrExists`.
+- A change to data broadcasts `changed`, gathered by a notifier within 150 ms.
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/api/library?q=&player=&colour=&result=&speed=&eco=&source=&analysed=&from=&to=&sort=&offset=&limit=` | page of index rows + total + facet counts |
+| GET | `/api/games/{id}` | headers, plies `[{san, uci, fen, clock, comment}]`, opening per ply, analysis if any |
+| POST | `/api/games/import` | body: PGN text (or multipart files) → `{added[], duplicates[], errors[{game, line, message}]}` |
+| PATCH | `/api/games/{id}` | starred, tags, collections, comment edits |
+| DELETE | `/api/games/{id}` | to trash; `POST /api/trash/{stamp}/restore` puts back |
+| POST | `/api/games/{id}/analyse` | `{preset: quick/standard/deep}` → job id; progress over WS |
+| POST | `/api/analyse-all` | queue every unanalysed game in the current filter |
+| DELETE | `/api/jobs/{id}` | cancel |
+| GET | `/api/openings?fen=` | name/ECO/book for a position (the game payload already includes them) |
+| GET | `/api/explorer?db=masters\|lichess&fen=&speeds=&ratings=` | Lichess explorer proxy (token added server-side, cached) |
+| GET/POST | `/api/engine` / `/api/engine/install` | status (installed, version, path, CPU) / start download; progress over WS |
+| GET/PATCH | `/api/settings` | config.json |
+| GET | `/auth/lichess/login` → `/auth/lichess/callback` | OAuth PKCE (below) |
+| POST | `/api/lichess/logout` | revoke + delete token |
+| GET/POST/DELETE | `/api/lichess/users[/{name}]` | the synced usernames |
+| POST | `/api/lichess/users/{name}/sync` | start an incremental sync; progress over WS |
+| GET/PUT/DELETE | `/api/play/current` | the game in progress |
+| POST | `/api/play/bot-move` | `{fen, moves[], elo, wtime, btime, inc}` → `{uci, san}` |
+| POST | `/api/play/hint` | `{fen}` → `{uci, pv}` |
+| POST | `/api/play/finish` | writes the PGN into `games/`, returns its id |
+
+**One WebSocket, `/ws`,** for everything live.
+
+Client to server:
+- `{t:"live.start", fen, multipv:3}`
+- `{t:"live.stop"}`
+
+Server to client:
+- `{t:"live.info", fen, depth, nps, lines:[{uci[], san[], cp|mate, wdl?}]}`, throttled to 10/s;
+- `{t:"job", id, kind:"analyse|sync|install", done, total, msg}`;
+- `{t:"changed"}`.
+
+The rest of the app works without the socket. It reconnects on wake, as `listenEvents` does in MotherGoose.
+
+## Engine: install, UCI, pool
+
+**Manifest.** `internal/engine/manifest.go` is pinned to the release. Each entry maps `GOOS/GOARCH` to an asset name and its sha256, taken from the release API's `digest` field at the time we pin:
+
+| Target | Asset (sf_19) |
+|---|---|
+| windows/amd64 | `stockfish-windows-x86-64-universal.zip` |
+| windows/arm64 | `stockfish-windows-arm64-universal.zip` |
+| darwin/arm64, darwin/amd64 | `stockfish-macos-universal.tar.gz` |
+| linux/amd64 | `stockfish-linux-x86-64-universal.tar.gz` |
+| linux/arm64 | `stockfish-linux-arm64-universal.tar.gz` |
+
+**Install** runs these steps:
+1. Download into a temp file in `engine/`, streaming progress over WS.
+2. Verify the sha256; on a mismatch, delete the file and show an error.
+3. Extract only the executable, with zip-slip protection.
+4. `chmod 0755`. On macOS, run `codesign -s - --force` if it won't start.
+5. Run a smoke test: start the engine, send `uci`, expect `uciok` and `id name Stockfish 19`.
+6. Write `engine.json`.
+
+Settings also allows **"Use my own engine…"**: a path to any UCI engine, for people who are offline or have another build.
+
+**UCI client** (`engine/uci.go`):
+- `Start(path)` runs `exec.Cmd` with stdin/stdout pipes, a reader goroutine that parses lines into typed `Info` and `BestMove`, and a writer.
+- `SetOption`, `NewGame`, `Position(fen, moves)`, `Go(ctx, limits) <-chan Info + BestMove`, `Stop`, `Quit`.
+- Cancelling the context sends `stop` and waits for `bestmove`, because UCI requires every `go` to be answered before the next one.
+- Every engine process is serialised through one goroutine. A dead process is restarted and reported.
+
+**Pool**: two processes, started lazily and stopped after 5 minutes idle.
+- **live**: the engine panel and hints. `MultiPV 3`, `go infinite`, restarted on each new position (debounced 120 ms while stepping fast).
+- **work**: game analysis jobs (a serial queue) and the bot. The bot gets priority: a bot move pauses the analysis job (stop, play, resume at the same ply).
+- Threads default to `NumCPU-1`, split live 1/3 and work 2/3 while both run. Hash is 256 MB by default (Settings: 64 to 2048 MB).
+- On Windows: `SysProcAttr{HideWindow: true, CreationFlags: CREATE_NO_WINDOW}`.
+
+**Bot**:
+- Settings: `UCI_LimitStrength true`, `UCI_Elo N`.
+- Thinking time with clocks: `wtime/btime/winc/binc`. Without: `movetime` 1–2 s.
+- Every bot move waits at least 600–1200 ms (randomised), so it feels like an opponent rather than an instant reply.
+- The Elo picker is a slider from 1320 to 3190 with named stops: Club 1400, Strong club 1800, Expert 2100, Master 2400, Super-GM 2750, Max 3190.
+
+## Analysis: pass, win %, accuracy, labels
+
+**Game pass** (the `work` engine):
+- `ucinewgame`, then for each position from ply 0 to N: `position fen <start> moves …`, then `go nodes X` with `MultiPV 2`.
+- Presets: Quick 250k nodes (about 0.3 s per position on a laptop), Standard 1M (the default), Deep 4M.
+- Store per ply: best 2 lines (uci PV, cp|mate, depth).
+- Mate scores are converted for maths as `cp = sign × (10000 − 10 × mateIn)` and shown as `M5`.
+- Book plies still get evaluated (cheap), so the graph is complete.
+
+**Win %** for the side to move, the Lichess formula:
+`win(cp) = 50 + 50 × (2 / (1 + e^(−0.00368208 × cp)) − 1)`, with cp clamped to ±1000.
+`loss = winBefore(mover) − winAfter(mover)`, where *after* is the next position's eval from the mover's side.
+
+**Accuracy**, also Lichess's open method:
+- per move: `acc = clamp(103.1668 × e^(−0.04354 × loss) − 3.1669, 0, 100)`;
+- per game and player: the mean of the volatility-weighted mean and the harmonic mean of those moves.
+
+**Labels**, decided in this order (the first match wins):
+
+| Label | Glyph | Colour | Rule |
+|---|---|---|---|
+| Book | ▦ | violet | the position after the move is in the openings list (or the masters explorer has ≥ 5 games), and every earlier move was book |
+| Brilliant | !! | cyan | see below |
+| Great | ! | blue | played = engine best, **and** best − second-best ≥ 10 win %, **and** winAfter is between 10 and 97, **and** it isn't a plain recapture on the square just captured on |
+| Miss | ✗ | pink | the opponent's last move lost ≥ 10 win %, **and** this move gives back ≥ 5 of it relative to the best move, **and** loss < 20 |
+| Best | ★ | green | played = engine best (or loss < 0.5) |
+| Excellent | ✓ | ink | loss < 2 |
+| Good | · | faint | loss < 5 |
+| Inaccuracy | ?! | orange | loss < 10 |
+| Mistake | ? | orange (filled mark) | loss < 20 |
+| Blunder | ?? | red (`--del`) | loss ≥ 20 |
+
+**Brilliant** needs all of the following:
+1. Loss ≤ 2: best or practically best.
+2. **A real sacrifice.** After the move, the mover's material falls by ≥ 2 points relative to before the move. It is measured along the engine PV over the next 4 plies, and the deficit is still there at the end of that window. Either the moved piece hangs (static exchange < −1), or a piece is left en prise and the opponent's best reply takes it.
+3. **Not forced.** The second-best move doesn't sacrifice similar material (otherwise every move loses material and this one isn't special).
+4. winAfter ≥ 45 (the sacrifice is sound) and winBefore ≤ 97 (not already completely winning).
+5. Not a promotion. Nothing in the first 8 plies of a game.
+
+These thresholds are named constants in `analysis/classify.go`, with comments citing where each comes from. `classify_test.go` holds **fixture positions**: famous brilliancies (e.g. Byrne–Fischer 1956 …Be6, Kasparov–Topalov 1999 Rxd4), plain trades that must *not* be brilliant, only-moves, and misses. Tuning happens against those fixtures.
+
+**Saved analysis** goes to `analysis/<id>.json`:
+```json
+{ "engine": "Stockfish 19", "preset": "standard", "nodes": 1000000, "created": "…",
+  "accuracy": {"white": 87.4, "black": 72.1},
+  "counts": {"white": {"brilliant":0,"great":1,"best":14,"…":0}, "black": {}},
+  "plies": [ {"ply":1, "eval":{"cp":24}, "win":52.2, "best":["e2e4","e7e5","g1f3"],
+              "second":{"uci":["d2d4"],"cp":18}, "label":"book", "loss":0.0} ] }
+```
+**Lichess server evals**, if present in a synced game, give an immediate graph and Inaccuracy/Mistake/Blunder before any local analysis. They are marked "Lichess analysis" until a local pass replaces them. Brilliant and Great need MultiPV 2, so they appear only after a local pass.
+
+## Openings and the explorer
+
+**Offline openings.** `internal/openings` embeds Lichess `chess-openings` (CC0, about 3.5k lines, TSV a–e). At start, each line's moves are replayed into a map `EPD → {eco, name}`. Every game ply is looked up by EPD, which catches transpositions. The deepest named position gives the game's opening. The game payload carries the name per ply, so the board header changes as the game goes on ("Sicilian Defence → Najdorf Variation").
+
+**The explorer.** When signed in, `/api/explorer` proxies:
+- `https://explorer.lichess.ovh/masters?fen=…`
+- `…/lichess?fen=…&speeds=…&ratings=…`
+
+with `Authorization: Bearer <token>`. Responses are cached on disk by (db, fen, filters) for 30 days, and requests are debounced while stepping.
+
+The **Book panel** shows, for each move: games, White/draw/Black bars (three ink tones, no colours), average rating, and the top games. Clicking a move plays it on an analysis branch. When signed out, the panel shows the offline name and a quiet `[ Sign in to Lichess for move statistics ]`.
+
+## Lichess sign-in and sync
+
+**OAuth PKCE.** Lichess accepts unregistered public clients.
+1. `/auth/lichess/login` creates a `code_verifier` (kept in memory for 10 minutes) and the S256 challenge.
+2. It redirects to `https://lichess.org/oauth?response_type=code&client_id=ericscastle&redirect_uri=http://localhost:<port>/auth/lichess/callback&code_challenge_method=S256&code_challenge=…&scope=` (empty scope: reading public games and using the explorer need none; check when M5 starts).
+3. The callback exchanges the code at `POST https://lichess.org/api/token`.
+4. The token is saved to `auth.json` (0600). Tokens last about a year and cannot be refreshed, so a 401 shows "Sign in again".
+5. Logout calls `DELETE /api/token` and removes the file.
+
+**Sync** for each username in `library.json`:
+- `GET https://lichess.org/api/games/user/{name}?since=<cursor+1>&sort=dateAsc&pgnInJson=true&clocks=true&evals=true&opening=true`, with `Accept: application/x-ndjson` and the token if signed in.
+- The response streams line by line. Each game is written to `games/li-<id>.pgn` as it arrives (skipped if it already exists), and the cursor (`createdAt`) is saved every 50 games. An interrupted sync therefore resumes where it stopped.
+- Progress (`n games, latest date`) goes over WS. The library refreshes on `changed`, at most every 2 s during a sync.
+- One stream at a time. On HTTP 429, wait 60 s and retry (Lichess's documented rule), and say so in the progress line.
+- A first sync of a big account (10k+ games) takes a few minutes, which is shown as a progress line drawing in under the user's row.
+- When the user is added, the app checks they exist (`GET /api/user/{name}`) and shows their ratings.
+
+## Frontend: views
+
+Plain ES modules and HTML-string views. Every data value goes through `esc()`. Each container has one delegated listener. There is one state object, as in MotherGoose.
+
+**Top bar** (sticky, blurred paper):
+- **Eric's Castle** on the left; it goes home to the Library.
+- `[ Search  / ]` in the middle: one finder over games, players and openings.
+- Tabs on the right: **Library · Play · Analyse**, then a rule, then **Guide · Settings** (Vopus's set-apart tab).
+
+**Library**:
+- **Hero**: the big Allo title (heavy and round, thinning on scroll) and a one-line summary ("4,212 games · 3 players · last sync 2 h ago").
+- **Players** list on the right, like Vopus's pillars: each Lichess user with ratings, `[ Sync ]` and the time of the last sync. A teal `+ Player` box adds a user and asks for sign-in if needed.
+- **Filter row**: dropdowns `PLAYER ⌄ COLOUR ⌄ RESULT ⌄ SPEED ⌄ OPENING ⌄ ANALYSED ⌄`, a date range, and a filter field.
+- **Table** with Vopus's style (hairlines, uppercase faint headers, bold first column): Date · White · Black · Result · Opening (ECO) · Speed · Moves · Accuracy.
+  - Accuracy shows as two small numbers, plus label dots when analysed.
+  - Paged by 100 with `[ More ]`.
+  - Clicking a row opens the game in Analyse. Keys `j/k` move, `Enter` opens.
+- **Import**: drop PGN files anywhere (a dashed teal outline, as in Vopus's `.step.drop`) or use `+ Import ⌄` (Paste PGN, Paste FEN, Choose files). A toast reports the result: "38 added · 2 duplicates". Errors open a list naming the game and line.
+
+**Analyse** (the game view):
+- **Left**: the board, as big as fits, square, with coordinates in faint Allo. The eval bar sits at its left edge. The player strips above and below show name, Elo, clock at that ply and captured material.
+- **Right column**:
+  - opening name;
+  - the **move list**: two columns, the label glyph after each move, the current move rounded and inked, variations indented and faint;
+  - a tab pair **Engine | Book**. Engine shows the top 3 lines with eval/depth, and clicking a line previews it. Book shows the explorer.
+  - Below: the label counts per side and accuracy, with `[ Analyse game ]` (an action box) or a progress line while it runs.
+- **Under the board, full width**: the **eval graph**. It is a win % area chart that draws in left to right. Mistakes and blunders get Vopus shapes in their colours. Hovering previews a position, and clicking jumps to it.
+- **Keys**: `← →` step, `↑ ↓` or `Home`/`End` go to the start or end, `f` flips, `e` toggles the engine, `a` analyses, `b` opens Book, `n`/`p` jump to the next/previous labelled mistake, `x` turns arrows on/off.
+- **Exploring.** Moves made on the board from any position create a variation in memory. `[ Save variation ]` writes it into the PGN as a RAV.
+
+**Play**:
+- A setup sheet:
+  - opponent: Friend / Bot (with the Elo slider);
+  - colour: White / Black / Random;
+  - time: None, 3+2, 5+3, 10+5, 15+10, 30+0, or Custom;
+  - start: Standard, From FEN, or Board editor;
+  - options: takebacks, hints (vs the bot), auto-flip (vs a friend).
+- **In game**: the board, clocks (big tabular Allo; under 20 s the clock turns `--del` and pulses once per second) and the move list. Quiet controls: `[ Takeback ] [ Hint ] [ Draw ] [ Resign ]`.
+- **When it ends**: a framed result card (Vopus `.ask` style) with **Analyse** (an action box), `[ Rematch ]` and `[ Library ]`.
+- The game is autosaved to `play/current.json` every move, so closing the tab or crashing resumes it.
+- **Clocks** run in the browser (`performance.now()` plus `requestAnimationFrame`), and the time left is saved with each move.
+
+**Board editor**:
+- a piece palette (12 pieces plus an eraser);
+- drag pieces on and off the board;
+- side to move, castling rights and the en passant square;
+- a live FEN field and a legality check via chess.js;
+- `[ Play from here ]` and `[ Analyse ]`.
+
+**Settings**:
+- Theme: System / Light / Dark.
+- Motion: Expressive / Calm / Off.
+- Board: coordinates, legal-move dots, auto-queen.
+- Engine: version, path, threads, hash, Re-download, Use my own engine, Stockfish licence and source links.
+- Lichess: sign in or out.
+- Data folder: the path, with Open folder.
+
+## Frontend: the board and its animation
+
+**Structure.** `board.js` builds one container (`aspect-ratio: 1`) with these layers:
+1. the squares: one CSS conic/linear-gradient background, with no per-square DOM;
+2. a highlight layer: from/to, selected, check, premove, and label badges;
+3. pieces: absolutely positioned `<svg><use href="pieces.svg#wK"/></svg>` elements, placed with `transform: translate(x%, y%)`, so movement is GPU-only;
+4. an SVG arrow layer;
+5. a drag ghost layer.
+
+Each piece element keeps a stable key across positions. This is what makes animated diffs possible.
+
+**The position diff** (`anim.js`), for any jump from position A to B (one ply, or 40 plies with `End`):
+1. Pieces on the same square with the same type stay.
+2. Vanished pieces are matched to appeared pieces of the same colour and type by shortest distance (greedy). Each match **moves**.
+3. Pawns that vanished on a promotion square and a queen/rook/bishop/knight that appeared there **morph** (the pawn glides, then crossfades and scales into the new piece).
+4. Unmatched vanished pieces are **captured**. Unmatched appeared pieces **arrive** (navigating backwards brings captured pieces back).
+
+Castling and en passant come out of this naturally.
+
+**Motion presets.** These are CSS custom properties read by JS, and Web Animations API calls with `fill: forwards` that are committed on finish.
+
+| | Expressive (default) | Calm | Off |
+|---|---|---|---|
+| Move | lift: scale 1.08 + shadow, then glide on a **spring** (CSS `linear()` easing generated from a damped spring, ζ≈0.67 for ~6% overshoot; 0.72 gives only 4%), 260 ms, settle | `--ease`, 200 ms, no lift | instant |
+| Capture | captured piece pops (scale 1.15 → 0, opacity → 0, slight rotate) as the mover lands; a small 4-shard burst in faint ink | fade 150 ms | instant |
+| From/to squares | the highlight **wipes** in along the move's direction (clip-path inset), the old pair wipes out | crossfade | instant |
+| Check | the king's square gets a `--del` ring that pulses once (scale 0.9→1.1→1) | ring fades in | ring |
+| Label badge | glyph chip springs onto the destination square's corner (scale 0→1, rotate −12°→0), in the label's colour and Vopus shape | fades in | static |
+| Arrows | draw in from tail to head (stroke-dashoffset), head pops; best-move arrow reshapes smoothly between plies when it stays similar | fade | static |
+| Multi-ply jumps | all moves run together, staggered 25 ms by distance | together, no stagger | instant |
+| Drag | piece follows the pointer with a slight lag and tilts in the direction of travel (±8°), the target square shows a hairline frame; dropped pieces settle on the spring; illegal drops fly home | no tilt | — |
+| Selected piece | Allo-style "rounding": the piece's stroke-linejoin and radius soften and it scales 1.04 | scale only | outline |
+
+**Interruptible.** Holding `→` repeats fast. Each new `set()` cancels running animations, reads each piece's *current* transform with `getComputedStyle`, and starts from there. Durations shorten automatically when moves arrive faster than the animation (`duration = clamp(interval × 0.9, 90, 260)`), so stepping quickly still feels fluid and never lags behind.
+
+**Input.**
+- Pointer events: drag, or click-click. Legal destinations come from chess.js (faint dots, rings on captures).
+- Right-drag draws user arrows. Right-click marks a square. Colours come from the palette (with shift/alt/ctrl for alternates).
+- Keyboard: a focusable board, arrow keys to move a cursor, `Enter` to pick up and drop.
+- Promotion opens a small framed menu on the square (queen first; auto-queen is a setting).
+
+**Pieces.** A custom flat set of 12 SVG symbols in `pieces.svg`:
+- white = paper fill with an ink stroke, black = ink fill with a paper inner stroke;
+- the line weight matches Allo at 450, with round joins;
+- the shapes are geometric and simple, so they read at 24 px (the move list) and at 120 px.
+
+Drawing them is a design task inside M1: sketch, test at sizes, then iterate in both themes.
+
+**Board colours** (tokens):
+
+| Token | Light | Dark |
+|---|---|---|
+| Light squares | `#fbfaf7` | `#2b2a27` |
+| Dark squares | `#e4e0d6` | `#1e1d1b` |
+| Frame | 1px ink hairline | 1px ink hairline |
+
+- Last move: an 8% ink tint plus a hairline. Selected: an ink outline.
+- Engine best move: a green arrow. Second line: a faint ink arrow. Hint: a blue arrow. User arrows: orange by default.
+
+**Eval bar and graph.**
+- The bar is ink vs paper. Its height follows win % on the spring, and the number sits at the leading edge in tabular Allo.
+- The graph is SVG. The area is split at 50% in two ink tones. The current ply has a vertical hairline. Labelled moves sit on the line as the four Vopus shapes: Brilliant = sunburst, Great = cookie, Mistake/Miss = soft square, Blunder = puffy diamond.
+
+## Tokens: dark theme
+
+Same roles, inverted paper:
+
+| Token | Dark value |
+|---|---|
+| `--bg` | `#121211` |
+| `--ink` | `#ecebe7` |
+| `--ink-2` | `#b3b1ab` |
+| `--faint` | `#7c7a74` |
+| `--line` | `rgba(236,235,231,.1)` |
+| `--fill` | `#1b1a18` |
+| Shadow | deeper, `rgba(0,0,0,.6)` |
+
+- The six palette colours each get a lightened dark-mode variant (about +12% L in OKLCH), checked for 4.5:1 contrast on `--bg` as text and 3:1 as marks.
+- The server writes `data-theme` and `data-motion` into `index.html` from `config.json`, so the first paint is right (no `prefs.js` needed).
+- `tokens.css` uses `@media (prefers-color-scheme: dark)` for System, and attribute overrides for forced Light/Dark.
+
+## Testing
+
+- **Go**: `go test -race ./...` (on a dev machine; the Pi's 39-bit address space can't run the race detector, so there it's `go test ./...`).
+  - **store**: atomic writes, broken files set aside, trash, dedupe ids.
+  - **pgn**: round-trip, multi-game split, comments, RAVs, clocks and evals, malformed input with line numbers.
+  - **index**: query, filter, sort; cache invalidation.
+  - **openings**: transpositions.
+  - **engine**: a **fake UCI engine** built as a test helper (`TestMain` re-execs the test binary as the engine) covering the protocol, cancellation, crash/restart and bot priority. One optional test runs real Stockfish when `ERICSCASTLE_STOCKFISH` is set.
+  - **analysis**: the win %/accuracy formulas against Lichess's published values; label fixtures.
+  - **lichess**: an `httptest` server for OAuth, the NDJSON stream with resume, 429 backoff and the explorer cache.
+  - **server**: guard (Host/Origin/framing), routes, WS messages.
+- **Browser**: Playwright scripts (the Pi has Playwright's Chromium), each against the app on a temp data folder. Since M2 there are four suites in `test/e2e/`, board, play, library and a screenshot tour (see ARCHITECTURE.md, "Testing"): importing PGN, opening and stepping through games, playing hotseat games to mate and finding them in the library, and the board's moves and animations in each motion mode. Board animation is also reviewed by hand.
+- **Before each release**: run the binaries on Windows, macOS (Apple silicon) and Linux. Check the first-run download, a bot game, a full analysis and a Lichess sync.
+
+## Build and release
+
+- `scripts/build.sh` / `build.ps1` are copied from MotherGoose: `CGO_ENABLED=0`, `-trimpath -ldflags "-s -w -X main.version=$VERSION"`, 6 targets, output `dist/ericscastle-<os>-<arch>[.exe]`. They need nothing except Go, so the Pi can build every target.
+- Releases go to GitHub Releases by hand, as with MotherGoose. A tag-triggered Actions workflow running the same script is optional.
+- The README gets MotherGoose's "Running it" section: the table of files and the macOS `chmod`/`xattr` first run.
+- Licences: `LICENSE` (MIT), `web/fonts/OFL.txt` (Allo), `web/vendor/chess.js.LICENSE` (chess.js, BSD-2), `internal/openings/data/README.md` (the Lichess openings list, CC0, with its source commit), and a THIRD-PARTY section naming Stockfish (GPL-3, downloaded from the official release, not redistributed). The README's Licence section names all of them.
+
+## First steps (M0, concretely)
+
+1. Install Go (arm64) on the Pi: `/srv/work/opt/go`, linked into `~/.local/bin`.
+2. `go mod init ericscastle`; `cmd/ericscastle/main.go` with flags, listen, banner and browser open (MotherGoose's code); `internal/server` with guard, routes and the static embed.
+3. `web/`: index.html, tokens.css (Vopus palette + dark), theme.css (the controls from Vopus's CSS, renamed into a shared stylesheet), Allo font + OFL, prefs.js, ui.js (toast, tip, menu, ask, keys), app.js (router + top bar + empty views).
+4. `scripts/build.sh` → 6 binaries. Smoke-run the linux-arm64 one on the Pi.
+5. `docs/ARCHITECTURE.md` stub with the dependency rules and the glossary (game, library, player, analysis, label, book, explorer, variation).

@@ -1,0 +1,346 @@
+package pgn
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/corentings/chess/v2"
+)
+
+// Parse reads every game in text, replaying each mainline to check it and
+// to give every ply its SAN, UCI and FEN. A game that can't be read is
+// reported in the errors and skipped; the games around it are still read.
+func Parse(text string) ([]*Game, []*Error) { return collect(text, true) }
+
+// Each is Parse that hands over the games one at a time, as each is read,
+// instead of keeping them all: a big file costs one game's plies at a time.
+// The games are numbered as Parse numbers them.
+func Each(text string, fn func(*Game)) []*Error { return parse(text, true, fn) }
+
+// ParseHeaders is a fast Parse for indexing: tags, result, comments, clocks
+// and the mainline's moves as written, without checking that they are
+// legal. Ply.SAN is the text as written; UCI, FEN and Key are empty.
+func ParseHeaders(text string) ([]*Game, []*Error) { return collect(text, false) }
+
+func collect(text string, replay bool) ([]*Game, []*Error) {
+	var games []*Game
+	errs := parse(text, replay, func(g *Game) { games = append(games, g) })
+	return games, errs
+}
+
+func parse(text string, replay bool, emit func(*Game)) []*Error {
+	text = normalise(text)
+	p := &parser{lex: newLexer(text), text: text, replay: replay, emit: emit}
+	p.run()
+	return p.errs
+}
+
+type parser struct {
+	lex    *lexer
+	text   string
+	replay bool
+	emit   func(*Game) // called with each game read
+	errs   []*Error
+	number int // games seen so far
+
+	// the game being read
+	g        *Game
+	start    int  // byte offset of its first token
+	end      int  // byte offset after its last token
+	inMoves  bool // its movetext has started
+	depth    int  // variation depth
+	failed   bool // an error was reported; skip to the game's end
+	pos      *chess.Position
+	tagLines map[string]int
+}
+
+func (p *parser) run() {
+	for {
+		t := p.lex.next()
+		if t.kind == tEOF {
+			if p.g != nil {
+				p.cutOff(t.line)
+			}
+			return
+		}
+		// A tag after movetext begins the next game, even when the last one
+		// didn't end with a result. So does a broken tag: it belongs to the
+		// next game, which it spoils, not to the one before.
+		if p.g != nil && p.inMoves && (t.kind == tTag || t.kind == tError && p.text[t.start] == '[') {
+			p.cutOff(t.line)
+		}
+		if p.g == nil {
+			p.begin(t)
+		}
+		p.end = t.end
+		if t.kind == tError {
+			p.fail(t.line, t.val)
+			continue
+		}
+		if t.kind == tTag {
+			if !p.failed {
+				p.g.Tags = append(p.g.Tags, Tag{t.name, t.val})
+				if _, ok := p.tagLines[t.name]; !ok {
+					p.tagLines[t.name] = t.line
+				}
+			}
+			continue
+		}
+		if !p.inMoves {
+			p.inMoves = true
+			if !p.failed {
+				p.setup(t.line)
+			}
+		}
+		// The result ends the game. After an error the variation depth isn't
+		// tracked any more, so any result will do.
+		if t.kind == tSymbol && (p.depth == 0 || p.failed) && isResult(t.val) {
+			if p.g.Result == "" {
+				p.g.Result = t.val
+			}
+			p.finish()
+			continue
+		}
+		if p.failed {
+			continue
+		}
+		p.movetext(t)
+	}
+}
+
+func (p *parser) begin(t token) {
+	p.number++
+	p.g = &Game{Number: p.number, Line: t.line}
+	p.start, p.end = t.start, t.end
+	p.inMoves, p.depth, p.failed, p.pos = false, 0, false, nil
+	p.tagLines = map[string]int{}
+}
+
+func (p *parser) fail(line int, msg string) {
+	if !p.failed {
+		p.errs = append(p.errs, &Error{Game: p.g.Number, Line: line, Message: msg})
+		p.failed = true
+	}
+}
+
+// cutOff ends a game that stopped without a result, at the end of the text
+// or where the next game's tags begin.
+func (p *parser) cutOff(line int) {
+	if p.depth > 0 {
+		p.fail(line, "a variation opened with ( is never closed")
+	}
+	p.finish()
+}
+
+func (p *parser) finish() {
+	g := p.g
+	if !p.failed && len(g.Tags) == 0 && len(g.Plies) == 0 && g.Result == "" {
+		// Only comments: an exporter's note before the first game, or a
+		// comment after a result. That isn't a game of its own.
+		p.g = nil
+		p.number--
+		return
+	}
+	if !p.failed && p.pos == nil {
+		p.setup(g.Line) // a game with tags and no moves
+	}
+	p.g = nil
+	if p.failed {
+		return
+	}
+	if r := g.Tags.Get("Result"); slices.Contains(Results, r) {
+		g.Result = r
+	} else if r := strings.ReplaceAll(g.Result, "½", "1/2"); slices.Contains(Results, r) {
+		g.Result = r
+	} else {
+		g.Result = "*"
+	}
+	g.Raw = strings.TrimSpace(p.text[p.start:p.end])
+	p.emit(g)
+}
+
+// setup reads the start position from the FEN tag and refuses variants
+// other than standard chess.
+func (p *parser) setup(line int) {
+	g := p.g
+	switch v := strings.ToLower(g.Tags.Get("Variant")); v {
+	case "", "standard", "chess", "from position", "fromposition":
+	default:
+		p.fail(p.lineOf("Variant", line), fmt.Sprintf("the variant %q isn't supported, only standard chess", g.Tags.Get("Variant")))
+		return
+	}
+	fen := g.Tags.Get("FEN")
+	g.Start = StartFEN
+	if !p.replay {
+		if fen != "" {
+			g.Start = fen
+		}
+		p.pos = &chess.Position{} // not used without replay
+		return
+	}
+	pos, err := Position(fen)
+	if err != nil {
+		p.fail(p.lineOf("FEN", line), "the FEN tag isn't a valid position")
+		return
+	}
+	if fen != "" {
+		g.Start = FEN(pos)
+	}
+	p.pos = pos
+}
+
+func (p *parser) lineOf(tag string, fallback int) int {
+	if l, ok := p.tagLines[tag]; ok {
+		return l
+	}
+	return fallback
+}
+
+func (p *parser) movetext(t token) {
+	g := p.g
+	switch t.kind {
+	case tOpen:
+		if len(g.Plies) == 0 && p.depth == 0 {
+			p.fail(t.line, "a variation can't come before the first move")
+			return
+		}
+		p.depth++
+	case tClose:
+		if p.depth == 0 {
+			p.fail(t.line, "there's a ) without a matching (")
+			return
+		}
+		p.depth--
+	case tComment:
+		if p.depth > 0 {
+			return
+		}
+		p.comment(t.val)
+	case tNAG:
+		// annotation glyphs are kept in Raw only
+	case tSymbol:
+		if p.depth > 0 {
+			return // variations aren't replayed
+		}
+		p.symbol(t)
+	}
+}
+
+var (
+	moveNumber   = regexp.MustCompile(`^\d*\.+$|^\d+$`)
+	numberedMove = regexp.MustCompile(`^\d+\.+(.+)$`)
+	annotation   = regexp.MustCompile(`^[!?+\-=/∞±∓⩲⩱□]+$`)
+)
+
+func isResult(s string) bool {
+	switch s {
+	case "1-0", "0-1", "1/2-1/2", "½-½", "*":
+		return true
+	}
+	return false
+}
+
+func (p *parser) symbol(t token) {
+	s := t.val
+	if moveNumber.MatchString(s) {
+		return
+	}
+	if m := numberedMove.FindStringSubmatch(s); m != nil {
+		s = m[1]
+	}
+	if s == "--" || s == "Z0" {
+		p.fail(t.line, "null moves (--) aren't supported")
+		return
+	}
+	if annotation.MatchString(s) {
+		return // !, ?!, +-, = …: the reader's opinion, not a move
+	}
+	if s == "e.p." || s == "ep" {
+		return // "exd6 e.p.": the en passant capture is already the move before
+	}
+	san := strings.TrimRight(s, "!?")
+	g := p.g
+	if !p.replay {
+		g.Plies = append(g.Plies, Ply{SAN: san})
+		return
+	}
+	m, err := DecodeSAN(p.pos, san)
+	if err != nil {
+		p.fail(t.line, p.moveLabel()+" "+err.Error())
+		return
+	}
+	ply := Ply{SAN: SAN(p.pos, m), UCI: UCI(m)}
+	p.pos = p.pos.Update(m)
+	ply.FEN, ply.Key = FEN(p.pos), Key(p.pos)
+	g.Plies = append(g.Plies, ply)
+}
+
+// moveLabel numbers the move about to be played: "12." or "12...".
+func (p *parser) moveLabel() string {
+	f := strings.Fields(p.pos.String())
+	if f[1] == "w" {
+		return f[5] + "."
+	}
+	return f[5] + "..."
+}
+
+var (
+	command  = regexp.MustCompile(`\[%(\w+)\s*([^\]]*)\]`)
+	evalForm = regexp.MustCompile(`^(?:[+-]?\d+(?:\.\d+)?|#[+-]?\d+)$`)
+)
+
+// comment attaches a mainline comment to the last ply (or the game, before
+// the first move), taking out [%clk] and [%eval] commands.
+func (p *parser) comment(text string) {
+	g := p.g
+	var ply *Ply
+	if len(g.Plies) > 0 {
+		ply = &g.Plies[len(g.Plies)-1]
+	}
+	for _, m := range command.FindAllStringSubmatch(text, -1) {
+		if ply == nil {
+			continue
+		}
+		arg := strings.TrimSpace(m[2])
+		switch m[1] {
+		case "clk":
+			if ms, ok := parseClock(arg); ok {
+				ply.Clock = &ms
+			}
+		case "eval":
+			arg, _, _ = strings.Cut(arg, ",") // "0.32,25": the depth isn't kept
+			arg = strings.TrimPrefix(arg, "+")
+			if evalForm.MatchString(arg) {
+				ply.Eval = arg
+			}
+		}
+	}
+	text = strings.Join(strings.Fields(command.ReplaceAllString(text, " ")), " ")
+	if text == "" {
+		return
+	}
+	if ply == nil {
+		g.Comment = strings.TrimSpace(g.Comment + " " + text)
+		return
+	}
+	ply.Comment = strings.TrimSpace(ply.Comment + " " + text)
+}
+
+var clockForm = regexp.MustCompile(`^\d{1,3}(?::\d{1,2}){1,2}(?:\.\d{1,3})?$`)
+
+// parseClock reads h:mm:ss, h:mm:ss.f or mm:ss into milliseconds. Only
+// digits: ParseFloat alone would also take "Inf", "NaN" or "1e3".
+func parseClock(s string) (int64, bool) {
+	if !clockForm.MatchString(s) {
+		return 0, false
+	}
+	var ms float64
+	for _, part := range strings.Split(s, ":") {
+		v, _ := strconv.ParseFloat(part, 64)
+		ms = ms*60 + v
+	}
+	return int64(ms*1000 + 0.5), true
+}
