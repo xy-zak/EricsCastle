@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>path{fill:#171717}@media (prefers-color-scheme:dark){path{fill:#ecebe7}}</style>
+  <!-- a castle tower (a rook), flat, in ink -->
+  <path d="M7 4h4v3h3V4h4v3h3V4h4v8l-3 3v8l3 3v3H7v-3l3-3v-8l-3-3z"/>
+</svg>

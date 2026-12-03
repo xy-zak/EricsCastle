@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" data-theme="system" data-motion="expressive">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Eric's Castle</title>
+<link rel="icon" href="/static/img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/static/fonts/AlloVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/static/app.css">
+<script type="module" src="/static/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#view">Skip to content</a>
+<header class="top" id="top">
+  <a class="brand" href="#/library"><b id="brand">Eric's Castle</b></a>
+  <button class="top-find" id="find-open" type="button" aria-haspopup="dialog" aria-expanded="false"><span class="tf-t">Search</span><kbd>/</kbd></button>
+  <nav class="tabs" aria-label="Views">
+    <a class="tab" href="#/library" data-view="library">Library</a>
+    <a class="tab" href="#/play" data-view="play">Play</a>
+    <a class="tab" href="#/analyse" data-view="analyse">Analyse</a>
+    <a class="tab tab-set" href="#/guide" data-view="guide">Guide</a>
+    <a class="tab" href="#/settings" data-view="settings">Settings</a>
+  </nav>
+</header>
+<main id="view" class="view" tabindex="-1"></main>
+<footer class="foot label faint">
+  <span id="foot-l">Eric's Castle</span>
+  <button class="bk" id="to-top" type="button">Top</button>
+</footer>
+</body>
+</html>
