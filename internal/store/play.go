@@ -21,15 +21,29 @@ import (
 type PlayState struct {
 	White       string       `json:"white"`
 	Black       string       `json:"black"`
-	Opponent    string       `json:"opponent"`    // friend (hotseat); bot from M3
+	Opponent    string       `json:"opponent"`    // friend (hotseat) or bot
+	Bot         *Bot         `json:"bot"`         // the bot's strength and side; set exactly when Opponent is bot
 	Start       string       `json:"start"`       // "" for the standard start, else a FEN
 	TimeControl *TimeControl `json:"timeControl"` // nil when untimed
 	Options     PlayOptions  `json:"options"`
 	Moves       []string     `json:"moves"`  // UCI, e.g. "e2e4", "e7e8q"
 	Clocks      []int64      `json:"clocks"` // ms left for the mover after each move; empty when untimed
 	Takebacks   int          `json:"takebacks"`
+	Hints       int          `json:"hints"`   // hints used (vs the bot)
 	Started     string       `json:"started"` // RFC 3339
 }
+
+// Bot is the engine opponent of a game against the bot.
+type Bot struct {
+	Elo  int    `json:"elo"`  // MinElo..MaxElo
+	Side string `json:"side"` // the bot's colour: white or black
+}
+
+// The bot plays at MinElo to MaxElo (Stockfish's UCI_Elo range).
+const (
+	MinElo = 1320
+	MaxElo = 3190
+)
 
 // TimeControl is a clock setting in milliseconds.
 type TimeControl struct {
@@ -41,6 +55,7 @@ type TimeControl struct {
 type PlayOptions struct {
 	Takebacks bool `json:"takebacks"`
 	AutoFlip  bool `json:"autoFlip"`
+	Hints     bool `json:"hints"` // hints allowed (vs the bot)
 }
 
 var (
@@ -74,6 +89,16 @@ func (ps *PlayState) check() (*chess.Position, error) {
 	}
 	if !slices.Contains(Opponents, ps.Opponent) {
 		return nil, invalid("the opponent must be friend or bot.")
+	}
+	switch b := ps.Bot; {
+	case ps.Opponent == "bot" && b == nil:
+		return nil, invalid("a game against the bot needs the bot's Elo and side.")
+	case ps.Opponent != "bot" && b != nil:
+		return nil, invalid("only a game against the bot has a bot.")
+	case b != nil && (b.Elo < MinElo || b.Elo > MaxElo):
+		return nil, invalid("the bot's Elo must be between %d and %d.", MinElo, MaxElo)
+	case b != nil && b.Side != "white" && b.Side != "black":
+		return nil, invalid("the bot's side must be white or black.")
 	}
 	if strings.TrimSpace(ps.Start) != "" {
 		pos, err := pgn.CheckFEN(ps.Start)
@@ -122,6 +147,9 @@ func (ps *PlayState) check() (*chess.Position, error) {
 	}
 	if ps.Takebacks < 0 {
 		ps.Takebacks = 0
+	}
+	if ps.Hints < 0 {
+		ps.Hints = 0
 	}
 	if ps.Started == "" {
 		ps.Started = time.Now().UTC().Format(time.RFC3339)
@@ -192,6 +220,13 @@ func (s *Store) clearPlay() error {
 // or stalemate must be on the board, and the result must fit the ending.
 // Finishing the same game again returns the id it was saved under.
 func (s *Store) FinishPlay(ps PlayState, result, termination string) (string, error) {
+	return s.FinishPlayBy(ps, result, termination, "")
+}
+
+// FinishPlayBy is FinishPlay naming the engine that played a game against
+// the bot, e.g. "Stockfish 19", for its Bot tag (the store doesn't ask the
+// engine itself; "" is "Stockfish").
+func (s *Store) FinishPlayBy(ps PlayState, result, termination, engine string) (string, error) {
 	known := ps.Started != "" // a game the app began has a start time; check() makes one up otherwise
 	last, err := ps.check()
 	if err != nil {
@@ -214,7 +249,18 @@ func (s *Store) FinishPlay(ps PlayState, result, termination string) (string, er
 		White: ps.White, Black: ps.Black, Start: ps.Start,
 		Moves: ps.Moves, Clocks: ps.Clocks,
 		Result: result, Termination: "Normal",
-		Started: started, Takebacks: ps.Takebacks,
+		Started: started, Takebacks: ps.Takebacks, Hints: ps.Hints,
+	}
+	if b := ps.Bot; b != nil {
+		if engine == "" {
+			engine = "Stockfish"
+		}
+		l.Bot = fmt.Sprintf("%s, Elo %d", engine, b.Elo)
+		if b.Side == "white" {
+			l.WhiteElo = b.Elo
+		} else {
+			l.BlackElo = b.Elo
+		}
 	}
 	if termination == "time" {
 		l.Termination = "Time forfeit"

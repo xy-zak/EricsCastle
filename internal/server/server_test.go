@@ -5,20 +5,58 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"ericscastle/internal/engine"
+	"ericscastle/internal/engine/enginetest"
 	"ericscastle/internal/index"
 	"ericscastle/internal/store"
 )
 
+func TestMain(m *testing.M) {
+	if enginetest.IsEngine() {
+		enginetest.Run() // this binary started as the fake engine
+	}
+	os.Exit(m.Run())
+}
+
+// newTestServer is a server on a fresh data folder with no engine installed.
 func newTestServer(t *testing.T) *Server {
+	t.Helper()
+	return newServer(t, false)
+}
+
+// newEngineServer is newTestServer with the fake engine (enginetest) installed.
+func newEngineServer(t *testing.T) *Server {
+	t.Helper()
+	return newServer(t, true)
+}
+
+func newServer(t *testing.T, withEngine bool) *Server {
 	t.Helper()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(st, index.New(st), "test")
+	if withEngine {
+		enginetest.Install(t, st.EngineDir())
+	}
+	var sp atomic.Pointer[Server]
+	eng := engine.New(st.EngineDir(), engine.Options{Threads: 1, HashMB: 16, OnStatus: func(es engine.Status) {
+		if s := sp.Load(); s != nil {
+			s.EngineStatus(es)
+		}
+	}})
+	s := New(st, index.New(st), eng, "test")
+	sp.Store(s)
+	t.Cleanup(func() {
+		s.Close()
+		eng.Close()
+	})
+	return s
 }
 
 func do(s *Server, method, url, body string, hdr map[string]string) *httptest.ResponseRecorder {

@@ -1,6 +1,9 @@
 package store
 
-import "slices"
+import (
+	"runtime"
+	"slices"
+)
 
 // Settings are the app's settings, kept in config.json.
 type Settings struct {
@@ -9,6 +12,9 @@ type Settings struct {
 	Coords    bool   `json:"coords"`    // file and rank letters on the board
 	LegalDots bool   `json:"legalDots"` // dots on the squares a picked-up piece can go to
 	AutoQueen bool   `json:"autoQueen"` // promote to a queen without asking
+	// The engine: threads for both processes (0 = automatic: all cores but one) and the work engine's hash in MB.
+	EngineThreads int `json:"engineThreads"`
+	EngineHash    int `json:"engineHash"`
 }
 
 // SettingsPatch changes some settings: nil fields stay as they are.
@@ -18,6 +24,9 @@ type SettingsPatch struct {
 	Coords    *bool   `json:"coords"`
 	LegalDots *bool   `json:"legalDots"`
 	AutoQueen *bool   `json:"autoQueen"`
+
+	EngineThreads *int `json:"engineThreads"`
+	EngineHash    *int `json:"engineHash"`
 }
 
 var (
@@ -25,10 +34,20 @@ var (
 	Motions = []string{"expressive", "calm", "off"}
 )
 
+// The engine's hash may be set from MinHash to MaxHash MB.
+const (
+	MinHash     = 16
+	MaxHash     = 2048
+	DefaultHash = 256
+)
+
+func threadsOK(n int) bool { return n >= 0 && n <= runtime.NumCPU() }
+func hashOK(n int) bool    { return n >= MinHash && n <= MaxHash }
+
 // DefaultSettings are used for anything config.json doesn't set, so a
 // config.json from an older version gains the new settings' defaults.
 func DefaultSettings() Settings {
-	return Settings{Theme: "system", Motion: "expressive", Coords: true, LegalDots: true, AutoQueen: false}
+	return Settings{Theme: "system", Motion: "expressive", Coords: true, LegalDots: true, AutoQueen: false, EngineHash: DefaultHash}
 }
 
 const configFile = "config.json"
@@ -45,6 +64,12 @@ func (s *Store) loadSettings() error {
 	}
 	if !slices.Contains(Motions, set.Motion) {
 		set.Motion = def.Motion
+	}
+	if !threadsOK(set.EngineThreads) { // also a config.json copied from a computer with more cores
+		set.EngineThreads = def.EngineThreads
+	}
+	if !hashOK(set.EngineHash) {
+		set.EngineHash = def.EngineHash
 	}
 	s.settings = set
 	return nil
@@ -78,6 +103,18 @@ func (s *Store) UpdateSettings(p SettingsPatch) (Settings, error) {
 	setBool(&next.Coords, p.Coords)
 	setBool(&next.LegalDots, p.LegalDots)
 	setBool(&next.AutoQueen, p.AutoQueen)
+	if p.EngineThreads != nil {
+		if !threadsOK(*p.EngineThreads) {
+			return s.settings, invalid("the engine's threads must be 0 (automatic) or 1 to %d.", runtime.NumCPU())
+		}
+		next.EngineThreads = *p.EngineThreads
+	}
+	if p.EngineHash != nil {
+		if !hashOK(*p.EngineHash) {
+			return s.settings, invalid("the engine's hash must be %d to %d MB.", MinHash, MaxHash)
+		}
+		next.EngineHash = *p.EngineHash
+	}
 	if err := writeJSON(s.path(configFile), next); err != nil {
 		return s.settings, err
 	}

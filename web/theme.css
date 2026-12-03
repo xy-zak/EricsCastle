@@ -171,6 +171,14 @@ input[type="checkbox"]:disabled { border-color: var(--line-2); cursor: default; 
 .ask-row { display: flex; justify-content: flex-end; align-items: center; gap: 1.125rem; margin-top: 1.25rem; }
 .ask-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 0.5rem; }
 .ask-head h2 { margin: 0; }
+/* the engine's install dialog (engine.js): what it is, the offer with its licence link, a progress bar, an error */
+.eng-dlg p + p { margin-top: 0.5rem; }
+.eng-offer .inl { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 0.2em; }
+.eng-bar { height: 0.375rem; margin-top: 1rem; border: 0.0625rem solid var(--ink); background: var(--bg); }
+.eng-bar > i { display: block; height: 100%; width: 0; background: var(--ink); transition: width .25s var(--ease); }
+.eng-words { margin-top: 0.375rem !important; font-size: 0.8125rem !important; color: var(--faint) !important; }
+.eng-bad { color: var(--del) !important; }
+.eng-bad::before { content: "× "; font-weight: 650; }  /* the mark as well as the colour */
 /* the keys list (?): two columns of groups on a wide screen */
 .ask.keys { width: min(52rem, calc(100vw - 2 * var(--gutter))); max-height: calc(100svh - 2rem); overflow-y: auto; }
 .keys-cols { columns: 2 22rem; column-gap: 2.5rem; }

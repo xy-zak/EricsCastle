@@ -15,9 +15,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
+	"ericscastle/internal/engine"
 	"ericscastle/internal/index"
 	"ericscastle/internal/openings"
 	"ericscastle/internal/server"
@@ -91,7 +93,23 @@ func run(port int, dataDir string, openBrowser bool) error {
 	if err != nil {
 		return err
 	}
-	srv := server.New(st, idx, version)
+	// The engine tells every open window when its status changes. It may do so from its first moment, before the
+	// server exists, so the server is looked up as it is called.
+	var srvp atomic.Pointer[server.Server]
+	set := st.Settings()
+	eng := engine.New(st.EngineDir(), engine.Options{
+		Threads:      set.EngineThreads,
+		HashMB:       set.EngineHash,
+		DownloadBase: os.Getenv("ERICSCASTLE_DOWNLOAD_BASE"), // development and tests: a local copy of the release
+		OnStatus: func(es engine.Status) {
+			if s := srvp.Load(); s != nil {
+				s.EngineStatus(es)
+			}
+		},
+	})
+	defer eng.Close() // quit the engine processes (and a download) before the program ends
+	srv := server.New(st, idx, eng, version)
+	srvp.Store(srv)
 	httpSrv := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -115,7 +133,8 @@ func run(port int, dataDir string, openBrowser bool) error {
 	fmt.Printf("\n  ERIC'S CASTLE %s\n\n", version)
 	fmt.Printf("  Open           %s\n", url)
 	fmt.Printf("  Data folder    %s\n", st.Root())
-	fmt.Printf("  Games          %d\n\n", idx.Len())
+	fmt.Printf("  Games          %d\n", idx.Len())
+	fmt.Printf("  Engine         %s\n\n", engineLine(eng.Status()))
 	fmt.Printf("  Press Ctrl+C or close this window to stop.\n\n")
 
 	errc := make(chan error, 1)
@@ -138,8 +157,23 @@ func run(port int, dataDir string, openBrowser bool) error {
 	case <-ctx.Done():
 	}
 	fmt.Println("  Shutting down...")
+	srv.Close() // the WebSockets first: Shutdown doesn't wait for them
 	shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutCtx)
 	return nil
+}
+
+// engineLine is the banner's word on the engine.
+func engineLine(es engine.Status) string {
+	switch es.State {
+	case "ready":
+		if es.Custom {
+			return es.Name + " (your own: " + es.Path + ")"
+		}
+		return es.Name
+	case "broken":
+		return "can't be used: " + es.Error
+	}
+	return "not installed — the app will offer to download it"
 }

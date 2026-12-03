@@ -201,3 +201,78 @@ func TestTimeControlInWholeSeconds(t *testing.T) {
 		t.Errorf("the start isn't kept in one form: %q %v", ps.Start, err)
 	}
 }
+
+func botGame() PlayState {
+	ps := foolsMate()
+	ps.White, ps.Black, ps.Opponent = "Eric", "Stockfish (1800)", "bot"
+	ps.Bot = &Bot{Elo: 1800, Side: "black"}
+	ps.Options.Hints = true
+	ps.Hints = 2
+	return ps
+}
+
+func TestPlayBotValidation(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	cases := []struct {
+		name   string
+		change func(*PlayState)
+		want   string
+	}{
+		{"no bot", func(p *PlayState) { p.Bot = nil }, "needs the bot's Elo and side"},
+		{"friend with a bot", func(p *PlayState) { p.Opponent = "friend" }, "only a game against the bot"},
+		{"elo low", func(p *PlayState) { p.Bot.Elo = 1319 }, "between 1320 and 3190"},
+		{"elo high", func(p *PlayState) { p.Bot.Elo = 3191 }, "between 1320 and 3190"},
+		{"side", func(p *PlayState) { p.Bot.Side = "random" }, "white or black"},
+	}
+	for _, c := range cases {
+		ps := botGame()
+		c.change(&ps)
+		if _, err := s.SavePlay(ps); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want ErrInvalid with %q", c.name, err, c.want)
+		}
+	}
+	ps := botGame()
+	ps.Hints = -3
+	saved, err := s.SavePlay(ps)
+	if err != nil || saved.Bot.Elo != 1800 || saved.Bot.Side != "black" || !saved.Options.Hints || saved.Hints != 0 {
+		t.Fatalf("saved = %+v, %v", saved, err)
+	}
+	for _, elo := range []int{MinElo, MaxElo} {
+		ps := botGame()
+		ps.Bot.Elo = elo
+		if _, err := s.SavePlay(ps); err != nil {
+			t.Errorf("Elo %d: %v", elo, err)
+		}
+	}
+}
+
+func TestFinishBotGame(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	id, err := s.FinishPlayBy(botGame(), "0-1", "checkmate", "Stockfish 19")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := s.ReadGame(id)
+	text := string(b)
+	for _, want := range []string{`[Black "Stockfish (1800)"]`, `[BlackElo "1800"]`, `[Bot "Stockfish 19, Elo 1800"]`, `[Hints "2"]`, `[Event "Casual game"]`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("PGN lacks %s:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "WhiteElo") {
+		t.Errorf("the person got an Elo:\n%s", text)
+	}
+	// The bot as White, no hints used.
+	ps := botGame()
+	ps.White, ps.Black, ps.Bot.Side, ps.Hints, ps.Started = "Stockfish (2400)", "Eric", "white", 0, "2026-12-03T16:00:00Z"
+	ps.Bot.Elo = 2400
+	id, err = s.FinishPlayBy(ps, "0-1", "checkmate", "Stockfish 19")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.ReadGame(id)
+	text = string(b)
+	if !strings.Contains(text, `[WhiteElo "2400"]`) || strings.Contains(text, "BlackElo") || strings.Contains(text, "[Hints") || !strings.Contains(text, `[Bot "Stockfish 19, Elo 2400"]`) {
+		t.Errorf("bot as White:\n%s", text)
+	}
+}

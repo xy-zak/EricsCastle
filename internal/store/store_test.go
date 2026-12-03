@@ -4,11 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
-func ptr(s string) *string { return &s }
+func ptr[T any](v T) *T { return &v }
 
 func TestDefaultsWithoutConfig(t *testing.T) {
 	s, err := Open(t.TempDir())
@@ -128,5 +129,36 @@ func TestBrokenConfigKeepsNothing(t *testing.T) {
 	}
 	if got := s.Settings(); got != DefaultSettings() {
 		t.Errorf("settings = %+v, want the defaults", got)
+	}
+}
+
+func TestEngineSettings(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	if got := s.Settings(); got.EngineThreads != 0 || got.EngineHash != DefaultHash {
+		t.Fatalf("defaults = %+v", got)
+	}
+	got, err := s.UpdateSettings(SettingsPatch{EngineThreads: ptr(1), EngineHash: ptr(32)})
+	if err != nil || got.EngineThreads != 1 || got.EngineHash != 32 {
+		t.Fatalf("patch = %+v, %v", got, err)
+	}
+	for _, p := range []SettingsPatch{
+		{EngineThreads: ptr(-1)}, {EngineThreads: ptr(runtime.NumCPU() + 1)},
+		{EngineHash: ptr(MinHash - 1)}, {EngineHash: ptr(MaxHash + 1)}, {EngineHash: ptr(0)},
+	} {
+		if _, err := s.UpdateSettings(p); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "engine's") {
+			t.Errorf("%+v: %v", p, err)
+		}
+	}
+	if again, _ := Open(dir); again.Settings() != got {
+		t.Errorf("reloaded = %+v, want %+v", again.Settings(), got)
+	}
+	// Out of range by hand (or from a computer with more cores): the defaults.
+	os.WriteFile(filepath.Join(dir, configFile), []byte(`{"engineThreads":4096,"engineHash":1}`), 0o644)
+	if again, _ := Open(dir); again.Settings().EngineThreads != 0 || again.Settings().EngineHash != DefaultHash {
+		t.Errorf("hand-edited = %+v", again.Settings())
+	}
+	if !strings.HasSuffix(s.EngineDir(), string(filepath.Separator)+"engine") || !strings.HasPrefix(s.EngineDir(), s.Root()) {
+		t.Errorf("EngineDir = %s", s.EngineDir())
 	}
 }
