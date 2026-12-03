@@ -1,5 +1,6 @@
 // Everything two views need: escaping and elements, the API helper, motion, toasts, tooltips, the shared menu and
 // dropdown, the app's own dialog, and the key registry. Views import from here and keep no local copies.
+import { t } from "./i18n/i18n.js";
 
 // ── elements ──
 export function esc(s) {
@@ -27,7 +28,7 @@ export async function api(path, { method = "GET", body, signal } = {}) {
     res = await fetch(path, opt);
   } catch (err) {
     if (signal?.aborted) throw err;
-    throw new Error("Eric's Castle isn't answering. Is it still running?");
+    throw new Error(t("app.offline"));
   }
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
@@ -95,7 +96,7 @@ export function initSoon() {
     const b = e.target.closest?.("[data-soon]");
     if (!b) return;
     e.preventDefault();
-    toast(b.dataset.soon + " isn't built yet. It's on the way.");
+    toast(t("app.soon", { what: b.dataset.soon }));
   });
 }
 
@@ -105,7 +106,11 @@ const KEYS = [];
 let currentView = () => null;
 export function key(spec) { KEYS.push(spec); return spec; }
 
-const KEY_NAMES = { " ": "Space", ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Escape: "Esc", Enter: "Enter" };
+const KEY_NAMES = {
+  " ": t("app.key.space"), ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Escape: t("app.key.escape"), Enter: t("app.key.enter"),
+  Home: t("app.key.home"), End: t("app.key.end"), PageUp: t("app.key.pageUp"), PageDown: t("app.key.pageDown"),
+  Backspace: t("app.key.backspace"), Delete: t("app.key.delete"), Tab: t("app.key.tab"),
+};
 export function keyName(k) { return KEY_NAMES[k] || (k.length === 1 ? k.toUpperCase() : k); }
 // "Settings · 5": a tooltip that names its key
 export function withKey(label, k) { return label + " · " + keyName(k); }
@@ -131,7 +136,7 @@ export function initKeys(viewNow) {
 
 export function showKeys() {
   const groups = new Map();
-  for (const s of [{ keys: ["Escape"], label: "Close the top-most thing", group: "Anywhere" }, ...KEYS]) {
+  for (const s of [{ keys: ["Escape"], label: t("app.keys.close"), group: t("app.keys.anywhere") }, ...KEYS]) {
     if (s.view && s.view !== currentView()) continue;
     if (!groups.has(s.group)) groups.set(s.group, []);
     groups.get(s.group).push(s);
@@ -148,7 +153,7 @@ export function showKeys() {
     g.appendChild(dl);
     body.appendChild(g);
   }
-  return dialog({ title: "Keys", body, cls: "keys", closeLabel: "Close" });
+  return dialog({ title: t("app.keys.title"), body, cls: "keys", closeLabel: t("app.close") });
 }
 
 // ── the app's own dialog (never the browser's). picks: [[label, class, value]] after Cancel; resolves the value
@@ -158,7 +163,7 @@ export function dialog({ title, text, body, picks = [], cls = "", closeLabel }) 
     const d = el("dialog", "ask " + cls);
     let said = false;
     d.setAttribute("aria-label", title);
-    const close = button(closeLabel || (picks.length ? "Cancel" : "Close"), () => d.close(), "bk");
+    const close = button(closeLabel || t(picks.length ? "app.cancel" : "app.close"), () => d.close(), "bk");
     if (body && !picks.length) {
       const head = el("div", "ask-head");
       head.append(el("h2", "label", title), close);
@@ -197,27 +202,29 @@ const menuEl = el("div", "menu");
 menuEl.id = "menu";
 menuEl.setAttribute("role", "listbox");
 menuEl.setAttribute("popover", "manual");
-let menuFor = null, menuAll = [], menuItems = [], menuAt = -1, menuPick = null, menuQ = "", menuN = 0;
+let menuFor = null, menuAll = [], menuItems = [], menuAt = -1, menuPick = null, menuQ = "", menuN = 0, menuTyped = false, menuStart = 0;
 
-function menuOpen(owner, opts, pick) {  // opts: [{ value, text, note }]
+// opts: [{ value, text, note, cls }]. typed: the owner is a field, which keeps what's typed (no type-to-filter, Space
+// is a space); start: the choice highlighted at first (-1 none), when none is the owner's value
+function menuOpen(owner, opts, pick, { typed = false, start = 0 } = {}) {
   if (!menuEl.isConnected) document.body.appendChild(menuEl);
   if (menuFor && menuFor !== owner) menuClose();
   if (menuFor !== owner) menuQ = "";
-  menuFor = owner; menuAll = opts; menuPick = pick;
+  menuFor = owner; menuAll = opts; menuPick = pick; menuTyped = typed; menuStart = start;
   if (!menuEl.matches(":popover-open")) menuEl.showPopover();
   owner.setAttribute("aria-expanded", "true");
   owner.setAttribute("aria-controls", menuEl.id);
   menuRender();
 }
-const searchable = () => menuAll.length > 7;
+const searchable = () => !menuTyped && menuAll.length > 7;
 function menuRender() {
   const owner = menuFor, q = menuQ.toLowerCase();
   const shown = menuAll.filter((o) => !q || o.text.toLowerCase().includes(q));
   menuEl.replaceChildren();
-  if (searchable()) menuEl.appendChild(el("div", "m-q" + (q ? "" : " faint"), q ? menuQ : "Type to search"));
-  if (!shown.length) menuEl.appendChild(el("div", "m-none faint", "Nothing matches"));
+  if (searchable()) menuEl.appendChild(el("div", "m-q" + (q ? "" : " faint"), q ? menuQ : t("app.menu.search")));
+  if (!shown.length) menuEl.appendChild(el("div", "m-none faint", t("app.menu.none")));
   menuItems = shown.map((o, i) => {
-    const it = el("div", "mi");
+    const it = el("div", "mi" + (o.cls ? " " + o.cls : ""));
     it.appendChild(el("span", null, o.text));
     if (o.note) it.appendChild(el("span", "mi-d", o.note));
     it.id = "mi-" + ++menuN;
@@ -237,13 +244,17 @@ function menuRender() {
   menuEl.style.maxHeight = Math.max(120, (up ? r.top : innerHeight - r.bottom) - 16) + "px";
   menuEl.style.top = (up ? r.top - 4 - menuEl.offsetHeight : r.bottom + 4) + "px";
   menuAt = -1;
-  menuMove(Math.max(0, shown.findIndex((o) => o.value === owner.value)));
+  const cur = shown.findIndex((o) => o.value === owner.value);
+  menuMove(cur >= 0 ? cur : menuStart);
 }
 function menuMove(i) {
   menuItems[menuAt]?.classList.remove("act");
   menuAt = i;
   const it = menuItems[i];
-  if (!it) return;
+  if (!it) {
+    menuFor.removeAttribute("aria-activedescendant");
+    return;
+  }
   it.classList.add("act");
   it.scrollIntoView({ block: "nearest" });
   menuFor.setAttribute("aria-activedescendant", it.id);
@@ -258,8 +269,8 @@ function menuClose() {
 function menuKey(e, owner) {  // the open list's keys; true if the key was its
   if (menuFor !== owner) return false;
   const k = e.key, n = menuItems.length;
-  if ((k === "ArrowDown" || k === "ArrowUp") && n) { e.preventDefault(); menuMove((menuAt + (k === "ArrowDown" ? 1 : n - 1)) % n); return true; }
-  if ((k === "Enter" || k === " ") && menuItems[menuAt]) { e.preventDefault(); menuItems[menuAt].click(); return true; }
+  if ((k === "ArrowDown" || k === "ArrowUp") && n) { e.preventDefault(); menuMove(menuAt < 0 ? (k === "ArrowDown" ? 0 : n - 1) : (menuAt + (k === "ArrowDown" ? 1 : n - 1)) % n); return true; }
+  if ((k === "Enter" || (k === " " && !menuTyped)) && menuItems[menuAt]) { e.preventDefault(); menuItems[menuAt].click(); return true; }
   if (k === "Escape") { e.preventDefault(); e.stopPropagation(); menuClose(); return true; }  // closes the list, nothing under it
   if (k === "Tab") menuClose();
   if (searchable() && !e.ctrlKey && !e.metaKey && !e.altKey && (k.length === 1 || k === "Backspace")) {
@@ -327,4 +338,70 @@ export function dropdown(opts, value, { name = "", cls = "" } = {}) {
   b.addEventListener("blur", menuClose);
   show();
   return b;
+}
+
+// combobox(input, { suggest, pick, first }): a field that offers choices as you type, in the shared menu.
+// suggest(text) resolves to [{ value, text, note }] for what's typed so far (also "", when the field is entered).
+// pick(value) gets a choice, or with Enter the text as typed; clearing the field and leaving it picks "". Leaving it
+// otherwise puts back what was last picked; Esc does that too. first: the first choice is highlighted, so Enter
+// takes it. It returns { set(value) }, to show a value picked elsewhere.
+export function combobox(input, { suggest, pick, first = false }) {
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-expanded", "false");
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  let timer = 0, seq = 0, picked = input.value;
+  const commit = (v) => {
+    input.value = v;
+    if (v === picked) return;
+    picked = v;
+    pick(v);
+  };
+  async function load() {
+    const n = ++seq;
+    let opts;
+    try {
+      opts = await suggest(input.value.trim());
+    } catch {
+      return;
+    }
+    if (n !== seq || document.activeElement !== input) return;
+    if (!opts.length) return menuFor === input && menuClose();
+    menuOpen(input, opts, (v) => commit(v), { typed: true, start: first ? 0 : -1 });
+  }
+  input.addEventListener("focus", load);
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(load, 120);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (menuFor !== input || menuAt < 0)) {
+      e.preventDefault();
+      menuClose();
+      commit(input.value.trim());
+      return;
+    }
+    if (menuKey(e, input)) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      load();
+    } else if (e.key === "Escape") {
+      input.value = picked;
+      input.blur();
+    }
+  });
+  input.addEventListener("blur", () => {
+    clearTimeout(timer);
+    seq++;
+    menuClose();
+    if (!input.value.trim()) commit("");
+    else input.value = picked;
+  });
+  return {
+    set(v) {
+      picked = v;
+      input.value = v;
+    },
+  };
 }

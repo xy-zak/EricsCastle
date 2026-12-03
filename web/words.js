@@ -1,15 +1,17 @@
 // A game's values in words, shared by the views: sides, dates, results, time controls and clocks.
+import { t } from "./i18n/i18n.js";
 
-export const colourName = (c) => (c === "w" ? "White" : "Black");  // "w" | "b"
+export const colourName = (c) => t(c === "w" ? "app.white" : "app.black");  // "w" | "b"
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS = t("app.months").split(" ");
 
-// a PGN date: "2026.11.28" → "28 Nov 2026"; "2026.??.??" → "2026"; nothing readable → ""
+// a PGN date: "2026.11.28" → "28 Nov 2026" (in German "28. Nov. 2026"); "2026.??.??" → "2026"; nothing readable → ""
 export function longDate(d) {
   const [y, m, day] = String(d || "").split(".");
   if (!/^\d{4}$/.test(y || "")) return "";
-  if (!/^\d\d$/.test(m || "")) return y;
-  return (/^\d\d$/.test(day || "") ? +day + " " : "") + MONTHS[+m - 1] + " " + y;
+  if (!/^\d\d$/.test(m || "") || +m < 1 || +m > 12) return y;
+  const month = MONTHS[+m - 1];
+  return /^\d\d$/.test(day || "") ? t("app.date.dmy", { d: +day, month, y }) : t("app.date.my", { month, y });
 }
 
 // "1/2-1/2" → "½–½", with real dashes; anything unfinished → "*"

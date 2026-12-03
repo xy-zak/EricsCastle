@@ -13,6 +13,7 @@ import (
 
 	"github.com/corentings/chess/v2"
 
+	"ericscastle/internal/msg"
 	"ericscastle/internal/pgn"
 )
 
@@ -72,6 +73,34 @@ const maxClock = 24 * 60 * 60 * 1000
 // check tidies ps (default names, empty lists rather than null, a start
 // time) and refuses anything that isn't a game that could have been played.
 // It returns the position after the last move.
+// Why a game in progress, or its ending, is refused: the server capitalises them.
+var (
+	errNameLength      = msg.New("server.store.nameLength", "a player's name can be at most 100 characters.")
+	errOpponent        = msg.New("server.store.opponent", "the opponent must be friend or bot.")
+	errNoBot           = msg.New("server.store.noBot", "a game against the bot needs the bot's Elo and side.")
+	errNotBot          = msg.New("server.store.notBot", "only a game against the bot has a bot.")
+	errBotElo          = msg.New("server.store.botElo", "the bot's Elo must be between {min} and {max}.")
+	errBotSide         = msg.New("server.store.botSide", "the bot's side must be white or black.")
+	errStart           = msg.New("server.store.start", "the start position can't be used: {why}.")
+	errTimeControl     = msg.New("server.store.timeControl", "the time control needs a base and increment between 0 and 24 hours, not both 0.")
+	errWholeSeconds    = msg.New("server.store.wholeSeconds", "the time control must be in whole seconds.")
+	errNotUCI          = msg.New("server.store.notUCI", `move {n} ("{move}") isn't written as UCI, e.g. e2e4 or e7e8q.`)
+	errMoves           = msg.New("server.store.moves", "{why}.") // pgn's sentence about the first illegal move
+	errUntimedClocks   = msg.New("server.store.untimedClocks", "an untimed game can't have clocks.")
+	errClockCount      = msg.New("server.store.clockCount", "a timed game needs one clock reading per move ({moves} moves, {clocks} clocks).")
+	errClock           = msg.New("server.store.clock", "a clock reading must be between 0 and 24 hours.")
+	errStarted         = msg.New("server.store.started", "started must be a time like 2026-12-03T15:04:05Z.")
+	errTermination     = msg.New("server.store.termination", "termination must be one of {list}.")
+	errResult          = msg.New("server.store.result", "the result must be 1-0, 0-1 or 1/2-1/2.")
+	errEndsInMate      = msg.New("server.store.endsInMate", "the moves end in checkmate, so the game ended by checkmate.")
+	errEndsInStalemate = msg.New("server.store.endsInStalemate", "the moves end in stalemate, so the game ended by stalemate.")
+	errNoFlag          = msg.New("server.store.noFlag", "a game without clocks can't be lost on time.")
+	errNotMate         = msg.New("server.store.notMate", "the moves don't end in checkmate for the winner.")
+	errNotStalemate    = msg.New("server.store.notStalemate", "the moves don't end in stalemate.")
+	errResignDraw      = msg.New("server.store.resignDraw", "a resignation can't be a draw.")
+	errIsDraw          = msg.New("server.store.isDraw", "a game ended by {termination} is a draw.")
+)
+
 func (ps *PlayState) check() (*chess.Position, error) {
 	ps.White = strings.TrimSpace(ps.White)
 	ps.Black = strings.TrimSpace(ps.Black)
@@ -82,28 +111,28 @@ func (ps *PlayState) check() (*chess.Position, error) {
 		ps.Black = "Black"
 	}
 	if utf8.RuneCountInString(ps.White) > 100 || utf8.RuneCountInString(ps.Black) > 100 {
-		return nil, invalid("a player's name can be at most 100 characters.")
+		return nil, invalid(errNameLength)
 	}
 	if ps.Opponent == "" {
 		ps.Opponent = "friend"
 	}
 	if !slices.Contains(Opponents, ps.Opponent) {
-		return nil, invalid("the opponent must be friend or bot.")
+		return nil, invalid(errOpponent)
 	}
 	switch b := ps.Bot; {
 	case ps.Opponent == "bot" && b == nil:
-		return nil, invalid("a game against the bot needs the bot's Elo and side.")
+		return nil, invalid(errNoBot)
 	case ps.Opponent != "bot" && b != nil:
-		return nil, invalid("only a game against the bot has a bot.")
+		return nil, invalid(errNotBot)
 	case b != nil && (b.Elo < MinElo || b.Elo > MaxElo):
-		return nil, invalid("the bot's Elo must be between %d and %d.", MinElo, MaxElo)
+		return nil, invalid(errBotElo, "min", MinElo, "max", MaxElo)
 	case b != nil && b.Side != "white" && b.Side != "black":
-		return nil, invalid("the bot's side must be white or black.")
+		return nil, invalid(errBotSide)
 	}
 	if strings.TrimSpace(ps.Start) != "" {
 		pos, err := pgn.CheckFEN(ps.Start)
 		if err != nil {
-			return nil, invalid("the start position can't be used: %v.", err)
+			return nil, invalid(errStart, "why", err)
 		}
 		// kept in one form: six fields, castling and en passant only as the pieces allow
 		ps.Start = pgn.FEN(pos)
@@ -113,10 +142,10 @@ func (ps *PlayState) check() (*chess.Position, error) {
 	}
 	if tc := ps.TimeControl; tc != nil {
 		if tc.Base < 0 || tc.Inc < 0 || tc.Base+tc.Inc == 0 || tc.Base > maxClock || tc.Inc > maxClock {
-			return nil, invalid("the time control needs a base and increment between 0 and 24 hours, not both 0.")
+			return nil, invalid(errTimeControl)
 		}
 		if tc.Base%1000 != 0 || tc.Inc%1000 != 0 { // the PGN TimeControl tag counts whole seconds
-			return nil, invalid("the time control must be in whole seconds.")
+			return nil, invalid(errWholeSeconds)
 		}
 	}
 	if ps.Moves == nil {
@@ -127,22 +156,22 @@ func (ps *PlayState) check() (*chess.Position, error) {
 	}
 	for i, m := range ps.Moves {
 		if !uciMove.MatchString(m) {
-			return nil, invalid("move %d (%q) isn't written as UCI, e.g. e2e4 or e7e8q.", i+1, m)
+			return nil, invalid(errNotUCI, "n", i+1, "move", m)
 		}
 	}
 	positions, err := pgn.Replay(ps.Start, ps.Moves)
 	if err != nil {
-		return nil, invalid("%v.", err)
+		return nil, invalid(errMoves, "why", err)
 	}
 	switch {
 	case ps.TimeControl == nil && len(ps.Clocks) > 0:
-		return nil, invalid("an untimed game can't have clocks.")
+		return nil, invalid(errUntimedClocks)
 	case ps.TimeControl != nil && len(ps.Clocks) != len(ps.Moves):
-		return nil, invalid("a timed game needs one clock reading per move (%d moves, %d clocks).", len(ps.Moves), len(ps.Clocks))
+		return nil, invalid(errClockCount, "moves", len(ps.Moves), "clocks", len(ps.Clocks))
 	}
 	for _, c := range ps.Clocks {
 		if c < 0 || c > maxClock {
-			return nil, invalid("a clock reading must be between 0 and 24 hours.")
+			return nil, invalid(errClock)
 		}
 	}
 	if ps.Takebacks < 0 {
@@ -154,7 +183,7 @@ func (ps *PlayState) check() (*chess.Position, error) {
 	if ps.Started == "" {
 		ps.Started = time.Now().UTC().Format(time.RFC3339)
 	} else if _, err := time.Parse(time.RFC3339, ps.Started); err != nil {
-		return nil, invalid("started must be a time like 2026-12-03T15:04:05Z.")
+		return nil, invalid(errStarted)
 	}
 	if len(positions) == 0 {
 		return pgn.Position(ps.Start)
@@ -184,7 +213,7 @@ func (s *Store) Play() (PlayState, error) {
 	return ps, nil
 }
 
-var errNoPlay = fmt.Errorf("%w: No game in progress.", ErrNotFound)
+var errNoPlay = msg.New("server.store.noPlay", "No game in progress.").Wrap(ErrNotFound)
 
 // SavePlay checks ps and saves it as the game in progress, returning it as
 // saved (with default names and a start time filled in).
@@ -248,7 +277,7 @@ func (s *Store) FinishPlayBy(ps PlayState, result, termination, engine string) (
 	l := pgn.Local{
 		White: ps.White, Black: ps.Black, Start: ps.Start,
 		Moves: ps.Moves, Clocks: ps.Clocks,
-		Result: result, Termination: "Normal",
+		Result: result, Termination: "Normal", Ending: termination,
 		Started: started, Takebacks: ps.Takebacks, Hints: ps.Hints,
 	}
 	if b := ps.Bot; b != nil {
@@ -292,26 +321,26 @@ func (s *Store) FinishPlayBy(ps PlayState, result, termination, engine string) (
 // claimed; a flag needs clocks.
 func checkEnding(last *chess.Position, timed bool, result, termination string) error {
 	if !slices.Contains(Terminations, termination) {
-		return invalid("termination must be one of %s.", strings.Join(Terminations, ", "))
+		return invalid(errTermination, "list", strings.Join(Terminations, ", "))
 	}
 	if !slices.Contains(pgn.Results[:3], result) {
-		return invalid("the result must be 1-0, 0-1 or 1/2-1/2.")
+		return invalid(errResult)
 	}
 	switch last.Status() {
 	case chess.Checkmate:
 		if termination != "checkmate" {
-			return invalid("the moves end in checkmate, so the game ended by checkmate.")
+			return invalid(errEndsInMate)
 		}
 	case chess.Stalemate:
 		if termination != "stalemate" {
-			return invalid("the moves end in stalemate, so the game ended by stalemate.")
+			return invalid(errEndsInStalemate)
 		}
 	}
 	draw := result == "1/2-1/2"
 	switch termination {
 	case "time":
 		if !timed {
-			return invalid("a game without clocks can't be lost on time.")
+			return invalid(errNoFlag)
 		}
 	case "checkmate":
 		winner := "1-0"
@@ -319,19 +348,19 @@ func checkEnding(last *chess.Position, timed bool, result, termination string) e
 			winner = "0-1"
 		}
 		if last.Status() != chess.Checkmate || result != winner {
-			return invalid("the moves don't end in checkmate for the winner.")
+			return invalid(errNotMate)
 		}
 	case "stalemate":
 		if last.Status() != chess.Stalemate || !draw {
-			return invalid("the moves don't end in stalemate.")
+			return invalid(errNotStalemate)
 		}
 	case "resignation":
 		if draw {
-			return invalid("a resignation can't be a draw.")
+			return invalid(errResignDraw)
 		}
 	case "repetition", "insufficient", "fifty", "agreement":
 		if !draw {
-			return invalid("a game ended by %s is a draw.", termination)
+			return invalid(errIsDraw, "termination", termination)
 		}
 	}
 	return nil

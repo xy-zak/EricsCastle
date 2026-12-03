@@ -11,9 +11,10 @@ import { ensureEngine } from "../engine.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
-import { START, startPly, checkSquare } from "../position.js";
+import { START, startPly, checkSquare, pinned } from "../position.js";
 import { clockText, colourName } from "../words.js";
 import { setupScreen } from "./playsetup.js";
+import { t, th } from "../i18n/i18n.js";
 
 const LOW = 20000;  // under 20 s a clock turns red and pulses
 const BOT_WAIT = [600, 1200];  // the bot's move shows no sooner than this after yours (a random time in between)
@@ -40,57 +41,63 @@ function onTime(chess, flagged) {
   return { result: bare ? "1/2-1/2" : winner === "w" ? "1-0" : "0-1", termination: "time" };
 }
 
+// A player called "You" (play.setup.you: what a bot game calls you unless you type a name, or typed as a name) is a
+// person, not a name, so the sentences about them have their own words: "You win", not "You wins".
+const isYou = (name) => String(name ?? "").trim().toLowerCase() === t("play.setup.you").toLowerCase();
+
 // The result in words: a headline and a sentence, from the names.
 function resultWords(st, { result, termination }) {
   const win = result === "1-0" ? "w" : result === "0-1" ? "b" : null;
   const name = (c) => (c === "w" ? st.white : st.black);
-  const head = win ? `${name(win)} wins` : "Draw";
+  const you = (c) => isYou(name(c));
+  const head = !win ? t("play.result.draw") : you(win) ? t("play.result.winsYou") : t("play.result.wins", { name: name(win) });
   const loser = win && other(win);
+  const by = (c) => ({ name: name(c), colour: colourName(c) });
   const why = {
-    checkmate: `Checkmate: ${name(win)} mated with ${colourName(win)}.`,
-    resignation: `${name(loser)} resigned with ${colourName(loser)}.`,
-    time: win ? `${name(loser)} ran out of time with ${colourName(loser)}.` : "A flag fell, but the other side has only its king, which can't mate.",
-    stalemate: "Stalemate: the side to move has no legal move and isn't in check.",
-    repetition: "The same position came up three times.",
-    insufficient: "Neither side has enough pieces left to mate.",
-    fifty: "Fifty moves each without a capture or a pawn move.",
-    agreement: "Both players agreed a draw.",
-  }[termination];
+    checkmate: () => (you(win) ? t("play.end.checkmateYou", by(win)) : t("play.end.checkmate", by(win))),
+    resignation: () => (you(loser) ? t("play.end.resignationYou", by(loser)) : t("play.end.resignation", by(loser))),
+    time: () => (!win ? t("play.end.timeBare") : you(loser) ? t("play.end.timeYou", by(loser)) : t("play.end.time", by(loser))),
+    stalemate: () => t("play.end.stalemate"),
+    repetition: () => t("play.end.repetition"),
+    insufficient: () => t("play.end.insufficient"),
+    fifty: () => t("play.end.fifty"),
+    agreement: () => t("play.end.agreement"),
+  }[termination]?.();
   return { head, why, score: result.replace("1/2", "½").replace("1/2", "½") };
 }
 
 // ── keys: registered once; they act on the screen showing now (live) ──
 let live = null;  // { screen: "setup" | "game", … the screen's actions }
-const P = { group: "Play", view: "play" };
+const P = { group: t("app.view.play"), view: "play" };
 const inGame = () => live?.screen === "game";
 const inSetup = () => live?.screen === "setup";
 const vsBot = () => inSetup() && live.bot();
-key({ ...P, keys: ["s"], label: "Start the game", when: inSetup, run: () => live.start() });
-key({ ...P, keys: ["o"], label: "Pick the opponent: a friend or the bot", when: inSetup, run: () => live.pick("opponent") });
-key({ ...P, keys: ["e"], label: "The bot's strength: the slider (← → by 10)", when: vsBot, run: () => live.focusElo() });
-key({ ...P, keys: ["["], label: "The bot: the named strength below", when: vsBot, run: () => live.stepStop(-1) });
-key({ ...P, keys: ["]"], label: "The bot: the named strength above", when: vsBot, run: () => live.stepStop(1) });
-key({ ...P, keys: ["y"], label: "Pick your colour against the bot", when: vsBot, run: () => live.pick("colour") });
-key({ ...P, keys: ["k"], label: "Pick the time (the clocks)", when: inSetup, run: () => live.pick("time") });
-key({ ...P, keys: ["p"], label: "Pick the start position", when: inSetup, run: () => live.pick("start") });
-key({ ...P, keys: ["u"], label: "Setup: takebacks on or off", when: inSetup, run: () => live.toggle("#pl-takebacks") });
-key({ ...P, keys: ["h"], label: "Setup: hints on or off (against the bot)", when: vsBot, run: () => live.toggle("#pl-hints") });
-key({ ...P, keys: ["f"], label: "Setup: auto-flip on or off (against a friend)", when: () => inSetup() && !live.bot(), run: () => live.toggle("#pl-autoflip") });
-key({ ...P, keys: ["c"], label: "Continue the game in progress", when: () => !!live?.resume, run: () => live.resume() });
-key({ ...P, keys: ["u"], label: "Take back the last move (against the bot: back to your move)", when: () => inGame() && live.canTakeback(), run: () => live.takeback() });
-key({ ...P, keys: ["h"], label: "Hint: the engine's best move, as a blue arrow", when: () => inGame() && live.canHint(), run: () => live.hint() });
-key({ ...P, keys: ["b"], label: "Ask the bot again after an error", when: () => inGame() && !!live.botError, run: () => live.askBot() });
-key({ ...P, keys: ["d"], label: "Offer a draw", when: () => inGame() && live.playing(), run: () => live.offerDraw() });
-key({ ...P, keys: ["r"], label: "Resign", when: () => inGame() && live.playing(), run: () => live.resign() });
-key({ ...P, keys: ["f"], label: "Flip the board", when: inGame, run: () => live.flip() });
-key({ ...P, keys: ["ArrowLeft"], label: "Look at the move before", when: inGame, run: () => live.step(-1) });
-key({ ...P, keys: ["ArrowRight"], label: "Look at the move after", when: inGame, run: () => live.step(1) });
-key({ ...P, keys: ["Home"], label: "Look at the start position", when: inGame, run: () => live.look(0) });
-key({ ...P, keys: ["End"], label: "Back to the game", when: inGame, run: () => live.look(null) });
-key({ ...P, keys: ["a"], label: "Analyse the finished game", when: () => inGame() && !!live.savedId, run: () => live.analyse() });
-key({ ...P, keys: ["n"], label: "Rematch: same setup, colours swapped", when: () => inGame() && !!live.savedId, run: () => live.rematch() });
-key({ ...P, keys: ["g"], label: "Set up a new game", when: () => inGame() && !!live.savedId, run: () => live.newGame() });
-key({ ...P, keys: ["l"], label: "Go to the library", when: () => inGame() && !!live.savedId, run: () => app.go("library") });
+key({ ...P, keys: ["s"], label: t("play.setup.goTip"), when: inSetup, run: () => live.start() });
+key({ ...P, keys: ["o"], label: t("play.key.opponent"), when: inSetup, run: () => live.pick("opponent") });
+key({ ...P, keys: ["e"], label: t("play.key.elo"), when: vsBot, run: () => live.focusElo() });
+key({ ...P, keys: ["["], label: t("play.key.stopDown"), when: vsBot, run: () => live.stepStop(-1) });
+key({ ...P, keys: ["]"], label: t("play.key.stopUp"), when: vsBot, run: () => live.stepStop(1) });
+key({ ...P, keys: ["y"], label: t("play.key.colour"), when: vsBot, run: () => live.pick("colour") });
+key({ ...P, keys: ["k"], label: t("play.key.time"), when: inSetup, run: () => live.pick("time") });
+key({ ...P, keys: ["p"], label: t("play.key.start"), when: inSetup, run: () => live.pick("start") });
+key({ ...P, keys: ["u"], label: t("play.key.takebacks"), when: inSetup, run: () => live.toggle("#pl-takebacks") });
+key({ ...P, keys: ["h"], label: t("play.key.hints"), when: vsBot, run: () => live.toggle("#pl-hints") });
+key({ ...P, keys: ["f"], label: t("play.key.autoFlip"), when: () => inSetup() && !live.bot(), run: () => live.toggle("#pl-autoflip") });
+key({ ...P, keys: ["c"], label: t("play.key.resume"), when: () => !!live?.resume, run: () => live.resume() });
+key({ ...P, keys: ["u"], label: t("play.key.takeback"), when: () => inGame() && live.canTakeback(), run: () => live.takeback() });
+key({ ...P, keys: ["h"], label: t("play.hintTip"), when: () => inGame() && live.canHint(), run: () => live.hint() });
+key({ ...P, keys: ["b"], label: t("play.key.askBot"), when: () => inGame() && !!live.botError, run: () => live.askBot() });
+key({ ...P, keys: ["d"], label: t("play.drawTip"), when: () => inGame() && live.playing(), run: () => live.offerDraw() });
+key({ ...P, keys: ["r"], label: t("play.resign"), when: () => inGame() && live.playing(), run: () => live.resign() });
+key({ ...P, keys: ["f"], label: t("play.flipBoard"), when: inGame, run: () => live.flip() });
+key({ ...P, keys: ["ArrowLeft"], label: t("play.key.before"), when: inGame, run: () => live.step(-1) });
+key({ ...P, keys: ["ArrowRight"], label: t("play.key.after"), when: inGame, run: () => live.step(1) });
+key({ ...P, keys: ["Home"], label: t("play.key.startPos"), when: inGame, run: () => live.look(0) });
+key({ ...P, keys: ["End"], label: t("play.status.back"), when: inGame, run: () => live.look(null) });
+key({ ...P, keys: ["a"], label: t("play.key.analyse"), when: () => inGame() && !!live.savedId, run: () => live.analyse() });
+key({ ...P, keys: ["n"], label: t("play.key.rematch"), when: () => inGame() && !!live.savedId, run: () => live.rematch() });
+key({ ...P, keys: ["g"], label: t("play.result.newGameTip"), when: () => inGame() && !!live.savedId, run: () => live.newGame() });
+key({ ...P, keys: ["l"], label: t("play.result.libraryTip"), when: () => inGame() && !!live.savedId, run: () => app.go("library") });
 
 // ── the game ──
 class Game {
@@ -115,6 +122,7 @@ class Game {
     this.board = new Board(this.root.querySelector(".pl-board"), {
       orientation: this.bot ? side(this.you) : this.st.options.autoFlip ? side(this.chess.turn()) : "white",
       dests: (sq) => [...new Set(this.chess.moves({ square: sq, verbose: true }).map((m) => m.to))],
+      pinned: (sq) => pinned(this.chess, sq),
       onMove: (from, to, promotion) => this.move(from, to, promotion),
       ...this.boardPrefs(),
     });
@@ -156,7 +164,7 @@ class Game {
   draw() {
     const strip = (pos) => `
       <div class="pl-strip" data-pos="${pos}">
-        <span class="pl-who"><span class="pl-king"></span><span class="pl-name"></span><span class="pl-turn label">To move</span></span>
+        <span class="pl-who"><span class="pl-king"></span><span class="pl-name"></span><span class="pl-turn label">${th("play.toMove")}</span></span>
         <span class="pl-clock num" role="timer" aria-live="off"></span>
       </div>`;
     const o = this.st.options;
@@ -166,14 +174,14 @@ class Game {
         <aside class="pl-side">
           <div class="pl-head">
             <p class="pl-status" role="status"></p>
-            <button class="bk" type="button" data-act="flip" data-tip="${esc(withKey("Flip the board", "f"))}">Flip</button>
+            <button class="bk" type="button" data-act="flip" data-tip="${esc(withKey(t("play.flipBoard"), "f"))}">${th("play.flip")}</button>
           </div>
           <div class="pl-result" hidden></div>
           <p class="row pl-ctrl">
-            ${o.takebacks ? `<button class="bk" type="button" data-act="takeback" data-tip="${esc(withKey(this.bot ? "Take back your last move (and the bot's reply)" : "Take back the last move", "u"))}">Takeback</button>` : ""}
-            ${this.bot && o.hints ? `<button class="bk" type="button" data-act="hint" data-tip="${esc(withKey("Hint: the engine's best move, as a blue arrow", "h"))}">Hint</button>` : ""}
-            <button class="bk" type="button" data-act="draw" data-tip="${esc(withKey(this.bot ? "Offer the bot a draw" : "Offer a draw", "d"))}">Draw</button>
-            <button class="bk" type="button" data-act="resign" data-tip="${esc(withKey("Resign", "r"))}">Resign</button>
+            ${o.takebacks ? `<button class="bk" type="button" data-act="takeback" data-tip="${esc(withKey(t(this.bot ? "play.takebackTipBot" : "play.takebackTip"), "u"))}">${th("play.takeback")}</button>` : ""}
+            ${this.bot && o.hints ? `<button class="bk" type="button" data-act="hint" data-tip="${esc(withKey(t("play.hintTip"), "h"))}">${th("play.hint")}</button>` : ""}
+            <button class="bk" type="button" data-act="draw" data-tip="${esc(withKey(t(this.bot ? "play.drawTipBot" : "play.drawTip"), "d"))}">${th("play.draw")}</button>
+            <button class="bk" type="button" data-act="resign" data-tip="${esc(withKey(t("play.resign"), "r"))}">${th("play.resign")}</button>
           </p>
           <div class="pl-moves"></div>
         </aside>
@@ -253,7 +261,7 @@ class Game {
       const toMove = !this.over && turn === c;
       s.classList.toggle("on", toMove);
       s.classList.toggle("ticking", toMove && this.running());
-      s.querySelector(".pl-clock").setAttribute("aria-label", `${colourName(c)}'s clock`);
+      s.querySelector(".pl-clock").setAttribute("aria-label", t("play.clock", { colour: colourName(c) }));
     }
     this.paintClocks();
     this.list.set(this.sans.map((san) => ({ san })), this.startPly);
@@ -282,22 +290,26 @@ class Game {
     };
     if (this.viewing !== null) {
       const v = this.viewing;
-      const where = v === 0 ? "the start position" : `${Math.ceil((this.startPly + v) / 2)}${(this.startPly + v) % 2 ? "." : "…"} ${this.sans[v - 1]}`;
-      s.append(el("span", "label faint", "Looking back"), ` at ${where} `, btn("Back to the game", "live", withKey("Back to the game", "End")));
+      const move = `${Math.ceil((this.startPly + v) / 2)}${(this.startPly + v) % 2 ? "." : "…"} ${this.sans[v - 1]}`;
+      // the sentence's <b> is its label
+      s.innerHTML = (v === 0 ? th("play.status.lookingStart") : th("play.status.lookingAt", { move })) + " ";
+      for (const b of s.querySelectorAll("b")) b.replaceWith(el("span", "label faint", b.textContent));
+      s.append(btn(t("play.status.back"), "live", withKey(t("play.status.back"), "End")));
       return;
     }
-    if (this.over) { s.append(el("span", "label faint", "Final position")); return; }
+    if (this.over) { s.append(el("span", "label faint", t("play.status.final"))); return; }
     const turn = this.chess.turn();
     if (this.botError) {
       // the bot couldn't move: say why, and offer to ask again (the game is never stuck)
       s.classList.add("bad");
-      s.append(el("span", "pl-glyph", "×"), `${this.nameOf(turn)} couldn't move: ${this.botError} `, btn("Retry", "bot", withKey("Ask the bot again", "b")));
+      s.append(el("span", "pl-glyph", "×"), t("play.status.botFailed", { name: this.nameOf(turn), error: this.botError }) + " ", btn(t("play.status.retry"), "bot", withKey(t("play.status.retryTip"), "b")));
       return;
     }
-    s.append(el("span", "label", `${colourName(turn)} to move`), ` · ${this.nameOf(turn)}${this.chess.inCheck() ? ", in check" : ""}`);
-    if (this.botReq) s.append(el("span", "pl-think", "thinking…"));
-    if (this.hintReq) s.append(el("span", "pl-think", "finding a hint…"));
-    if (this.shownHint?.ply === this.sans.length) s.append(el("span", "pl-hint label", "Hint"), el("span", "num", this.shownHint.san));
+    const name = this.nameOf(turn);
+    s.append(el("span", "label", t("play.status.toMove", { colour: colourName(turn) })), " · " + (!this.chess.inCheck() ? name : isYou(name) ? t("play.status.inCheckYou") : t("play.status.inCheck", { name })));
+    if (this.botReq) s.append(el("span", "pl-think", t("play.status.thinking")));
+    if (this.hintReq) s.append(el("span", "pl-think", t("play.status.findingHint")));
+    if (this.shownHint?.ply === this.sans.length) s.append(el("span", "pl-hint label", t("play.hint")), el("span", "num", this.shownHint.san));
   }
 
   // ── moves ──
@@ -380,7 +392,7 @@ class Game {
       if (err.status === 409 && !retried) {
         // no engine to ask (not installed, installing, broken): offer it, then ask again
         this.renderStatus();
-        const ok = await ensureEngine("to play the bot");
+        const ok = await ensureEngine("bot");
         if (this.dead || this.botReq || !this.botTurn()) return;
         if (ok) return this.askBot(true);
       }
@@ -396,7 +408,7 @@ class Game {
     try {
       m = this.chess.move({ from: res.uci.slice(0, 2), to: res.uci.slice(2, 4), promotion: res.uci[4] });
     } catch {
-      this.botError = `the engine answered ${res.uci}, which isn't legal here.`;
+      this.botError = t("play.status.botIllegal", { uci: res.uci });
       return this.render(false);
     }
     this.played(m);
@@ -425,7 +437,7 @@ class Game {
       this.renderControls();
       // no engine (missing, installing or broken): offer it, then ask again
       if (err.status === 409) {
-        if (await ensureEngine("for hints") && !this.dead) this.hint();
+        if (await ensureEngine("hints") && !this.dead) this.hint();
         return;
       }
       toast(err.message);
@@ -451,7 +463,7 @@ class Game {
     const key = on ? h.from + h.to : "";
     if (key === this.arrowKey) return;
     this.arrowKey = key;
-    this.board.arrows(on ? [{ from: h.from, to: h.to, colour: "blue" }] : []);
+    this.board.arrows(on ? [{ from: h.from, to: h.to, colour: "blue", wave: true }] : []);
   }
 
   takeback() {
@@ -505,8 +517,8 @@ class Game {
   async offerDraw() {
     if (!this.playing()) return;
     // the bot doesn't take draws: it plays every game out (a mate, a stalemate or a draw on the board still ends it)
-    if (this.bot) return toast(`${this.nameOf(other(this.you))} declines the draw and plays on.`);
-    if (await ask("Agree a draw?", "Both players agree to end the game as a draw. It goes into the library as ½–½.", "Draw")) {
+    if (this.bot) return toast(t("play.declines", { name: this.nameOf(other(this.you)) }));
+    if (await ask(t("play.drawAsk"), t("play.drawAskText"), t("play.drawYes"))) {
       if (this.playing()) this.finish({ result: "1/2-1/2", termination: "agreement" });
     }
   }
@@ -514,7 +526,9 @@ class Game {
     if (!this.playing()) return;
     // against a friend the side to move resigns; against the bot, you do, whoever's move it is
     const c = this.you || this.chess.turn(), name = this.nameOf(c), winner = this.nameOf(other(c));
-    if (await ask("Resign?", `${name} resigns with ${colourName(c)}, and ${winner} wins.`, "Resign")) {
+    const args = { name, colour: colourName(c), winner };
+    const text = isYou(name) ? t("play.resignAskTextYou", args) : isYou(winner) ? t("play.resignAskTextYouWin", args) : t("play.resignAskText", args);
+    if (await ask(t("play.resignAsk"), text, t("play.resign"))) {
       if (this.playing()) this.finish({ result: c === "w" ? "0-1" : "1-0", termination: "resignation" });
     }
   }
@@ -561,17 +575,17 @@ class Game {
     const box = this.root.querySelector(".pl-result");
     const w = resultWords(this.st, this.over);
     box.innerHTML = `
-      <p class="label faint">Game over · <span class="num">${esc(w.score)}</span></p>
+      <p class="label faint">${th("play.result.over")} · <span class="num">${esc(w.score)}</span></p>
       <h2 class="pl-res-h">${esc(w.head)}</h2>
       <p class="pl-res-why">${esc(w.why)}</p>
       ${failed
-        ? `<p class="pl-res-why bad"><span class="pl-glyph">×</span>Not saved yet: ${esc(failed)}</p>
-           <p class="row"><button class="do" type="button" data-act="retry" data-tip="Save it to the library">Try again</button></p>`
+        ? `<p class="pl-res-why bad"><span class="pl-glyph">×</span>${th("play.result.notSaved", { error: failed })}</p>
+           <p class="row"><button class="do" type="button" data-act="retry" data-tip="${esc(t("play.result.tryAgainTip"))}">${th("play.result.tryAgain")}</button></p>`
         : `<p class="row pl-res-acts">
-            <button class="do" type="button" data-act="analyse" data-tip="${esc(withKey("Analyse the game", "a"))}">Analyse</button>
-            <button class="bk" type="button" data-act="rematch" data-tip="${esc(withKey("Same setup, colours swapped", "n"))}">Rematch</button>
-            <button class="bk" type="button" data-act="setup" data-tip="${esc(withKey("Set up a new game", "g"))}">New game</button>
-            <button class="bk" type="button" data-act="library" data-tip="${esc(withKey("Go to the library", "l"))}">Library</button>
+            <button class="do" type="button" data-act="analyse" data-tip="${esc(withKey(t("play.result.analyseTip"), "a"))}">${th("play.analyse")}</button>
+            <button class="bk" type="button" data-act="rematch" data-tip="${esc(withKey(t("play.result.rematchTip"), "n"))}">${th("play.result.rematch")}</button>
+            <button class="bk" type="button" data-act="setup" data-tip="${esc(withKey(t("play.result.newGameTip"), "g"))}">${th("play.result.newGame")}</button>
+            <button class="bk" type="button" data-act="library" data-tip="${esc(withKey(t("play.result.libraryTip"), "l"))}">${th("app.view.library")}</button>
           </p>`}`;
     box.hidden = false;
     this.root.querySelector(".pl-ctrl").hidden = true;
@@ -604,7 +618,7 @@ class Game {
 }
 
 export default {
-  title: "Play",
+  title: t("app.view.play"),
   render(root, args) {
     // ctx: the view on screen; one screen at a time (setup or game), each with its own cleanup
     // make() returns the screen: { screen: "setup" | "game", destroy(), … what its keys call }
@@ -634,7 +648,7 @@ export default {
         }
       },
     };
-    root.innerHTML = `<section class="pl"><p class="faint pad">Loading…</p></section>`;
+    root.innerHTML = `<section class="pl"><p class="faint pad">${th("play.loading")}</p></section>`;
     (async () => {
       let current = null;  // null (204) when no game is in progress
       try {

@@ -24,7 +24,7 @@ import (
 
 const (
 	cacheName    = "index"
-	cacheVersion = 1 // bump when Row or its meaning changes, to rebuild old caches
+	cacheVersion = 3 // bump when Row or its meaning changes, to rebuild old caches
 )
 
 // entry is a game's row plus what's needed to tell whether its file changed.

@@ -18,6 +18,7 @@ type Local struct {
 	Base, Inc    int64     // the time control in ms
 	Result       string    // "1-0", "0-1", "1/2-1/2" or "*"
 	Termination  string    // Lichess's Termination tag: "Normal", "Time forfeit", …
+	Ending       string    // how it ended, for the EricsCastleEnding tag: "checkmate", "resignation", … ("" for none)
 	Started      time.Time // when the game began
 	Takebacks    int
 	// A game against the bot: the bot side's Elo (0 for a person, who has none), the Bot tag ("Stockfish 19, Elo
@@ -31,7 +32,7 @@ type Local struct {
 // every local game and the clocks as {[%clk 0:04:58]} comments.
 func WriteLocal(l Local) ([]byte, error) {
 	if !slices.Contains(Results, l.Result) {
-		return nil, fmt.Errorf("%q isn't a PGN result", l.Result)
+		return nil, errResult.With("result", l.Result)
 	}
 	start := l.Started.UTC()
 	tc := "-"
@@ -55,11 +56,19 @@ func WriteLocal(l Local) ([]byte, error) {
 	if l.BlackElo > 0 {
 		tags = append(tags, Tag{"BlackElo", strconv.Itoa(l.BlackElo)})
 	}
+	variant := "Standard"
+	if l.Start != "" && l.Start != StartFEN {
+		variant = "From Position" // as Lichess names it
+	}
 	tags = append(tags, Tags{
+		{"Variant", variant},
 		{"TimeControl", tc},
 		{"Termination", l.Termination},
 		{"EricsCastleSource", "local"},
 	}...)
+	if l.Ending != "" {
+		tags = append(tags, Tag{"EricsCastleEnding", l.Ending})
+	}
 	if l.Start != "" && l.Start != StartFEN {
 		tags = append(tags, Tag{"SetUp", "1"}, Tag{"FEN", l.Start})
 	}
@@ -96,7 +105,7 @@ func Write(tags Tags, start string, uci []string, clocks []int64, result string)
 	for i, u := range uci {
 		m, err := DecodeUCI(pos, u)
 		if err != nil {
-			return nil, fmt.Errorf("move %d (%s) isn't legal in that position", i+1, u)
+			return nil, errReplay.With("n", i+1, "move", u)
 		}
 		white := strings.Fields(pos.String())[1] == "w"
 		if white {
@@ -163,4 +172,24 @@ func wrap(words []string, width int) string {
 		col += len(w)
 	}
 	return b.String()
+}
+
+// WithTags is one game's PGN text with tags added after its own, or put in place of a tag of the same name.
+func WithTags(game string, tags Tags) string {
+	lines := strings.Split(strings.ReplaceAll(game, "\r\n", "\n"), "\n")
+	end := 0 // the line after the last tag
+	for end < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[end]), "[") {
+		end++
+	}
+	var add []string
+	for _, t := range tags {
+		line := fmt.Sprintf("[%s \"%s\"]", t.Name, escapeTag(t.Value))
+		at := slices.IndexFunc(lines[:end], func(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), "["+t.Name+" ") })
+		if at >= 0 {
+			lines[at] = line
+		} else {
+			add = append(add, line)
+		}
+	}
+	return strings.Join(slices.Concat(lines[:end], add, lines[end:]), "\n")
 }

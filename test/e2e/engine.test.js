@@ -62,13 +62,13 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   const shot = (name, p = page) => p.screenshot({ path: OUT + name + '.png' });
   const sent = (t, name = 'A') => frames.filter((f) => f.page === name && f.dir === 'sent' && f.msg.t === t);
   const got = (t, name = 'A') => frames.filter((f) => f.page === name && f.dir === 'got' && f.msg.t === t);
-  const lines = (p = page) => p.$$eval('.ep-line:not([hidden])', (ls) => ls.map((l) => ({
+  const lines = (p = page) => p.$$eval('.ep-line:not(.ep-none)', (ls) => ls.map((l) => ({
     ev: l.querySelector('.ep-ev').textContent,
     moves: [...l.querySelectorAll('.ep-mv')].map((b) => b.textContent),
     sans: [...l.querySelectorAll('.ep-mv')].map((b) => b.lastChild.textContent),
   })));
-  const waitLines = (p = page, n = 2, timeout = 15000) => p.waitForFunction((n) => document.querySelectorAll('.ep-line:not([hidden]) .ep-mv').length > 0 &&
-    document.querySelectorAll('.ep-line:not([hidden])').length >= n, n, { timeout }).then(() => true, () => false);
+  const waitLines = (p = page, n = 2, timeout = 15000) => p.waitForFunction((n) => document.querySelectorAll('.ep-line:not(.ep-none) .ep-mv').length > 0 &&
+    document.querySelectorAll('.ep-line:not(.ep-none)').length >= n, n, { timeout }).then(() => true, () => false);
   const state = (p = page) => p.textContent('.ep-state');
   // wait until the status shows at least depth d (the first snapshots have short lines)
   const waitDepth = (d, p = page) => p.waitForFunction((d) => +((/depth (\d+)/.exec(document.querySelector('.ep-state').textContent) || [])[1] || 0) >= d, d, { timeout: 15000 }).then(() => true, () => false);
@@ -77,9 +77,8 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
     return { off: e.classList.contains('eb-off'), flip: e.classList.contains('eb-flip'), blackAhead: e.classList.contains('eb-black-ahead'),
       p: +getComputedStyle(e).getPropertyValue('--p'), text: e.querySelector('.eb-n')?.textContent || '' };
   });
-  // the arrows on the board, without any fading out
-  const arrows = (p = page) => p.evaluate(() => [...document.querySelectorAll('.b-arrows .ar:not(.ar-preview)')]
-    .filter((a) => !a.getAnimations().some((an) => an.effect.getKeyframes().some((k) => k.offset === 1 && +k.opacity === 0)))
+  // the arrows on the board, without any shrinking away
+  const arrows = (p = page) => p.evaluate(() => [...document.querySelectorAll('.b-arrows .ar:not(.ar-preview):not(.ar-out)')]
     .map((a) => a.getAttribute('class').match(/c-(\w+)/)[1]));
   // the board's placement as drawn (pieces by where they are on screen), and the cursor's FEN from the panel's lines
   const placement = (p = page) => p.evaluate(() => {
@@ -148,24 +147,37 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   let b = await bar();
   ok(!b.off && b.text !== '' && b.p > 0 && b.p < 1, `the eval bar shows a number (${b.text}, ${b.p})`);
   let ar;
+  // the engine's arrows: one per line, all green and wavy; the best opaque, the others more transparent
+  const engArrows = () => page.evaluate(() => [...document.querySelectorAll('.b-arrows .ar.c-green:not(.ar-out)')]
+    .map((g) => ({ wave: g.classList.contains('ar-wave'), o: +g.style.opacity })));
+  const graded = (ea) => ea.length >= 1 && ea.length <= 3 && ea.every((a) => a.wave);
+  let ea;
   for (let t = 0; t < 20; t++) {  // the lines change as it deepens: look until no arrow is on its way in or out
-    ar = await arrows();
-    if (ar.filter((c) => c === 'green').length === 1 && ar.filter((c) => c === 'faint').length <= 1) break;
+    ea = await engArrows();
+    if (graded(ea)) break;
     await wait(100);
   }
-  ok(ar.filter((c) => c === 'green').length === 1 && ar.filter((c) => c === 'faint').length <= 1, 'a green arrow for the best move, at most one faint: ' + ar.join(','));
+  ok(graded(ea), 'a wavy green arrow for each line: ' + ea.map((a) => (a.wave ? '~' : '|')).join(''));
+  ok(ea.every((a, i) => a.o > 0 && a.o <= 1 && (i === 0 || a.o >= ea[i - 1].o)) && ea[ea.length - 1].o === 1,
+    'each engine arrow is graded by opacity, the best opaque (weakest first): ' + ea.map((a) => a.o).join(' / '));
   ok(await page.evaluate(() => localStorage.getItem('ericscastle.analyse.engine')) === 'on', 'the engine on is remembered');
   ok(sockets.length === 1 && sent('live.start').length >= 1, 'on: one socket, live.start sent');
   const start0 = sent('live.start').at(-1).msg;
   ok(start0.multipv === 3, 'live.start asks for 3 lines');
 
-  // stepping: Black to move now, numbers "4…"; the lines follow the cursor
+  // stepping: Black to move now, numbers "4…"; the lines follow the cursor. The panel keeps its height while the
+  // lines go and come back (sampled every frame through the step)
+  const panelH = () => page.evaluate(() => document.querySelector('.an-engine').getBoundingClientRect().height);
+  const h0 = await panelH();
+  await page.evaluate(() => { window.__eh = new Set(); const f = () => { window.__eh.add(Math.round(document.querySelector('.an-engine').getBoundingClientRect().height)); window.__ehRaf = requestAnimationFrame(f); }; f(); });
   await page.keyboard.press('ArrowRight');  // 4. Ng5
   const fenNg5 = plies[6].fen;
   ok(!!(await infoFor(fenNg5)), 'stepping: a live.start and lines for the new position');
-  await page.waitForFunction(() => document.querySelector('.ep-line:not([hidden]) .ep-mv')?.textContent.startsWith('4…'), null, { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelector('.ep-line:not(.ep-none) .ep-mv')?.textContent.startsWith('4…'), null, { timeout: 8000 }).catch(() => {});
   ls = await lines();
   ok(/^4…/.test(ls[0]?.moves[0] || '') && /^5\./.test(ls[0]?.moves[1] || ''), 'Black to move: "4… d5 5. exd5": ' + (ls[0]?.moves.slice(0, 2).join(' ') || '-'));
+  const hs = await page.evaluate(() => { cancelAnimationFrame(window.__ehRaf); return [...window.__eh]; });
+  ok(hs.length === 1 && hs[0] === Math.round(h0), `the engine panel keeps its height through a step (${hs.join(', ')} px)`);
   ok(sent('live.start').at(-1).msg.fen === fenNg5, 'the newest live.start is the cursor\'s position');
   // debounce: five quick steps ask once (or twice) for the position stopped on
   const before = sent('live.start').length;
@@ -196,15 +208,15 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await page.mouse.move(a1.x, a1.y); await page.mouse.down({ button: 'right' }); await page.mouse.move(a2.x, a2.y, { steps: 4 }); await page.mouse.up({ button: 'right' });
   await wait(400);
   ar = await arrows();
-  ok(ar.includes('orange') && ar.includes('green'), 'your arrow and the engine\'s together: ' + ar.join(','));
+  ok(ar.includes('ink') && ar.includes('green'), 'your arrow and the engine\'s together: ' + ar.join(','));
   await page.keyboard.press('x'); await wait(400);
   ar = await arrows();
-  ok(!ar.includes('orange') && ar.includes('green'), 'x hides yours, the engine\'s stay: ' + ar.join(','));
+  ok(!ar.includes('ink') && ar.includes('green'), 'x hides yours, the engine\'s stay: ' + ar.join(','));
   await page.keyboard.press('x'); await wait(300);
 
   // ── preview a line: click its third move, walk it, come back ──
   const cursorFen = plies[3].fen;
-  await page.waitForFunction(() => document.querySelector('.ep-line:not([hidden]) .ep-mv')?.textContent.startsWith('3.'), null, { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelector('.ep-line:not(.ep-none) .ep-mv')?.textContent.startsWith('3.'), null, { timeout: 8000 }).catch(() => {});
   await page.click('.ep-line:first-child .ep-mv[data-p="3"]');
   await wait(700);
   ls = await lines();  // read after the click: the preview freezes the lines, which may have changed just before
@@ -293,7 +305,7 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   const e4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
   const i4 = await infoFor(e4);
   ok(!!i4, 'after 1. e4 on the free board the new position is analysed');
-  await page.waitForFunction(() => document.querySelector('.ep-line:not([hidden]) .ep-mv')?.textContent.startsWith('1…'), null, { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelector('.ep-line:not(.ep-none) .ep-mv')?.textContent.startsWith('1…'), null, { timeout: 8000 }).catch(() => {});
   ok(/^1…/.test((await lines())[0]?.moves[0] || ''), 'its lines start "1…"');
 
   // ── another window takes the engine: "replaced", and taking it back ──
@@ -343,8 +355,8 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await page.evaluate(() => delete document.visibilityState);
 
   // ── off: live.stop, no more live.info; leaving the view stops it too ──
+  const offAt = Date.now();  // before the key: the stop can go out while press() is still returning
   await page.keyboard.press('e');
-  const offAt = Date.now();
   await wait(300);
   ok(sent('live.stop').some((f) => f.at >= offAt - 50), 'turning off sends live.stop');
   const nOff = got('live.info').length;

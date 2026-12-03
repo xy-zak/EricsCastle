@@ -15,8 +15,9 @@
 package pgn
 
 import (
-	"fmt"
 	"strings"
+
+	"ericscastle/internal/msg"
 )
 
 // Tag is one PGN tag pair, e.g. [White "Magnus"].
@@ -64,11 +65,21 @@ type Game struct {
 type Error struct {
 	Game    int    // 1-based
 	Line    int    // 1-based, in the text as given
-	Message string // a sentence a person can read
+	Message string // what's wrong, in English: a fragment, "4. Qxh7 isn't a legal move here"
+	Err     error  // the same as a msg, for saying it in the user's language
 }
 
-func (e *Error) Error() string {
-	return fmt.Sprintf("game %d, line %d: %s", e.Game, e.Line, e.Message)
+var errAt = msg.New("server.pgn.at", "game {game}, line {line}: {why}")
+
+func (e *Error) Error() string { return e.Unwrap().Error() }
+
+// Unwrap is the whole error as a msg ("game 2, line 14: …"), so msg.Say says it in the user's language.
+func (e *Error) Unwrap() error {
+	var why any = e.Message
+	if e.Err != nil {
+		why = e.Err
+	}
+	return errAt.With("game", e.Game, "line", e.Line, "why", why)
 }
 
 // StartFEN is the standard starting position.

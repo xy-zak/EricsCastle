@@ -1,62 +1,76 @@
 // The library: the title page, the Lichess players (M5), and every game in one table with filters, sorting and
 // paging. Importing (paste, files, drop) starts here; the work is in import.js. The filters live in the address (#/library/player=Zak&sort=…),
 // so reload, back and forward keep them.
-import { app } from "../state.js";
-import { api, el, esc, motion, toast, dropdown, menuButton, key, withKey } from "../ui.js";
+//
+// Top to bottom: your games or the others' (tabs), then the filters in the table's column order (date, player,
+// result, opening, speed, then where a game came from), then the table. The words search is the top bar's middle,
+// while the library is on screen. Your games are tinted (paler against a bot); the others' are plain (grey against a
+// bot). Every engine is one player (Stockfish), its strength in the rating.
+import { S, app } from "../state.js";
+import { api, el, esc, motion, toast, dropdown, menuButton, combobox, key, withKey } from "../ui.js";
 import { longDate, resultText, tcText } from "../words.js";
 import { importFiles, pastePGN, pasteFEN } from "./import.js";
+import { t, th, num, has } from "../i18n/i18n.js";
 
 const TITLE = "Eric's Castle";
 const PAGE = 100;
-const FILTERS = ["q", "player", "colour", "result", "speed", "eco", "source", "from", "to"];
+const FILTERS = ["q", "owner", "player", "colour", "result", "opening", "speed", "source", "from", "to"];
+const OWNERS = ["", "mine", "others"];
 const SPEEDS = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence", "untimed"];
-const SOURCES = { local: "Played here", import: "Imported", lichess: "Lichess" };
-const VOLUMES = { A: "Flank openings", B: "Semi-open games", C: "Open games", D: "Closed games", E: "Indian defences" };
-// the sortable columns, and the way each one sorts first (dates newest first, the rest A to Z)
+const SOURCES = { local: t("library.source.local"), import: t("library.source.import"), lichess: "Lichess", chesscom: "Chess.com" };
+// the sortable columns, the way each one sorts first (dates newest first, the rest A to Z), and their sort tooltip
 const COLUMNS = [
-  { sort: "date", label: "Date", first: "-date" },
-  { sort: "white", label: "White", first: "white" },
-  { sort: "black", label: "Black", first: "black" },
-  { sort: "result", label: "Result", first: "result" },
-  { sort: "opening", label: "Opening", first: "opening" },
-  { sort: "speed", label: "Speed", first: "speed", cls: "c-speed" },
-  { sort: "plies", label: "Moves", first: "-plies", cls: "c-moves num" },
-  { label: "Accuracy", cls: "c-acc" },  // from M4
+  { sort: "date", label: t("library.col.date"), by: t("library.sortBy.date"), first: "-date" },
+  { sort: "white", label: t("app.white"), by: t("library.sortBy.white"), first: "white" },
+  { sort: "whiteElo", label: t("library.col.rating"), by: t("library.sortBy.whiteElo"), first: "-whiteElo", cls: "c-elo num" },
+  { sort: "black", label: t("app.black"), by: t("library.sortBy.black"), first: "black" },
+  { sort: "blackElo", label: t("library.col.rating"), by: t("library.sortBy.blackElo"), first: "-blackElo", cls: "c-elo num" },
+  { sort: "result", label: t("library.col.result"), by: t("library.sortBy.result"), first: "result" },
+  { sort: "opening", label: t("library.col.opening"), by: t("library.sortBy.opening"), first: "opening" },
+  { sort: "speed", label: t("library.col.speed"), by: t("library.sortBy.speed"), first: "speed", cls: "c-speed" },
+  { sort: "plies", label: t("library.col.moves"), by: t("library.sortBy.moves"), first: "-plies", cls: "c-moves num" },
+  { label: t("library.col.accuracy"), cls: "c-acc" },  // from M4
 ];
+// a speed's name: every one of SPEEDS has library.speed.<speed>; anything else as it came
+const speedName = (s) => (s && has("library.speed." + s) ? t("library.speed." + s) : cap(s));
 
 let lib = null;  // the library on screen, for the keys (registered once, below)
 
 export default {
-  title: "Library",
+  title: t("app.view.library"),
   render(root, args) {
     root.innerHTML = `
       <section class="hero">
         <div class="hero-main">
           <h1 class="title" aria-label="${TITLE}"></h1>
-          <p class="sub">A chess library and analysis room.</p>
+          <p class="sub">${th("library.sub")}</p>
           <p class="intro" data-summary>&nbsp;</p>
         </div>
         <aside class="players" aria-labelledby="h-players">
-          <h2 class="label faint" id="h-players">Lichess players</h2>
+          <h2 class="label faint" id="h-players">${th("library.players")}</h2>
           <ol class="ruled">
-            <li class="faint">None yet. Add any Lichess username and its games are synced into the library.</li>
+            <li class="faint">${th("library.playersNone")}</li>
           </ol>
-          <p class="row"><button class="do add" type="button" aria-disabled="true" data-soon="Syncing from Lichess" data-tip="Coming soon">+ Player</button></p>
+          <p class="row"><button class="do add" type="button" aria-disabled="true" data-soon="${esc(t("library.syncing"))}" data-tip="${esc(t("app.comingSoon"))}">${th("library.addPlayer")}</button></p>
         </aside>
       </section>
-      <h2 class="bar cur" id="games">Games <span class="faint num" data-count></span>
-        <span class="bar-end"><button class="do add" type="button" data-import data-tip="${withKey("Import games or a position", "i")}">+ Import ⌄</button></span>
+      <h2 class="bar cur" id="games">${th("library.games")} <span class="faint num" data-count></span>
+        <span class="bar-end"><button class="do add" type="button" data-import data-tip="${esc(withKey(t("library.importTip"), "i"))}">${th("library.importButton")}</button></span>
       </h2>
       <input type="file" accept=".pgn,application/x-chess-pgn" multiple hidden data-files>
       <section class="pad lib" data-lib hidden>
-        <div class="lib-filters" data-filters></div>
+        <div class="lib-scope">
+          <div class="lib-owner" role="group" aria-label="${esc(t("library.owner.label"))}" data-owners></div>
+          <p class="lib-names faint" data-names></p>
+        </div>
+        <div class="lib-filters" data-filters role="group" aria-label="${esc(t("library.filters"))}"></div>
         <div data-body></div>
         <p class="row lib-more" data-more hidden></p>
       </section>
       <section class="pad empty" data-empty hidden>
-        <p class="empty-big">The library is empty.</p>
-        <p class="lede">Import games as PGN (paste them, choose files, or drop <code>.pgn</code> files anywhere on this page), play a game here, or sync from Lichess. Every game is listed by player, opening, result and date, with each player's accuracy once it's analysed.</p>
-        <p class="row"><button class="do add" type="button" data-paste data-tip="${withKey("Paste PGN; the Import menu", "i")}">+ Paste PGN</button><button class="bk" type="button" data-choose data-tip="${withKey("Choose .pgn files; the Import menu", "i")}">Choose files</button><a class="bk" href="#/play" data-tip="${withKey("Play", "2")}">Play a game</a><a class="bk" href="#/guide" data-tip="${withKey("Guide", "4")}">How it works</a></p>
+        <p class="empty-big">${th("library.empty")}</p>
+        <p class="lede">${th("library.emptyText")}</p>
+        <p class="row"><button class="do add" type="button" data-paste data-tip="${esc(withKey(t("library.pasteTip"), "i"))}">${th("library.pasteButton")}</button><button class="bk" type="button" data-choose data-tip="${esc(withKey(t("library.chooseTip"), "i"))}">${th("library.choose")}</button><a class="bk" href="#/play" data-tip="${esc(withKey(t("app.view.play"), "2"))}">${th("library.playGame")}</a><a class="bk" href="#/guide" data-tip="${esc(withKey(t("app.view.guide"), "4"))}">${th("library.howItWorks")}</a></p>
       </section>`;
     const stopTitle = thinTitle(root.querySelector(".title"), root.querySelector(".hero"), document.getElementById("brand"));
     lib = new Library(root, args[0] || "");
@@ -72,6 +86,8 @@ export default {
 function parseFilters(qs) {
   const p = new URLSearchParams(qs), f = { sort: p.get("sort") || "-date" };
   for (const k of FILTERS) f[k] = (p.get(k) || "").trim();
+  if (!f.opening && p.get("eco")) f.opening = p.get("eco").trim();  // an address from before the Opening field
+  if (!OWNERS.includes(f.owner)) f.owner = "";
   if (!COLUMNS.some((c) => c.sort && f.sort.replace(/^-/, "") === c.sort)) f.sort = "-date";
   return f;
 }
@@ -92,9 +108,9 @@ class Library {
     this.all = 0;         // games in the library, whatever the filters
     this.at = -1;         // the row cursor (j/k)
     this.seq = 0;         // the newest request: older answers are dropped
-    this.ecoNames = {};   // ECO → an opening name seen in the rows, for the OPENING menu
     this.ac = new AbortController();
     this.$ = (s) => root.querySelector(s);
+    this.search();
     this.buildFilters();
     this.bind();
     this.dropZone();
@@ -116,6 +132,7 @@ class Library {
     if (seq !== this.seq) return;
     this.all = all.total;
     this.summary(all);
+    this.names();
     this.show(page, false);
   }
   fetchPage(offset) {
@@ -153,9 +170,9 @@ class Library {
 
   summary(all) {
     const n = all.total, newest = all.rows[0]?.date;
-    const parts = [`${n.toLocaleString("en-GB")} ${n === 1 ? "game" : "games"}`];
-    if (newest) parts.push("newest from " + longDate(newest));
-    parts.push("no Lichess players yet");
+    const parts = [t("library.gameCount", { n, count: num(n) })];
+    if (newest) parts.push(t("library.newest", { date: longDate(newest) }));
+    parts.push(t("library.noPlayers"));
     this.$("[data-summary]").textContent = parts.join(" · ");
   }
 
@@ -167,16 +184,21 @@ class Library {
     this.$("[data-lib]").hidden = empty;
     this.total = page.total;
     this.rows = append ? this.rows.concat(page.rows) : page.rows;
-    for (const r of page.rows) if (r.eco && r.opening && !this.ecoNames[r.eco]) this.ecoNames[r.eco] = r.opening;
     if (!append) this.at = -1;
-    this.$("[data-count]").textContent = filtered(this.f) ? `${this.total.toLocaleString("en-GB")} of ${this.all.toLocaleString("en-GB")}` : this.all.toLocaleString("en-GB");
+    this.qBox.hidden = empty;
+    this.$("[data-count]").textContent = filtered(this.f) ? t("library.countOf", { shown: num(this.total), all: num(this.all) }) : num(this.all);
     this.fillFilters(page.facets || {});
     if (empty) return;
     const body = this.$("[data-body]");
-    if (!this.total) {
-      body.innerHTML = `<div class="lib-none"><p class="empty-big">No games match.</p>
-        <p class="lede">Nothing in the library fits every filter at once. Loosen one, or clear them all.</p>
-        <p class="row"><button class="bk" type="button" data-clear data-tip="${withKey("Clear filters", "c")}">Clear filters</button></p></div>`;
+    if (!this.total && this.f.owner && !FILTERS.some((k) => k !== "owner" && this.f[k])) {
+      // the tab alone: none of yours yet (or nobody else's)
+      body.innerHTML = `<div class="lib-none"><p class="empty-big">${th(`library.none.${this.f.owner}`)}</p>
+        <p class="lede">${th(`library.none.${this.f.owner}Text`)}</p>
+        <p class="row"><a class="bk" href="#/settings" data-tip="${esc(withKey(t("app.view.settings"), "5"))}">${th("library.namesSet")}</a></p></div>`;
+    } else if (!this.total) {
+      body.innerHTML = `<div class="lib-none"><p class="empty-big">${th("library.noMatch")}</p>
+        <p class="lede">${th("library.noMatchText")}</p>
+        <p class="row"><button class="bk" type="button" data-clear data-tip="${esc(withKey(t("library.clear"), "c"))}">${th("library.clear")}</button></p></div>`;
     } else if (append && body.querySelector("tbody")) {
       body.querySelector("tbody").insertAdjacentHTML("beforeend", page.rows.map((r, i) => rowHTML(r, this.rows.length - page.rows.length + i)).join(""));
     } else {
@@ -185,8 +207,8 @@ class Library {
     const more = this.$("[data-more]");
     more.hidden = !this.total;
     more.innerHTML = this.rows.length < this.total
-      ? `<button class="bk" type="button" data-more-btn data-tip="${withKey("Show the next 100", "n")}">More</button><span class="faint num">${this.rows.length.toLocaleString("en-GB")} of ${this.total.toLocaleString("en-GB")}</span>`
-      : `<span class="faint num">${this.total === 1 ? "1 game" : `All ${this.total.toLocaleString("en-GB")} games`}</span>`;
+      ? `<button class="bk" type="button" data-more-btn data-tip="${esc(withKey(t("library.moreTip", { page: PAGE }), "n"))}">${th("library.more")}</button><span class="faint num">${th("library.countOf", { shown: num(this.rows.length), all: num(this.total) })}</span>`
+      : `<span class="faint num">${th("library.allGames", { n: this.total, count: num(this.total) })}</span>`;
     this.cursor(this.at);
   }
 
@@ -194,82 +216,173 @@ class Library {
     const [key, desc] = [this.f.sort.replace(/^-/, ""), this.f.sort.startsWith("-")];
     const cells = COLUMNS.map((c) => {
       const cls = c.cls ? ` class="${c.cls}"` : "";
-      if (!c.sort) return `<th${cls}>${c.label}</th>`;
+      if (!c.sort) return `<th${cls}>${esc(c.label)}</th>`;
       const on = c.sort === key;
       const aria = on ? ` aria-sort="${desc ? "descending" : "ascending"}"` : "";
-      const tip = `Sort by ${c.label.toLowerCase()}${on ? ", the other way" : ""} · S next column, R reverse`;
-      return `<th${cls}${aria}><button class="th-sort${on ? " on" : ""}" type="button" data-sort="${c.sort}" data-tip="${tip}">${c.label}<span class="th-dir" aria-hidden="true">${on ? (desc ? "↓" : "↑") : ""}</span></button></th>`;
+      const tip = t(on ? "library.sortTipOn" : "library.sortTip", { sort: c.by });
+      return `<th${cls}${aria}><button class="th-sort${on ? " on" : ""}" type="button" data-sort="${c.sort}" data-tip="${esc(tip)}">${esc(c.label)}<span class="th-dir" aria-hidden="true">${on ? (desc ? "↓" : "↑") : ""}</span></button></th>`;
     });
     return `<thead><tr>${cells.join("")}</tr></thead>`;
   }
 
-  // ── the filter row: six dropdowns from the facets, a date pair and a filter field ──
+  // ── the words search: the top bar's middle, while the library is on screen ──
+  search() {
+    const box = el("label", "top-q");
+    const q = el("input", "field");
+    q.type = "search";
+    q.placeholder = t("library.search");
+    q.setAttribute("aria-label", t("library.key.search"));
+    q.autocomplete = "off";
+    q.spellcheck = false;
+    q.value = this.f.q;
+    q.dataset.q = "";
+    box.dataset.tip = withKey(t("library.searchTip"), "/");
+    box.append(q, el("kbd", null, "/"));
+    box.classList.toggle("on", !!this.f.q);
+    box.hidden = true;  // until the library has games
+    const mid = document.getElementById("top-mid");
+    mid.replaceChildren(box);
+    this.ac.signal.addEventListener("abort", () => box.remove());
+    this.q = q;
+    this.qBox = box;
+    this.qTimer = 0;
+    const signal = this.ac.signal;
+    q.addEventListener("input", () => {
+      clearTimeout(this.qTimer);
+      box.classList.toggle("on", !!q.value.trim());
+      this.qTimer = setTimeout(() => this.setFilter("q", q.value.trim(), { typing: true }), 250);
+    }, { signal });
+    q.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" || e.key === "Enter") q.blur();
+    }, { signal });
+  }
+
+  // ── your games or the others': tabs above the filters, with their counts ──
+  owners(facets) {
+    const box = this.$("[data-owners]"), list = facets.owner || [];
+    const n = (v) => list.find((x) => x.value === v)?.count || 0;
+    const counts = { "": n("mine") + n("others"), mine: n("mine"), others: n("others") };
+    box.innerHTML = OWNERS.map((o) => {
+      const name = o || "all", on = this.f.owner === o;
+      return `<button class="lib-own lib-own-${name}${on ? " on" : ""}" type="button" aria-pressed="${on}" data-owner="${o}" data-tip="${esc(withKey(t(`library.owner.${name}Tip`), "y"))}">` +
+        `${o === "mine" ? `<span class="lib-swatch" aria-hidden="true"></span>` : ""}${th(`library.owner.${name}`)} <span class="num faint">${num(counts[o])}</span></button>`;
+    }).join("");
+  }
+  // who you are, beside the tabs: the names that make a game yours (Settings)
+  names() {
+    const list = S.settings.names || [];
+    const p = this.$("[data-names]");
+    p.innerHTML = list.length
+      ? `${th("library.names", { names: list.join(", ") })} <a class="inl" href="#/settings">${th("library.namesChange")}</a>`
+      : `${th("library.namesNone")} <a class="inl add" href="#/settings">${th("library.namesAdd")}</a>`;
+  }
+
+  // ── the filters, in the table's column order: each a label over its control ──
   buildFilters() {
     const box = this.$("[data-filters]");
     this.dd = {};
     this.opts = {};
-    const add = (name, label) => {
-      this.opts[name] = [{ value: "", text: label }];
-      const d = dropdown(this.opts[name], this.f[name], { name: label, cls: "label lib-dd" });
+    const slot = (label, control, cls = "") => {
+      const f = el("div", ("lib-f " + cls).trim());
+      const l = el(control.id ? "label" : "span", "label faint lib-f-l", label);
+      if (control.id) l.htmlFor = control.id;
+      f.append(l, control);
+      box.appendChild(f);
+      return f;
+    };
+    const dd = (name, label, any, tip, k) => {
+      this.opts[name] = [{ value: "", text: any }];
+      const d = dropdown(this.opts[name], this.f[name], { name: label, cls: "lib-dd" });
       d.dataset.filter = name;
+      if (tip) d.dataset.tip = k ? withKey(tip, k) : tip;
       d.addEventListener("change", () => this.setFilter(name, d.value));
       this.dd[name] = d;
-      box.appendChild(d);
+      slot(label, d);
     };
-    add("player", "Player");
-    add("colour", "Colour");
-    add("result", "Result");
-    add("speed", "Speed");
-    add("eco", "Opening");
-    add("source", "Source");
+    const field = (name, label, placeholder, tip, k) => {
+      const input = el("input", "field lib-in");
+      input.id = "lib-" + name;
+      input.type = "search";
+      input.placeholder = placeholder;
+      input.value = this.f[name];
+      input.dataset.filter = name;
+      // the tip on the label, not the field: under the field, it would cover the suggestions
+      slot(label, input, "lib-f-" + name).querySelector(".lib-f-l").dataset.tip = withKey(tip, k);
+      return input;
+    };
+
+    // the date: from and to
     const dates = el("span", "lib-dates");
-    for (const [name, label, tip] of [["from", "From", "Games on or after this date: 2025, 2025-03 or 2025-03-14"], ["to", "To", "Games on or before this date"]]) {
-      const lab = el("label", "lib-date");
+    for (const [name, label, tip] of [["from", t("library.from"), t("library.fromTip")], ["to", t("library.to"), t("library.toTip")]]) {
       const input = el("input", "field num");
       input.value = this.f[name];
-      input.placeholder = "yyyy-mm-dd";
+      input.placeholder = t("library.datePlaceholder");
       input.inputMode = "numeric";
       input.autocomplete = "off";
       input.dataset.date = name;
       input.dataset.tip = tip;
-      lab.append(el("span", "label faint", label), input);
-      dates.appendChild(lab);
+      input.setAttribute("aria-label", label);
+      dates.appendChild(input);
+      if (name === "from") dates.appendChild(el("span", "faint", "–"));
     }
-    const q = el("input", "field lib-q");
-    q.type = "search";
-    q.placeholder = "Filter: players, opening, event…";
-    q.setAttribute("aria-label", "Filter the games");
-    q.autocomplete = "off";
-    q.value = this.f.q;
-    q.dataset.q = "";
-    q.dataset.tip = withKey("Filter by any words", "f");
-    box.append(dates, q);
+    slot(t("library.filter.date"), dates, "lib-f-date");
+
+    // the player (either side), then which side
+    const pl = field("player", t("library.filter.player"), t("library.playerPlaceholder"), t("library.playerTip"), "p");
+    this.player = combobox(pl, { suggest: (q) => this.suggest("player", q), pick: (v) => this.setFilter("player", v), first: true });
+    dd("colour", t("library.filter.colour"), t("library.eitherColour"), t("library.colourTip"));
+    dd("result", t("library.filter.result"), t("library.any"));
+    const op = field("opening", t("library.filter.opening"), t("library.openingPlaceholder"), t("library.openingTip"), "o");
+    this.opening = combobox(op, { suggest: (q) => this.suggest("opening", q), pick: (v) => this.setFilter("opening", v) });
+    dd("speed", t("library.filter.speed"), t("library.any"));
+    dd("source", t("library.filter.source"), t("library.any"));
+    const end = el("div", "lib-f lib-f-end");
+    end.innerHTML = `<button class="inl" type="button" data-clear data-tip="${esc(withKey(t("library.clear"), "c"))}">${th("library.clear")}</button>`;
+    box.appendChild(end);
   }
 
-  // the facets' choices, with their counts as notes (each facet ignores its own filter, so the others stay on offer)
+  // what the Player and Opening fields offer as you type: the library's players (yours marked, engines too) and
+  // openings (with nothing typed, the main families)
+  async suggest(field, q) {
+    const list = await api(`/api/library/suggest?field=${field}&q=${encodeURIComponent(q)}`);
+    if (field === "player") {
+      return list.map((x) => ({
+        value: x.value, text: x.value, cls: x.mine ? "mi-you" : x.bot ? "mi-bot" : "",
+        note: [x.mine ? t("library.you") : x.bot ? t("library.bot") : "", num(x.count)].filter(Boolean).join(" · "),
+      }));
+    }
+    return list.map((x) => ({ value: x.value, text: x.value, note: num(x.count), cls: x.family ? "mi-fam" : "" }));
+  }
+
+  // the dropdowns' choices from the facets, with their counts as notes (each facet ignores its own filter, so the
+  // others stay on offer)
   fillFilters(facets) {
     const count = (list, v) => list?.find((x) => x.value === v)?.count;
-    const note = (n) => (n == null ? "" : n.toLocaleString("en-GB"));
+    const note = (n) => (n == null ? "" : num(n));
     const set = (name, list) => {
       const o = this.opts[name];
       o.splice(1, o.length - 1, ...list);
       this.dd[name].value = this.f[name];
       this.dd[name].classList.toggle("on", !!this.f[name]);
     };
-    const players = (facets.player || []).map((x) => ({ value: x.value, text: x.value, note: note(x.count) }));
-    if (this.f.player && !players.some((o) => o.value.toLowerCase() === this.f.player.toLowerCase())) players.unshift({ value: this.f.player, text: this.f.player });
-    set("player", players);
-    set("colour", [{ value: "white", text: "As White" }, { value: "black", text: "As Black" }]);
+    this.owners(facets);
+    for (const [name, c] of [["player", this.player], ["opening", this.opening]]) {
+      const input = this.$(`#lib-${name}`);
+      if (document.activeElement !== input) c.set(this.f[name]);
+      input.classList.toggle("on", !!this.f[name]);
+    }
+    this.qBox.classList.toggle("on", !!this.f.q);
+    set("colour", [{ value: "white", text: t("library.asWhite") }, { value: "black", text: t("library.asBlack") }]);
     this.dd.colour.disabled = !this.f.player;
     const res = facets.result || [];
     set("result", this.f.player
-      ? [{ value: "win", text: "Won" }, { value: "loss", text: "Lost" }, { value: "draw", text: "Drawn", note: note(count(res, "1/2-1/2")) }]
-      : [{ value: "1-0", text: "White won", note: note(count(res, "1-0")) }, { value: "0-1", text: "Black won", note: note(count(res, "0-1")) }, { value: "draw", text: "Drawn", note: note(count(res, "1/2-1/2")) }]);
+      ? [{ value: "win", text: t("library.won") }, { value: "loss", text: t("library.lost") }, { value: "draw", text: t("library.drawn"), note: note(count(res, "1/2-1/2")) }]
+      : [{ value: "1-0", text: t("library.whiteWon"), note: note(count(res, "1-0")) }, { value: "0-1", text: t("library.blackWon"), note: note(count(res, "0-1")) }, { value: "draw", text: t("library.drawn"), note: note(count(res, "1/2-1/2")) }]);
     const speeds = facets.speed || [];
-    set("speed", SPEEDS.filter((s) => count(speeds, s) || this.f.speed === s).map((s) => ({ value: s, text: cap(s), note: note(count(speeds, s)) })));
-    set("eco", ecoOptions(facets.eco || [], this.ecoNames, this.f.eco));
+    set("speed", SPEEDS.filter((s) => count(speeds, s) || this.f.speed === s).map((s) => ({ value: s, text: speedName(s), note: note(count(speeds, s)) })));
     const src = facets.source || [];
     set("source", Object.keys(SOURCES).filter((s) => count(src, s) || this.f.source === s).map((s) => ({ value: s, text: SOURCES[s], note: note(count(src, s)) })));
+    this.$(".lib-f-end").hidden = !FILTERS.some((k) => k !== "owner" && this.f[k]);
   }
 
   // ── changing the filters: the address first (so back/forward and reload keep them), then the table ──
@@ -285,9 +398,12 @@ class Library {
     this.address(typing);
     this.reload();
   }
+  // every filter but the tab (your games or the others')
   clear() {
-    for (const k of FILTERS) this.f[k] = "";
-    this.$("[data-q]").value = "";
+    for (const k of FILTERS) if (k !== "owner") this.f[k] = "";
+    this.q.value = "";
+    this.player.set("");
+    this.opening.set("");
     this.root.querySelectorAll("[data-date]").forEach((i) => (i.value = ""));
     this.address(false);
     this.reload();
@@ -299,6 +415,9 @@ class Library {
     this.f.sort = cur === col ? (this.f.sort.startsWith("-") ? col : "-" + col) : c.first;
     this.address(false);
     this.reload();
+  }
+  nextOwner() {
+    this.setFilter("owner", OWNERS[(OWNERS.indexOf(this.f.owner) + 1) % OWNERS.length]);
   }
   nextSort() {
     const cols = COLUMNS.filter((c) => c.sort), i = cols.findIndex((c) => c.sort === this.f.sort.replace(/^-/, ""));
@@ -320,7 +439,7 @@ class Library {
     if (!v) return this.setFilter(name, "");
     const m = /^(\d{4})(?:[-./](\d{1,2}))?(?:[-./](\d{1,2}))?$/.exec(v);
     if (!m || (m[2] && (+m[2] < 1 || +m[2] > 12)) || (m[3] && (+m[3] < 1 || +m[3] > 31))) {
-      toast("Dates look like 2026-12-03, 2026-12 or 2026.");
+      toast(t("library.badDate"));
       input.value = this.f[name];
       return;
     }
@@ -357,9 +476,9 @@ class Library {
   // The view's root outlives this library (the next view draws into it), so every listener goes with this.ac.
   bind() {
     const root = this.root, signal = this.ac.signal;
-    this.qTimer = 0;
     root.addEventListener("click", (e) => {
       const t = e.target;
+      if (t.closest("[data-owner]")) return this.setFilter("owner", t.closest("[data-owner]").dataset.owner);
       if (t.closest("[data-sort]")) return this.sortBy(t.closest("[data-sort]").dataset.sort);
       if (t.closest("[data-clear]")) return this.clear();
       if (t.closest("[data-more-btn]")) return this.more();
@@ -367,11 +486,6 @@ class Library {
       if (t.closest("[data-choose]")) return this.$("[data-files]").click();
       const tr = t.closest(".lib-table tbody tr");
       if (tr && !t.closest("a")) this.open(+tr.dataset.i);
-    }, { signal });
-    root.addEventListener("input", (e) => {
-      if (!e.target.matches("[data-q]")) return;
-      clearTimeout(this.qTimer);
-      this.qTimer = setTimeout(() => this.setFilter("q", e.target.value.trim(), { typing: true }), 250);
     }, { signal });
     root.addEventListener("change", (e) => {
       if (e.target.matches("[data-date]")) this.setDate(e.target);
@@ -382,13 +496,13 @@ class Library {
     }, { signal });
     root.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && e.target.matches("[data-date]")) e.target.blur();  // change fires on blur
-      if (e.key === "Escape" && e.target.matches("[data-q], [data-date]")) e.target.blur();
+      if (e.key === "Escape" && e.target.matches("[data-date]")) e.target.blur();
     }, { signal });
     const imp = this.$("[data-import]");
     menuButton(imp, [
-      { value: "pgn", text: "Paste PGN", note: "one game or many" },
-      { value: "fen", text: "Paste FEN", note: "a position to analyse" },
-      { value: "files", text: "Choose files", note: ".pgn" },
+      { value: "pgn", text: t("library.pastePGN"), note: t("library.pastePGNNote") },
+      { value: "fen", text: t("library.pasteFEN"), note: t("library.pasteFENNote") },
+      { value: "files", text: t("library.choose"), note: ".pgn" },
     ], (v) => {
       if (v === "pgn") pastePGN(this);
       else if (v === "fen") pasteFEN();
@@ -399,7 +513,7 @@ class Library {
   // ── drop .pgn files anywhere on the page: a dashed teal outline while something is dragged over ──
   dropZone() {
     const veil = el("div", "lib-drop");
-    veil.innerHTML = `<p><span class="label">Drop to import</span><span class="faint">.pgn files, one game or many each</span></p>`;
+    veil.innerHTML = `<p><span class="label">${th("library.drop")}</span><span class="faint">${th("library.dropNote")}</span></p>`;
     veil.setAttribute("aria-hidden", "true");
     document.body.appendChild(veil);
     let depth = 0;
@@ -415,7 +529,7 @@ class Library {
         veil.classList.remove("on");
         const list = [...e.dataTransfer.files];
         const pgn = list.filter((f) => /\.pgn$/i.test(f.name));
-        if (!pgn.length) return toast(list.length ? "Only .pgn files can be imported." : "Nothing to import there.");
+        if (!pgn.length) return toast(t(list.length ? "library.onlyPGN" : "library.nothingThere"));
         importFiles(this, pgn);
       },
     };
@@ -431,31 +545,33 @@ class Library {
 }
 
 // ── a table row. Every value from a game goes through esc(). ──
+// Your games are tinted (r-mine), paler when an engine plays in them (r-mine r-bot); the others' are plain, or grey
+// with an engine (r-bot). The tint isn't alone: your side's name is bold, and an engine's is marked Bot. Each name
+// sits in a small box for its result (pn-win green, pn-loss red, pn-draw white).
 function rowHTML(r, i) {
-  const elo = (n) => (n ? ` <span class="faint num">${n}</span>` : "");
+  const bot = r.whiteBot || r.blackBot;
+  const cls = (r.mine ? "r-mine" : "") + (bot ? " r-bot" : "");
+  const names = new Set((S.settings.names || []).map((n) => n.toLowerCase()));
+  // your side: one of your names, or the person against the bot here (a game for two here has two of you)
+  const you = (name, isBot, otherBot) => !isBot && (names.has(name.toLowerCase()) || (r.source === "local" && otherBot));
+  // each name in a small box for how that side did: green won, red lost, white drew (the Result column says it too)
+  const outcome = (side) => r.result === "1/2-1/2" ? "draw" : r.result === "1-0" ? (side === "white" ? "win" : "loss") : r.result === "0-1" ? (side === "black" ? "win" : "loss") : "";
+  const player = (name, side, isBot, yours) => {
+    const o = outcome(side), n = esc(name || "?");
+    const shown = `<span class="pn${o ? " pn-" + o : ""}${yours ? " you" : ""}">${n}</span>`;
+    return `<td class="c-player">${shown}${isBot ? ` <span class="lib-bot">${th("library.bot")}</span>` : ""}</td>`;
+  };
+  const rating = (elo, level) => `<td class="c-elo num">${elo ? elo : level ? esc(t("library.level", { n: level })) : ""}</td>`;
   const tc = tcText(r.timeControl);
-  return `<tr data-i="${i}">` +
+  return `<tr data-i="${i}"${cls.trim() ? ` class="${cls.trim()}"` : ""}>` +
     `<td class="num"><a href="#/analyse/${encodeURIComponent(r.id)}" tabindex="-1">${esc(shortDate(r.date))}</a></td>` +
-    `<td class="c-player">${esc(r.white || "?")}${elo(r.whiteElo)}</td>` +
-    `<td class="c-player">${esc(r.black || "?")}${elo(r.blackElo)}</td>` +
+    player(r.white, "white", r.whiteBot, you(r.white, r.whiteBot, r.blackBot)) + rating(r.whiteElo, r.whiteLevel) +
+    player(r.black, "black", r.blackBot, you(r.black, r.blackBot, r.whiteBot)) + rating(r.blackElo, r.blackLevel) +
     `<td class="num c-res">${esc(resultText(r.result))}</td>` +
     `<td class="c-open">${r.opening ? esc(r.opening) : `<span class="faint">—</span>`}${r.eco ? ` <span class="faint num nw">${esc(r.eco)}</span>` : ""}</td>` +
-    `<td class="c-speed">${esc(cap(r.speed))}${tc ? ` <span class="faint num">${esc(tc)}</span>` : ""}</td>` +
+    `<td class="c-speed">${esc(speedName(r.speed))}${tc ? ` <span class="faint num">${esc(tc)}</span>` : ""}</td>` +
     `<td class="c-moves num">${Math.ceil(r.plies / 2)}</td>` +
     `<td class="c-acc faint">—</td></tr>`;
-}
-
-// the OPENING menu: the five ECO volumes, then each ECO code seen, with an opening name when one is known
-function ecoOptions(list, names, cur) {
-  const complete = list.length < 50;  // the server sends the top 50 codes: a volume's sum is only exact below that
-  const vol = {};
-  for (const x of list) vol[x.value[0]] = (vol[x.value[0]] || 0) + x.count;
-  const out = Object.keys(VOLUMES).filter((v) => vol[v] || cur === v)
-    .map((v) => ({ value: v, text: `${v} · ${VOLUMES[v]}`, note: complete && vol[v] ? vol[v].toLocaleString("en-GB") : "" }));
-  const codes = [...list].sort((a, b) => a.value.localeCompare(b.value));
-  for (const x of codes) out.push({ value: x.value, text: names[x.value] ? `${x.value} · ${trim(names[x.value], 34)}` : x.value, note: x.count.toLocaleString("en-GB") });
-  if (cur && !out.some((o) => o.value === cur)) out.push({ value: cur, text: cur });
-  return out;
 }
 
 // ── small words ──
@@ -465,20 +581,24 @@ function shortDate(d) {
   return d.replace(/\./g, "-").replace(/-\?\?/g, "");
 }
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
-const trim = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 // ── the library's keys (registered once; they act on the library on screen) ──
 const on = (fn) => () => lib && fn(lib);
 const notOnControl = () => !document.activeElement?.closest?.("button, a, input, textarea");
-key({ keys: ["j"], label: "Next game in the table", group: "Library", view: "library", run: on((l) => l.step(1)) });
-key({ keys: ["k"], label: "Previous game in the table", group: "Library", view: "library", run: on((l) => l.step(-1)) });
-key({ keys: ["Enter"], label: "Open the game under the cursor", group: "Library", view: "library", when: () => lib && lib.at >= 0 && notOnControl(), run: on((l) => l.open()) });
-key({ keys: ["f"], label: "Filter the games", group: "Library", view: "library", run: on((l) => { const q = l.$("[data-q]"); if (!q.closest("[hidden]")) { q.focus(); q.select(); } }) });
-key({ keys: ["c"], label: "Clear filters", group: "Library", view: "library", run: on((l) => l.clear()) });
-key({ keys: ["s"], label: "Sort by the next column", group: "Library", view: "library", run: on((l) => l.nextSort()) });
-key({ keys: ["r"], label: "Reverse the order", group: "Library", view: "library", run: on((l) => l.reverse()) });
-key({ keys: ["n"], label: "Show the next 100 games", group: "Library", view: "library", run: on((l) => l.more()) });
-key({ keys: ["i"], label: "Import: paste PGN or FEN, choose files", group: "Library", view: "library", run: on((l) => { const b = l.$("[data-import]"); b.focus(); b.click(); }) });
+const LIB = t("app.view.library");
+key({ keys: ["j"], label: t("library.key.next"), group: LIB, view: "library", run: on((l) => l.step(1)) });
+key({ keys: ["k"], label: t("library.key.prev"), group: LIB, view: "library", run: on((l) => l.step(-1)) });
+key({ keys: ["Enter"], label: t("library.key.open"), group: LIB, view: "library", when: () => lib && lib.at >= 0 && notOnControl(), run: on((l) => l.open()) });
+const focus = (input) => { if (!input.closest("[hidden]")) { input.focus(); input.select(); } };
+key({ keys: ["/", "f"], label: t("library.key.search"), group: LIB, view: "library", run: on((l) => focus(l.q)) });
+key({ keys: ["p"], label: t("library.key.player"), group: LIB, view: "library", run: on((l) => focus(l.$("#lib-player"))) });
+key({ keys: ["o"], label: t("library.key.opening"), group: LIB, view: "library", run: on((l) => focus(l.$("#lib-opening"))) });
+key({ keys: ["y"], label: t("library.key.owner"), group: LIB, view: "library", run: on((l) => l.nextOwner()) });
+key({ keys: ["c"], label: t("library.clear"), group: LIB, view: "library", run: on((l) => l.clear()) });
+key({ keys: ["s"], label: t("library.key.sort"), group: LIB, view: "library", run: on((l) => l.nextSort()) });
+key({ keys: ["r"], label: t("library.key.reverse"), group: LIB, view: "library", run: on((l) => l.reverse()) });
+key({ keys: ["n"], label: t("library.key.more", { page: PAGE }), group: LIB, view: "library", run: on((l) => l.more()) });
+key({ keys: ["i"], label: t("library.key.import"), group: LIB, view: "library", run: on((l) => { const b = l.$("[data-import]"); b.focus(); b.click(); }) });
 
 // The title. Allo is variable in weight (wght 100–900) and roundness (ROND 0–100): the title rests heavy and round, and
 // thins in a wave from left to right as the page scrolls. It moves only with the scroll. The top bar's name gains

@@ -1,5 +1,6 @@
 // HTTP plumbing shared by every handler: JSON in and out, error pages, and
-// turning store errors into status codes.
+// turning store errors into status codes. Every sentence goes out through
+// s.fail or s.statusPage, which say it in the user's language.
 package server
 
 import (
@@ -13,28 +14,39 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"ericscastle/internal/msg"
 	"ericscastle/internal/store"
 )
 
-const statusHTML = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+const statusHTML = `<!doctype html><html lang="%s"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Eric's Castle</title><link rel="stylesheet" href="/static/tokens.css"><link rel="stylesheet" href="/static/theme.css">
-<body class="status-page"><main><p class="label faint">%d · %s</p><h1>%s</h1><p><a class="bk" href="/">Back to the library</a></p></main></body>`
+<body class="status-page"><main><p class="label faint">%d · %s</p><h1>%s</h1><p><a class="bk" href="/">%s</a></p></main></body></html>`
+
+var (
+	pageBack    = msg.New("server.page.back", "Back to the library")
+	pageNotHere = msg.New("server.page.notHere", "Not here")
+	errNothing  = msg.New("server.page.nothing", "There's nothing at this address.")
+	errNotJSON  = msg.New("server.body.notJSON", "expected Content-Type: application/json").With()
+	errTooBig   = msg.New("server.body.tooBig", "That's too much to send at once: the limit is {mib} MiB.")
+	errExpected = msg.New("server.body.expected", "expected {example}") // a JSON body, as in the API
+)
 
 // statusPage answers with a JSON error for API calls, and a readable page
-// for anything shown in a browser tab.
-func statusPage(w http.ResponseWriter, r *http.Request, status int, eyebrow, msg string) {
+// for anything shown in a browser tab, in the user's language.
+func (s *Server) statusPage(w http.ResponseWriter, r *http.Request, status int, eyebrow msg.Msg, err error) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
-		jsonError(w, status, msg)
+		s.fail(w, status, err)
 		return
 	}
+	words := s.words()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	fmt.Fprintf(w, statusHTML, status, html.EscapeString(eyebrow), html.EscapeString(msg))
+	fmt.Fprintf(w, statusHTML, s.lang(), status, html.EscapeString(eyebrow.In(words)), html.EscapeString(s.say(err)), html.EscapeString(pageBack.In(words)))
 }
 
-func notFound(w http.ResponseWriter, r *http.Request) {
-	statusPage(w, r, http.StatusNotFound, "Not here", "There's nothing at this address.")
+func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
+	s.statusPage(w, r, http.StatusNotFound, pageNotHere, errNothing.With())
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -44,11 +56,15 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-func jsonError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
+// fail answers {"error": <err as a sentence in the user's language>}. A msg.Error is translated (web/i18n/*/server.js);
+// any other error keeps its own words.
+func (s *Server) fail(w http.ResponseWriter, status int, err error) {
+	writeJSON(w, status, map[string]string{"error": s.say(err)})
 }
 
-func storeError(w http.ResponseWriter, err error) {
+// storeError answers with a store error's sentence: 404, 400 or 409 for the store's sentinels, 500 for anything
+// else (a disk error, said in the operating system's words).
+func (s *Server) storeError(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -58,14 +74,8 @@ func storeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrExists):
 		status = http.StatusConflict
 	}
-	msg := err.Error()
-	if i := strings.Index(msg, ": "); i >= 0 && status != http.StatusInternalServerError {
-		msg = msg[i+2:] // "invalid: the theme must be…" reads as the sentence alone
-	}
-	jsonError(w, status, sentence(msg))
+	s.fail(w, status, err)
 }
-
-var errNotJSON = errors.New("expected Content-Type: application/json")
 
 // maxBody is the largest JSON body most routes accept. Importing PGN allows
 // more (maxImport).
@@ -89,15 +99,17 @@ func decodeBodyLimit(w http.ResponseWriter, r *http.Request, v any, limit int64)
 	return dec.Decode(v)
 }
 
-func bodyError(w http.ResponseWriter, err error, want string) {
+// bodyError answers a body decodeBody refused: 415 without the JSON content type, 413 over the limit, and 400
+// with want (expected …, an example of the body) for anything else.
+func (s *Server) bodyError(w http.ResponseWriter, err error, want error) {
 	var tooBig *http.MaxBytesError
 	switch {
 	case errors.Is(err, errNotJSON):
-		jsonError(w, http.StatusUnsupportedMediaType, err.Error())
+		s.fail(w, http.StatusUnsupportedMediaType, errNotJSON)
 	case errors.As(err, &tooBig):
-		jsonError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("That's too much to send at once: the limit is %d MiB.", tooBig.Limit>>20))
+		s.fail(w, http.StatusRequestEntityTooLarge, errTooBig.With("mib", tooBig.Limit>>20))
 	default:
-		jsonError(w, http.StatusBadRequest, "expected "+want)
+		s.fail(w, http.StatusBadRequest, want)
 	}
 }
 

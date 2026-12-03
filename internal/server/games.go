@@ -5,11 +5,23 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"ericscastle/internal/index"
+	"ericscastle/internal/msg"
 	"ericscastle/internal/openings"
 	"ericscastle/internal/pgn"
 	"ericscastle/internal/store"
+)
+
+var (
+	errNoGameInFile = msg.New("server.games.empty", "This game's file has no game in it.")
+	errUnreadable   = msg.New("server.games.unreadable", "This game's file can't be read: {why}.")
+	errNotSaved     = msg.New("server.games.notSaved", "couldn't be saved: {why}") // in the import report, after the game and line
+	errNoGames      = msg.New("server.games.none", "There are no games in that text.")
+	errNoFEN        = msg.New("server.games.noFEN", "Give a position, e.g. /api/openings?fen=<FEN>.")
+	errBadFEN       = msg.New("server.games.badFEN", "That isn't a valid FEN.")
+	errWantImport   = errExpected.With("example", `{"pgn": "<one or more games>"}`)
 )
 
 // maxImport is the largest body POST /api/games/import accepts: room for
@@ -19,10 +31,27 @@ const maxImport = 32 << 20
 func (s *Server) apiLibrary(w http.ResponseWriter, r *http.Request) {
 	q, err := index.ParseQuery(r.URL.Query())
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, err.Error())
+		s.fail(w, http.StatusBadRequest, err)
 		return
 	}
+	q.Names = s.store.Settings().Names
 	writeJSON(w, http.StatusOK, s.index.Query(q))
+}
+
+var errSuggestField = msg.New("server.games.suggestField", "Ask for players or openings, e.g. /api/library/suggest?field=player&q=eric.")
+
+// apiSuggest is what the library's Player and Opening fields offer as you type: ?field=player|opening&q=…
+func (s *Server) apiSuggest(w http.ResponseWriter, r *http.Request) {
+	v := r.URL.Query()
+	q := strings.TrimSpace(v.Get("q"))
+	switch v.Get("field") {
+	case "player":
+		writeJSON(w, http.StatusOK, s.index.SuggestPlayers(q, s.store.Settings().Names, index.MaxSuggestions))
+	case "opening":
+		writeJSON(w, http.StatusOK, s.index.SuggestOpenings(q, index.MaxSuggestions))
+	default:
+		s.fail(w, http.StatusBadRequest, errSuggestField.With())
+	}
 }
 
 // game is the GET /api/games/{id} payload: the mainline with what the board
@@ -56,16 +85,16 @@ func (s *Server) apiGetGame(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	b, err := s.store.ReadGame(id)
 	if err != nil {
-		storeError(w, err)
+		s.storeError(w, err)
 		return
 	}
 	games, errs := pgn.Parse(string(b))
 	if len(games) == 0 {
-		msg := "This game's file has no game in it."
+		why := errNoGameInFile.With()
 		if len(errs) > 0 {
-			msg = "This game's file can't be read: " + errs[0].Error() + "."
+			why = errUnreadable.With("why", errs[0])
 		}
-		jsonError(w, http.StatusUnprocessableEntity, msg)
+		s.fail(w, http.StatusUnprocessableEntity, why)
 		return
 	}
 	g := games[0]
@@ -73,6 +102,7 @@ func (s *Server) apiGetGame(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		row = index.BuildRow(id, g)
 	}
+	row.Mine = index.IsMine(row, s.store.Settings().Names)
 	out := game{
 		ID: id, Headers: map[string]string{}, Tags: [][2]string{},
 		Start: g.Start, Comment: g.Comment, Result: g.Result, Source: row.Source,
@@ -105,7 +135,7 @@ func (s *Server) apiGetGame(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiDeleteGame(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := s.store.DeleteGame(id); err != nil {
-		storeError(w, err)
+		s.storeError(w, err)
 		return
 	}
 	s.index.Forget(id)
@@ -132,9 +162,10 @@ func (s *Server) apiImport(w http.ResponseWriter, r *http.Request) {
 		PGN string `json:"pgn"`
 	}
 	if err := decodeBodyLimit(w, r, &body, maxImport); err != nil {
-		bodyError(w, err, `{"pgn": "<one or more games>"}`)
+		s.bodyError(w, err, errWantImport)
 		return
 	}
+	words := s.words() // the report's messages are fragments, shown beside the game and line: not capitalised
 	res := importResult{Added: []string{}, Duplicates: []string{}, Errors: []importError{}}
 	found := 0
 	// Each game is saved as soon as it is read and then let go, so a big
@@ -147,18 +178,22 @@ func (s *Server) apiImport(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, store.ErrExists):
 			res.Duplicates = append(res.Duplicates, id)
 		case err != nil:
-			res.Errors = append(res.Errors, importError{g.Number, g.Line, "couldn't be saved: " + err.Error()})
+			res.Errors = append(res.Errors, importError{g.Number, g.Line, errNotSaved.With("why", err).In(words)})
 		default:
 			res.Added = append(res.Added, id)
 			s.index.Refresh(id)
 		}
 	})
 	if found == 0 && len(errs) == 0 {
-		jsonError(w, http.StatusBadRequest, "There are no games in that text.")
+		s.fail(w, http.StatusBadRequest, errNoGames.With())
 		return
 	}
 	for _, e := range errs {
-		res.Errors = append(res.Errors, importError{e.Game, e.Line, e.Message})
+		why := e.Err
+		if why == nil {
+			why = errors.New(e.Message)
+		}
+		res.Errors = append(res.Errors, importError{e.Game, e.Line, msg.Say(why, words)})
 	}
 	slices.SortStableFunc(res.Errors, func(a, b importError) int { return cmp.Compare(a.Game, b.Game) })
 	writeJSON(w, http.StatusOK, res)
@@ -167,12 +202,12 @@ func (s *Server) apiImport(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiOpenings(w http.ResponseWriter, r *http.Request) {
 	fen := r.URL.Query().Get("fen")
 	if fen == "" {
-		jsonError(w, http.StatusBadRequest, "Give a position, e.g. /api/openings?fen=<FEN>.")
+		s.fail(w, http.StatusBadRequest, errNoFEN.With())
 		return
 	}
 	key, err := pgn.KeyFromFEN(fen)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "That isn't a valid FEN.")
+		s.fail(w, http.StatusBadRequest, errBadFEN.With())
 		return
 	}
 	o, _, book := openings.LookupKey(key)

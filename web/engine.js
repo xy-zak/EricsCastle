@@ -5,15 +5,17 @@
 //                                          sha256, size}, progress: {stage, done, total}, error, threads, hashMB,
 //                                          cores, licence, source, supported, version }
 //   const off = onEngine((status) => …)    on every change, and at once if the status is known
-//   await ensureEngine("to play the bot")  true if the engine is ready. If not, opens the install dialog and
+//   await ensureEngine("bot")              true if the engine is ready. If not, opens the install dialog and
 //                                          resolves true when the engine becomes ready, false if the dialog is
-//                                          closed first (the download carries on).
+//                                          closed first (the download carries on). Why it's wanted: "bot",
+//                                          "hints", "analyse" or "all" (app.engine.why.* in i18n/<lang>/app.js).
 //
 // It starts on first use (reading engine.status, onEngine or ensureEngine): GET /api/engine, then the socket's
 // "hello" and "engine" messages. Install progress comes over the socket; without it, the dialog asks every second.
 
-import { api, el, button, dialog, toast } from "./ui.js";
+import { api, esc, el, button, dialog, toast } from "./ui.js";
 import { socket } from "./socket.js";
+import { t, th, num } from "./i18n/i18n.js";
 
 let status = null, started = false, seq = 0;
 const subs = new Set();
@@ -66,8 +68,14 @@ export async function ensureEngine(why = "") {
   return (open ||= installDialog(why).finally(() => { open = null; }));
 }
 
-const STAGES = { download: "Downloading", verify: "Checking the download", extract: "Unpacking", check: "Trying it once" };
-const mb = (n) => (n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0);
+// the install's progress in words: "Downloading · 12.5 of 80 MB", "Unpacking…" (Settings shows it too)
+const STAGES = ["download", "verify", "extract", "check"];
+const mb = (n) => num(n / 1048576, n < 10 * 1048576 ? 1 : 0);
+export function progressWords(p) {
+  const stage = t("app.engine.stage." + (STAGES.includes(p?.stage) ? p.stage : "start"));
+  return p?.stage === "download" && p.total > 0 ? t("app.engine.progress", { stage, done: mb(p.done), total: mb(p.total) }) : t("app.engine.waiting", { stage });
+}
+const WHY = ["bot", "hints", "analyse", "all"];
 
 function installDialog(why) {
   const body = el("div", "eng-dlg");
@@ -78,32 +86,28 @@ function installDialog(why) {
   const words = el("p", "eng-words num");
   const bad = el("p", "eng-bad");
   const row = el("div", "ask-row");
-  const go = button("↓ Download", install, "do");
+  const go = button(t("app.engine.download"), install, "do");
   bar.appendChild(fill);
   bar.setAttribute("role", "progressbar");
-  bar.setAttribute("aria-label", "Download");
+  bar.setAttribute("aria-label", t("app.engine.downloadLabel"));
   row.appendChild(go);
   body.append(intro, offer, bar, words, bad, row);
 
   let ok = false, polling = 0;
-  const shown = dialog({ title: "Stockfish", body, cls: "eng-ask", closeLabel: "Cancel" });
+  const shown = dialog({ title: t("app.engine.title"), body, cls: "eng-ask", closeLabel: t("app.cancel") });
+  const reason = (fallback) => t(WHY.includes(why) ? "app.engine.why." + why : fallback);
   const d = body.closest("dialog");
 
   function draw(st) {
     const installing = st.state === "installing";
     intro.textContent = st.state === "broken"
-      ? "The engine can't be started" + (st.error ? ": " + st.error.replace(/\.$/, "") : "") + ". Download Stockfish to use it " + (why || "here") + "."
-      : "Eric's Castle uses Stockfish, the free chess engine, " + (why || "for this") + ". It isn't installed yet.";
-    offer.replaceChildren();
+      ? (st.error ? t("app.engine.brokenWhy", { error: st.error.replace(/\.$/, ""), why: reason("app.engine.why.here") }) : t("app.engine.broken", { why: reason("app.engine.why.here") }))
+      : t("app.engine.missing", { why: reason("app.engine.why.this") });
     if (st.supported && st.asset) {
-      offer.append(`Download ${st.version || "Stockfish"} (${Math.round(st.asset.size / 1048576)} MB) · `);
-      const a = el("a", "inl", "GPL-3 licence");
-      a.href = st.licence;
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-      offer.append(a, ". It's kept in the data folder.");
+      const licence = `<a class="inl" href="${esc(st.licence)}" target="_blank" rel="noopener noreferrer">${esc(t("app.engine.licence"))}</a>`;
+      offer.innerHTML = th("app.engine.offer", { version: st.version || "Stockfish", mb: Math.round(st.asset.size / 1048576), licence: { html: licence } });
     } else {
-      offer.textContent = "There's no Stockfish download for this computer; choose an engine of your own in Settings.";
+      offer.textContent = t("app.engine.noDownload");
     }
     const p = st.progress;
     bar.hidden = words.hidden = !installing;
@@ -111,14 +115,13 @@ function installDialog(why) {
       const frac = p && p.stage === "download" && p.total > 0 ? Math.min(1, p.done / p.total) : p && p.stage !== "download" ? 1 : 0;
       fill.style.width = (frac * 100).toFixed(1) + "%";
       bar.setAttribute("aria-valuenow", String(Math.round(frac * 100)));
-      words.textContent = (STAGES[p?.stage] || "Starting") +
-        (p?.stage === "download" && p.total > 0 ? ` · ${mb(p.done)} of ${mb(p.total)} MB` : "…");
+      words.textContent = progressWords(p);
     }
     bad.textContent = !installing && st.error && st.state !== "broken" ? st.error : "";
     bad.hidden = !bad.textContent;
     go.hidden = row.hidden = installing || !(st.supported && st.asset);
     if (go.hidden && document.activeElement === go) d?.querySelector(".ask-head button")?.focus();
-    go.textContent = st.error || st.state === "broken" ? "↓ Try again" : "↓ Download";
+    go.textContent = t(st.error || st.state === "broken" ? "app.engine.tryAgain" : "app.engine.download");
     // without the socket, ask for progress every second
     if (installing && !socket.connected && !polling) polling = setInterval(() => refresh().catch(() => {}), 1000);
     if ((!installing || socket.connected) && polling) { clearInterval(polling); polling = 0; }
@@ -143,8 +146,8 @@ function installDialog(why) {
   return shown.then(() => {
     off();
     clearInterval(polling);
-    if (!ok && status?.state === "installing") toast("Stockfish carries on downloading. Settings shows how far it's got.");
-    if (ok) toast((status?.name || "Stockfish") + " is ready.");
+    if (!ok && status?.state === "installing") toast(t("app.engine.carriesOn"));
+    if (ok) toast(t("app.engine.ready", { name: status?.name || "Stockfish" }));
     return ok;
   });
 }

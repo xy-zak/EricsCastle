@@ -6,7 +6,9 @@ Made by Zak Silver-Lennard.
 
 You play a friend on one screen or a bot at any strength. You pull your games from Lichess or import any PGN, then go through each one move by move with the Stockfish engine on your own computer: best lines, opening names, and every move labelled from Brilliant to Blunder.
 
-> **Status:** M0–M3 are done. You can play a friend on one screen, or the bot (Stockfish at any strength from 1320 to 3190 Elo, with hints if you like), with clocks, takebacks and any start position from a FEN or the board editor; every finished game goes into the library. You can import PGN (paste, choose or drop files; duplicates are skipped), search and filter the library, and step through any game with opening names and Book moves, exploring variations on the board. Turn the engine on in Analyse for an eval bar, Stockfish's three best lines and the best move as an arrow, on any game, variation or position. Stockfish downloads itself, with a progress bar, the first time it's needed, or you can point Settings at an engine of your own. Game analysis with move labels (M4) and Lichess (M5) come next. See [docs/PLAN.md](docs/PLAN.md).
+> **Status:** M0–M3 are done. You can play a friend on one screen, or the bot (Stockfish at any strength from 1320 to 3190 Elo, with hints if you like), with clocks, takebacks and any start position from a FEN or the board editor; every finished game goes into the library. You can import PGN (paste, choose or drop files; duplicates are skipped), search and filter the library, and step through any game with opening names and Book moves, exploring variations on the board. Turn the engine on in Analyse for an eval bar, Stockfish's three best lines and the best move as an arrow, on any game, variation or position. Stockfish downloads itself, with a progress bar, the first time it's needed, or you can point Settings at an engine of your own. Game analysis with move labels (M4) and syncing from Lichess and Chess.com (M5) come next. See [docs/PLAN.md](docs/PLAN.md).
+
+Eric's Castle speaks English and German: pick one in *Settings → Appearance → Language*. Adding another language is one folder of words; [docs/TRANSLATING.md](docs/TRANSLATING.md) shows how.
 
 ---
 
@@ -50,7 +52,19 @@ Close the console window, or press Ctrl+C, to stop it. Everything is saved as yo
 ericscastle --port 9000        # use another port (default 8484; tries the next few if busy)
 ericscastle --data D:\chess    # keep the library somewhere else (default: "data" next to the program)
 ericscastle --no-browser       # don't open the browser on start
+ericscastle --allow-host NAME  # also answer to NAME, for a proxy on this computer (repeatable)
 ```
+
+### Reaching it from another device
+
+Eric's Castle still listens on this computer only, but a proxy running here can pass other devices through. It answers only to the names it is told to, so give the proxy's name with `--allow-host`. With [Tailscale](https://tailscale.com), for example, on the computer running it:
+
+```sh
+ericscastle --no-browser --allow-host my-pc.example.ts.net
+tailscale serve --bg --https=8484 http://127.0.0.1:8484
+```
+
+Then open `https://my-pc.example.ts.net:8484/` on any device in your tailnet. Writes from other websites, framing and foreign scripts stay refused as before.
 
 ---
 

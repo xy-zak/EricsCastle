@@ -14,14 +14,15 @@ const (
 	tClose           // )
 	tNAG             // $12
 	tSymbol          // move numbers, moves, results: val
-	tError           // val is the message
+	tError           // err is the message
 )
 
 type token struct {
 	kind       tokKind
 	name, val  string
-	line       int // line of the token's first character
-	start, end int // byte offsets in the text
+	err        error // a tError's sentence
+	line       int   // line of the token's first character
+	start, end int   // byte offsets in the text
 }
 
 // lexer splits PGN text into tokens. It never fails outright: a broken tag
@@ -77,7 +78,7 @@ func (l *lexer) token() token {
 	case '{':
 		end := strings.IndexByte(l.s[l.i+1:], '}')
 		if end < 0 {
-			t.kind, t.val = tError, "a comment opened with { is never closed"
+			t.kind, t.err = tError, errUnclosedComment.With()
 			l.line += strings.Count(l.s[l.i:], "\n")
 			l.i = len(l.s)
 			break
@@ -104,11 +105,11 @@ func (l *lexer) token() token {
 		}
 		t.kind, t.val = tNAG, l.s[start:l.i]
 		if t.val == "" {
-			t.kind, t.val = tError, "a $ must be followed by a number (a NAG)"
+			t.kind, t.err = tError, errNAG.With()
 		}
 	case ']', '}', '"':
 		l.i++
-		t.kind, t.val = tError, "there's a stray "+string(c)+" outside a tag or comment"
+		t.kind, t.err = tError, errStray.With("char", string(c))
 	default:
 		for l.i < len(l.s) && !symbolStop(l.s[l.i]) {
 			l.i++
@@ -122,8 +123,8 @@ func (l *lexer) token() token {
 // tag reads [Name "value"], allowing extra spaces and \" or \\ escapes.
 // A broken tag becomes a tError and the rest of its line is skipped.
 func (l *lexer) tag(t *token) {
-	fail := func(msg string) {
-		t.kind, t.val = tError, msg
+	fail := func(err error) {
+		t.kind, t.err = tError, err
 		l.skipLine()
 	}
 	l.i++ // [
@@ -134,19 +135,19 @@ func (l *lexer) tag(t *token) {
 	}
 	t.name = l.s[start:l.i]
 	if t.name == "" {
-		fail("a tag must look like [Name \"value\"]")
+		fail(errTagForm.With())
 		return
 	}
 	l.spaces()
 	if l.i >= len(l.s) || l.s[l.i] != '"' {
-		fail("the " + t.name + " tag's value must be in double quotes")
+		fail(errTagQuotes.With("tag", t.name))
 		return
 	}
 	l.i++
 	var b strings.Builder
 	for {
 		if l.i >= len(l.s) || l.s[l.i] == '\n' {
-			fail("the " + t.name + " tag's value is missing its closing quote")
+			fail(errTagQuote.With("tag", t.name))
 			return
 		}
 		c := l.s[l.i]
@@ -163,7 +164,7 @@ func (l *lexer) tag(t *token) {
 	}
 	l.spaces()
 	if l.i >= len(l.s) || l.s[l.i] != ']' {
-		fail("the " + t.name + " tag is missing its closing ]")
+		fail(errTagBracket.With("tag", t.name))
 		return
 	}
 	l.i++

@@ -2,6 +2,7 @@ package index
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -11,31 +12,55 @@ import (
 
 // Row is one game in the library list.
 type Row struct {
-	ID          string   `json:"id"`
-	Date        string   `json:"date"` // "2026.12.03" ("2026.??.??" when partly known), "" when unknown
-	White       string   `json:"white"`
-	Black       string   `json:"black"`
-	WhiteElo    int      `json:"whiteElo"` // 0 when unknown
-	BlackElo    int      `json:"blackElo"`
-	Result      string   `json:"result"`      // 1-0, 0-1, 1/2-1/2 or *
-	Speed       string   `json:"speed"`       // one of Speeds
-	TimeControl string   `json:"timeControl"` // "300+3" (seconds) or "-"
-	ECO         string   `json:"eco"`
-	Opening     string   `json:"opening"`
-	Source      string   `json:"source"` // local, import or lichess
-	Plies       int      `json:"plies"`
-	Termination string   `json:"termination"`
-	Event       string   `json:"event"`
-	Site        string   `json:"site"`
-	Analysed    bool     `json:"analysed"` // from M4
-	Accuracy    *float64 `json:"accuracy"` // from M4
+	ID          string `json:"id"`
+	Date        string `json:"date"` // "2026.12.03" ("2026.??.??" when partly known), "" when unknown
+	White       string `json:"white"`
+	Black       string `json:"black"`
+	WhiteElo    int    `json:"whiteElo"` // 0 when unknown
+	BlackElo    int    `json:"blackElo"`
+	WhiteBot    bool   `json:"whiteBot"` // an engine plays this side (its name is the engine's, without version or strength)
+	BlackBot    bool   `json:"blackBot"`
+	WhiteLevel  int    `json:"whiteLevel,omitempty"` // a bot's level when it has one instead of an Elo (Lichess AI level 1–8)
+	BlackLevel  int    `json:"blackLevel,omitempty"`
+	Result      string `json:"result"`      // 1-0, 0-1, 1/2-1/2 or *
+	Speed       string `json:"speed"`       // one of Speeds
+	TimeControl string `json:"timeControl"` // "300+3" (seconds) or "-"
+	ECO         string `json:"eco"`
+	Opening     string `json:"opening"`
+	Source      string `json:"source"` // local, import, lichess or chesscom
+	Plies       int    `json:"plies"`
+	Termination string `json:"termination"`
+	// Played here or synced from Lichess or Chess.com (blank for a PGN import, whose file can't be trusted to say):
+	Rated      *bool    `json:"rated"`      // rated or casual; synced games only (null otherwise)
+	Variant    string   `json:"variant"`    // one of Variants, or Lichess's own word for one it adds later
+	Ending     string   `json:"ending"`     // how the game ended: one of Endings
+	Tournament string   `json:"tournament"` // its tournament's (or team match's) name or address; "Eric's Castle" for a game played here
+	Event      string   `json:"event"`
+	Site       string   `json:"site"`
+	Analysed   bool     `json:"analysed"` // from M4
+	Accuracy   *float64 `json:"accuracy"` // from M4
+	Mine       bool     `json:"mine"`     // played here, or one of your names (the settings) plays in it: set by Query, not kept
 }
 
 // Speeds, fastest first. This is also their sort order.
 var Speeds = []string{"ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence", "untimed"}
 
+// Variants are the ones Lichess has, by its API's names (the PGN's Variant tag: "From Position" is fromPosition).
+// The library reads only standard chess so far (pgn refuses the rest), so a game's is standard or fromPosition.
+var Variants = []string{"standard", "chess960", "fromPosition", "crazyhouse", "kingOfTheHill", "threeCheck", "antichess", "atomic", "horde", "racingKings"}
+
+// Endings are how a game can end. The first eight are the ones a game played here can have (store.Terminations);
+// the rest come from Lichess and Chess.com: a draw they don't say more about (agreed, or claimed), a player who left
+// (abandoned), a game aborted or never started, a cheat detected, a variant's own win (variantEnd), and a flag
+// against a side that couldn't have mated (timeVsInsufficient: a draw).
+var Endings = []string{"checkmate", "resignation", "time", "stalemate", "repetition", "insufficient", "fifty", "agreement",
+	"draw", "abandoned", "aborted", "noStart", "cheat", "variantEnd", "timeVsInsufficient"}
+
+// AppName is the tournament a game played here is in.
+const AppName = "Eric's Castle"
+
 // Sources are where games come from.
-var Sources = []string{"local", "import", "lichess"}
+var Sources = []string{"local", "import", "lichess", "chesscom"}
 
 // BuildRow makes the library row for game id from its parsed PGN (Parse or
 // ParseHeaders). The opening comes from the ECO and Opening tags when the
@@ -57,6 +82,8 @@ func BuildRow(id string, g *pgn.Game) Row {
 		Event:       t.Get("Event"),
 		Site:        t.Get("Site"),
 	}
+	r.bots(t)
+	r.details(t, g)
 	if r.TimeControl == "" || r.TimeControl == "?" {
 		r.TimeControl = "-"
 	}
@@ -77,6 +104,150 @@ func BuildRow(id string, g *pgn.Game) Row {
 		}
 	}
 	return r
+}
+
+// details fills in rated, variant, ending and tournament, from the tags the app writes: for a game played here
+// (Variant, EricsCastleEnding) and for one synced from Lichess or Chess.com (those and EricsCastleRated,
+// EricsCastleTournament, from their APIs: internal/lichess, internal/chesscom). An imported PGN leaves them blank.
+func (r *Row) details(t pgn.Tags, g *pgn.Game) {
+	if r.Source != "local" && r.Source != "lichess" && r.Source != "chesscom" {
+		return
+	}
+	r.Variant = variantKey(t.Get("Variant"))
+	if e := t.Get("EricsCastleEnding"); slices.Contains(Endings, e) {
+		r.Ending = e
+	}
+	if r.Source != "local" {
+		if v := t.Get("EricsCastleRated"); v == "true" || v == "false" {
+			rated := v == "true"
+			r.Rated = &rated
+		}
+		r.Tournament = t.Get("EricsCastleTournament")
+		return
+	}
+	// played here: games saved before these tags have the variant from their start, and a mate or a flag from the
+	// moves and the Termination tag
+	r.Tournament = AppName
+	if r.Variant == "" {
+		r.Variant = "standard"
+		if fen := t.Get("FEN"); fen != "" && fen != pgn.StartFEN {
+			r.Variant = "fromPosition"
+		}
+	}
+	if r.Ending == "" {
+		switch {
+		case len(g.Plies) > 0 && strings.HasSuffix(g.Plies[len(g.Plies)-1].SAN, "#"):
+			r.Ending = "checkmate"
+		case t.Get("Termination") == "Time forfeit":
+			r.Ending = "time"
+		}
+	}
+}
+
+// variantKey is a Variant tag's variant as Variants names it: "From Position" → fromPosition, "Three-check" →
+// threeCheck; "" when there's none.
+func variantKey(tag string) string {
+	tag = strings.TrimSpace(tag)
+	if tag == "" || tag == "?" {
+		return ""
+	}
+	words := strings.FieldsFunc(strings.ToLower(tag), func(c rune) bool { return c == ' ' || c == '-' || c == '_' })
+	for i := 1; i < len(words); i++ {
+		words[i] = strings.ToUpper(words[i][:1]) + words[i][1:]
+	}
+	k := strings.Join(words, "")
+	for _, v := range Variants {
+		if strings.EqualFold(v, k) {
+			return v
+		}
+	}
+	return k
+}
+
+// bots finds the engines among the players, and lists each under one name: "Stockfish (1800)", "Stockfish 19" and
+// "Stockfish level 5" are all Stockfish, with the strength in the rating (the Elo, or the level). An engine is
+//   - the side the Bot tag names, in a game against the bot played here ([Bot "Stockfish 19, Elo 1800"], with
+//     that side's Elo tag);
+//   - a Lichess BOT account ([WhiteTitle "BOT"]), which keeps its own name;
+//   - Lichess's computer ("lichess AI level 8");
+//   - any player named Stockfish…
+func (r *Row) bots(t pgn.Tags) {
+	type side struct {
+		name       *string
+		bot        *bool
+		elo, level *int
+		title      string
+	}
+	sides := [2]side{
+		{&r.White, &r.WhiteBot, &r.WhiteElo, &r.WhiteLevel, t.Get("WhiteTitle")},
+		{&r.Black, &r.BlackBot, &r.BlackElo, &r.BlackLevel, t.Get("BlackTitle")},
+	}
+	if tag := t.Get("Bot"); tag != "" {
+		engine, _, _ := strings.Cut(tag, ",")
+		engine = versionRe.ReplaceAllString(strings.TrimSpace(engine), "")
+		if engine == "" {
+			engine = "Stockfish"
+		}
+		// the bot's side has the Elo tag, and the person's none; failing that, the side named after the engine
+		i := -1
+		switch {
+		case r.WhiteElo > 0 && r.BlackElo == 0:
+			i = 0
+		case r.BlackElo > 0 && r.WhiteElo == 0:
+			i = 1
+		case hasPrefixFold(r.White, engine) && !hasPrefixFold(r.Black, engine):
+			i = 0
+		case hasPrefixFold(r.Black, engine):
+			i = 1
+		}
+		if i >= 0 {
+			*sides[i].name, *sides[i].bot = engine, true
+			if *sides[i].elo == 0 {
+				*sides[i].elo = eloIn(*sides[i].name)
+			}
+		}
+	}
+	for _, s := range sides {
+		if *s.bot {
+			continue
+		}
+		switch {
+		case strings.EqualFold(s.title, "BOT"):
+			*s.bot = true
+		case lichessAI.MatchString(*s.name):
+			*s.level, _ = strconv.Atoi(lichessAI.FindStringSubmatch(*s.name)[1])
+			*s.name, *s.bot = "Lichess AI", true
+		case stockfishRe.MatchString(*s.name):
+			if *s.elo == 0 {
+				*s.elo = eloIn(*s.name)
+			}
+			if m := levelRe.FindStringSubmatch(*s.name); m != nil && *s.elo == 0 {
+				*s.level, _ = strconv.Atoi(m[1])
+			}
+			*s.name, *s.bot = "Stockfish", true
+		}
+	}
+}
+
+var (
+	versionRe   = regexp.MustCompile(`\s+v?\d[\w.]*$`)               // "Stockfish 19" → "Stockfish"
+	lichessAI   = regexp.MustCompile(`(?i)^lichess ai level (\d+)$`) // Lichess's computer
+	stockfishRe = regexp.MustCompile(`(?i)^stockfish\b`)
+	eloRe       = regexp.MustCompile(`\((\d{3,4})\)|\belo\s*(\d{3,4})\b`) // "Stockfish (1800)", "Stockfish Elo 1800"
+	levelRe     = regexp.MustCompile(`(?i)\b(?:level|lvl|lv)\s*(\d{1,2})\b`)
+)
+
+// eloIn is the Elo a bot's name gives, "Stockfish (1800)" → 1800, or 0.
+func eloIn(name string) int {
+	m := eloRe.FindStringSubmatch(strings.ToLower(name))
+	if m == nil {
+		return 0
+	}
+	return elo(m[1] + m[2])
+}
+
+func hasPrefixFold(s, prefix string) bool {
+	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }
 
 func orUnknown(s string) string {
@@ -113,6 +284,8 @@ func source(id, tag string) string {
 		return tag
 	case strings.HasPrefix(tag, "lichess"):
 		return "lichess"
+	case strings.HasPrefix(tag, "chesscom"):
+		return "chesscom"
 	case strings.HasPrefix(id, "pl-"):
 		return "local"
 	}

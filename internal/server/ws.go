@@ -12,6 +12,7 @@ import (
 	"github.com/corentings/chess/v2"
 
 	"ericscastle/internal/engine"
+	"ericscastle/internal/msg"
 	"ericscastle/internal/pgn"
 )
 
@@ -36,19 +37,24 @@ import (
 const (
 	liveRate     = 10 // snapshots a second, per window
 	writeTimeout = 5 * time.Second
-	replacedMsg  = "Another window is using the engine."
+)
+
+var (
+	errOtherWindow = msg.New("server.ws.otherWindow", "Another window is using the engine.").With()
+	errNoAnalysis  = msg.New("server.ws.noAnalysis", "That position can't be analysed: {why}.")
 )
 
 type hub struct {
 	eng    *engine.Manager
+	words  func() msg.Words // the user's language now: every sentence is said as it's sent
 	mu     sync.Mutex
 	conns  map[*wsConn]struct{}
 	closed bool
 	wg     sync.WaitGroup // the connections' handlers
 }
 
-func newHub(eng *engine.Manager) *hub {
-	return &hub{eng: eng, conns: map[*wsConn]struct{}{}}
+func newHub(eng *engine.Manager, words func() msg.Words) *hub {
+	return &hub{eng: eng, words: words, conns: map[*wsConn]struct{}{}}
 }
 
 // wsConn is one window's socket.
@@ -97,7 +103,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	h.mu.Unlock()
 	defer h.wg.Done()
 
-	c.send(map[string]any{"t": "hello", "engine": statusJSON(h.eng.Status())})
+	c.send(map[string]any{"t": "hello", "engine": statusJSON(h.eng.Status(), h.words())})
 	done := make(chan struct{})
 	go func() { c.writeLoop(); close(done) }()
 	c.readLoop()
@@ -209,7 +215,7 @@ func (c *wsConn) startLive(fen string, multipv int) {
 	// Only a position a game could reach goes to the engine: Stockfish may crash on one with, say, no king.
 	pos, err := pgn.CheckFEN(fen)
 	if err != nil {
-		c.stopped(gen, fen, "error", "That position can't be analysed: "+err.Error()+".")
+		c.stopped(gen, fen, "error", errNoAnalysis.With("why", err))
 		return
 	}
 	go func() {
@@ -225,18 +231,19 @@ func (c *wsConn) startLive(fen string, multipv int) {
 		case err == nil || ctx.Err() != nil:
 			// stopped by this window (live.stop, a newer live.start, closing): nothing to say
 		case errors.Is(err, engine.ErrReplaced):
-			c.stopped(gen, fen, "replaced", replacedMsg)
+			c.stopped(gen, fen, "replaced", errOtherWindow)
 		case errors.Is(err, engine.ErrNotInstalled), errors.Is(err, engine.ErrBusy):
-			c.stopped(gen, fen, "missing", sentence(err.Error()))
+			c.stopped(gen, fen, "missing", err)
 		default:
-			c.stopped(gen, fen, "error", sentence(err.Error()))
+			c.stopped(gen, fen, "error", err)
 		}
 	}()
 }
 
-// stopped tells the window its analysis gen has ended, unless the window has moved on since. A snapshot still
-// waiting is dropped, so nothing about the old position arrives after the message.
-func (c *wsConn) stopped(gen int, fen, reason, msg string) {
+// stopped tells the window its analysis gen has ended, and why (said in the user's language), unless the window
+// has moved on since. A snapshot still waiting is dropped, so nothing about the old position arrives after the
+// message.
+func (c *wsConn) stopped(gen int, fen, reason string, why error) {
 	c.mu.Lock()
 	if c.gen != gen {
 		c.mu.Unlock()
@@ -248,7 +255,7 @@ func (c *wsConn) stopped(gen int, fen, reason, msg string) {
 		c.stop = nil
 	}
 	c.mu.Unlock()
-	c.send(map[string]any{"t": "live.stopped", "fen": fen, "reason": reason, "error": msg})
+	c.send(map[string]any{"t": "live.stopped", "fen": fen, "reason": reason, "error": sentence(msg.Say(why, c.hub.words()))})
 }
 
 func (c *wsConn) stopLive() {
@@ -312,7 +319,7 @@ func (c *wsConn) next(last time.Time) (*outMsg, time.Duration) {
 	if st := c.status; st != nil {
 		c.status = nil
 		c.mu.Unlock()
-		b, _ := json.Marshal(map[string]any{"t": "engine", "engine": statusJSON(*st)})
+		b, _ := json.Marshal(map[string]any{"t": "engine", "engine": statusJSON(*st, c.hub.words())})
 		return &outMsg{data: b}, 0
 	}
 	snap := c.info

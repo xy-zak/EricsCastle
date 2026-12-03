@@ -1,6 +1,7 @@
 // Library + Analyse browser test. Run by run.js on a server with an EMPTY data folder; or: node library.test.js <baseURL>
 // Imports by paste, file input and drop; checks duplicates, the error list, every filter and sort, paging, the row
-// cursor, filters in the address across reload and back, the game viewer (keys, fast stepping against the FEN, flip,
+// cursor, filters in the address across reload and back, the Player and Opening suggestions, your games and the
+// others', engines as one player with their strength as the rating, the top bar's search, the game viewer (keys, fast stepping against the FEN, flip,
 // opening names, book marks, clocks), exploring a variation, Paste FEN → free board, delete, and console errors.
 // Screenshots go to ./shots/.
 const fs = require('fs');
@@ -35,6 +36,18 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     await page.locator('#menu .mi', { hasText: text }).first().click();
     await wait(400);
   };
+  // the Player and Opening fields: type, then take a suggestion (or Enter, for the text as typed)
+  const typeIn = async (filter, text, choice) => {
+    await page.click(`#lib-${filter}`);
+    await page.fill(`#lib-${filter}`, text);
+    await wait(500);
+    if (choice) await page.locator('#menu .mi', { hasText: choice }).first().click();
+    else await page.press(`#lib-${filter}`, 'Enter');
+    await wait(500);
+  };
+  const menuItems = () => page.evaluate(() => [...document.querySelectorAll('#menu .mi')].map((m) => m.textContent));
+  // the columns: date, white, rating, black, rating, result, opening, speed, moves, accuracy
+  const C = { date: 0, white: 1, whiteElo: 2, black: 3, blackElo: 4, res: 5, open: 6, speed: 7, moves: 8 };
   const lib = async (hash = '#/library') => { await page.goto(BASE + hash); await wait(900); };
 
   // ── empty library ──
@@ -116,30 +129,33 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   await wait(700);
 
   // ── filters, each checked against the rows ──
-  await pick('player', 'ericthered');
-  let whites = await col(1), blacks = await col(2);
+  await typeIn('player', 'ericth', 'ericthered');
+  ok(await page.inputValue('#lib-player') === 'ericthered', 'player: the suggestion picked fills the field');
+  let whites = await col(C.white), blacks = await col(C.black);
   ok(whites.length > 0 && whites.every((w, i) => w.startsWith('ericthered') || blacks[i].startsWith('ericthered')), `player: every row has ericthered (${whites.length})`);
   ok(page.url().includes('player=ericthered'), 'player: the address has player=ericthered');
   ok(!(await page.isDisabled('[data-filter="colour"]')), 'colour: enabled once a player is picked');
   await pick('colour', 'As White');
-  whites = await col(1);
+  whites = await col(C.white);
   ok(whites.every((w) => w.startsWith('ericthered')), `colour: ericthered is White in every row (${whites.length})`);
   const asWhite = whites.length;
   await pick('result', 'Won');
-  const res = await col(3);
+  const res = await col(C.res);
   ok(res.length > 0 && res.length <= asWhite && res.every((r) => r === '1–0'), `result Won as White: every row 1–0 (${res.length})`);
+  const chips = await page.evaluate(() => [...document.querySelectorAll('.lib-table tbody tr')].map((tr) => [...tr.querySelectorAll('.pn')].map((p) => p.className).join('|')));
+  ok(chips.length > 0 && chips.every((c) => /^pn pn-win( you)?\|pn pn-loss$/.test(c)), 'won as White: White\'s name in a green box, Black\'s in a red one');
   const filteredUrl = page.url();
   await shot('lib-filtered');
   // reload keeps them
   await page.reload();
   await wait(1200);
   ok(page.url() === filteredUrl, 'reload: same address');
-  ok((await col(3)).length === res.length && (await page.textContent('[data-filter="result"]')).includes('Won'), 'reload: the filters and rows come back');
+  ok((await col(C.res)).length === res.length && (await page.textContent('[data-filter="result"]')).includes('Won') && await page.inputValue('#lib-player') === 'ericthered', 'reload: the filters and rows come back');
   // back goes to the filter before
   await page.goBack();
   await wait(1000);
   ok(!page.url().includes('result=') && page.url().includes('colour=white'), 'back: the result filter is gone, colour stays');
-  ok((await col(1)).length === asWhite, 'back: the rows match the earlier filters');
+  ok((await col(C.white)).length === asWhite, 'back: the rows match the earlier filters');
   await page.goForward();
   await wait(1000);
   ok(page.url().includes('result=win'), 'forward: the result filter is back');
@@ -156,13 +172,33 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   await pick('speed', 'Blitz');
   page.off('request', onReq);
   ok(reqs.length === 1, `one request per change after the library was drawn again (${reqs.length})`);
-  const speeds = await col(5);
+  const speeds = await col(C.speed);
   ok(speeds.length > 0 && speeds.every((s) => s.startsWith('Blitz')), `speed Blitz: every row blitz (${speeds.length})`);
   await page.keyboard.press('c');
   await wait(600);
-  await pick('eco', 'B · Semi-open games');
-  const ecos = await col(4);
-  ok(ecos.length > 0 && ecos.every((o) => / B\d\d$/.test(o)), `opening B: every ECO starts with B (${ecos.length})`);
+  await typeIn('opening', 'B');
+  const ecos = await col(C.open);
+  ok(ecos.length > 0 && ecos.every((o) => / B\d\d$/.test(o)), `opening "B" (an ECO code): every ECO starts with B (${ecos.length})`);
+  ok(page.url().includes('opening=B'), 'opening: in the address');
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('c');
+  await wait(600);
+  ok(await page.inputValue('#lib-opening') === '', 'c empties the opening field');
+  // nothing typed: the main families; typing: families first, then their variations
+  await page.click('#lib-opening');
+  await wait(500);
+  let items = await menuItems();
+  ok(items.length > 3 && items.every((m) => !m.includes(':')), `opening, nothing typed: the families (${items.length}): ${items.slice(0, 3).join(' | ')}`);
+  await shot('lib-opening-families');
+  await page.keyboard.type('sicil');
+  await wait(500);
+  items = await menuItems();
+  ok(items[0].startsWith('Sicilian Defense') && !items[0].includes(':') && items.slice(1).some((m) => m.startsWith('Sicilian Defense:')), 'opening "sicil": the family, then its variations');
+  await page.locator('#menu .mi', { hasText: 'Sicilian Defense' }).first().click();
+  await wait(600);
+  const sic = await col(C.open);
+  ok(sic.length > 0 && sic.every((o) => o.startsWith('Sicilian Defense')), `opening Sicilian Defense: every row a Sicilian (${sic.length})`);
+  await page.evaluate(() => document.activeElement.blur());
   await page.keyboard.press('c');
   await wait(600);
   await pick('source', 'Imported');
@@ -174,18 +210,18 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   await page.fill('[data-date="to"]', '2026-11-30');
   await page.press('[data-date="to"]', 'Enter');
   await wait(700);
-  const dates = await col(0);
+  const dates = await col(C.date);
   ok(await page.inputValue('[data-date="from"]') === '2026-11-01', 'from: "2026-11" becomes 2026-11-01');
   ok(dates.length > 0 && dates.every((d) => d >= '2026-11-01' && d <= '2026-11-30'), `dates: every row in November 2026 (${dates.length})`);
   await page.keyboard.press('c');
   await wait(600);
   ok(await page.inputValue('[data-date="from"]') === '', 'clear empties the date fields');
-  await page.keyboard.press('f');
-  ok(await page.evaluate(() => document.activeElement.matches('[data-q]')), 'f focuses the filter field');
+  await page.keyboard.press('/');
+  ok(await page.evaluate(() => document.activeElement.matches('[data-q]') && !!document.activeElement.closest('#top-mid')), '/ focuses the search in the top bar');
   await page.keyboard.type('najdorf');
   await page.waitForFunction(() => location.hash.includes('q=najdorf'));
   await wait(500);
-  const opens = await col(4);
+  const opens = await col(C.open);
   if (!opens.length) console.log('     najdorf debug:', page.url(), await count(), await page.inputValue('[data-q]'), await page.inputValue('[data-date="from"]'), await page.inputValue('[data-date="to"]'));
   ok(opens.length > 0 && opens.every((o) => /najdorf/i.test(o)), `filter "najdorf": every row a Najdorf (${opens.length})`);
   ok(page.url().includes('q=najdorf'), 'filter field: in the address');
@@ -204,20 +240,26 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   ok(sorted(dateCol, -1), 'default: newest first');
   await page.click('[data-sort="white"]');
   await wait(600);
-  ok(sorted((await col(1)).map((s) => s.replace(/ \d+$/, '')), 1) && page.url().includes('sort=white'), 'sort White: A to Z');
+  ok(sorted(await col(C.white), 1) && page.url().includes('sort=white'), 'sort White: A to Z');
   await page.click('[data-sort="white"]');
   await wait(600);
-  ok(sorted((await col(1)).map((s) => s.replace(/ \d+$/, '')), -1) && page.url().includes('sort=-white'), 'sort White again: Z to A');
+  ok(sorted(await col(C.white), -1) && page.url().includes('sort=-white'), 'sort White again: Z to A');
   await page.keyboard.press('s');
   await wait(600);
-  ok(sorted((await col(2)).map((s) => s.replace(/ \d+$/, '')), 1), 's: next column (Black, A to Z)');
+  const elos = (await col(C.whiteElo)).map((x) => (x ? Number(x) : 0));
+  const known = elos.filter(Boolean);
+  const firstUnknown = elos.indexOf(0);
+  ok(page.url().includes('sort=-whiteElo') && known.every((x, i) => !i || known[i - 1] >= x) && (firstUnknown < 0 || elos.slice(firstUnknown).every((x) => !x)), 's: next column (White\'s rating, highest first, unknown last)');
+  await page.keyboard.press('s');
+  await wait(600);
+  ok(sorted(await col(C.black), 1), 's: next column (Black, A to Z)');
   await page.click('[data-sort="plies"]');
   await wait(600);
-  const mv = (await col(6)).map(Number);
+  const mv = (await col(C.moves)).map(Number);
   ok(mv.every((x, i) => !i || mv[i - 1] >= x), 'sort Moves: most first');
   await page.keyboard.press('r');
   await wait(600);
-  const mv2 = (await col(6)).map(Number);
+  const mv2 = (await col(C.moves)).map(Number);
   ok(mv2.every((x, i) => !i || mv2[i - 1] <= x), 'r: reversed (fewest first)');
   await page.click('[data-sort="date"]');
   await wait(600);
@@ -237,6 +279,62 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   await page.click('.lib-table tbody tr:nth-child(3) td:nth-child(4)');
   await wait(800);
   ok(page.url().includes('#/analyse/'), 'a click on a row opens its game');
+  ok(await page.evaluate(() => document.getElementById('top-mid').children.length === 0), 'the top bar\'s search is the library\'s alone');
+
+  // ── your games and the others', engines as one player, ratings ──
+  const call = (method, route, body) => page.evaluate(([m, r, b]) => fetch(r, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then((x) => x.json().catch(() => null)), [method, route, body]);
+  const BOTS = [
+    '[Event "Casual"]\n[Date "2026.10.01"]\n[White "ericthered"]\n[Black "Stockfish 16 (2100)"]\n[Result "1-0"]\n\n1. e4 e5 1-0',
+    '[Event "Casual"]\n[Date "2026.10.02"]\n[White "Stockfish (1800)"]\n[Black "ericthered"]\n[Result "0-1"]\n\n1. d4 d5 0-1',
+    '[Event "Casual"]\n[Date "2026.10.03"]\n[White "knightowl"]\n[Black "lichess AI level 6"]\n[Result "0-1"]\n\n1. c4 e5 0-1',
+  ].join('\n\n');
+  const botIds = (await call('POST', '/api/games/import', { pgn: BOTS })).added;
+  ok(botIds.length === 3, 'three games with engines imported');
+  await lib();
+  await page.reload();
+  await wait(1000);
+  ok((await page.textContent('[data-owner="mine"]')).includes('0') && /Which imported games are yours/.test(await page.textContent('[data-names]')), 'no names yet: none of yours, and the library asks');
+  await call('PATCH', '/api/settings', { names: ['EricTheRed'] });
+  await page.reload();  // the page reads the settings as it starts
+  await wait(1000);
+  const tabs = await page.textContent('[data-owners]');
+  const mineN = Number(/Your games\s*(\d+)/.exec(tabs)?.[1]), othersN = Number(/Other games\s*(\d+)/.exec(tabs)?.[1]);
+  ok(mineN > 0 && mineN + othersN === 142, `the tabs: ${mineN} yours + ${othersN} others = 142`);
+  ok((await page.textContent('[data-names]')).includes('EricTheRed'), 'beside the tabs: who you play as');
+  await page.click('[data-owner="mine"]');
+  await wait(700);
+  const mineRows = await page.evaluate(() => [...document.querySelectorAll('.lib-table tbody tr')].map((tr) => ({ mine: tr.classList.contains('r-mine'), bot: tr.classList.contains('r-bot'), you: tr.querySelector('.you')?.textContent })));
+  ok(page.url().includes('owner=mine') && mineRows.length === mineN && mineRows.every((r) => r.mine && r.you === 'ericthered'), `Your games: every row tinted, ericthered in bold (${mineRows.length})`);
+  ok(mineRows.filter((r) => r.bot).length === 2, 'Your games: the two against Stockfish are the paler (bot) tint');
+  await shot('lib-mine');
+  await page.keyboard.press('y');
+  await wait(700);
+  ok(page.url().includes('owner=others') && await page.evaluate(() => [...document.querySelectorAll('.lib-table tbody tr')].every((tr) => !tr.classList.contains('r-mine'))), 'y: Other games, none tinted as yours');
+  await page.keyboard.press('y');
+  await wait(700);
+  ok(!page.url().includes('owner='), 'y again: all games');
+  // Stockfish is one player, whatever its strength
+  await page.click('#lib-player');
+  await page.keyboard.type('stock');
+  await wait(500);
+  items = await menuItems();
+  ok(items.length === 1 && /^Stockfish/.test(items[0]) && /bot/i.test(items[0]), `player "stock": one Stockfish, marked bot (${items.join(' | ')})`);
+  await page.locator('#menu .mi', { hasText: 'Stockfish' }).first().click();
+  await wait(700);
+  const sf = await page.evaluate(() => [...document.querySelectorAll('.lib-table tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent.trim())));
+  ok(sf.length === 2 && sf.every((r) => r.includes('Stockfish Bot')), 'Stockfish: both games, the name alone, marked Bot');
+  ok(sf.map((r) => r[C.whiteElo] || r[C.blackElo]).sort().join() === '1800,2100', 'Stockfish: its strength in the rating column (1800, 2100)');
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('c');
+  await wait(600);
+  await page.fill('[data-q]', 'lichess ai');
+  await wait(800);
+  const ai = await page.evaluate(() => { const tr = document.querySelector('.lib-table tbody tr'); return { cells: [...tr.children].map((td) => td.textContent.trim()), cls: tr.className }; });
+  ok(ai.cells[C.black] === 'Lichess AI Bot' && ai.cells[C.blackElo] === 'Level 6' && ai.cls.includes('r-bot') && !ai.cls.includes('r-mine'), 'Lichess AI: one player, its level as the rating, the grey (others\' bot) row');
+  await page.fill('[data-q]', '');
+  await wait(600);
+  for (const id of botIds) await call('DELETE', '/api/games/' + id);
+  await call('PATCH', '/api/settings', { names: [] });
 
   // ── the game viewer ──
   const G = await page.evaluate(() => fetch('/api/games/li-Qw3rTy12').then((r) => r.json()));

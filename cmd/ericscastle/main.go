@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -32,9 +33,22 @@ func main() {
 	port := flag.Int("port", 8484, "port to listen on (tries the next few if busy)")
 	dataDir := flag.String("data", "", "data folder (default: \"data\" next to the program)")
 	noBrowser := flag.Bool("no-browser", false, "don't open the app in a browser on start")
+	var allow []string
+	flag.Func("allow-host", "also answer to this `name` or address, for a proxy such as Tailscale serve (repeatable, or comma-separated)", func(v string) error {
+		for _, n := range strings.Split(v, ",") {
+			h, err := allowedHost(n)
+			if err != nil {
+				return err
+			}
+			if h != "" {
+				allow = append(allow, h)
+			}
+		}
+		return nil
+	})
 	flag.Parse()
 
-	if err := run(*port, *dataDir, !*noBrowser); err != nil {
+	if err := run(*port, *dataDir, !*noBrowser, allow); err != nil {
 		fmt.Fprintln(os.Stderr, "\nericscastle:", err)
 		if runtime.GOOS == "windows" {
 			// Keep a double-clicked console window open long enough to read.
@@ -62,6 +76,22 @@ func defaultDataDir() string {
 	return "data"
 }
 
+// allowedHost reads one --allow-host value: a name or address, with or without a port; a pasted URL gives its host.
+func allowedHost(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	if strings.Contains(v, "://") {
+		u, err := url.Parse(v)
+		if err != nil || u.Host == "" {
+			return "", fmt.Errorf("--allow-host %q: not a name, an address or a URL", v)
+		}
+		v = u.Host
+	}
+	if strings.ContainsAny(v, "/ ") {
+		return "", fmt.Errorf("--allow-host %q: give just the name, such as zak-pi.example.ts.net", v)
+	}
+	return v, nil
+}
+
 // listen binds to the loopback address only: Eric's Castle has one user, on
 // this computer, and nothing on the network needs to reach it.
 func listen(port int) (net.Listener, int, error) {
@@ -76,7 +106,7 @@ func listen(port int) (net.Listener, int, error) {
 	return nil, 0, fmt.Errorf("no free port between %d and %d: %w", port, port+9, lastErr)
 }
 
-func run(port int, dataDir string, openBrowser bool) error {
+func run(port int, dataDir string, openBrowser bool, allow []string) error {
 	if dataDir == "" {
 		dataDir = defaultDataDir()
 	}
@@ -109,6 +139,7 @@ func run(port int, dataDir string, openBrowser bool) error {
 	})
 	defer eng.Close() // quit the engine processes (and a download) before the program ends
 	srv := server.New(st, idx, eng, version)
+	srv.AllowHosts(allow...)
 	srvp.Store(srv)
 	httpSrv := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}
 
@@ -132,6 +163,9 @@ func run(port int, dataDir string, openBrowser bool) error {
 	url := fmt.Sprintf("http://localhost:%d/", port)
 	fmt.Printf("\n  ERIC'S CASTLE %s\n\n", version)
 	fmt.Printf("  Open           %s\n", url)
+	if len(allow) > 0 {
+		fmt.Printf("  Also answers   %s (through a proxy on this computer)\n", strings.Join(allow, ", "))
+	}
 	fmt.Printf("  Data folder    %s\n", st.Root())
 	fmt.Printf("  Games          %d\n", idx.Len())
 	fmt.Printf("  Engine         %s\n\n", engineLine(eng.Status()))

@@ -10,7 +10,7 @@
 // jump (one ply or forty) as moves, captures, arrivals and promotions (anim.js has the diff and the presets).
 // The board never decides legality: the caller passes dests() and gets onMove(); positions only come in through set().
 //
-//   const b = new Board(host, { orientation, coords, interactive, movable, dests, legalDots, onMove, promote, userArrows })
+//   const b = new Board(host, { orientation, coords, interactive, movable, dests, pinned, legalDots, onMove, promote, userArrows })
 //   b.set(fen, { lastMove, check, animate })   the position (a full FEN or its placement); animates the difference
 //   b.flip(orientation?)  b.setOptions({ … })  b.arrows([{ from, to, colour }])  b.marks([{ square, colour }])
 //   b.badge(square, labelId | null)  b.askPromotion(square, colour)  b.select(square | null)  b.sqAt(x, y)
@@ -20,15 +20,20 @@ import { motion } from "../ui.js";
 import { label, labelMark } from "../analysis/labels.js";
 import { parseFen, diff, preset, currentXY, at, clamp, sqFR, sqName, FILES } from "./anim.js";
 import { Arrows } from "./arrows.js";
+import { t } from "../i18n/i18n.js";
 
 const SPRITE = new URL("pieces.svg", import.meta.url).href;
-const NAMES = { K: "king", Q: "queen", R: "rook", B: "bishop", N: "knight", P: "pawn" };
-const pieceName = (code) => (code[0] === "w" ? "white " : "black ") + NAMES[code[1]];
+// a piece's name ("knight"), and with its colour ("white knight"), for the screen reader and the promotion menu
+const pieceType = (type) => t("board.name." + type.toLowerCase());  // type: "K" … "P"
+const pieceName = (code) => t("board.piece." + code);                 // code: "wK" … "bP"
 
 // A piece as inline SVG markup, coloured by board.css (.pc-w / .pc-b). code: "wK" … "bP". For the editor's palette,
-// the promotion menu and anywhere else a piece is drawn.
-export function pieceSVG(code, cls = "") {
-  return `<svg class="pc-svg pc-${code[0]}${cls ? " " + cls : ""}" viewBox="0 0 100 100" aria-hidden="true"><use href="${SPRITE}#${code}"/></svg>`;
+// the promotion menu and anywhere else a piece is drawn. onBoard: drawn a little smaller in its square (about 96%,
+// standing where it did), so the tallest pieces keep some paper above them.
+const PIECE_VIEW = { x: -2, y: -3, size: 104 };
+const BOARD_VIEW = `${PIECE_VIEW.x} ${PIECE_VIEW.y} ${PIECE_VIEW.size} ${PIECE_VIEW.size}`;
+export function pieceSVG(code, cls = "", onBoard = false) {
+  return `<svg class="pc-svg pc-${code[0]}${cls ? " " + cls : ""}" viewBox="${onBoard ? BOARD_VIEW : "0 0 100 100"}" aria-hidden="true"><use href="${SPRITE}#${code}" width="100" height="100"/></svg>`;
 }
 
 const DEFAULTS = {
@@ -37,6 +42,7 @@ const DEFAULTS = {
   interactive: false,    // the user may move pieces of the `movable` colour ("white" | "black" | "both" | null)
   movable: null,
   dests: null,           // (square) → the legal destinations of the piece there; without it, any square but its own side's
+  pinned: null,          // (square) → whether the piece there is pinned to its king: with no legal moves, it won't lift
   legalDots: true,       // dots on empty destinations, rings on captures
   onMove: null,          // (from, to, promotion?) → answer with set(), or return false (or a promise of false) to refuse
   promote: undefined,    // undefined: the board's own menu; a function (square, colour) → "q"|"r"|"b"|"n"|null: yours;
@@ -59,7 +65,7 @@ export class Board {
     this.badgeEl = null;
     this.leaving = new Set();      // elements animating away (captured pieces, old highlights, shards)
     this.lastSetAt = -1e9;
-    this.drag = null; this.rdrag = null; this.promo = null; this.raf = 0;
+    this.drag = null; this.rdrag = null; this.rarm = null; this.promo = null; this.raf = 0;
     this.dead = false;
 
     const root = (this.root = document.createElement("div"));
@@ -70,7 +76,7 @@ export class Board {
       `<svg class="b-arrows" viewBox="0 0 800 800" aria-hidden="true"></svg><div class="b-top" aria-hidden="true"></div>` +
       `<div class="b-drag" aria-hidden="true"></div><span class="b-sr" aria-live="polite"></span>`;
     [this.hlL, this.coordL, this.pieceL, this.arrowL, this.topL, this.dragL, this.sr] = root.children;
-    this.ar = new Arrows(this.arrowL, (sq) => this.xy(sq));
+    this.ar = new Arrows(this.arrowL, (sq) => this.xy(sq), { at: (sq) => this.pos.get(sq)?.code || null, sprite: SPRITE, view: PIECE_VIEW });
     host.appendChild(root);
 
     // the board wipes in diagonally from a1 when it first appears
@@ -85,7 +91,11 @@ export class Board {
       pointerup: (e) => this.up(e),
       pointercancel: (e) => this.cancelPointer(e),
       lostpointercapture: (e) => this.cancelPointer(e),
-      pointerleave: () => { if (!this.drag) this.root.style.cursor = ""; },
+      pointerleave: () => {
+        if (!this.drag) this.root.style.cursor = "";
+        this.hoverAt = null;
+        if (this.rarm && !this.rdrag) { this.rarm.to = null; this.ar.clearPreview(); }
+      },
       contextmenu: (e) => e.preventDefault(),
       keydown: (e) => this.key(e),
       focus: () => this.showCursor(),
@@ -130,7 +140,7 @@ export class Board {
   make(code, sq) {
     const el = document.createElement("div");
     el.className = "pc";
-    el.innerHTML = pieceSVG(code);
+    el.innerHTML = pieceSVG(code, "", true);
     const pc = { code, sq, el, svg: el.firstChild, at: null };
     const [x, y] = this.xy(sq);
     el.style.transform = at(x, y);
@@ -228,6 +238,8 @@ export class Board {
       if (this.drag) this.endDrag(true);  // the same position again (a view redrawing) leaves a drag alone
       this.closePromo(null);
       this.select(null);
+      this.disarm();
+      this.pinFade();
       this.userArrows = [];
       this.userMarks = [];
       this.renderArrows(false);
@@ -281,6 +293,7 @@ export class Board {
       this.arrive(pc, p, d, p ? d * 0.25 : 0);
     }
     this.pos = pos;
+    this.ar.refresh();  // an arrow's outline follows the piece on its first square
   }
 
   // The last move's squares wipe in along the move's direction; the old pair wipes out along its own.
@@ -315,7 +328,7 @@ export class Board {
     });
   }
 
-  // Check: a red ring on the king's square, which pulses once as the move lands.
+  // Check: the king's square filled red, under the king. It floods out from the centre as the move lands.
   setCheck(sq, p, d) {
     if (sq === this.checkSq && (!sq || this.hlL.querySelector(".hl-check"))) return;
     this.hlL.querySelector(".hl-check")?.remove();
@@ -325,7 +338,7 @@ export class Board {
     e.appendChild(document.createElement("i"));
     if (!p) return;
     if (p.mode === "expressive") {
-      e.firstChild.animate([{ scale: 0.9, opacity: 0 }, { scale: 1.1, opacity: 1, offset: 0.45 }, { scale: 1, opacity: 1 }], { duration: 480, delay: d * p.land, easing: "ease-out", fill: "backwards" });
+      e.firstChild.animate({ clipPath: ["circle(0% at 50% 50%)", "circle(72% at 50% 50%)"], opacity: [0.4, 1] }, { duration: 380, delay: d * p.land, easing: p.ease, fill: "backwards" });
     } else e.animate({ opacity: [0, 1] }, { duration: 200, delay: d * p.land, fill: "backwards" });
   }
 
@@ -346,14 +359,49 @@ export class Board {
     this.sel = sq || null;
     this.selDests = sq && typeof this.o.dests === "function" ? this.o.dests(sq) || [] : null;
     if (sq) this.pos.get(sq)?.el.classList.add("sel");
-    this.renderSel();
+    this.renderSel(true);
   }
-  renderSel() {
+  // animate: the dots pop up in a chain out from the piece, nearest first
+  renderSel(animate = false) {
     this.hlL.querySelectorAll(".hl-sel, .hl-dot, .hl-cap").forEach((e) => e.remove());
     if (!this.sel) return;
     this.hl("hl-sel", this.sel);
     if (!this.o.legalDots || !this.selDests) return;
-    for (const to of this.selDests) this.hl(this.pos.has(to) ? "hl-cap" : "hl-dot", to);
+    const p = animate ? preset(motion()) : null, [x0, y0] = this.xy(this.sel);
+    for (const to of this.selDests) {
+      const e = this.hl(this.pos.has(to) ? "hl-cap" : "hl-dot", to);
+      if (!p) continue;
+      const [x, y] = this.xy(to), delay = (Math.hypot(x - x0, y - y0) - 1) * (p.mode === "expressive" ? 34 : 16);
+      if (p.mode === "expressive") e.animate({ scale: [0, 1], opacity: [0, 1] }, { duration: 300, delay, easing: p.spring, fill: "backwards" });
+      else e.animate({ opacity: [0, 1] }, { duration: 140, delay, easing: "ease-out", fill: "backwards" });
+    }
+  }
+
+  // ── a pinned piece: it has no legal moves because it shields its king ──
+  stuck(sq) {
+    if (typeof this.o.pinned !== "function" || typeof this.o.dests !== "function") return false;
+    return !(this.o.dests(sq) || []).length && !!this.o.pinned(sq);
+  }
+  // its square flashes yellow and the piece stays put; the yellow fades when the pointer comes up (keys: after a beat)
+  pinFlash(sq, pointerId = null) {
+    this.pinFade();
+    const el = this.hl("hl-pin", sq), p = preset(motion());
+    if (p) el.animate({ opacity: [0, 1] }, { duration: p.mode === "expressive" ? 90 : 120, easing: "ease-out", fill: "backwards" });
+    this.pin = { el, id: pointerId };
+    const type = this.pos.get(sq)?.code[1];
+    this.say(t("board.pinned", { piece: type ? pieceType(type) : t("board.aPiece"), square: sq }));
+    if (pointerId != null) this.root.setPointerCapture(pointerId);
+    else this.pin.timer = setTimeout(() => this.pinFade(), 450);
+  }
+  pinFade() {
+    const pin = this.pin;
+    if (!pin) return;
+    this.pin = null;
+    clearTimeout(pin.timer);
+    const p = preset(motion());
+    if (!p) { pin.el.remove(); return; }
+    pin.el.getAnimations().forEach((a) => a.cancel());
+    this.gone(pin.el, pin.el.animate({ opacity: [1, 0] }, { duration: p.mode === "expressive" ? 420 : 240, easing: "ease-out", fill: "forwards" }));
   }
 
   // ── a move made on the board (drag, click-click or keys) ──
@@ -370,12 +418,13 @@ export class Board {
     const victim = this.pos.get(to);
     this.pos.delete(from);
     this.pos.set(to, pc);
+    this.ar.refresh();
     pc.at = dropAt;
     const d = p ? (dropAt ? p.settle : p.move) : 0;
     this.glide(pc, to, p, d, 0, !dropAt);
     if (victim) this.capture(victim, p, p && !dropAt ? d * p.land : 0, false);
     this.setLast([from, to], p, d);
-    this.say(`${NAMES[pc.code[1]]} ${from} to ${to}${victim ? ", takes " + NAMES[victim.code[1]] : ""}`);
+    this.say(victim ? t("board.takes", { piece: pieceType(pc.code[1]), from, to, victim: pieceType(victim.code[1]) }) : t("board.moved", { piece: pieceType(pc.code[1]), from, to }));
 
     let piece;
     if (promo && this.o.promote !== null) {
@@ -413,10 +462,10 @@ export class Board {
       const menu = document.createElement("div");
       menu.className = "b-promo" + (down ? "" : " up");
       menu.setAttribute("role", "menu");
-      menu.setAttribute("aria-label", "Promote to");
+      menu.setAttribute("aria-label", t("board.promoteTo"));
       menu.style.left = x * 12.5 + "%";
       menu.style.top = (down ? y : y - 3) * 12.5 + "%";
-      menu.innerHTML = order.map((t) => `<button type="button" role="menuitem" data-p="${t}" aria-label="${NAMES[t.toUpperCase()]}">${pieceSVG(c + t.toUpperCase())}</button>`).join("");
+      menu.innerHTML = order.map((p) => `<button type="button" role="menuitem" data-p="${p}" aria-label="${pieceType(p)}">${pieceSVG(c + p.toUpperCase())}</button>`).join("");
       this.root.appendChild(menu);
       const buttons = [...menu.querySelectorAll("button")];
       const st = { menu };
@@ -513,6 +562,7 @@ export class Board {
     }
     if ("legalDots" in opts) this.renderSel();
     if ("userArrows" in opts && !!opts.userArrows !== !!prev.userArrows) {
+      this.disarm();
       this.rdrag = null;
       this.ar.clearPreview();
       this.renderArrows(true);
@@ -525,7 +575,8 @@ export class Board {
     this.root.classList.toggle("b-live", live);
     if (live) this.root.tabIndex = 0;
     else this.root.removeAttribute("tabindex");
-    this.root.setAttribute("aria-label", `Chessboard, ${this.o.orientation} at the bottom` + (live ? ". Arrow keys move the cursor, Enter picks up and puts down." : ""));
+    const black = this.o.orientation === "black";
+    this.root.setAttribute("aria-label", live ? t(black ? "board.label.blackLive" : "board.label.whiteLive") : t(black ? "board.label.black" : "board.label.white"));
   }
 
   renderCoords() {
@@ -553,8 +604,8 @@ export class Board {
     this.renderMarks();
   }
   renderMarks() {
-    this.hlL.querySelectorAll(".hl-mark").forEach((e) => e.remove());
-    for (const m of [...this.progMarks, ...(this.o.userArrows ? this.userMarks : [])]) if (m && m.square) this.hl(`hl-mark c-${m.colour || "orange"}`, m.square);
+    this.hlL.querySelectorAll(".hl-mark:not(.hl-arm)").forEach((e) => e.remove());
+    for (const m of [...this.progMarks, ...(this.o.userArrows ? this.userMarks : [])]) if (m && m.square) this.hl(`hl-mark c-${m.colour || "ink"}`, m.square);
   }
   toggle(list, match, item) {
     const i = list.findIndex(match);
@@ -562,28 +613,55 @@ export class Board {
     else if (list[i].colour === item.colour) list.splice(i, 1);
     else list[i] = item;
   }
+  // a right click without a drag picks a square (a faint ring on it; the arrow follows the pointer); the next right click
+  // places the arrow there, or the mark if it is the same square. Esc, a left click or a new position puts it down.
+  arm(sq, colour) {
+    this.disarm();
+    const el = this.hl(`hl-mark hl-arm c-${colour}`, sq);
+    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); this.disarm(); } };
+    document.addEventListener("keydown", esc, true);
+    this.rarm = { from: sq, to: sq, colour, el, esc };
+    const p = preset(motion());
+    if (p) el.animate({ opacity: [0, 1], scale: p.mode === "expressive" ? [0.8, 1] : [1, 1] }, { duration: p.mode === "expressive" ? 260 : 120, easing: p.spring, fill: "backwards" });
+  }
+  disarm() {
+    const r = this.rarm;
+    if (!r) return;
+    this.rarm = null;
+    r.el.remove();
+    document.removeEventListener("keydown", r.esc, true);
+    if (!this.rdrag) this.ar.clearPreview();
+  }
 
-  // ── badge: a label's mark springs onto the corner of a square ──
+  // ── badge: the current move's label on the corner of its square, a dot that opens into a square with the glyph ──
   badge(square, labelId) {
     const p = preset(motion());
     const old = this.badgeEl;
     this.badgeEl = null;
-    if (old) {
+    if (old) {  // closes back into a dot and goes
       old.removeAttribute("data-sq");
-      if (p) this.gone(old, old.animate({ opacity: [1, 0], transform: ["none", "scale(.6)"] }, { duration: 120, easing: "ease-in", fill: "forwards" }));
-      else old.remove();
+      if (p) {
+        old.querySelector("b")?.animate({ opacity: [1, 0] }, { duration: 80, fill: "forwards" });
+        this.gone(old, old.querySelector(".lab-box").animate([{ scale: 1, borderRadius: "16%", opacity: 1 }, { scale: 0.3, borderRadius: "50%", opacity: 1, offset: 0.65 }, { scale: 0.3, borderRadius: "50%", opacity: 0 }],
+          { duration: p.mode === "expressive" ? 260 : 160, easing: "ease-in", fill: "forwards" }));
+      } else old.remove();
     }
     if (!square || !label(labelId)) return;
     const e = this.hl("b-badge", square, this.topL);
-    e.innerHTML = labelMark(labelId);
+    e.innerHTML = labelMark(labelId, "open");
     this.badgeEl = e;
     if (!p) return;
     // if a move is still landing, wait for it
     const since = performance.now() - this.lastSetAt;
     const delay = Math.max(0, p.move * p.land + 40 - since);
-    const mark = e.firstChild;
-    if (p.mode === "expressive") mark.animate([{ transform: "scale(0) rotate(-12deg)" }, { transform: "none" }], { duration: 460, delay, easing: p.spring, fill: "backwards" });
-    else mark.animate({ opacity: [0, 1] }, { duration: p.fade, delay, fill: "backwards" });
+    const box = e.querySelector(".lab-box"), glyph = e.querySelector("b");
+    if (p.mode === "expressive") {
+      box.animate([{ scale: 0, borderRadius: "50%" }, { scale: 0.3, borderRadius: "50%", offset: 0.25 }, { scale: 1, borderRadius: "16%" }], { duration: 520, delay, easing: p.spring, fill: "backwards" });
+      glyph.animate({ opacity: [0, 1], scale: [0.5, 1] }, { duration: 300, delay: delay + 180, easing: p.spring, fill: "backwards" });
+    } else {
+      box.animate({ opacity: [0, 1] }, { duration: p.fade, delay, fill: "backwards" });
+      glyph.animate({ opacity: [0, 1] }, { duration: p.fade, delay, fill: "backwards" });
+    }
   }
 
   // ── pointer input: drag, click-click; the right button draws arrows and marks ──
@@ -600,6 +678,7 @@ export class Board {
     }
     if (e.button !== 0 || !e.isPrimary) return;
     // a left click clears what the right button drew
+    this.disarm();
     if (this.userArrows.length || this.userMarks.length) {
       this.userArrows = [];
       this.userMarks = [];
@@ -617,6 +696,7 @@ export class Board {
       return;
     }
     if (pc && this.canPick(pc.code)) {
+      if (this.stuck(sq)) { this.select(null); this.pinFlash(sq, e.pointerId); return; }
       const wasSel = this.sel === sq;
       this.select(sq);
       this.cursor = sq;
@@ -633,15 +713,26 @@ export class Board {
       const sq = this.sqAt(e.clientX, e.clientY);
       if (sq && sq !== rd.to) {
         rd.to = sq;
-        this.ar.showPreview({ from: rd.from, to: sq, colour: rd.colour });
+        this.ar.showPreview({ from: rd.from, to: sq, colour: rd.colour }, preset(motion()));
       }
       return;
+    }
+    const ra = this.rarm;
+    if (ra && !this.drag && e.pointerType === "mouse") {
+      const sq = this.sqAt(e.clientX, e.clientY);
+      if (sq !== ra.to) {
+        ra.to = sq;
+        this.ar.showPreview(sq ? { from: ra.from, to: sq, colour: ra.colour } : null, preset(motion()));
+      }
     }
     const d = this.drag;
     if (!d || e.pointerId !== d.id) {
       if (!this.o.interactive || e.pointerType !== "mouse") return;
       const sq = this.sqAt(e.clientX, e.clientY), pc = sq && this.pos.get(sq);
-      this.root.style.cursor = pc && this.canPick(pc.code) ? "grab" : this.sel && this.canMoveTo(this.sel, sq) ? "pointer" : "";
+      const at = `${sq}|${this.sel}|${this.truth.placement}`;
+      if (at === this.hoverAt) return;  // the same square and position: the same cursor (working out a pin takes a moment)
+      this.hoverAt = at;
+      this.root.style.cursor = pc && this.canPick(pc.code) ? (this.stuck(sq) ? "not-allowed" : "grab") : this.sel && this.canMoveTo(this.sel, sq) ? "pointer" : "";
       return;
     }
     if (!d.on) {
@@ -664,7 +755,7 @@ export class Board {
     d.sq = d.r.width / 8;
     d.ghost = document.createElement("div");
     d.ghost.className = "b-ghost";
-    d.ghost.innerHTML = pieceSVG(d.pc.code);
+    d.ghost.innerHTML = pieceSVG(d.pc.code, "", true);
     this.dragL.appendChild(d.ghost);
     this.takeOver(d.pc);
     const [x, y] = d.pc.at || this.xy(d.pc.sq);
@@ -706,6 +797,7 @@ export class Board {
     d.pc.el.classList.remove("origin");
     this.root.classList.remove("dragging");
     this.root.style.cursor = "";
+    this.hoverAt = null;
     this.hlL.querySelector(".hl-hover")?.remove();
     if (home && this.pos.get(d.pc.sq) === d.pc) {
       const p = preset(motion());
@@ -720,14 +812,24 @@ export class Board {
     if (rd && e.pointerId === rd.id) {
       this.rdrag = null;
       this.ar.clearPreview();
-      const to = this.sqAt(e.clientX, e.clientY);
+      const to = this.sqAt(e.clientX, e.clientY), armed = this.rarm;
+      this.disarm();
       if (!to) return;
-      if (to === rd.from) this.toggle(this.userMarks, (m) => m.square === to, { square: to, colour: rd.colour });
-      else this.toggle(this.userArrows, (a) => a.from === rd.from && a.to === to, { from: rd.from, to, colour: rd.colour });
+      // a drag draws its arrow; a click picks the square, or places what was picked: an arrow to here, or on the same
+      // square a mark
+      let from = rd.from, colour = rd.colour;
+      if (to === from) {
+        if (!armed) { this.arm(to, colour); return; }
+        from = armed.from;
+        colour = armed.colour;
+      }
+      if (to === from) this.toggle(this.userMarks, (m) => m.square === to, { square: to, colour });
+      else this.toggle(this.userArrows, (a) => a.from === from && a.to === to, { from, to, colour });
       this.renderMarks();
       this.renderArrows(true);
       return;
     }
+    if (this.pin && e.pointerId === this.pin.id) { this.pinFade(); return; }
     const d = this.drag;
     if (!d || e.pointerId !== d.id) return;
     if (!d.on) {  // a click on a piece: picked up, or put down if it already was
@@ -746,6 +848,7 @@ export class Board {
   }
 
   cancelPointer(e) {
+    if (this.pin && e.pointerId === this.pin.id) this.pinFade();
     if (this.rdrag && e.pointerId === this.rdrag.id) {
       this.rdrag = null;
       this.ar.clearPreview();
@@ -773,13 +876,13 @@ export class Board {
       this.cursor = this.sqOf(clamp(x + steps[k][0], 0, 7), clamp(y + steps[k][1], 0, 7));
       this.renderCursor();
       const pc = this.pos.get(this.cursor);
-      this.say(this.cursor + (pc ? ", " + pieceName(pc.code) : ""));
+      this.say(pc ? t("board.cursorOn", { square: this.cursor, piece: pieceName(pc.code) }) : this.cursor);
     } else if (k === "Enter" || k === " ") {
       if (!this.cursor) this.showCursor();
       this.keyPick();
     } else if (k === "Escape" && this.sel) {
       this.select(null);
-      this.say("Put back");
+      this.say(t("board.putBack"));
     } else return;
     e.preventDefault();
     e.stopPropagation();  // the board's keys, not the view's (← → step through moves elsewhere)
@@ -788,19 +891,27 @@ export class Board {
     const sq = this.cursor, pc = this.pos.get(sq);
     if (this.sel) {
       const mine = this.pos.get(this.sel);
-      if (sq === this.sel) { this.select(null); this.say("Put back"); return; }
-      if (pc && mine && pc.code[0] === mine.code[0] && this.canPick(pc.code)) { this.select(sq); this.say("Picked up " + pieceName(pc.code)); return; }
+      if (sq === this.sel) { this.select(null); this.say(t("board.putBack")); return; }
+      if (pc && mine && pc.code[0] === mine.code[0] && this.canPick(pc.code)) {
+        if (this.stuck(sq)) { this.select(null); this.pinFlash(sq); return; }
+        this.select(sq); this.say(t("board.pickedUp", { piece: pieceName(pc.code) })); return;
+      }
       if (this.canMoveTo(this.sel, sq)) { this.tryMove(this.sel, sq); return; }
-      this.say("Not a legal move");
+      this.say(t("board.illegal"));
       return;
     }
-    if (pc && this.canPick(pc.code)) { this.select(sq); this.say("Picked up " + pieceName(pc.code) + " on " + sq); }
+    if (pc && this.canPick(pc.code)) {
+      if (this.stuck(sq)) { this.pinFlash(sq); return; }
+      this.select(sq); this.say(t("board.pickedUpOn", { piece: pieceName(pc.code), square: sq }));
+    }
   }
   say(text) { this.sr.textContent = text; }
 
   destroy() {
     if (this.dead) return;
     this.closePromo(null);
+    this.disarm();
+    if (this.pin) clearTimeout(this.pin.timer);
     this.dead = true;
     cancelAnimationFrame(this.raf);
     for (const [ev, fn] of Object.entries(this.on)) this.root.removeEventListener(ev, fn);
@@ -811,7 +922,8 @@ export class Board {
   }
 }
 
-// right-button colours: orange; Shift green, Alt blue, Ctrl or ⌘ pink
+// right-button colours: ink (the user's own notes, like pen on the page: every bright colour already means something);
+// Shift green, Alt blue, Ctrl or ⌘ violet
 function userColour(e) {
-  return e.shiftKey ? "green" : e.altKey ? "blue" : e.ctrlKey || e.metaKey ? "pink" : "orange";
+  return e.shiftKey ? "green" : e.altKey ? "blue" : e.ctrlKey || e.metaKey ? "violet" : "ink";
 }

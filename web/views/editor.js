@@ -6,13 +6,18 @@ import { esc, el, key, withKey, dropdown, openDropdown, toast } from "../ui.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { parseFen } from "../board/anim.js";
 import { SQUARES } from "../vendor/chess.js";
-import { START, CASTLE, canCastle, epSquares, placement, fullFen, checkPosition } from "../position.js";
+import { START, CASTLE, canCastle, epSquares, placement, fullFen, checkPosition, legalWords, nothingToPlay } from "../position.js";
+import { t, th } from "../i18n/i18n.js";
 
 // ── the view ──
 
 const PIECES = ["K", "Q", "R", "B", "N", "P"];
-const PIECE_NAMES = { K: "king", Q: "queen", R: "rook", B: "bishop", N: "knight", P: "pawn" };
-const toolName = (t) => (t === "x" ? "Eraser" : t ? (t[0] === "w" ? "White " : "Black ") + PIECE_NAMES[t[1]] : "Move pieces");
+// a tool's name: "wQ" … "bP" (play.editor.tool.<code>), "x" the eraser, null the hand
+const toolName = (tool) => (tool === "x" ? t("play.editor.eraser") : tool ? t("play.editor.tool." + tool) : t("play.editor.hand"));
+// K Q R B N P's keys: place that piece
+const PLACE = { K: t("play.editor.key.K"), Q: t("play.editor.key.Q"), R: t("play.editor.key.R"), B: t("play.editor.key.B"), N: t("play.editor.key.N"), P: t("play.editor.key.P") };
+// the castling boxes, by their letters
+const BOXES = { K: t("play.editor.box.K"), Q: t("play.editor.box.Q"), k: t("play.editor.box.k"), q: t("play.editor.box.q") };
 // the eraser and the hand, drawn in the pieces' manner (stroke in currentColor)
 const ICONS = {
   x: `<svg class="ed-ico" viewBox="0 0 100 100" aria-hidden="true"><path d="M22 66 58 30a8 8 0 0 1 11 0l13 13a8 8 0 0 1 0 11L56 80H36Z M41 47l25 25 M28 84h52" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/></svg>`,
@@ -21,21 +26,21 @@ const ICONS = {
 
 let live = null;  // the editor on screen, for its keys
 
-const ED = { group: "Board editor", view: "editor" };
-key({ ...ED, keys: ["v"], label: "Move pieces (put the tool down)", run: () => live?.setTool(null) });
+const ED = { group: t("app.view.editor"), view: "editor" };
+key({ ...ED, keys: ["v"], label: t("play.editor.key.hand"), run: () => live?.setTool(null) });
 for (const p of PIECES) {
-  key({ ...ED, keys: [p.toLowerCase()], label: `Place a ${PIECE_NAMES[p]} (again: the other colour)`, run: () => live?.pieceKey(p) });
+  key({ ...ED, keys: [p.toLowerCase()], label: PLACE[p], run: () => live?.pieceKey(p) });
 }
-key({ ...ED, keys: ["e"], label: "Eraser", run: () => live?.setTool("x") });
-key({ ...ED, keys: ["Escape"], label: "Put the tool down", when: () => !!live?.tool, run: () => live?.setTool(null) });
-key({ ...ED, keys: ["w"], label: "Switch the side to move", run: () => live?.setTurn(live.turn === "w" ? "b" : "w") });
-key({ ...ED, keys: ["c"], label: "Castling: go to the boxes (Space ticks, Tab moves on)", run: () => live?.castling() });
-key({ ...ED, keys: ["s"], label: "Pick the en passant square", run: () => live?.pickEp() });
-key({ ...ED, keys: ["f"], label: "Flip the board", run: () => live?.flip() });
-key({ ...ED, keys: ["x"], label: "Clear the board", run: () => live?.clear() });
-key({ ...ED, keys: ["i"], label: "Start position", run: () => live?.load(START) });
-key({ ...ED, keys: ["g"], label: "Play from here", run: () => live?.play() });
-key({ ...ED, keys: ["a"], label: "Analyse this position", run: () => live?.analyse() });
+key({ ...ED, keys: ["e"], label: t("play.editor.eraser"), run: () => live?.setTool("x") });
+key({ ...ED, keys: ["Escape"], label: t("play.editor.key.putDown"), when: () => !!live?.tool, run: () => live?.setTool(null) });
+key({ ...ED, keys: ["w"], label: t("play.editor.switchTurn"), run: () => live?.setTurn(live.turn === "w" ? "b" : "w") });
+key({ ...ED, keys: ["c"], label: t("play.editor.key.castling"), run: () => live?.castling() });
+key({ ...ED, keys: ["s"], label: t("play.editor.key.ep"), run: () => live?.pickEp() });
+key({ ...ED, keys: ["f"], label: t("play.flipBoard"), run: () => live?.flip() });
+key({ ...ED, keys: ["x"], label: t("play.editor.clearTip"), run: () => live?.clear() });
+key({ ...ED, keys: ["i"], label: t("play.editor.startPos"), run: () => live?.load(START) });
+key({ ...ED, keys: ["g"], label: t("play.editor.playHere"), run: () => live?.play() });
+key({ ...ED, keys: ["a"], label: t("play.editor.analyseTip"), run: () => live?.analyse() });
 
 class Editor {
   constructor(root, fen) {
@@ -54,7 +59,7 @@ class Editor {
       onMove: (from, to) => this.moved(from, to),
     });
     this.wire();
-    if (fen && !readable(fen)) toast("That FEN can't be read, so the editor starts from the start position.");
+    if (fen && !readable(fen)) toast(t("play.editor.unreadableStart"));
     this.load(fen && readable(fen) ? fen : START, false);
     const onSettings = () => this.board.setOptions({ coords: S.settings.coords });
     document.addEventListener("settings", onSettings);
@@ -64,42 +69,42 @@ class Editor {
   draw() {
     const pal = (c) => PIECES.map((p) => {
       const code = c + p;
-      return `<button class="ed-tool" type="button" data-tool="${code}" aria-pressed="false" aria-label="${toolName(code)}" data-tip="${esc(withKey(toolName(code), p.toLowerCase()))}">${pieceSVG(code)}</button>`;
+      return `<button class="ed-tool" type="button" data-tool="${code}" aria-pressed="false" aria-label="${esc(toolName(code))}" data-tip="${esc(withKey(toolName(code), p.toLowerCase()))}">${pieceSVG(code)}</button>`;
     }).join("");
     this.root.innerHTML = `
       <section class="pl ed">
         <div class="pl-main">
-          <div class="ed-pal" data-c="b">${pal("b")}<button class="ed-tool" type="button" data-tool="x" aria-pressed="false" aria-label="Eraser" data-tip="${esc(withKey("Eraser", "e"))}">${ICONS.x}</button></div>
+          <div class="ed-pal" data-c="b">${pal("b")}<button class="ed-tool" type="button" data-tool="x" aria-pressed="false" aria-label="${esc(toolName("x"))}" data-tip="${esc(withKey(toolName("x"), "e"))}">${ICONS.x}</button></div>
           <div class="pl-board ed-board"></div>
-          <div class="ed-pal" data-c="w">${pal("w")}<button class="ed-tool" type="button" data-tool="" aria-pressed="true" aria-label="Move pieces" data-tip="${esc(withKey("Move pieces", "v"))}">${ICONS.hand}</button></div>
+          <div class="ed-pal" data-c="w">${pal("w")}<button class="ed-tool" type="button" data-tool="" aria-pressed="true" aria-label="${esc(toolName(null))}" data-tip="${esc(withKey(toolName(null), "v"))}">${ICONS.hand}</button></div>
         </div>
         <aside class="pl-side">
-          <p class="label faint">Board editor</p>
-          <h1 class="pl-h">Set up a position</h1>
-          <p class="ed-hint faint">Pick a piece, then click or drag it onto the board. Drag a piece off the board to take it away.</p>
+          <p class="label faint">${th("app.view.editor")}</p>
+          <h1 class="pl-h">${th("play.editor.title")}</h1>
+          <p class="ed-hint faint">${th("play.editor.hint")}</p>
           <div class="pl-form">
-            <div class="pl-row"><span class="label faint" id="ed-l-turn">To move</span><span data-slot="turn"></span></div>
-            <div class="pl-row"><span class="label faint" data-tip="${esc(withKey("Castling", "c"))}">Castling</span><span class="ed-castle">
-              ${["K", "Q", "k", "q"].map((c) => `<label class="check"><input type="checkbox" data-castle="${c}"> ${c === c.toUpperCase() ? "White" : "Black"} ${c.toLowerCase() === "k" ? "O-O" : "O-O-O"}</label>`).join("")}
+            <div class="pl-row"><span class="label faint" id="ed-l-turn">${th("play.toMove")}</span><span data-slot="turn"></span></div>
+            <div class="pl-row"><span class="label faint" data-tip="${esc(withKey(t("play.editor.castling"), "c"))}">${th("play.editor.castling")}</span><span class="ed-castle">
+              ${["K", "Q", "k", "q"].map((c) => `<label class="check"><input type="checkbox" data-castle="${c}"> ${esc(BOXES[c])}</label>`).join("")}
             </span></div>
-            <div class="pl-row"><span class="label faint" id="ed-l-ep">En passant</span><span data-slot="ep"></span></div>
+            <div class="pl-row"><span class="label faint" id="ed-l-ep">${th("play.editor.enPassant")}</span><span data-slot="ep"></span></div>
             <div class="pl-row pl-row-wide"><label class="label faint" for="ed-fen">FEN</label><input class="field ed-fen num" id="ed-fen" spellcheck="false" autocomplete="off" aria-describedby="ed-check"></div>
           </div>
           <p class="pl-check-line" id="ed-check" role="status"></p>
           <p class="row ed-quiet">
-            <button class="bk" type="button" data-act="clear" data-tip="${esc(withKey("Clear the board", "x"))}">Clear</button>
-            <button class="bk" type="button" data-act="start" data-tip="${esc(withKey("Start position", "i"))}">Start position</button>
-            <button class="bk" type="button" data-act="flip" data-tip="${esc(withKey("Flip the board", "f"))}">Flip</button>
+            <button class="bk" type="button" data-act="clear" data-tip="${esc(withKey(t("play.editor.clearTip"), "x"))}">${th("play.editor.clear")}</button>
+            <button class="bk" type="button" data-act="start" data-tip="${esc(withKey(t("play.editor.startPos"), "i"))}">${th("play.editor.startPos")}</button>
+            <button class="bk" type="button" data-act="flip" data-tip="${esc(withKey(t("play.flipBoard"), "f"))}">${th("play.flip")}</button>
           </p>
           <p class="row">
-            <button class="do" type="button" data-act="play" data-tip="${esc(withKey("Play from here", "g"))}">Play from here</button>
-            <button class="do" type="button" data-act="analyse" data-tip="${esc(withKey("Analyse this position", "a"))}">Analyse</button>
+            <button class="do" type="button" data-act="play" data-tip="${esc(withKey(t("play.editor.playHere"), "g"))}">${th("play.editor.playHere")}</button>
+            <button class="do" type="button" data-act="analyse" data-tip="${esc(withKey(t("play.editor.analyseTip"), "a"))}">${th("play.analyse")}</button>
           </p>
         </aside>
       </section>`;
-    this.turnDD = dropdown([{ value: "w", text: "White" }, { value: "b", text: "Black" }], "w", { name: "To move" });
+    this.turnDD = dropdown([{ value: "w", text: t("app.white") }, { value: "b", text: t("app.black") }], "w", { name: t("play.toMove") });
     this.turnDD.setAttribute("aria-labelledby", "ed-l-turn");
-    this.turnDD.dataset.tip = withKey("Switch the side to move", "w");
+    this.turnDD.dataset.tip = withKey(t("play.editor.switchTurn"), "w");
     this.root.querySelector('[data-slot="turn"]').replaceWith(this.turnDD);
     this.epDD = this.makeEp([]);
     this.root.querySelector('[data-slot="ep"]').replaceWith(this.epDD);
@@ -214,7 +219,7 @@ class Editor {
       if (!ghost) {
         if (Math.hypot(m.clientX - x0, m.clientY - y0) < 5) return;
         ghost = el("div", "ed-ghost");
-        ghost.innerHTML = pieceSVG(code);
+        ghost.innerHTML = pieceSVG(code, "", true);
         ghost.style.width = ghost.style.height = this.board.root.offsetWidth / 8 + "px";
         document.body.appendChild(ghost);
         this.palDragged = true;
@@ -259,10 +264,10 @@ class Editor {
   castling() {
     const box = this.root.querySelector("[data-castle]:not(:disabled)");
     if (box) box.focus();
-    else toast("No side can castle: the kings and rooks aren't on their squares.");
+    else toast(t("play.editor.noCastle"));
   }
   pickEp() {
-    if (!openDropdown(this.epDD)) toast("No pawn could just have moved two squares, so there's no en passant square.");
+    if (!openDropdown(this.epDD)) toast(t("play.editor.noEp"));
   }
   setTurn(t) {
     this.turn = t;
@@ -295,7 +300,7 @@ class Editor {
     const v = this.fenEl.value;
     if (!readable(v)) {
       const c = checkPosition(v);
-      if (final) this.showCheck({ ok: false, error: "That FEN can't be read. " + (c.ok ? "Write it in the usual six parts." : c.error) });
+      if (final) this.showCheck({ ok: false, error: t("play.editor.unreadable", { reason: c.ok ? t("play.editor.sixParts") : c.error }) });
       return;
     }
     this.load(v);
@@ -317,7 +322,7 @@ class Editor {
       const c = box.dataset.castle, can = canCastle(this.pos, c);
       box.disabled = !can;  // auto-disabled while the king or rook isn't home; the wish comes back with them
       box.checked = can && this.want.has(c);
-      box.closest("label").dataset.tip = can ? CASTLE[c].name : `${CASTLE[c].name}: needs the king on ${CASTLE[c].king[0]} and the rook on ${CASTLE[c].rook[0]}`;
+      box.closest("label").dataset.tip = can ? CASTLE[c].name : t("play.editor.castleNeeds", { castle: CASTLE[c].name, king: CASTLE[c].king[0], rook: CASTLE[c].rook[0] });
     }
     const fen = this.fen();
     if (document.activeElement !== this.fenEl) this.fenEl.value = fen;  // not while it's being typed in
@@ -325,11 +330,11 @@ class Editor {
     this.showCheck(checkPosition(fen));
   }
   makeEp(eps) {
-    const dd = dropdown([{ value: "-", text: "None" }, ...eps.map((s) => ({ value: s, text: s }))], this.ep, { name: "En passant" });
+    const dd = dropdown([{ value: "-", text: t("play.editor.noEpChoice") }, ...eps.map((s) => ({ value: s, text: s }))], this.ep, { name: t("play.editor.enPassant") });
     dd.setAttribute("aria-labelledby", "ed-l-ep");
     dd.dataset.eps = eps.join();
     dd.disabled = !eps.length;
-    dd.dataset.tip = withKey(eps.length ? "The square a pawn just passed, if it moved two" : "No pawn could just have moved two squares", "s");
+    dd.dataset.tip = withKey(t(eps.length ? "play.editor.epTip" : "play.editor.noEpTip"), "s");
     dd.addEventListener("change", () => { this.ep = dd.value; this.update(); });
     return dd;
   }
@@ -338,9 +343,7 @@ class Editor {
     this.legal = c.ok ? c : null;
     this.checkEl.classList.toggle("bad", !c.ok);
     this.checkEl.textContent = "";
-    this.checkEl.append(el("span", "pl-glyph", c.ok ? "✓" : "×"), document.createTextNode(c.ok
-      ? `A legal position, ${this.turn === "w" ? "White" : "Black"} to move${c.over ? `. It's ${c.over} already.` : "."}`
-      : c.error));
+    this.checkEl.append(el("span", "pl-glyph", c.ok ? "✓" : "×"), document.createTextNode(c.ok ? legalWords(this.turn, c.over) : c.error));
     for (const b of this.root.querySelectorAll('[data-act="play"], [data-act="analyse"]')) b.disabled = !c.ok;
     // nothing to play in a finished position, though it can still be looked at
     this.root.querySelector('[data-act="play"]').disabled = !c.ok || !!c.over;
@@ -348,7 +351,7 @@ class Editor {
 
   play() {
     if (!this.legal) return toast(this.checkEl.textContent.slice(1));
-    if (this.legal.over) return toast(`It's ${this.legal.over} already: there's nothing to play.`);
+    if (this.legal.over) return toast(nothingToPlay(this.legal.over));
     app.go("play", "fen", this.legal.fen);
   }
   analyse() {
@@ -376,7 +379,7 @@ function readable(fen) {
 }
 
 export default {
-  title: "Board editor",
+  title: t("app.view.editor"),
   render(root, args) {
     const ed = (live = new Editor(root, args.join("/")));  // a FEN typed into the address may keep its slashes
     return () => {

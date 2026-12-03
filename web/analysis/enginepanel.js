@@ -13,6 +13,7 @@
 // The move buttons are updated in place rather than redrawn, so a click isn't lost to a snapshot arriving between
 // the press and the release.
 import { esc } from "../ui.js";
+import { t } from "../i18n/i18n.js";
 
 // "+0.34", "−1.20", "+M3" (White mates in 3), "−M2", "0.00"
 export function scoreText(l) {
@@ -48,7 +49,7 @@ export class EnginePanel {
     this.action = null;
     el.classList.add("ep");
     el.innerHTML = `<p class="ep-state"><span class="ep-text" aria-live="polite"></span><span class="ep-depth num"></span>` +
-      `<button class="bk ep-act" type="button" hidden></button></p><ol class="ep-lines" aria-label="The engine's best lines"></ol>`;
+      `<button class="bk ep-act" type="button" hidden></button></p><ol class="ep-lines" aria-label="${esc(t("analyse.eng.lines"))}"></ol>`;
     this.text = el.querySelector(".ep-text");
     this.depth = el.querySelector(".ep-depth");
     this.act = el.querySelector(".ep-act");
@@ -57,7 +58,7 @@ export class EnginePanel {
     for (let i = 0; i < this.n; i++) {
       const li = document.createElement("li");
       li.className = "ep-line";
-      li.hidden = true;
+      this.empty(li, true);
       li.innerHTML = `<b class="ep-ev num"></b><span class="ep-mvs"></span>`;
       this.list.appendChild(li);
       this.lis.push(li);
@@ -78,7 +79,8 @@ export class EnginePanel {
     if (!this.held) this.draw(info);
   }
 
-  state(text, { button = null, stale = false } = {}) {
+  // idle: the engine is off, so the lines give up their room (otherwise it is kept, so the panel never changes height)
+  state(text, { button = null, stale = false, idle = false } = {}) {
     this.mode = text;
     this.text.textContent = text || "";
     this.action = button;
@@ -90,6 +92,7 @@ export class EnginePanel {
     }
     this.el.classList.toggle("ep-stale", !!stale && text !== null);
     this.el.classList.toggle("ep-says", text !== null);
+    this.el.classList.toggle("ep-idle", !!idle && text !== null);
     if (text !== null && !stale) this.clear();
     this.drawDepth();
   }
@@ -98,8 +101,15 @@ export class EnginePanel {
     this.info = this.shown = null;
     this.held = null;
     this.el.querySelectorAll(".ep-mv.cur").forEach((b) => b.classList.remove("cur"));
-    for (const li of this.lis) { li.hidden = true; li.classList.remove("open"); }
+    for (const li of this.lis) { this.empty(li, true); li.classList.remove("open"); }
     this.drawDepth();
+  }
+
+  // a line with nothing in it keeps its slot (two rows high), unseen
+  empty(li, on) {
+    li.classList.toggle("ep-none", on);
+    if (on) li.setAttribute("aria-hidden", "true");
+    else li.removeAttribute("aria-hidden");
   }
 
   line(i) {
@@ -120,7 +130,7 @@ export class EnginePanel {
 
   drawDepth() {
     const d = this.mode === null && this.info ? this.info.depth : 0;
-    this.depth.textContent = this.mode === null ? (d ? "depth " + d : "thinking…") : "";
+    this.depth.textContent = this.mode === null ? (d ? t("analyse.eng.depth", { depth: d }) : t("analyse.eng.thinking")) : "";
   }
 
   draw(info) {
@@ -128,8 +138,8 @@ export class EnginePanel {
     const lines = info ? [...(info.lines || [])].sort((a, b) => a.multipv - b.multipv) : [];
     this.lis.forEach((li, i) => {
       const l = lines[i];
-      if (!l || !l.san?.length) { li.hidden = true; return; }
-      li.hidden = false;
+      if (!l || !l.san?.length) { this.empty(li, true); return; }
+      this.empty(li, false);
       li.querySelector(".ep-ev").textContent = scoreText(l);
       const box = li.querySelector(".ep-mvs");
       const moves = numbered(info.fen, l.san.slice(0, this.plies));
@@ -156,7 +166,7 @@ export class EnginePanel {
 
   destroy() {
     this.el.removeEventListener("click", this.click);
-    this.el.classList.remove("ep", "ep-stale", "ep-says");
+    this.el.classList.remove("ep", "ep-stale", "ep-says", "ep-idle");
     this.el.replaceChildren();
   }
 }

@@ -1,16 +1,43 @@
 /* The Library and Analyse views (web/views/library.js, import.js, analyse.js) and the guide's keys card.
    Shared components are in theme.css, the board and the move list in board/board.css. */
 
-/* ── the filter row: six dropdowns, a date pair and the filter field, wrapping as it must ── */
-.lib-filters { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.75rem 1.5rem; margin: 0.25rem 0 1.5rem; }
-.lib-dd { min-width: 6.5rem; max-width: 15rem; color: var(--ink-2); }
-.lib-dd.on { color: var(--ink); font-weight: 650; border-bottom-color: var(--ink); }  /* a filter in use: ink and bold, not colour alone */
+/* Your games: a tint of the palette's blue, paler when an engine plays in them; the others' are plain, or a grey
+   paper with an engine. The tint is never alone (your side's name is bold, an engine's says Bot). */
+.lib { --mine: color-mix(in srgb, var(--blue) 11%, var(--bg)); --mine-bot: color-mix(in srgb, var(--blue) 5%, var(--bg));
+  --other-bot: color-mix(in srgb, var(--ink) 4%, var(--bg)); }
+
+/* ── the tabs: every game, yours, or the others' (a scope, so above the filters) ── */
+.lib-scope { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 1.5rem; border-bottom: 0.0625rem solid var(--line); }
+.lib-owner { display: flex; gap: 0 1.75rem; }
+.lib-own { position: relative; display: inline-flex; align-items: center; gap: 0.4em; padding: 0.375rem 0; border: 0; background: none; font: inherit; font-size: 1.0625rem;
+  color: var(--faint); cursor: pointer; transition: color .25s, --rond .35s var(--ease); }
+.lib-own .num { font-size: 0.875rem; }
+.lib-own::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 0.0625rem; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform .5s var(--ease); }
+.lib-own:hover, .lib-own.on { color: var(--ink); --rond: 100; }
+.lib-own.on::after { transform: none; }
+.lib-swatch { display: inline-block; width: 0.75rem; height: 0.75rem; background: var(--mine); box-shadow: inset 0 0 0 0.0625rem color-mix(in srgb, var(--blue) 45%, transparent); }
+.lib-names { margin: 0; padding-bottom: 0.375rem; font-size: 0.875rem; }
+.lib-names .inl { margin-left: 0.35em; }
+
+/* ── the filters: in the table's column order, each a small label over its control, on one baseline ── */
+.lib-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.875rem 1.75rem; padding: 0.875rem 0 1.25rem; }
+.lib-f { display: grid; gap: 0.25rem; min-width: 0; }
+.lib-f-l { font-size: 0.75rem; }
+.lib-f .dd, .lib-f .field { font-size: 0.9375rem; }
+.lib-dd { min-width: 6.5rem; max-width: 13rem; color: var(--ink-2); }
+.lib-dd.on, .lib-in.on { color: var(--ink); font-weight: 650; border-bottom-color: var(--ink); }  /* a filter in use: ink and bold, not colour alone */
 .lib-dd:disabled { color: var(--line-2); border-bottom-style: dotted; cursor: default; }
 .lib-dd:disabled .dd-c { color: var(--line-2); }
-.lib-dates { display: inline-flex; gap: 1rem; }
-.lib-date { display: inline-flex; align-items: baseline; gap: 0.5rem; }
-.lib-date .field { width: 6.75rem; font-size: 0.875rem; }
-.lib-q { flex: 1 1 14rem; width: auto; min-width: 10rem; font-size: 0.9375rem; }
+.lib-in { width: 12rem; border-bottom-color: var(--faint); padding: 0 0 0.0625rem; }
+.lib-f-opening .lib-in { width: 16rem; }
+.lib-in::placeholder { color: var(--ink-2); }
+.lib-dates { display: inline-flex; align-items: baseline; gap: 0.5rem; }
+.lib-dates .field { width: 6.25rem; padding: 0 0 0.0625rem; border-bottom-color: var(--faint); }
+.lib-f-end { align-self: end; margin-left: auto; font-size: 0.875rem; }
+/* the Player and Opening fields' suggestions (the shared menu): you, engines, and whole opening families */
+.mi.mi-you > span:first-child, .mi.mi-fam > span:first-child { font-weight: 650; }
+.mi.mi-bot > span:first-child { color: var(--ink-2); }
+.mi.act.mi-bot > span:first-child { color: inherit; }
 
 /* ── the games table: Vopus's (theme.css), with sortable headers and a row cursor ── */
 .lib-scroll { overflow-x: auto; }
@@ -22,11 +49,27 @@
 .th-dir { display: inline-block; min-width: 0.75em; }
 .lib-table tbody tr { cursor: pointer; transition: background .15s; }
 .lib-table tbody tr:hover { background: var(--fill); }
-.lib-table tbody tr.cur { background: var(--fill); box-shadow: inset 0.1875rem 0 0 var(--ink); }  /* the cursor: a paper fill and an ink edge */
+.lib-table tbody tr.r-bot { background: var(--other-bot); }
+.lib-table tbody tr.r-mine { background: var(--mine); }
+.lib-table tbody tr.r-mine.r-bot { background: var(--mine-bot); }
+.lib-table tbody tr.r-bot:hover { background: color-mix(in srgb, var(--ink) 6%, var(--bg)); }
+.lib-table tbody tr.r-mine:hover { background: color-mix(in srgb, var(--blue) 15%, var(--bg)); }
+.lib-table tbody tr.r-mine.r-bot:hover { background: color-mix(in srgb, var(--blue) 8%, var(--bg)); }
+.lib-table tbody tr.cur { box-shadow: inset 0.1875rem 0 0 var(--ink); }  /* the cursor: an ink edge, over the row's own tint */
+.lib-table tbody tr.cur:not(.r-mine, .r-bot) { background: var(--fill); }
+.you { font-weight: 650; }
+/* each name in a small box for how that side did: green won, red lost, white (paper) drew; an unfinished game has none */
+.pn { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; padding: 0 0.35em; border: 0.0625rem solid transparent; }
+.pn-win { background: color-mix(in srgb, var(--green) 16%, var(--bg)); border-color: color-mix(in srgb, var(--green) 50%, transparent); }
+.pn-loss { background: color-mix(in srgb, var(--del) 12%, var(--bg)); border-color: color-mix(in srgb, var(--del) 45%, transparent); }
+.pn-draw { background: var(--bg); border-color: var(--line-2); }
+.lib-bot { margin-left: 0.15em; padding: 0 0.3em; border: 0.0625rem solid var(--line-2); color: var(--faint); font-size: 0.6875rem; font-weight: 450; text-transform: uppercase; letter-spacing: .03em; vertical-align: 0.1em; }
 .lib-table td:first-child { padding-left: 0.5rem; white-space: nowrap; }
 .lib-table th:first-child { padding-left: 0.5rem; }
 .lib-table td a { display: block; }
 .c-player { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-elo { width: 1%; white-space: nowrap; color: var(--ink-2); }
+.lib-table th.c-elo { padding-right: 1.5rem; }
 .c-res, .lib-table .nw { white-space: nowrap; }
 .c-open { min-width: 12rem; }
 .c-speed, .c-moves, .c-acc { white-space: nowrap; }
@@ -105,8 +148,10 @@
 .ep-line { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); align-items: baseline; gap: 0 0.5rem; padding: 0.3125rem 0; border-top: 0.0625rem solid var(--line); }
 .ep-line:first-child .ep-ev { color: var(--ink); }
 .ep-ev { color: var(--ink-2); font-weight: 600; text-align: right; }
-.ep-mvs { display: flex; flex-wrap: wrap; gap: 0 0.125rem; max-height: 3em; overflow: hidden; line-height: 1.5; }  /* two rows at most */
-.ep-line.open .ep-mvs { max-height: none; }  /* except the line being previewed */
+.ep-mvs { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 0.125rem; height: 3em; overflow: hidden; line-height: 1.5; }  /* always two rows high, so the panel keeps its height */
+.ep-line.open .ep-mvs { height: auto; min-height: 3em; }  /* except the line being previewed: all of it */
+.ep-line.ep-none { visibility: hidden; }  /* no line yet (thinking, a short list): the slot stays */
+.ep-idle .ep-lines { display: none; }     /* the engine is off: no room kept */
 .ep-mv { padding: 0 0.25rem; border: 0; background: none; font: inherit; color: var(--ink-2); cursor: pointer; white-space: nowrap;
   transition: background .2s, color .2s, --rond .3s var(--ease); }
 .ep-mv:hover { background: var(--fill); color: var(--ink); --rond: 100; }
@@ -147,10 +192,14 @@
   [data-pvrow] { order: -1; }
 }
 @media (max-width: 560px) {
-  .lib-filters { gap: 0.625rem 1rem; }
+  .lib-owner { gap: 0 1rem; }
+  .lib-own { font-size: 0.9375rem; white-space: nowrap; }
+  .lib-own .num { font-size: 0.8125rem; }
+  .lib-filters { gap: 0.75rem 1.25rem; }
   .lib-dd { min-width: 0; }
-  .lib-dates { flex: 1 1 100%; }
-  .lib-q { flex-basis: 100%; }
+  .lib-f-date, .lib-f-player, .lib-f-opening { flex: 1 1 100%; }
+  .lib-in, .lib-f-opening .lib-in { width: 100%; }
+  .lib-f-end { margin-left: 0; }
   /* narrow: each game is a small card (players and result, then the date, then the opening); the headers stay as a
      row of sort buttons */
   .lib-table { min-width: 0; }
@@ -159,20 +208,25 @@
   .lib-table th { padding: 0; }
   .lib-table th:first-child { padding-left: 0; }
   .lib-table .c-speed, .lib-table .c-moves, .lib-table .c-acc { display: none; }
-  .lib-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "white res" "black date" "open open";
-    gap: 0 1rem; padding: 0.5rem 0.5rem 0.625rem; border-top: 0.0625rem solid var(--line); }
+  .lib-table th.c-elo { display: none; }  /* the ratings sit by the names; sort by them on a wider screen */
+  .lib-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "white welo res" "black belo date" "open open open";
+    gap: 0 0.75rem; padding: 0.5rem 0.5rem 0.625rem; border-top: 0.0625rem solid var(--line); }
   .lib-table td { padding: 0; border: 0; font-size: 0.9375rem; }
   .lib-table td:first-child { grid-area: date; justify-self: end; padding: 0; font-weight: 450; font-size: 0.8125rem; color: var(--faint); }
-  .lib-table td:nth-child(2) { grid-area: white; font-weight: 600; }
-  .lib-table td:nth-child(3) { grid-area: black; font-weight: 600; }
-  .lib-table td:nth-child(4) { grid-area: res; justify-self: end; font-weight: 600; }
-  .lib-table td:nth-child(5) { grid-area: open; margin-top: 0.25rem; color: var(--ink-2); font-size: 0.875rem; }
+  .lib-table td:nth-child(2) { grid-area: white; }
+  .lib-table td.c-elo { width: auto; }
+  .lib-table td:nth-child(3) { grid-area: welo; justify-self: end; font-size: 0.875rem; }
+  .lib-table td:nth-child(4) { grid-area: black; }
+  .lib-table td:nth-child(5) { grid-area: belo; justify-self: end; font-size: 0.875rem; }
+  .lib-table td:nth-child(6) { grid-area: res; justify-self: end; font-weight: 600; }
+  .lib-table td:nth-child(7) { grid-area: open; margin-top: 0.25rem; color: var(--ink-2); font-size: 0.875rem; }
   .c-player { max-width: none; }
   .lib-table td .faint { font-weight: 450; }
   .c-open { min-width: 0; }
   .an { --ebw: 1.125rem; --ebg: 0.375rem; --bw: calc(100vw - 2 * var(--gutter) - var(--ebw) - var(--ebg)); padding-top: 0.5rem; }
   .ep-line { grid-template-columns: 3.25rem minmax(0, 1fr); }
-  .ep-mvs { max-height: 1.5em; }  /* one row each on a phone (all of the line being previewed) */
+  .ep-mvs { height: 1.5em; }  /* one row each on a phone (all of the line being previewed) */
+  .ep-line.open .ep-mvs { min-height: 1.5em; }
   .an-ctl { gap: 0.5rem 0.875rem; }
   .an-ctl [data-go="arrows"] { display: none; }  /* arrows are drawn with the right button: not on a phone */
   .an-clock { font-size: 1.0625rem; }

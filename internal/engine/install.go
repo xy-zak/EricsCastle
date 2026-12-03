@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"hash"
 	"io"
 	"net"
@@ -20,19 +19,43 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"ericscastle/internal/msg"
 )
 
 // Limits of the install; variables so tests can shorten them.
 var (
-	stallTimeout    = 60 * time.Second // a download that receives nothing for this long fails
-	progressEvery   = 250 * time.Millisecond
-	maxDownload     = int64(512 << 20)
-	maxExecutable   = int64(1 << 30)
-	maxCopying      = int64(4 << 20)
-	errStalled      = errors.New("The download stopped receiving data. Check your internet connection and try again.")
-	errUnsafeName   = errors.New("The download contains a file with an unsafe name, so it wasn't installed.")
-	errNoExecutable = errors.New("The download doesn't contain a Stockfish program.")
-	errReinstalled  = errors.New("The engine was replaced by the new download; ask it again.")
+	stallTimeout          = 60 * time.Second // a download that receives nothing for this long fails
+	progressEvery         = 250 * time.Millisecond
+	maxDownload           = int64(512 << 20)
+	maxExecutable         = int64(1 << 30)
+	maxCopying            = int64(4 << 20)
+	errStalled      error = msg.New("server.engine.stalled", "The download stopped receiving data. Check your internet connection and try again.").With()
+	errUnsafeName   error = msg.New("server.engine.unsafeName", "The download contains a file with an unsafe name, so it wasn't installed.").With()
+	errNoExecutable error = msg.New("server.engine.noExecutable", "The download doesn't contain a Stockfish program.").With()
+	errReinstalled  error = msg.New("server.engine.reinstalled", "The engine was replaced by the new download; ask it again.").With()
+)
+
+// Why an install failed.
+var (
+	errMakeFolder   = msg.New("server.engine.makeFolder", "The engine folder couldn't be created in the data folder.")
+	errSaveDownload = msg.New("server.engine.saveDownload", "The download couldn't be saved in the data folder.")
+	errChecksum     = msg.New("server.engine.checksum", "The download was damaged (its checksum doesn't match), so it was deleted. Try again.")
+	errUnpackHere   = msg.New("server.engine.unpackHere", "The engine couldn't be unpacked in the data folder.")
+	errChmod        = msg.New("server.engine.chmod", "The engine couldn't be made executable.")
+	errDidntStart   = msg.New("server.engine.didntStart", "The downloaded Stockfish didn't start. {why}")
+	errReplaceOld   = msg.New("server.engine.replaceOld", "The old engine couldn't be replaced; close anything using it and try again.")
+	errMoveInPlace  = msg.New("server.engine.moveInPlace", "The engine couldn't be moved into place in the data folder.")
+	errBadURL       = msg.New("server.engine.badURL", "The download address isn't valid.")
+	errDownload     = msg.New("server.engine.download", "Stockfish couldn't be downloaded. Check your internet connection and try again.")
+	errHTTPStatus   = msg.New("server.engine.httpStatus", "The download failed: the server answered {status}.")
+	errTooLarge     = msg.New("server.engine.tooLarge", "The download is much larger than expected, so it was stopped.")
+	errDiskFull     = msg.New("server.engine.diskFull", "The download couldn't be saved in the data folder; is the disk full?")
+	errDamaged      = msg.New("server.engine.damaged", "The download couldn't be unpacked; it may be damaged.")
+	errHugeFile     = msg.New("server.engine.hugeFile", "The download contains a file that is far too large, so it wasn't installed.")
+	errOpen         = msg.New("server.engine.open", "The download couldn't be opened.")
+	errNotTarGz     = msg.New("server.engine.notTarGz", "The download isn't a valid .tar.gz archive.")
+	errNotZip       = msg.New("server.engine.notZip", "The download isn't a valid .zip archive.")
 )
 
 // httpClient times out connecting and waiting for headers, but not the whole download, which can be slow.
@@ -69,18 +92,18 @@ func (m *Manager) setProgress(stage string, done, total int64, force bool) {
 // makes it the engine (unless a custom one is chosen). Errors are sentences.
 func (m *Manager) install(ctx context.Context, a Asset) error {
 	if err := os.MkdirAll(m.dir, 0o755); err != nil {
-		return errors.New("The engine folder couldn't be created in the data folder.")
+		return errMakeFolder.With()
 	}
 	f, err := os.CreateTemp(m.dir, ".download-*.part")
 	if err != nil {
-		return errors.New("The download couldn't be saved in the data folder.")
+		return errSaveDownload.With()
 	}
 	archive := f.Name()
 	defer os.Remove(archive)
 	h := sha256.New()
 	err = m.download(ctx, a, f, h)
 	if cerr := f.Close(); err == nil && cerr != nil {
-		err = errors.New("The download couldn't be saved in the data folder.")
+		err = errSaveDownload.With()
 	}
 	if err != nil {
 		return err
@@ -88,13 +111,13 @@ func (m *Manager) install(ctx context.Context, a Asset) error {
 
 	m.setProgress("verify", 0, 0, true)
 	if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, a.SHA256) {
-		return errors.New("The download was damaged (its checksum doesn't match), so it was deleted. Try again.")
+		return errChecksum.With()
 	}
 
 	m.setProgress("extract", 0, 0, true)
 	tmp, err := os.MkdirTemp(m.dir, ".install-*")
 	if err != nil {
-		return errors.New("The engine couldn't be unpacked in the data folder.")
+		return errUnpackHere.With()
 	}
 	defer os.RemoveAll(tmp)
 	var exe string
@@ -108,7 +131,7 @@ func (m *Manager) install(ctx context.Context, a Asset) error {
 	}
 	exePath := filepath.Join(tmp, exe)
 	if err := os.Chmod(exePath, 0o755); err != nil {
-		return errors.New("The engine couldn't be made executable.")
+		return errChmod.With()
 	}
 
 	m.setProgress("check", 0, 0, true)
@@ -123,7 +146,7 @@ func (m *Manager) install(ctx context.Context, a Asset) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return fmt.Errorf("The downloaded Stockfish didn't start. %s", err.Error())
+		return errDidntStart.With("why", err)
 	}
 
 	// Replace the old download. Its processes are stopped first: Windows can't replace a running program.
@@ -134,7 +157,7 @@ func (m *Manager) install(ctx context.Context, a Asset) error {
 	if _, err := os.Stat(final); err == nil {
 		old = filepath.Join(m.dir, ".old-"+filepath.Base(tmp))
 		if err := os.Rename(final, old); err != nil {
-			return errors.New("The old engine couldn't be replaced; close anything using it and try again.")
+			return errReplaceOld.With()
 		}
 	}
 	os.Chmod(tmp, 0o755) // MkdirTemp made it private
@@ -142,7 +165,7 @@ func (m *Manager) install(ctx context.Context, a Asset) error {
 		if old != "" {
 			os.Rename(old, final)
 		}
-		return errors.New("The engine couldn't be moved into place in the data folder.")
+		return errMoveInPlace.With()
 	}
 	if old != "" {
 		os.RemoveAll(old)
@@ -154,9 +177,9 @@ func (m *Manager) install(ctx context.Context, a Asset) error {
 		return nil // the user's own engine stays chosen; ResetCustom finds this one
 	}
 	if err := writeConf(m.dir, c); err != nil {
-		return errors.New("The engine couldn't be saved in the data folder.")
+		return errSaveConf.With()
 	}
-	m.conf, m.broken = c, ""
+	m.conf, m.broken = c, nil
 	return nil
 }
 
@@ -167,7 +190,7 @@ func (m *Manager) download(ctx context.Context, a Asset, f io.Writer, h hash.Has
 	defer cancel(nil)
 	req, err := http.NewRequestWithContext(dctx, http.MethodGet, url, nil)
 	if err != nil {
-		return errors.New("The download address isn't valid.")
+		return errBadURL.With()
 	}
 	stall := time.AfterFunc(stallTimeout, func() { cancel(errStalled) })
 	defer stall.Stop()
@@ -178,7 +201,7 @@ func (m *Manager) download(ctx context.Context, a Asset, f io.Writer, h hash.Has
 		case errors.Is(context.Cause(dctx), errStalled):
 			return errStalled
 		}
-		return errors.New("Stockfish couldn't be downloaded. Check your internet connection and try again.")
+		return errDownload.With()
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
@@ -186,7 +209,7 @@ func (m *Manager) download(ctx context.Context, a Asset, f io.Writer, h hash.Has
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("The download failed: the server answered %s.", resp.Status)
+		return errHTTPStatus.With("status", resp.Status)
 	}
 	total := resp.ContentLength
 	if total <= 0 {
@@ -200,10 +223,10 @@ func (m *Manager) download(ctx context.Context, a Asset, f io.Writer, h hash.Has
 		if n > 0 {
 			stall.Reset(stallTimeout)
 			if done += int64(n); done > maxDownload {
-				return errors.New("The download is much larger than expected, so it was stopped.")
+				return errTooLarge.With()
 			}
 			if _, werr := f.Write(buf[:n]); werr != nil {
-				return errors.New("The download couldn't be saved in the data folder; is the disk full?")
+				return errDiskFull.With()
 			}
 			h.Write(buf[:n])
 			m.setProgress("download", done, max(total, done), false)
@@ -271,7 +294,7 @@ func writeEntry(dir, name string, r io.Reader, limit int64) error {
 	}
 	out, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
 	if err != nil {
-		return errors.New("The engine couldn't be unpacked in the data folder.")
+		return errUnpackHere.With()
 	}
 	n, err := io.Copy(out, io.LimitReader(r, limit+1))
 	if cerr := out.Close(); err == nil {
@@ -279,9 +302,9 @@ func writeEntry(dir, name string, r io.Reader, limit int64) error {
 	}
 	switch {
 	case err != nil:
-		return errors.New("The download couldn't be unpacked; it may be damaged.")
+		return errDamaged.With()
 	case n > limit:
-		return errors.New("The download contains a file that is far too large, so it wasn't installed.")
+		return errHugeFile.With()
 	}
 	return nil
 }
@@ -291,12 +314,12 @@ func writeEntry(dir, name string, r io.Reader, limit int64) error {
 func extractTarGz(archive, dir string) (string, error) {
 	f, err := os.Open(archive)
 	if err != nil {
-		return "", errors.New("The download couldn't be opened.")
+		return "", errOpen.With()
 	}
 	defer f.Close()
 	gz, err := gzip.NewReader(f)
 	if err != nil {
-		return "", errors.New("The download isn't a valid .tar.gz archive.")
+		return "", errNotTarGz.With()
 	}
 	tr := tar.NewReader(gz)
 	best, bestSize := "", int64(-1)
@@ -306,7 +329,7 @@ func extractTarGz(archive, dir string) (string, error) {
 			break
 		}
 		if err != nil {
-			return "", errors.New("The download couldn't be unpacked; it may be damaged.")
+			return "", errDamaged.With()
 		}
 		if !safeName(hdr.Name) {
 			return "", errUnsafeName
@@ -343,7 +366,7 @@ func extractTarGz(archive, dir string) (string, error) {
 func extractZip(archive, dir string) (string, error) {
 	zr, err := zip.OpenReader(archive)
 	if err != nil {
-		return "", errors.New("The download isn't a valid .zip archive.")
+		return "", errNotZip.With()
 	}
 	defer zr.Close()
 	var exe, licence *zip.File
@@ -369,7 +392,7 @@ func extractZip(archive, dir string) (string, error) {
 	copyOut := func(zf *zip.File, name string, limit int64) error {
 		r, err := zf.Open()
 		if err != nil {
-			return errors.New("The download couldn't be unpacked; it may be damaged.")
+			return errDamaged.With()
 		}
 		defer r.Close()
 		return writeEntry(dir, name, r, limit)

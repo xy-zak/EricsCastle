@@ -60,7 +60,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const a = await center('g1'), b2 = await center('f3');
   await page.mouse.move(a.x, a.y); await page.mouse.down({ button: 'right' }); await page.mouse.move(b2.x, b2.y, { steps: 4 }); await page.mouse.up({ button: 'right' });
   await wait(400);
-  const arrows = () => page.evaluate(() => document.querySelectorAll('.b-arrows .ar:not(.ar-preview)').length);
+  const arrows = () => page.evaluate(() => document.querySelectorAll('.b-arrows .ar:not(.ar-preview):not(.ar-out)').length);
   ok(await arrows() === 1, 'right-drag draws a user arrow');
   await page.keyboard.press('x'); await wait(300);
   ok(await arrows() === 0 && await page.getAttribute('[data-go="arrows"]', 'aria-pressed') === 'false', 'x hides the user arrows (aria-pressed false)');

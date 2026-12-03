@@ -12,7 +12,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,17 +19,21 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"ericscastle/internal/msg"
 )
 
+// The engine's errors are sentences for the user (msg, which the server says in the user's language); the package
+// itself speaks no language but English.
 var (
 	// ErrNotInstalled: there is no engine yet (none downloaded, none chosen).
-	ErrNotInstalled = errors.New("The engine isn't installed yet.")
+	ErrNotInstalled error = msg.New("server.engine.notInstalled", "The engine isn't installed yet.").With()
 	// ErrBusy: an install is already running.
-	ErrBusy = errors.New("The engine is being installed.")
+	ErrBusy error = msg.New("server.engine.busy", "The engine is being installed.").With()
 	// ErrUnsupported: the release has no download for this computer; the user can still choose their own engine.
-	ErrUnsupported = errors.New("There's no Stockfish download for this computer; choose an engine of your own in Settings.")
+	ErrUnsupported error = msg.New("server.engine.unsupported", "There's no Stockfish download for this computer; choose an engine of your own in Settings.").With()
 	// ErrReplaced: a live analysis stopped because a newer one took the live engine.
-	ErrReplaced = errors.New("Another analysis took over the engine.")
+	ErrReplaced error = msg.New("server.engine.replaced", "Another analysis took over the engine.").With()
 )
 
 // Options set up a Manager.
@@ -55,6 +58,7 @@ type Status struct {
 	Asset     *Asset    `json:"asset,omitempty"`    // this computer's download, if there is one
 	Progress  *Progress `json:"progress,omitempty"` // while installing
 	Error     string    `json:"error,omitempty"`    // why it's broken, or why the last install failed (a sentence)
+	Err       error     `json:"-"`                  // the same as an error (a msg), to say in the user's language
 	Threads   int       `json:"threads"`            // in use (after resolving 0)
 	HashMB    int       `json:"hashMB"`             // in use
 	Cores     int       `json:"cores"`              // runtime.NumCPU()
@@ -116,16 +120,27 @@ type Result struct {
 }
 
 var (
-	errClosed      = errors.New("The engine has been shut down.")
-	errBadPosition = errors.New("That position isn't a valid FEN.")
-	errBadMoves    = errors.New("Those moves aren't in UCI form (such as e2e4 or e7e8q).")
+	errClosed      error = msg.New("server.engine.closed", "The engine has been shut down.").With()
+	errBadPosition error = msg.New("server.engine.badPosition", "That position isn't a valid FEN.").With()
+	errBadMoves    error = msg.New("server.engine.badMoves", "Those moves aren't in UCI form (such as e2e4 or e7e8q).").With()
+
+	errConfUnreadable = msg.New("server.engine.confUnreadable", "The engine's settings ({path}) can't be read.")
+	errCustomGone     = msg.New("server.engine.customGone", "Your engine is no longer at {path}; choose it again in Settings.")
+	errDownloadGone   = msg.New("server.engine.downloadGone", "Stockfish's program is missing from the data folder; download it again.")
+	errFullPath       = msg.New("server.engine.fullPath", "Give the full path to the engine's program.")
+	errNoFile         = msg.New("server.engine.noFile", "There's no file at {path}.")
+	errUnreadable     = msg.New("server.engine.unreadable", "{path} can't be read.")
+	errFolder         = msg.New("server.engine.folder", "{path} is a folder, not a program.")
+	errNotExecutable  = msg.New("server.engine.notExecutable", "{path} isn't executable.")
+	errSaveConf       = msg.New("server.engine.saveConf", "The engine couldn't be saved in the data folder.")
 )
 
-// brokenError is why the engine can't be used: a sentence for the user. It counts as ErrNotInstalled
+// brokenError is why the engine can't be used: a sentence for the user (err, a msg). It counts as ErrNotInstalled
 // (errors.Is), so callers that offer the download for a missing engine offer it here too.
-type brokenError struct{ msg string }
+type brokenError struct{ err error }
 
-func (e *brokenError) Error() string        { return e.msg }
+func (e *brokenError) Error() string        { return e.err.Error() }
+func (e *brokenError) Unwrap() error        { return e.err }
 func (e *brokenError) Is(target error) bool { return target == ErrNotInstalled }
 
 // assetFor is this computer's download; tests replace it.
@@ -146,9 +161,9 @@ type Manager struct {
 	live, work *slot
 
 	mu          sync.Mutex
-	conf        *conf  // the engine in use (engine.json); nil = missing
-	broken      string // why conf's engine can't be used, or ""
-	installErr  string // why the last install failed, or ""
+	conf        *conf // the engine in use (engine.json); nil = missing
+	broken      error // why conf's engine can't be used, or nil
+	installErr  error // why the last install failed, or nil
 	installing  bool
 	progress    *Progress
 	installDone chan struct{}
@@ -184,7 +199,7 @@ func New(dir string, opts Options) *Manager {
 	cleanTemp(dir)
 	c, err := readConf(dir)
 	if err != nil {
-		m.installErr = fmt.Sprintf("The engine's settings (%s) can't be read.", filepath.Join(dir, confFile))
+		m.installErr = errConfUnreadable.With("path", filepath.Join(dir, confFile))
 	}
 	m.conf = c
 	if c != nil {
@@ -195,11 +210,11 @@ func New(dir string, opts Options) *Manager {
 	return m
 }
 
-func missingSentence(c *conf, path string) string {
+func missingSentence(c *conf, path string) error {
 	if c.Custom {
-		return fmt.Sprintf("Your engine is no longer at %s; choose it again in Settings.", path)
+		return errCustomGone.With("path", path)
 	}
-	return "Stockfish's program is missing from the data folder; download it again."
+	return errDownloadGone.With()
 }
 
 // resources resolves threads and hash: total threads T (live max(1, T/3), work max(1, T-live)) and the work
@@ -236,7 +251,7 @@ func (m *Manager) Status() Status {
 		s.State = "installing"
 	case m.conf == nil:
 		s.State = "missing"
-	case m.broken != "":
+	case m.broken != nil:
 		s.State = "broken"
 	default:
 		s.State = "ready"
@@ -248,9 +263,12 @@ func (m *Manager) Status() Status {
 		p := *m.progress
 		s.Progress = &p
 	}
-	s.Error = m.installErr
-	if m.broken != "" && m.conf != nil {
-		s.Error = m.broken
+	s.Err = m.installErr
+	if m.broken != nil && m.conf != nil {
+		s.Err = m.broken
+	}
+	if s.Err != nil {
+		s.Error = s.Err.Error()
 	}
 	return s
 }
@@ -281,7 +299,7 @@ func (m *Manager) Install() error {
 		m.mu.Unlock()
 		return ErrBusy
 	}
-	m.installing, m.installErr = true, ""
+	m.installing, m.installErr = true, nil
 	m.progress = &Progress{Stage: "download", Total: a.Size}
 	done := make(chan struct{})
 	m.installDone = done
@@ -293,7 +311,7 @@ func (m *Manager) Install() error {
 		m.mu.Lock()
 		m.installing, m.progress = false, nil
 		if err != nil && m.ctx.Err() == nil {
-			m.installErr = err.Error()
+			m.installErr = err
 		}
 		closed := m.closed
 		m.mu.Unlock()
@@ -309,19 +327,19 @@ func (m *Manager) Install() error {
 func (m *Manager) UseCustom(ctx context.Context, path string) (Status, error) {
 	path = strings.TrimSpace(path)
 	if !filepath.IsAbs(path) {
-		return m.Status(), errors.New("Give the full path to the engine's program.")
+		return m.Status(), errFullPath.With()
 	}
 	path = filepath.Clean(path)
 	fi, err := os.Stat(path)
 	switch {
 	case err != nil && errors.Is(err, os.ErrNotExist):
-		return m.Status(), fmt.Errorf("There's no file at %s.", path)
+		return m.Status(), errNoFile.With("path", path)
 	case err != nil:
-		return m.Status(), fmt.Errorf("%s can't be read.", path)
+		return m.Status(), errUnreadable.With("path", path)
 	case fi.IsDir():
-		return m.Status(), fmt.Errorf("%s is a folder, not a program.", path)
+		return m.Status(), errFolder.With("path", path)
 	case !isExecutable(fi):
-		return m.Status(), fmt.Errorf("%s isn't executable.", path)
+		return m.Status(), errNotExecutable.With("path", path)
 	}
 	ctx, done := m.merge(ctx)
 	defer done()
@@ -339,9 +357,9 @@ func (m *Manager) UseCustom(ctx context.Context, path string) (Status, error) {
 	}
 	if err := writeConf(m.dir, c); err != nil {
 		m.mu.Unlock()
-		return m.Status(), errors.New("The engine couldn't be saved in the data folder.")
+		return m.Status(), errSaveConf.With()
 	}
-	m.conf, m.broken, m.installErr = c, "", ""
+	m.conf, m.broken, m.installErr = c, nil, nil
 	m.mu.Unlock()
 	m.retireIdle()
 	m.notify()
@@ -362,17 +380,17 @@ func (m *Manager) ResetCustom() (Status, error) {
 		}
 		if err := writeConf(m.dir, c); err != nil {
 			m.mu.Unlock()
-			return m.Status(), errors.New("The engine couldn't be saved in the data folder.")
+			return m.Status(), errSaveConf.With()
 		}
 		m.conf = c
 	} else {
 		if err := os.Remove(filepath.Join(m.dir, confFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			m.mu.Unlock()
-			return m.Status(), errors.New("The engine couldn't be saved in the data folder.")
+			return m.Status(), errSaveConf.With()
 		}
 		m.conf = nil
 	}
-	m.broken = ""
+	m.broken = nil
 	m.mu.Unlock()
 	m.retireIdle()
 	m.notify()
@@ -506,13 +524,13 @@ func (m *Manager) use(ctx context.Context, s *slot, req Request, live bool, fn f
 		if err != nil {
 			var se *startError
 			if errors.As(err, &se) {
-				m.setBroken(se.msg)
-				return Result{}, &brokenError{se.msg}
+				m.setBroken(se.err)
+				return Result{}, &brokenError{se.err}
 			}
 			return Result{}, err
 		}
 		s.p = p
-		m.setBroken("")
+		m.setBroken(nil)
 	}
 	res, err := m.searchOn(ctx, s.p, req, live, fn)
 	if s.p.dead {
@@ -563,15 +581,22 @@ func (m *Manager) enginePath() (string, error) {
 	return m.conf.abs(m.dir), nil
 }
 
-// setBroken records why the engine won't start ("" when it started), telling OnStatus when that changes.
-func (m *Manager) setBroken(msg string) {
+// setBroken records why the engine won't start (nil when it started), telling OnStatus when that changes.
+func (m *Manager) setBroken(why error) {
 	m.mu.Lock()
-	changed := m.broken != msg
-	m.broken = msg
+	changed := errText(m.broken) != errText(why)
+	m.broken = why
 	m.mu.Unlock()
 	if changed {
 		m.notify()
 	}
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 // release lets go of s, arming its idle stop.

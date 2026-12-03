@@ -1,11 +1,26 @@
 package pgn
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/corentings/chess/v2"
+
+	"ericscastle/internal/msg"
+)
+
+// The sentences about positions and moves: fragments, which the server puts into sentences of its own (msg).
+var (
+	errFENFields  = msg.New("server.pgn.fenFields", "a FEN has six fields separated by spaces")
+	errFENInvalid = msg.New("server.pgn.fenInvalid", "that isn't a valid FEN")
+	errPawnRank   = msg.New("server.pgn.pawnRank", "a pawn can't stand on the first or last rank")
+	errKings      = msg.New("server.pgn.kings", "each side needs exactly one king")
+	errInCheck    = msg.New("server.pgn.inCheck", "the side that isn't to move is in check")
+	errIllegal    = msg.New("server.pgn.illegal", "{move} isn't a legal move here")
+	errNotMove    = msg.New("server.pgn.notMove", `"{move}" isn't a move`)
+	errAmbiguous  = msg.New("server.pgn.ambiguous", "{move} is ambiguous: more than one piece can make it")
+	errNeedsPromo = msg.New("server.pgn.needsPromotion", "{move} needs a promotion piece, e.g. {move}=Q")
+	errReplay     = msg.New("server.pgn.replay", "move {n} ({move}) isn't legal in that position")
+	errResult     = msg.New("server.pgn.result", `"{result}" isn't a PGN result`)
 )
 
 // Position reads a FEN ("" is the standard start). Runs of spaces are
@@ -19,12 +34,12 @@ func Position(fen string) (*chess.Position, error) {
 		f = append(f, "0", "1")
 	case 6:
 	default:
-		return nil, errors.New("a FEN has six fields separated by spaces")
+		return nil, errFENFields.With()
 	}
 	f[2], f[3] = tidyRights(f[0], f[1], f[2], f[3])
 	pos := &chess.Position{}
 	if err := pos.UnmarshalText([]byte(strings.Join(f, " "))); err != nil {
-		return nil, errors.New("that isn't a valid FEN")
+		return nil, errFENInvalid.With()
 	}
 	return pos, nil
 }
@@ -95,18 +110,18 @@ func CheckFEN(fen string) (*chess.Position, error) {
 			kings[p.Color()]++
 		case chess.Pawn:
 			if r := sq.Rank(); r == chess.Rank1 || r == chess.Rank8 {
-				return nil, errors.New("a pawn can't stand on the first or last rank")
+				return nil, errPawnRank.With()
 			}
 		}
 	}
 	if kings[chess.White] != 1 || kings[chess.Black] != 1 {
-		return nil, errors.New("each side needs exactly one king")
+		return nil, errKings.With()
 	}
 	// If the side to move could take the other king, the position is
 	// impossible: the side that just moved left its king in check.
 	for _, m := range pos.ValidMovesUnsafe() {
 		if pos.Board().Piece(m.S2()).Type() == chess.King {
-			return nil, errors.New("the side that isn't to move is in check")
+			return nil, errInCheck.With()
 		}
 	}
 	return pos, nil
@@ -160,7 +175,7 @@ func DecodeUCI(pos *chess.Position, uci string) (*chess.Move, error) {
 			return &m, nil
 		}
 	}
-	return nil, fmt.Errorf("%s isn't a legal move here", uci)
+	return nil, errIllegal.With("move", uci)
 }
 
 var promoPieces = map[byte]chess.PieceType{'Q': chess.Queen, 'R': chess.Rook, 'B': chess.Bishop, 'N': chess.Knight}
@@ -178,7 +193,7 @@ func DecodeSAN(pos *chess.Position, san string) (*chess.Move, error) {
 	case "O-O-O":
 		return castle(pos, chess.QueenSideCastle, san)
 	}
-	bad := fmt.Errorf("%q isn't a move", san)
+	bad := errNotMove.With("move", san)
 
 	// promotion: e8=Q, e8Q, e8=q, e8q
 	promo := chess.NoPieceType
@@ -227,16 +242,16 @@ func DecodeSAN(pos *chess.Position, san string) (*chess.Move, error) {
 			continue
 		}
 		if found != nil {
-			return nil, fmt.Errorf("%s is ambiguous: more than one piece can make it", san)
+			return nil, errAmbiguous.With("move", san)
 		}
 		mv := m
 		found = &mv
 	}
 	if found == nil {
 		if piece == chess.Pawn && promo == chess.NoPieceType && (to.Rank() == chess.Rank8 || to.Rank() == chess.Rank1) {
-			return nil, fmt.Errorf("%s needs a promotion piece, e.g. %s=Q", san, san)
+			return nil, errNeedsPromo.With("move", san)
 		}
-		return nil, fmt.Errorf("%s isn't a legal move here", san)
+		return nil, errIllegal.With("move", san)
 	}
 	return found, nil
 }
@@ -247,7 +262,7 @@ func castle(pos *chess.Position, side chess.MoveTag, san string) (*chess.Move, e
 			return &m, nil
 		}
 	}
-	return nil, fmt.Errorf("%s isn't a legal move here", san)
+	return nil, errIllegal.With("move", san)
 }
 
 func upper(c byte) byte {
@@ -268,7 +283,7 @@ func Replay(start string, uci []string) ([]*chess.Position, error) {
 	for i, u := range uci {
 		m, err := DecodeUCI(pos, u)
 		if err != nil {
-			return nil, fmt.Errorf("move %d (%s) isn't legal in that position", i+1, u)
+			return nil, errReplay.With("n", i+1, "move", u)
 		}
 		pos = pos.Update(m)
 		out = append(out, pos)

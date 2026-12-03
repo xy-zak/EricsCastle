@@ -8,17 +8,18 @@ import { api, esc, motion, toast, ask, key, withKey } from "../ui.js";
 import { Chess, validateFen } from "../vendor/chess.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
-import { EvalBar } from "../analysis/evalbar.js";
+import { EvalBar, winPct } from "../analysis/evalbar.js";
 import { EnginePanel } from "../analysis/enginepanel.js";
 import { socket } from "../socket.js";
 import { engine, onEngine, ensureEngine } from "../engine.js";
-import { START, fullFen, startPly, checkSquare } from "../position.js";
-import { longDate, resultText, tcText, clockText } from "../words.js";
+import { START, fullFen, startPly, checkSquare, pinned } from "../position.js";
+import { longDate, resultText, tcText, clockText, colourName } from "../words.js";
+import { t, th, has } from "../i18n/i18n.js";
 
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const NAMED_PLIES = 40;  // the openings list's longest line is 36 plies: past this nothing has a name
 const DEBOUNCE = 120;    // ms on a position before the live engine is asked about it, so stepping fast asks once
-const REPLACED = "Another window is using the engine.";
+const REPLACED = t("analyse.eng.replaced");
 
 // what this browser remembers for Analyse: the engine on or off (off the very first time) and the tab on show
 const ENGINE_ON = "ericscastle.analyse.engine", TAB = "ericscastle.analyse.tab";
@@ -28,9 +29,9 @@ const remember = (k, v) => { try { localStorage.setItem(k, v); } catch { /* not 
 let view = null;  // the analysis on screen, for the keys (registered once, below)
 
 export default {
-  title: "Analyse",
+  title: t("app.view.analyse"),
   render(root, args) {
-    root.innerHTML = `<section class="pad an-wait"><p class="lede faint">Opening…</p></section>`;
+    root.innerHTML = `<section class="pad an-wait"><p class="lede faint">${th("analyse.opening")}</p></section>`;
     const a = new Analysis(root);
     view = a;
     if (args[0] === "fen") a.free(args.slice(1).join("/"));  // a FEN typed into the address may keep its slashes
@@ -83,7 +84,7 @@ class Analysis {
   free(fen) {
     const f = fen ? fullFen(fen) : START;
     const ok = validateFen(f);
-    if (!ok.ok) return this.missing("That position can't be set up: " + ok.error.replace(/^Invalid FEN: /, "").replace(/\.?$/, "."));
+    if (!ok.ok) return this.missing(t("analyse.badFen", { error: ok.error.replace(/^Invalid FEN: /, "").replace(/\.$/, "") }));  // chess.js's words
     this.mode = "free";
     this.start = f;
     this.build(fen ? f.split(" ")[1] === "b" ? "black" : "white" : "white");
@@ -91,7 +92,7 @@ class Analysis {
 
   missing(msg) {
     this.root.innerHTML = `<section class="pad an-wait"><p class="empty-big">${esc(msg)}</p>
-      <p class="row"><a class="bk" href="#/library" data-tip="${withKey("Library", "1")}">Library</a><a class="bk" href="#/analyse" data-tip="Analyse from the start position">Free board</a></p></section>`;
+      <p class="row"><a class="bk" href="#/library" data-tip="${esc(withKey(t("app.view.library"), "1"))}">${th("app.view.library")}</a><a class="bk" href="#/analyse" data-tip="${esc(t("analyse.freeTip"))}">${th("analyse.freeBoard")}</a></p></section>`;
   }
 
   // ── the page ──
@@ -102,35 +103,35 @@ class Analysis {
         <div class="an-left">
           <div class="an-col">
             <div class="an-strip" data-strip="top"></div>
-            <div class="an-bwrap"><div class="an-eval" data-evalbar data-tip="${withKey("The eval bar: White's chances, by the engine", "e")}"></div><div class="an-board" data-board></div></div>
+            <div class="an-bwrap"><div class="an-eval" data-evalbar data-tip="${esc(withKey(t("analyse.evalTip"), "e"))}"></div><div class="an-board" data-board></div></div>
             <div class="an-strip" data-strip="bottom"></div>
             <p class="row an-ctl">
-              <button class="bk" type="button" data-go="start" data-tip="${withKey("Start", "Home")}" aria-label="Start">⇤</button>
-              <button class="bk" type="button" data-go="prev" data-tip="${withKey("Previous move", "ArrowLeft")}" aria-label="Previous move">←</button>
-              <button class="bk" type="button" data-go="next" data-tip="${withKey("Next move", "ArrowRight")}" aria-label="Next move">→</button>
-              <button class="bk" type="button" data-go="end" data-tip="${withKey("End", "End")}" aria-label="End">⇥</button>
-              <button class="bk" type="button" data-go="flip" data-tip="${withKey("Flip the board", "f")}">Flip</button>
-              <button class="bk" type="button" data-go="arrows" aria-pressed="true" data-tip="${withKey("Your arrows on or off (right-drag draws one)", "x")}">Arrows</button>
+              <button class="bk" type="button" data-go="start" data-tip="${esc(withKey(t("analyse.start"), "Home"))}" aria-label="${esc(t("analyse.start"))}">⇤</button>
+              <button class="bk" type="button" data-go="prev" data-tip="${esc(withKey(t("analyse.prev"), "ArrowLeft"))}" aria-label="${esc(t("analyse.prev"))}">←</button>
+              <button class="bk" type="button" data-go="next" data-tip="${esc(withKey(t("analyse.next"), "ArrowRight"))}" aria-label="${esc(t("analyse.next"))}">→</button>
+              <button class="bk" type="button" data-go="end" data-tip="${esc(withKey(t("analyse.end"), "End"))}" aria-label="${esc(t("analyse.end"))}">⇥</button>
+              <button class="bk" type="button" data-go="flip" data-tip="${esc(withKey(t("analyse.flipTip"), "f"))}">${th("analyse.flip")}</button>
+              <button class="bk" type="button" data-go="arrows" aria-pressed="true" data-tip="${esc(withKey(t("analyse.arrowsTip"), "x"))}">${th("analyse.arrows")}</button>
             </p>
           </div>
         </div>
         <div class="an-side">
           <p class="an-open" data-open aria-live="polite">&nbsp;</p>
           <div class="an-moves" data-moves></div>
-          <p class="row an-var-row" data-varrow hidden><span class="faint">Exploring a variation. It isn't saved.</span>
-            <button class="bk" type="button" data-go="back" data-tip="${withKey(this.mode === "game" ? "Back to the game" : "Back to the main line", "Backspace")}">${this.mode === "game" ? "Back to game" : "Back to main line"}</button></p>
+          <p class="row an-var-row" data-varrow hidden><span class="faint">${th("analyse.exploring")}</span>
+            <button class="bk" type="button" data-go="back" data-tip="${esc(withKey(t(this.mode === "game" ? "analyse.backToGameTip" : "analyse.backToMainTip"), "Backspace"))}">${th(this.mode === "game" ? "analyse.backToGame" : "analyse.backToMain")}</button></p>
           <p class="row an-var-row" data-pvrow hidden><span class="faint" data-pvtext></span>
-            <button class="bk" type="button" data-go="pvback" data-tip="${withKey("Back to the position", "Escape")}">Back</button></p>
+            <button class="bk" type="button" data-go="pvback" data-tip="${esc(withKey(t("analyse.pvBackTip"), "Escape"))}">${th("analyse.pvBack")}</button></p>
           <p class="an-note" data-note hidden></p>
           <div class="an-tools">
-            <div class="an-tabs" role="tablist" aria-label="Analysis">
-              <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-engine" id="an-tab-engine" data-tab="engine" data-tip="${withKey("Engine: the best lines (Book again)", "b")}">Engine</button>
-              <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-book" id="an-tab-book" data-tab="book" data-tip="${withKey("Book: the opening", "b")}">Book</button>
+            <div class="an-tabs" role="tablist" aria-label="${esc(t("analyse.tabs"))}">
+              <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-engine" id="an-tab-engine" data-tab="engine" data-tip="${esc(withKey(t("analyse.tab.engineTip"), "b"))}">${th("analyse.tab.engine")}</button>
+              <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-book" id="an-tab-book" data-tab="book" data-tip="${esc(withKey(t("analyse.tab.bookTip"), "b"))}">${th("analyse.tab.book")}</button>
             </div>
-            ${g ? `<button class="do" type="button" aria-disabled="true" data-soon="Game analysis" data-tip="Coming soon">Analyse game</button>` : ""}
+            ${g ? `<button class="do" type="button" aria-disabled="true" data-soon="${esc(t("analyse.gameAnalysis"))}" data-tip="${esc(t("app.comingSoon"))}">${th("analyse.analyseGame")}</button>` : ""}
           </div>
           <div class="an-engine" id="an-engine" role="tabpanel" aria-labelledby="an-tab-engine" data-engine>
-            <label class="check an-eng-on" data-tip="${withKey("The engine on or off", "e")}"><input type="checkbox" data-eng-toggle${this.engOn ? " checked" : ""}> <span data-eng-name>Stockfish</span></label>
+            <label class="check an-eng-on" data-tip="${esc(withKey(t("analyse.eng.toggle"), "e"))}"><input type="checkbox" data-eng-toggle${this.engOn ? " checked" : ""}> <span data-eng-name>Stockfish</span></label>
             <div data-ep></div>
           </div>
           <div class="an-book" id="an-book" role="tabpanel" aria-labelledby="an-tab-book" data-book hidden></div>
@@ -146,6 +147,7 @@ class Analysis {
       interactive: true,
       movable: null,
       dests: (sq) => this.pos.moves({ square: sq, verbose: true }).map((m) => m.to),
+      pinned: (sq) => pinned(this.pos, sq),
       onMove: (from, to, promotion) => this.played(from, to, promotion),
       promote: S.settings?.autoQueen ? () => "q" : undefined,
     });
@@ -165,29 +167,36 @@ class Analysis {
     const g = this.game, h = g.headers, v = (k) => (h[k] && h[k] !== "?" && h[k] !== "-" ? h[k] : "");
     const rows = [];
     const add = (label, html) => html && rows.push(`<dt class="label faint">${label}</dt><dd>${html}</dd>`);
-    add("Event", esc(v("Event")) + (v("Round") ? ` <span class="faint">round ${esc(v("Round"))}</span>` : ""));
-    const site = v("Site");
-    add("Site", /^https?:\/\//i.test(site) ? `<a class="an-link" href="${esc(site)}" target="_blank" rel="noopener noreferrer">${esc(site.replace(/^https?:\/\/(www\.)?/i, ""))}</a>` : esc(site));
-    add("Date", esc(longDate(g.row?.date || v("Date"))));
-    add("Result", esc(resultText(g.result)) + (v("Termination") ? ` <span class="faint">${esc(v("Termination").toLowerCase())}</span>` : ""));
+    add(th("analyse.head.event"), esc(v("Event")) + (v("Round") ? ` <span class="faint">${th("analyse.head.round", { round: v("Round") })}</span>` : ""));
+    const link = (text) => (/^https?:\/\//i.test(text) ? `<a class="an-link" href="${esc(text)}" target="_blank" rel="noopener noreferrer">${esc(text.replace(/^https?:\/\/(www\.)?/i, ""))}</a>` : esc(text));
+    // Chess.com's PGN says Site "Chess.com" and keeps the game's address in Link
+    add(th("analyse.head.site"), link(!/^https?:\/\//i.test(v("Site")) && /^https?:\/\//i.test(v("Link")) ? v("Link") : v("Site")));
+    add(th("analyse.head.date"), esc(longDate(g.row?.date || v("Date"))));
+    // how it ended: the library's own word for a game played here or synced (row.ending), else the PGN's Termination
+    const ended = g.row?.ending ? t("analyse.ending." + g.row.ending) : v("Termination") ? terminationWord(v("Termination")) : "";
+    add(th("analyse.head.result"), esc(resultText(g.result)) + (ended ? ` <span class="faint">${esc(ended)}</span>` : ""));
+    // rated or casual, the variant and the tournament: known for games played here and synced from Lichess only
+    if (g.row?.rated != null) add(th("analyse.head.rated"), th(g.row.rated ? "analyse.rated" : "analyse.casual"));
+    if (g.row?.variant) add(th("analyse.head.variant"), esc(has("analyse.variant." + g.row.variant) ? t("analyse.variant." + g.row.variant) : g.row.variant));
+    if (g.row?.tournament) add(th("analyse.head.tournament"), g.row.source === "local" ? th("analyse.thisApp") : link(g.row.tournament));
     const tc = tcText(v("TimeControl"));
-    add("Time control", tc ? `<span class="num">${esc(tc)}</span> <span class="faint">${esc(g.row?.speed || "")}</span>` : esc(g.row?.speed === "correspondence" ? "correspondence" : ""));
-    if (g.opening) add("Opening", `${esc(g.opening.name)} <span class="faint num">${esc(g.opening.eco)}</span>`);
+    add(th("analyse.head.timeControl"), tc ? `<span class="num">${esc(tc)}</span> <span class="faint">${esc(speedWord(g.row?.speed))}</span>` : esc(g.row?.speed === "correspondence" ? speedWord("correspondence") : ""));
+    if (g.opening) add(th("analyse.head.opening"), `${esc(g.opening.name)} <span class="faint num">${esc(g.opening.eco)}</span>`);
     return `
-      <section class="an-info" aria-label="About this game">
+      <section class="an-info" aria-label="${esc(t("analyse.about"))}">
         <dl class="an-props">${rows.join("")}</dl>
         ${g.comment ? `<p class="an-comment">${esc(g.comment)}</p>` : ""}
-        <p class="row an-end"><button class="bk" type="button" data-go="edit" data-tip="${withKey("Set this position up in the board editor", "p")}">Edit position</button><button class="do del" type="button" data-go="delete" data-tip="${withKey("Delete this game", "Delete")}">− Delete</button></p>
+        <p class="row an-end"><button class="bk" type="button" data-go="edit" data-tip="${esc(withKey(t("analyse.editTip"), "p"))}">${th("analyse.edit")}</button><button class="do del" type="button" data-go="delete" data-tip="${esc(withKey(t("analyse.deleteTip"), "Delete"))}">${th("analyse.delete")}</button></p>
       </section>`;
   }
 
   freeHTML() {
     return `
       <section class="an-info">
-        <p class="an-hint">A free board: make moves for both sides. To step through a game, open it from the library.</p>
-        <p class="row"><a class="bk" href="#/library" data-tip="${withKey("Library", "1")}">Library</a>
-          <button class="bk" type="button" data-go="play" data-tip="${withKey("Play from this position", "g")}">Play from here</button>
-          <button class="bk" type="button" data-go="edit" data-tip="${withKey("Set this position up in the board editor", "p")}">Edit position</button></p>
+        <p class="an-hint">${th("analyse.freeHint")}</p>
+        <p class="row"><a class="bk" href="#/library" data-tip="${esc(withKey(t("app.view.library"), "1"))}">${th("app.view.library")}</a>
+          <button class="bk" type="button" data-go="play" data-tip="${esc(withKey(t("analyse.playTip"), "g"))}">${th("analyse.play")}</button>
+          <button class="bk" type="button" data-go="edit" data-tip="${esc(withKey(t("analyse.editTip"), "p"))}">${th("analyse.edit")}</button></p>
       </section>`;
   }
 
@@ -268,7 +277,7 @@ class Analysis {
     this.arrowsOn = !this.arrowsOn;
     this.b.setOptions({ userArrows: this.arrowsOn });
     this.$('[data-go="arrows"]').setAttribute("aria-pressed", String(this.arrowsOn));
-    toast(this.arrowsOn ? "Your arrows on" : "Your arrows off");
+    toast(t(this.arrowsOn ? "analyse.arrowsOn" : "analyse.arrowsOff"));
   }
 
   // ── exploring: a move made on the board ──
@@ -331,7 +340,7 @@ class Analysis {
     this.panel.preview(line, ply);
     const fen = this.fen.split(" "), first = fen[1] === "b", n = (+fen[5] || 1) + Math.floor((ply - 1 + (first ? 1 : 0)) / 2);
     const white = (ply % 2 === 1) !== first;
-    this.$("[data-pvtext]").textContent = `Previewing line ${line + 1}, after ${n}${white ? "." : "…"} ${m.san}. Move a piece to explore from here.`;
+    this.$("[data-pvtext]").textContent = t("analyse.previewing", { line: line + 1, move: `${n}${white ? "." : "…"} ${m.san}` });
     this.$("[data-pvrow]").hidden = false;
     this.strips();
   }
@@ -369,14 +378,14 @@ class Analysis {
   }
   stripHTML(side) {
     const h = this.game?.headers || {}, white = side === "w";
-    const name = (white ? h.White : h.Black) || (white ? "White" : "Black");
+    const name = (white ? h.White : h.Black) || colourName(side);
     const elo = white ? h.WhiteElo : h.BlackElo;
     const turn = this.pos.turn() === side;
     const { caps, adv } = material(this.start, this.boardFen, side);
     const clock = this.clockAt(side);
     return `<span class="an-who">${pieceSVG(side + "K", "an-king")}<b class="an-name">${esc(name)}</b>${elo && elo !== "?" ? `<span class="faint num">${esc(elo)}</span>` : ""}</span>` +
-      `<span class="an-caps" aria-label="Captured: ${caps.length ? caps.map((c) => NAMES[c]).join(", ") : "nothing"}">${caps.map((c) => pieceSVG((white ? "b" : "w") + c.toUpperCase(), "an-cap")).join("")}${adv > 0 ? `<span class="faint num">+${adv}</span>` : ""}</span>` +
-      (clock != null ? `<span class="an-clock num${turn ? " turn" : ""}"${turn ? ' aria-label="to move"' : ""}>${esc(clockText(clock))}</span>` : turn ? `<span class="an-turn label faint">to move</span>` : "");
+      `<span class="an-caps" aria-label="${esc(caps.length ? t("analyse.captured", { pieces: caps.map((c) => t("board.name." + c)).join(", ") }) : t("analyse.capturedNone"))}">${caps.map((c) => pieceSVG((white ? "b" : "w") + c.toUpperCase(), "an-cap")).join("")}${adv > 0 ? `<span class="faint num">+${adv}</span>` : ""}</span>` +
+      (clock != null ? `<span class="an-clock num${turn ? " turn" : ""}"${turn ? ` aria-label="${esc(t("analyse.toMove"))}"` : ""}>${esc(clockText(clock))}</span>` : turn ? `<span class="an-turn label faint">${th("analyse.toMove")}</span>` : "");
   }
   // the clock a side had at the cursor: from the last move it made, else the time control's start
   clockAt(side) {
@@ -413,7 +422,7 @@ class Analysis {
       for (const l of looks) if (l?.name) o = l;
     }
     const box = this.$("[data-open]");
-    const text = o ? `${o.eco} · ${o.name}` : this.ply || this.vi ? "" : this.start === START ? "The starting position" : "A set-up position";
+    const text = o ? `${o.eco} · ${o.name}` : this.ply || this.vi ? "" : this.start === START ? t("analyse.startPos") : t("analyse.setUp");
     if (box.textContent === text) return;
     box.textContent = text || "\u00a0";
     box.classList.toggle("faint", !o);
@@ -429,12 +438,12 @@ class Analysis {
       if (this.dead || want !== this.fen) return;
       const box = this.$("[data-book]");
       let h;
-      if (!l) h = `<p class="faint">The openings list can't be reached right now.</p>`;
-      else if (want === START) h = `<p class="an-bk-name">The starting position</p><p class="faint">Every opening in the list starts from here.</p>`;
-      else if (l.name) h = `<p class="an-bk-name"><span class="num an-eco">${esc(l.eco)}</span> ${esc(l.name)}</p><p class="faint">This position is in the openings list.</p>`;
-      else if (l.book) h = `<p class="an-bk-name">In book</p><p class="faint">This position lies on a line of the openings list, without a name of its own.</p>`;
-      else h = `<p class="an-bk-name">Out of book</p><p class="faint">This position isn't in the openings list.</p>`;
-      box.innerHTML = h + `<p class="row"><button class="bk" type="button" aria-disabled="true" data-soon="The Lichess explorer" data-tip="Coming soon">Sign in to Lichess for move statistics</button></p>`;
+      if (!l) h = `<p class="faint">${th("analyse.book.offline")}</p>`;
+      else if (want === START) h = `<p class="an-bk-name">${th("analyse.startPos")}</p><p class="faint">${th("analyse.book.startNote")}</p>`;
+      else if (l.name) h = `<p class="an-bk-name"><span class="num an-eco">${esc(l.eco)}</span> ${esc(l.name)}</p><p class="faint">${th("analyse.book.named")}</p>`;
+      else if (l.book) h = `<p class="an-bk-name">${th("analyse.book.in")}</p><p class="faint">${th("analyse.book.inNote")}</p>`;
+      else h = `<p class="an-bk-name">${th("analyse.book.out")}</p><p class="faint">${th("analyse.book.outNote")}</p>`;
+      box.innerHTML = h + `<p class="row"><button class="bk" type="button" aria-disabled="true" data-soon="${esc(t("analyse.book.explorer"))}" data-tip="${esc(t("app.comingSoon"))}">${th("analyse.book.signIn")}</button></p>`;
     }, 120);
   }
   lookup(fen) {
@@ -471,7 +480,7 @@ class Analysis {
     }
   }
   engineOff() {
-    this.panel.state("Off. Turn it on for Stockfish's best lines, the eval bar and the best move as an arrow.");
+    this.panel.state(t("analyse.eng.off"), { idle: true });
     this.bar.set(null);
     this.b?.arrows([]);
   }
@@ -517,7 +526,7 @@ class Analysis {
       if (["", "wait", "error", "over"].includes(e.state)) e.state = "over";
       if (e.state === "over") {
         const loser = this.pos.turn();
-        this.panel.state(over === "mate" ? `Checkmate. ${loser === "w" ? "Black" : "White"} wins.` : "Stalemate: a draw.");
+        this.panel.state(over === "mate" ? t(loser === "w" ? "analyse.eng.mateBlack" : "analyse.eng.mateWhite") : t("analyse.eng.stalemate"));
         this.bar.set(over === "mate" ? { mate: 0 } : { cp: 0 }, loser);
         return;
       }
@@ -555,7 +564,7 @@ class Analysis {
     if (!e.sent && e.state !== "wait") return;
     e.sent = null;
     e.state = "wait";
-    this.panel.state("Lost touch with the app. Trying again…", { stale: true });
+    this.panel.state(t("analyse.eng.lost"), { stale: true });
   }
 
   onInfo(m) {
@@ -568,16 +577,27 @@ class Analysis {
     if (best) this.bar.set(best.mate != null ? { mate: best.mate } : { cp: best.cp || 0 }, m.fen.split(" ")[1]);
     if (!this.pv) this.engineArrows();
   }
-  // the best move green, the second line's first move faint (when it's another move)
+  // each line's first move as a wavy green arrow (the engine's arrows wiggle; only the user's are straight), graded
+  // by how good it is for the side to move: the best opaque, the others more transparent by how much they give away
+  // (in win chance) and never as strong as the one above. Drawn weakest first, so the best is on top.
   engineArrows() {
     const info = this.eng.info;
     if (!info || this.pv || !this.engOn) return this.b.arrows([]);
-    const lines = [...(info.lines || [])].sort((a, b) => a.multipv - b.multipv);
-    const first = (l) => l?.uci?.[0];
-    const list = [];
-    if (first(lines[0])) list.push({ from: first(lines[0]).slice(0, 2), to: first(lines[0]).slice(2, 4), colour: "green" });
-    if (first(lines[1]) && first(lines[1]).slice(0, 4) !== first(lines[0])?.slice(0, 4)) list.push({ from: first(lines[1]).slice(0, 2), to: first(lines[1]).slice(2, 4), colour: "faint" });
-    this.b.arrows(list);
+    const lines = [...(info.lines || [])].sort((a, b) => a.multipv - b.multipv).filter((l) => l.uci?.[0]);
+    const pov = info.fen.split(" ")[1] === "b" ? -1 : 1;
+    const win = (l) => winPct(pov * (l.mate != null ? (l.mate > 0 ? 1 : -1) * (100000 - Math.abs(l.mate) * 100) : l.cp || 0));
+    const list = [], seen = new Set();
+    let top = null, strength = 1;
+    for (const l of lines) {
+      const mv = l.uci[0].slice(0, 4);
+      if (seen.has(mv)) continue;
+      seen.add(mv);
+      const w = win(l);
+      if (top == null) top = w;
+      else strength = Math.max(0, Math.min(strength - 0.2, 0.7 * (1 - (top - w) / 25)));
+      list.push({ from: mv.slice(0, 2), to: mv.slice(2, 4), colour: "green", wave: true, strength });
+    }
+    this.b.arrows(list.reverse());
   }
 
   onStopped(m) {
@@ -589,19 +609,19 @@ class Analysis {
       this.showReplaced(true, m.error);
     } else if (m.reason === "missing") {
       e.state = "missing";
-      this.panel.state(m.error || "The engine isn't installed yet.", { button: this.installButton() });
+      this.panel.state(m.error || t("analyse.eng.missing"), { button: this.installButton() });
       this.bar.set(null);
       this.b.arrows([]);
     } else {
       e.state = "error";
-      this.panel.state(m.error || "The engine stopped.", { button: { label: "Try again", tip: withKey("Ask the engine again", "r"), run: () => this.takeBack() } });
+      this.panel.state(m.error || t("analyse.eng.stopped"), { button: { label: t("analyse.eng.tryAgain"), tip: withKey(t("analyse.eng.tryAgainTip"), "r"), run: () => this.takeBack() } });
       this.bar.set(null);
       this.b.arrows([]);
     }
   }
   // another window (or a hint in Play) has the live engine: what this window last had stays on show, faint
   showReplaced(keep, text = REPLACED) {
-    const button = { label: "Use it here", tip: withKey("Take the engine back for this window", "r"), run: () => this.takeBack() };
+    const button = { label: t("analyse.eng.useHere"), tip: withKey(t("analyse.eng.useHereTip"), "r"), run: () => this.takeBack() };
     this.panel.state(text || REPLACED, { button, stale: keep });
     if (!keep) this.bar.set(null);
   }
@@ -616,10 +636,10 @@ class Analysis {
   }
 
   installButton() {
-    return { label: "Install Stockfish", tip: withKey("Download and install Stockfish", "i"), run: () => this.install() };
+    return { label: t("analyse.eng.install"), tip: withKey(t("analyse.eng.installTip"), "i"), run: () => this.install() };
   }
   async install() {
-    await ensureEngine("to analyse positions");  // a ready engine comes back through onStatus
+    await ensureEngine("analyse");  // a ready engine comes back through onStatus
   }
 
   onStatus(st) {
@@ -643,13 +663,13 @@ class Analysis {
     if (st.state === "installing") {
       e.state = "installing";
       const p = st.progress, mb = (n) => Math.round(n / 1048576);
-      const how = p?.stage === "download" && p.total > 0 ? `: ${mb(p.done)} of ${mb(p.total)} MB` : "";
-      this.panel.state(`Stockfish is being installed${how}.`, { button: { label: "Show progress", tip: withKey("Show the download", "i"), run: () => this.install() } });
+      const text = p?.stage === "download" && p.total > 0 ? t("analyse.eng.installingMb", { done: mb(p.done), total: mb(p.total) }) : t("analyse.eng.installing");
+      this.panel.state(text, { button: { label: t("analyse.eng.showProgress"), tip: withKey(t("analyse.eng.showProgressTip"), "i"), run: () => this.install() } });
       return;
     }
     // missing or broken: offer the download (and open its dialog once, when the engine has just been turned on)
     e.state = "missing";
-    const text = st.state === "broken" ? st.error || "The engine can't be started." : "Stockfish isn't installed yet. It's a free download of " + (st.asset ? Math.round(st.asset.size / 1048576) + " MB." : "a few MB.");
+    const text = st.state === "broken" ? st.error || t("analyse.eng.broken") : st.asset ? t("analyse.eng.download", { mb: Math.round(st.asset.size / 1048576) }) : t("analyse.eng.downloadFew");
     this.panel.state(text, { button: this.installButton() });
     if (!e.asked) {
       e.asked = true;
@@ -661,7 +681,8 @@ class Analysis {
   async remove() {
     if (this.mode !== "game") return;
     const g = this.game, h = g.headers;
-    const yes = await ask("Delete this game?", `${h.White || "White"} – ${h.Black || "Black"}, ${longDate(g.row?.date) || "no date"}. Its file moves to the trash folder in the data folder.`, "− Delete", "do del");
+    const who = { white: h.White || t("app.white"), black: h.Black || t("app.black"), date: longDate(g.row?.date) };
+    const yes = await ask(t("analyse.deleteTitle"), t(who.date ? "analyse.deleteText" : "analyse.deleteTextNoDate", who), t("analyse.delete"), "do del");
     if (!yes || this.dead) return;
     try {
       await api("/api/games/" + encodeURIComponent(g.id), { method: "DELETE" });
@@ -669,7 +690,7 @@ class Analysis {
       toast(err.message);
       return;
     }
-    toast("Game deleted. Its file is in the data folder's trash.");
+    toast(t("analyse.deleted"));
     app.go("library");
   }
   editHere() {
@@ -732,9 +753,15 @@ class Analysis {
   }
 }
 
-// ── material ──
-const NAMES = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen" };
+// ── a game's words from its data: the speed ("blitz") and the PGN's Termination ("Time forfeit"), in this
+//    language when the catalog knows them (analyse.speed.<speed>, analyse.termination.<termination in camelCase>) ──
+const speedWord = (sp) => (sp && has("analyse.speed." + sp) ? t("analyse.speed." + sp) : sp || "");
+function terminationWord(term) {
+  const low = term.toLowerCase(), k = "analyse.termination." + low.replace(/ (\w)/g, (_, c) => c.toUpperCase());
+  return has(k) ? t(k) : low;
+}
 
+// ── material ──
 function counts(fen) {
   const c = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
   for (const ch of fen.split(" ")[0]) {
@@ -755,20 +782,20 @@ function material(startFen, fen, side) {
 
 // ── the keys (registered once; they act on the analysis on screen) ──
 const on = (fn) => () => view?.b && fn(view);
-const G = "Analyse";
-key({ keys: ["ArrowLeft"], label: "Previous move (in a previewed line too)", group: G, view: "analyse", run: on((a) => (a.pv ? a.pvStep(-1) : a.prev())) });
-key({ keys: ["ArrowRight"], label: "Next move (in a previewed line too)", group: G, view: "analyse", run: on((a) => (a.pv ? a.pvStep(1) : a.next())) });
-key({ keys: ["ArrowUp", "Home"], label: "Start", group: G, view: "analyse", run: on((a) => a.first()) });
-key({ keys: ["ArrowDown", "End"], label: "End", group: G, view: "analyse", run: on((a) => a.last()) });
-key({ keys: ["f"], label: "Flip the board", group: G, view: "analyse", run: on((a) => a.flip()) });
-key({ keys: ["x"], label: "Your arrows on or off", group: G, view: "analyse", run: on((a) => a.toggleArrows()) });
-key({ keys: ["e"], label: "The engine on or off", group: G, view: "analyse", run: on((a) => a.toggleEngine()) });
-key({ keys: ["l"], label: "Preview the engine's best line (← → walk it)", group: G, view: "analyse", when: () => !!view?.panel?.line(0) && view.eng.at === view.fen, run: on((a) => (a.pv ? a.endPreview() : a.preview(0, 1, a.panel.line(0)))) });
-key({ keys: ["Escape"], label: "Back from a previewed line", group: G, view: "analyse", when: () => !!view?.pv, run: on((a) => a.endPreview()) });
-key({ keys: ["r"], label: "Take the engine back from another window, or try again", group: G, view: "analyse", when: () => ["replaced", "error"].includes(view?.eng.state) && view.engOn, run: on((a) => a.takeBack()) });
-key({ keys: ["i"], label: "Install Stockfish", group: G, view: "analyse", when: () => ["missing", "installing"].includes(view?.eng.state) && view.engOn, run: on((a) => a.install()) });
-key({ keys: ["b"], label: "Book or Engine: the other tab", group: G, view: "analyse", run: on((a) => { a.tab(a.tabName === "book" ? "engine" : "book"); a.$(".an-tools").scrollIntoView({ block: "nearest", behavior: motion() === "off" ? "instant" : "smooth" }); }) });
-key({ keys: ["Backspace"], label: "Back to the game from a variation", group: G, view: "analyse", when: () => !!view?.vi, run: on((a) => a.backToGame()) });
-key({ keys: ["Delete"], label: "Delete this game", group: G, view: "analyse", when: () => view?.mode === "game", run: on((a) => a.remove()) });
-key({ keys: ["p"], label: "Edit this position in the board editor", group: G, view: "analyse", run: on((a) => a.editHere()) });
-key({ keys: ["g"], label: "Play from this position (free board)", group: G, view: "analyse", when: () => view?.mode === "free", run: on((a) => a.playFromHere()) });
+const G = t("app.view.analyse");
+key({ keys: ["ArrowLeft"], label: t("analyse.key.prev"), group: G, view: "analyse", run: on((a) => (a.pv ? a.pvStep(-1) : a.prev())) });
+key({ keys: ["ArrowRight"], label: t("analyse.key.next"), group: G, view: "analyse", run: on((a) => (a.pv ? a.pvStep(1) : a.next())) });
+key({ keys: ["ArrowUp", "Home"], label: t("analyse.start"), group: G, view: "analyse", run: on((a) => a.first()) });
+key({ keys: ["ArrowDown", "End"], label: t("analyse.end"), group: G, view: "analyse", run: on((a) => a.last()) });
+key({ keys: ["f"], label: t("analyse.flipTip"), group: G, view: "analyse", run: on((a) => a.flip()) });
+key({ keys: ["x"], label: t("analyse.key.arrows"), group: G, view: "analyse", run: on((a) => a.toggleArrows()) });
+key({ keys: ["e"], label: t("analyse.eng.toggle"), group: G, view: "analyse", run: on((a) => a.toggleEngine()) });
+key({ keys: ["l"], label: t("analyse.key.line"), group: G, view: "analyse", when: () => !!view?.panel?.line(0) && view.eng.at === view.fen, run: on((a) => (a.pv ? a.endPreview() : a.preview(0, 1, a.panel.line(0)))) });
+key({ keys: ["Escape"], label: t("analyse.key.pvBack"), group: G, view: "analyse", when: () => !!view?.pv, run: on((a) => a.endPreview()) });
+key({ keys: ["r"], label: t("analyse.key.takeBack"), group: G, view: "analyse", when: () => ["replaced", "error"].includes(view?.eng.state) && view.engOn, run: on((a) => a.takeBack()) });
+key({ keys: ["i"], label: t("analyse.eng.install"), group: G, view: "analyse", when: () => ["missing", "installing"].includes(view?.eng.state) && view.engOn, run: on((a) => a.install()) });
+key({ keys: ["b"], label: t("analyse.key.tab"), group: G, view: "analyse", run: on((a) => { a.tab(a.tabName === "book" ? "engine" : "book"); a.$(".an-tools").scrollIntoView({ block: "nearest", behavior: motion() === "off" ? "instant" : "smooth" }); }) });
+key({ keys: ["Backspace"], label: t("analyse.key.back"), group: G, view: "analyse", when: () => !!view?.vi, run: on((a) => a.backToGame()) });
+key({ keys: ["Delete"], label: t("analyse.deleteTip"), group: G, view: "analyse", when: () => view?.mode === "game", run: on((a) => a.remove()) });
+key({ keys: ["p"], label: t("analyse.key.edit"), group: G, view: "analyse", run: on((a) => a.editHere()) });
+key({ keys: ["g"], label: t("analyse.key.play"), group: G, view: "analyse", when: () => view?.mode === "free", run: on((a) => a.playFromHere()) });

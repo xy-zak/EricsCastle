@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -16,7 +17,7 @@ func TestDefaultsWithoutConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Settings(); got != DefaultSettings() {
+	if got := s.Settings(); !reflect.DeepEqual(got, DefaultSettings()) {
 		t.Fatalf("settings = %+v, want defaults", got)
 	}
 }
@@ -54,7 +55,7 @@ func TestBrokenConfigIsSetAside(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Settings() != DefaultSettings() {
+	if !reflect.DeepEqual(s.Settings(), DefaultSettings()) {
 		t.Fatal("broken config should give defaults")
 	}
 	entries, _ := os.ReadDir(dir)
@@ -114,7 +115,7 @@ func TestBoardSettingsPatch(t *testing.T) {
 		t.Fatalf("after patch: %+v", got)
 	}
 	again, _ := Open(dir)
-	if again.Settings() != got {
+	if !reflect.DeepEqual(again.Settings(), got) {
 		t.Fatalf("reloaded = %+v, want %+v", again.Settings(), got)
 	}
 }
@@ -127,7 +128,7 @@ func TestBrokenConfigKeepsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Settings(); got != DefaultSettings() {
+	if got := s.Settings(); !reflect.DeepEqual(got, DefaultSettings()) {
 		t.Errorf("settings = %+v, want the defaults", got)
 	}
 }
@@ -150,7 +151,7 @@ func TestEngineSettings(t *testing.T) {
 			t.Errorf("%+v: %v", p, err)
 		}
 	}
-	if again, _ := Open(dir); again.Settings() != got {
+	if again, _ := Open(dir); !reflect.DeepEqual(again.Settings(), got) {
 		t.Errorf("reloaded = %+v, want %+v", again.Settings(), got)
 	}
 	// Out of range by hand (or from a computer with more cores): the defaults.
@@ -161,4 +162,42 @@ func TestEngineSettings(t *testing.T) {
 	if !strings.HasSuffix(s.EngineDir(), string(filepath.Separator)+"engine") || !strings.HasPrefix(s.EngineDir(), s.Root()) {
 		t.Errorf("EngineDir = %s", s.EngineDir())
 	}
+}
+
+// The language is kept as a code; which codes have words is the server's business (web.HasLanguage).
+func TestLangSetting(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	if got := s.Settings().Lang; got != "en" {
+		t.Fatalf("default lang = %q, want en", got)
+	}
+	for _, bad := range []string{"", "english", "de_DE", "../de", "DE"} {
+		if _, err := s.UpdateSettings(SettingsPatch{Lang: ptr(bad)}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "the language must be a code") {
+			t.Errorf("lang %q: err = %v, want ErrInvalid", bad, err)
+		}
+	}
+	for _, good := range []string{"de", "pt-BR", "en"} {
+		if got, err := s.UpdateSettings(SettingsPatch{Lang: ptr(good)}); err != nil || got.Lang != good {
+			t.Errorf("lang %q: %+v %v", good, got, err)
+		}
+	}
+	if _, err := s.UpdateSettings(SettingsPatch{Lang: ptr("de")}); err != nil {
+		t.Fatal(err)
+	}
+	if s2, _ := Open(dir); s2.Settings().Lang != "de" {
+		t.Errorf("lang not saved: %+v", s2.Settings())
+	}
+	os.WriteFile(filepath.Join(dir, configFile), []byte(`{"lang":"../../etc","theme":"dark"}`), 0o644)
+	if got := mustOpen(t, dir).Settings(); got.Lang != "en" || got.Theme != "dark" {
+		t.Errorf("a hand-edited bad lang: %+v, want en (and the theme kept)", got)
+	}
+}
+
+func mustOpen(t *testing.T, dir string) *Store {
+	t.Helper()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }

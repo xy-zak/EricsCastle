@@ -37,7 +37,13 @@ func newEngineServer(t *testing.T) *Server {
 
 func newServer(t *testing.T, withEngine bool) *Server {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	return newServerAt(t, t.TempDir(), withEngine)
+}
+
+// newServerAt is newServer on the data folder dir, which may already hold files (config.json, engine/engine.json).
+func newServerAt(t *testing.T, dir string, withEngine bool) *Server {
+	t.Helper()
+	st, err := store.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +110,52 @@ func TestRebindingHostIsRefused(t *testing.T) {
 	w := do(s, "GET", "/api/info", "", map[string]string{"Host": "attacker.example:8484"})
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", w.Code)
+	}
+}
+
+func TestHostName(t *testing.T) {
+	for in, want := range map[string]string{
+		"Zak-Pi.Example.ts.net:8484": "zak-pi.example.ts.net",
+		"zak-pi.example.ts.net.":     "zak-pi.example.ts.net",
+		"[::1]:8484":                 "::1",
+		" 100.82.249.64 ":            "100.82.249.64",
+		"":                           "",
+	} {
+		if got := hostName(in); got != want {
+			t.Errorf("hostName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// --allow-host: a name the user gave is answered (any port, any case); others are still refused, and a cross-site
+// write is refused under the allowed name too
+func TestAllowedHost(t *testing.T) {
+	s := newTestServer(t)
+	s.AllowHosts("zak-pi.example.ts.net:8484", "100.82.249.64")
+	for _, h := range []string{"zak-pi.example.ts.net:8484", "ZAK-PI.example.ts.net", "zak-pi.example.ts.net:443", "100.82.249.64:8484"} {
+		if w := do(s, "GET", "/api/info", "", map[string]string{"Host": h}); w.Code != http.StatusOK {
+			t.Errorf("Host %q: status = %d, want 200", h, w.Code)
+		}
+	}
+	for _, h := range []string{"attacker.example:8484", "evil.zak-pi.example.ts.net", "zak-pi.example.ts.net.evil.com", "100.82.249.65"} {
+		if w := do(s, "GET", "/api/info", "", map[string]string{"Host": h}); w.Code != http.StatusForbidden {
+			t.Errorf("Host %q: status = %d, want 403", h, w.Code)
+		}
+	}
+	host := map[string]string{"Host": "zak-pi.example.ts.net:8484", "Content-Type": "application/json"}
+	cross := map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}
+	for k, v := range host {
+		cross[k] = v
+	}
+	if w := do(s, "PATCH", "/api/settings", `{"theme":"dark"}`, cross); w.Code != http.StatusForbidden {
+		t.Fatalf("cross-site write under an allowed name: status = %d, want 403", w.Code)
+	}
+	same := map[string]string{"Sec-Fetch-Site": "same-origin"}
+	for k, v := range host {
+		same[k] = v
+	}
+	if w := do(s, "PATCH", "/api/settings", `{"theme":"dark"}`, same); w.Code != http.StatusOK {
+		t.Fatalf("same-origin write under an allowed name: status = %d, want 200", w.Code)
 	}
 }
 
