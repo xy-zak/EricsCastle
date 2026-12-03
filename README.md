@@ -6,7 +6,7 @@ Made by Zak Silver-Lennard.
 
 You play a friend on one screen or a bot at any strength. You pull your games from Lichess or import any PGN, then go through each one move by move with the Stockfish engine on your own computer: best lines, opening names, and every move labelled from Brilliant to Blunder.
 
-> **Status:** M0–M2 are done. You can play a friend on one screen (clocks, takebacks, auto-flip, any start position from a FEN or the board editor), and every finished game goes into the library. You can import PGN (paste, choose or drop files; duplicates are skipped), search and filter the library, and step through any game with opening names and Book moves, exploring variations on the board. The engine (M3), game analysis (M4) and Lichess (M5) come next. See [docs/PLAN.md](docs/PLAN.md).
+> **Status:** M0–M3 are done. You can play a friend on one screen, or the bot (Stockfish at any strength from 1320 to 3190 Elo, with hints if you like), with clocks, takebacks and any start position from a FEN or the board editor; every finished game goes into the library. You can import PGN (paste, choose or drop files; duplicates are skipped), search and filter the library, and step through any game with opening names and Book moves, exploring variations on the board. Turn the engine on in Analyse for an eval bar, Stockfish's three best lines and the best move as an arrow, on any game, variation or position. Stockfish downloads itself, with a progress bar, the first time it's needed, or you can point Settings at an engine of your own. Game analysis with move labels (M4) and Lichess (M5) come next. See [docs/PLAN.md](docs/PLAN.md).
 
 ---
 
@@ -42,7 +42,7 @@ The app opens in your browser, and a console window shows its address:
   Data folder    /Users/you/Documents/EricsCastle/data
 ```
 
-Close the console window, or press Ctrl+C, to stop it. Everything is saved as you go, in the `data` folder next to the program. Eric's Castle only answers on this computer: nothing on your network can reach it.
+Close the console window, or press Ctrl+C, to stop it. Everything is saved as you go, in the `data` folder next to the program. Eric's Castle only answers on this computer: nothing on your network can reach it. The first time you turn the engine on or play the bot, it offers to download Stockfish (about 80 MB) from its official release.
 
 ### Options
 
@@ -78,6 +78,9 @@ It includes:
 - [Allo](https://joshpuckett.me) by Josh Puckett, a variable font under the SIL Open Font License 1.1 (`web/fonts/OFL.txt`);
 - [chess.js](https://github.com/jhlywa/chess.js) 1.4.0 by Jeff Hlywa, under the BSD 2-Clause License (`web/vendor/chess.js.LICENSE`);
 - the [Lichess openings list](https://github.com/lichess-org/chess-openings), dedicated to the public domain under CC0 1.0 (`internal/openings/data/README.md`);
-- [corentings/chess](https://github.com/corentings/chess), a Go module under the MIT License, compiled into the program.
+- [corentings/chess](https://github.com/corentings/chess), a Go module under the MIT License, compiled into the program;
+- [coder/websocket](https://github.com/coder/websocket), a Go module under the ISC License, compiled into the program.
 
-The chess pieces are our own. Stockfish, from a later version, is downloaded from its official release on first use and isn't part of this repository. It is GPL-3.0, with its source at [github.com/official-stockfish/Stockfish](https://github.com/official-stockfish/Stockfish).
+The chess pieces are our own.
+
+**Stockfish** isn't part of this repository or the program. The first time the engine is needed, Eric's Castle downloads Stockfish 19 unchanged from its [official release](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19), checks it against a pinned SHA-256, and keeps it in the data folder (`engine/stockfish-19/`, with its licence text, `Copying.txt`). Stockfish is free software by the Stockfish developers under the GNU General Public License version 3; its source is at [github.com/official-stockfish/Stockfish](https://github.com/official-stockfish/Stockfish). Settings links to both, and can use any other UCI engine you have instead.

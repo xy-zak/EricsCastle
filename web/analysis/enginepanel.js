@@ -3,7 +3,6 @@
 // while a preview is shown the lines hold still (new snapshots are kept and shown when it ends).
 //
 //   const p = new EnginePanel(el, { onPreview(lineIndex, ply, line) {…}, lines: 3, plies: 14 })
-//   p.name = "Stockfish 19"   named in the status line while it thinks
 //   p.set(info)               a live.info message: { fen, depth, lines: [{ multipv, depth, uci, san, cp?, mate? }] }
 //   p.state(text, { button: { label, tip, run }, stale })   a state in words instead of the depth, with an optional
 //                             quiet button; stale keeps the lines on show, faint (otherwise they go). state(null): thinking
@@ -42,7 +41,6 @@ export class EnginePanel {
     this.onPreview = onPreview;
     this.n = lines;
     this.plies = plies;
-    this.name = "";
     this.info = null;    // the newest snapshot
     this.shown = null;   // the snapshot on show (older than info while held)
     this.held = null;    // [line, ply] while a preview is shown
@@ -122,7 +120,7 @@ export class EnginePanel {
 
   drawDepth() {
     const d = this.mode === null && this.info ? this.info.depth : 0;
-    this.depth.textContent = this.mode === null ? (this.name ? this.name + " · " : "") + (d ? "depth " + d : "thinking…") : "";
+    this.depth.textContent = this.mode === null ? (d ? "depth " + d : "thinking…") : "";
   }
 
   draw(info) {
@@ -158,7 +156,7 @@ export class EnginePanel {
 
   destroy() {
     this.el.removeEventListener("click", this.click);
-    this.el.classList.remove("ep", "ep-stale");
+    this.el.classList.remove("ep", "ep-stale", "ep-says");
     this.el.replaceChildren();
   }
 }

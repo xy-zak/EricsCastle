@@ -363,9 +363,11 @@ class Game {
     const req = { ac: new AbortController(), timer: 0 };
     this.botReq = req;
     this.renderStatus();
-    const t0 = performance.now(), wait = BOT_WAIT[0] + Math.random() * (BOT_WAIT[1] - BOT_WAIT[0]);
+    const t0 = performance.now(), tc = this.st.timeControl;
+    let wait = BOT_WAIT[0] + Math.random() * (BOT_WAIT[1] - BOT_WAIT[0]);
+    // the wait runs on the bot's clock: short of time, it waits no longer than the server lets it think (a 50th)
+    if (tc) wait = Math.min(wait, Math.max(0, this.timeLeft(this.chess.turn())) / 50);
     const body = { start: this.st.start, moves: [...this.st.moves], elo: this.bot.elo };
-    const tc = this.st.timeControl;
     if (tc) Object.assign(body, { wtime: Math.round(Math.max(0, this.timeLeft("w"))), btime: Math.round(Math.max(0, this.timeLeft("b"))), winc: tc.inc, binc: tc.inc });
     let res;
     try {
@@ -421,8 +423,8 @@ class Game {
       this.hintReq = null;
       this.renderStatus();
       this.renderControls();
-      // no engine: offer it (a 409 can also be a newer analysis taking the engine: then the sentence says so)
-      if (err.status === 409 && !/another window/i.test(err.message)) {
+      // no engine (missing, installing or broken): offer it, then ask again
+      if (err.status === 409) {
         if (await ensureEngine("for hints") && !this.dead) this.hint();
         return;
       }
@@ -467,6 +469,7 @@ class Game {
     }
     this.st.takebacks++;  // one takeback, however many plies it undid
     this.botError = "";
+    this.shownHint = null;  // a hint was for a position that's gone (the same ply can come again by other moves)
     this.resetClocks();  // the side to move again has the time it had before that move
     this.viewing = null;
     if (this.st.options.autoFlip) this.board.flip(side(this.chess.turn()));

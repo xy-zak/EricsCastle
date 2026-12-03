@@ -241,6 +241,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.waitForTimeout(500);
     st = await current();
     ok(st.moves.length === 2 && st.takebacks === 1 && /White to move/i.test(await text('.pl-status')), 'u on your move: back two plies, one takeback (' + st.moves.length + ' moves, ' + st.takebacks + ')');
+    ok(await page.locator('.b-arrows .ar.c-blue').count() === 0 && !(await page.locator('[data-act="hint"]').isDisabled()), "a takeback drops the old hint: no arrow, and Hint can be asked again");
     // takeback while it thinks: only your move, and its answer never comes
     await playLegal(0);
     await page.waitForTimeout(200);

@@ -20,15 +20,8 @@ const flipSetting = (name) => app.setSettings({ [name]: !S.settings[name] });
 for (const [name, k, , text] of BOARD) key({ ...SET, keys: [k], label: text, run: () => flipSetting(name) });
 
 key({ ...SET, keys: ["d"], label: "Engine: download Stockfish (or download it again)", when: () => !!live?.canInstall(), run: () => live.install() });
-// a dropdown out of view: scrolled to at once, and opened once that scroll has happened (a scroll closes the menu)
-function openAt(dd) {
-  const r = dd.getBoundingClientRect();
-  if (r.top >= 0 && r.bottom <= innerHeight) return openDropdown(dd);
-  dd.scrollIntoView({ block: "center", behavior: "instant" });
-  requestAnimationFrame(() => requestAnimationFrame(() => { if (dd.isConnected) openDropdown(dd); }));
-}
-key({ ...SET, keys: ["n"], label: "Engine: pick the threads", run: () => live && openAt(live.threads) });
-key({ ...SET, keys: ["h"], label: "Engine: pick the hash (memory)", run: () => live && openAt(live.hash) });
+key({ ...SET, keys: ["n"], label: "Engine: pick the threads", run: () => live && openDropdown(live.threads) });
+key({ ...SET, keys: ["h"], label: "Engine: pick the hash (memory)", run: () => live && openDropdown(live.hash) });
 key({ ...SET, keys: ["u"], label: "Engine: use my own engine (type its path)", run: () => live?.focusPath() });
 key({ ...SET, keys: ["x"], label: "Engine: back to the downloaded Stockfish", when: () => !!live?.status?.custom, run: () => live.reset() });
 key({ ...SET, keys: ["g"], label: "Engine: Stockfish's licence (GPL-3)", when: () => !!live?.status?.licence, run: () => live.open("licence") });

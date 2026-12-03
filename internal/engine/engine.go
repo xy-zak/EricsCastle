@@ -84,8 +84,9 @@ type Request struct {
 	FEN     string   // the start position ("" = the standard start)
 	Moves   []string // UCI moves from FEN
 	Limits  Limits
-	MultiPV int // 0 = 1
-	Elo     int // 0 = full strength; 1320..3190 = UCI_LimitStrength with UCI_Elo
+	MultiPV int  // 0 = 1
+	Elo     int  // 0 = full strength; 1320..3190 = UCI_LimitStrength with UCI_Elo
+	NewGame bool // the first search of a new game: ucinewgame (and isready) before the position
 }
 
 // Line is one principal variation.
@@ -395,6 +396,14 @@ func (m *Manager) Analyse(ctx context.Context, fen string, multipv int, fn func(
 	lctx, cancel := context.WithCancelCause(mctx)
 	defer cancel(nil)
 	m.mu.Lock()
+	if lctx.Err() != nil {
+		// Stopped before it began (a window's newer live.start can reach here first): it mustn't replace that one.
+		m.mu.Unlock()
+		if errors.Is(context.Cause(lctx), errClosed) {
+			return errClosed
+		}
+		return nil
+	}
 	if m.liveCancel != nil {
 		m.liveCancel(ErrReplaced)
 	}
@@ -534,6 +543,11 @@ func (m *Manager) searchOn(ctx context.Context, p *proc, req Request, live bool,
 	if err := p.prepare(opts); err != nil {
 		return Result{}, err
 	}
+	if req.NewGame {
+		if err := p.newGame(); err != nil {
+			return Result{}, err
+		}
+	}
 	return p.search(ctx, req, fn)
 }
 
@@ -622,7 +636,8 @@ func (m *Manager) holdAll(timeout time.Duration, cause error) func() {
 	}
 	m.liveGen++
 	m.mu.Unlock()
-	deadline := time.After(timeout)
+	deadline, stop := context.WithTimeout(context.Background(), timeout) // one deadline for both slots; stays done
+	defer stop()
 	var held []*slot
 	for _, s := range []*slot{m.live, m.work} {
 		select {
@@ -635,7 +650,7 @@ func (m *Manager) holdAll(timeout time.Duration, cause error) func() {
 				s.p.quit()
 				s.p = nil
 			}
-		case <-deadline:
+		case <-deadline.Done():
 		}
 	}
 	return func() {

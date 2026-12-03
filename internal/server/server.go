@@ -36,8 +36,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.S
 // EngineStatus tells every open window the engine's new status (engine.Options.OnStatus).
 func (s *Server) EngineStatus(st engine.Status) { s.hub.broadcast(st) }
 
-func (s *Server) broadcastEngine(st engine.Status) { s.hub.broadcast(st) }
-
 // Close ends the WebSocket connections and their live analyses. http.Server.Shutdown doesn't know about them
 // (they've left HTTP behind), so the program calls this when it stops.
 func (s *Server) Close() { s.hub.close() }
@@ -101,8 +99,7 @@ func (s *Server) apiPatchSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.EngineThreads != nil || p.EngineHash != nil {
-		s.engine.Configure(set.EngineThreads, set.EngineHash)
-		s.broadcastEngine(s.engine.Status()) // threads and hash in use are part of the status
+		s.engine.Configure(set.EngineThreads, set.EngineHash) // its OnStatus tells every window the threads and hash in use
 	}
 	writeJSON(w, http.StatusOK, set)
 }

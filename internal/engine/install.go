@@ -32,6 +32,7 @@ var (
 	errStalled      = errors.New("The download stopped receiving data. Check your internet connection and try again.")
 	errUnsafeName   = errors.New("The download contains a file with an unsafe name, so it wasn't installed.")
 	errNoExecutable = errors.New("The download doesn't contain a Stockfish program.")
+	errReinstalled  = errors.New("The engine was replaced by the new download; ask it again.")
 )
 
 // httpClient times out connecting and waiting for headers, but not the whole download, which can be slow.
@@ -126,7 +127,7 @@ func (m *Manager) install(ctx context.Context, a Asset) error {
 	}
 
 	// Replace the old download. Its processes are stopped first: Windows can't replace a running program.
-	release := m.holdAll(30*time.Second, ErrReplaced)
+	release := m.holdAll(30*time.Second, errReinstalled)
 	defer release()
 	final := filepath.Join(m.dir, installDir)
 	old := ""

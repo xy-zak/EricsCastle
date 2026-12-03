@@ -205,21 +205,22 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   // ── preview a line: click its third move, walk it, come back ──
   const cursorFen = plies[3].fen;
   await page.waitForFunction(() => document.querySelector('.ep-line:not([hidden]) .ep-mv')?.textContent.startsWith('3.'), null, { timeout: 8000 }).catch(() => {});
-  ls = await lines();
-  const want3 = await after(cursorFen, ls[0].sans.slice(0, 3));
   await page.click('.ep-line:first-child .ep-mv[data-p="3"]');
   await wait(700);
+  ls = await lines();  // read after the click: the preview freezes the lines, which may have changed just before
+  const want3 = await after(cursorFen, ls[0].sans.slice(0, 3));
   ok((await placement()) === want3.split(' ')[0], 'clicking a line\'s third move shows that position');
   ok(await page.isVisible('[data-pvrow]') && /Previewing line 1/.test(await page.textContent('[data-pvrow]')), 'a row says it\'s a preview: ' + (await page.textContent('[data-pvtext]')));
   ok(await page.$('.ep-line:first-child .ep-mv[data-p="3"].cur') !== null, 'the previewed move is inked');
   ok((await arrows()).length === 0, 'no engine arrows on a preview');
-  const held = (await lines())[0].moves.join(' ');
+  // the line as the preview froze it (it may have changed after ls was read, past the clicked move)
+  const frozen = (await lines())[0], held = frozen.moves.join(' ');
   await wait(1200);
   ok((await lines())[0].moves.join(' ') === held, 'the lines hold still while previewing');
   await page.keyboard.press('ArrowLeft'); await wait(600);
-  ok((await placement()) === (await after(cursorFen, ls[0].sans.slice(0, 2))).split(' ')[0] && await page.$('.ep-mv[data-p="2"].cur') !== null, '← steps back along the line');
+  ok((await placement()) === (await after(cursorFen, frozen.sans.slice(0, 2))).split(' ')[0] && await page.$('.ep-mv[data-p="2"].cur') !== null, '← steps back along the line');
   await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await wait(600);
-  ok((await placement()) === (await after(cursorFen, ls[0].sans.slice(0, 4))).split(' ')[0], '→ walks on along the line');
+  ok((await placement()) === (await after(cursorFen, frozen.sans.slice(0, 4))).split(' ')[0], '→ walks on along the line');
   await page.keyboard.press('Escape'); await wait(600);
   ok((await placement()) === cursorFen.split(' ')[0] && !(await page.isVisible('[data-pvrow]')), 'Esc comes back to the position');
   ok((await arrows()).includes('green'), 'the engine\'s arrows are back');
@@ -235,8 +236,8 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   ok(!(await page.isVisible('[data-pvrow]')) && (await placement()) === cursorFen.split(' ')[0], '← from the first move comes back');
   await shot('engine-light-lines');
   // a move made on a preview explores from there: the line's moves, then yours, as a variation
-  ls = await lines();
   await page.click('.ep-line:first-child .ep-mv[data-p="2"]'); await wait(500);
+  ls = await lines();  // as frozen by the preview
   const pvFen = await after(cursorFen, ls[0].sans.slice(0, 2));
   const mv = await page.evaluate(async (fen) => { const { Chess } = await import('/static/vendor/chess.js'); const m = new Chess(fen).moves({ verbose: true }).find((m) => !m.promotion); return { from: m.from, to: m.to, san: m.san }; }, pvFen);
   await click(mv.from); await click(mv.to); await wait(600);

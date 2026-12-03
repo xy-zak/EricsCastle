@@ -239,6 +239,15 @@ func (p *proc) prepare(opts []option) error {
 	return nil
 }
 
+// newGame tells the engine the next search is from another game (it clears its hash and history), and waits
+// until it's ready.
+func (p *proc) newGame() error {
+	if err := p.send("ucinewgame"); err != nil {
+		return err
+	}
+	return p.ready()
+}
+
 func (p *proc) ready() error {
 	if err := p.send("isready"); err != nil {
 		return err

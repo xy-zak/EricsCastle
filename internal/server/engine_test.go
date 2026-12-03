@@ -13,6 +13,7 @@ import (
 
 	"ericscastle/internal/engine/enginetest"
 	"ericscastle/internal/pgn"
+	"ericscastle/internal/store"
 )
 
 func init() {
@@ -124,6 +125,29 @@ func TestEngineCustomErrors(t *testing.T) {
 	}
 }
 
+// /api/engine/custom runs a program the user names, so only the app's own page may call it: a cross-site request
+// and a body that isn't JSON (which a plain HTML form could send) are refused before anything starts.
+func TestEngineCustomSameOriginOnly(t *testing.T) {
+	s := newTestServer(t)
+	path, _ := json.Marshal(enginetest.Path())
+	body := `{"path":` + string(path) + `}`
+	for _, h := range []map[string]string{
+		{"Content-Type": "application/json", "Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"},
+		{"Content-Type": "text/plain", "Sec-Fetch-Site": "same-origin"},
+		{"Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin"},
+	} {
+		if w := do(s, "POST", "/api/engine/custom", body, h); w.Code != http.StatusForbidden && w.Code != http.StatusUnsupportedMediaType {
+			t.Errorf("%v: %d %s", h, w.Code, w.Body)
+		}
+	}
+	if w := do(s, "POST", "/api/engine/custom", body, map[string]string{"Content-Type": "application/json", "Host": "attacker.example"}); w.Code != http.StatusForbidden {
+		t.Errorf("foreign Host: %d", w.Code)
+	}
+	if st := decode[map[string]any](t, do(s, "GET", "/api/engine", "", nil).Body); st["state"] != "missing" {
+		t.Errorf("a refused request chose an engine: %v", st)
+	}
+}
+
 func TestEngineCustomAndReset(t *testing.T) {
 	s := newTestServer(t)
 	path, _ := json.Marshal(enginetest.Path())
@@ -186,6 +210,26 @@ func TestBotMove(t *testing.T) {
 	w := do(s, "POST", "/api/play/bot-move", `{"moves":["f2f3","e7e5","g2g4"],"elo":1500}`, jsonHdr)
 	if res := decode[map[string]string](t, w.Body); res["uci"] != "d8h4" || res["san"] != "Qh4#" {
 		t.Errorf("mate in one: %s", w.Body)
+	}
+}
+
+// The bot's first move of a game tells the engine it's a new game; later moves don't.
+func TestBotMoveNewGame(t *testing.T) {
+	log := enginetest.LogTo(t)
+	s := newEngineServer(t)
+	for _, body := range []string{`{"moves":["e2e4"],"elo":1500}`, `{"moves":["e2e4","e7e5","g1f3"],"elo":1500}`, `{"moves":[],"elo":1500}`} {
+		if w := do(s, "POST", "/api/play/bot-move", body, jsonHdr); w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	n := 0
+	for _, c := range log() {
+		if c == "ucinewgame" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("ucinewgame sent %d times, want 2", n)
 	}
 }
 
@@ -307,16 +351,22 @@ func TestFinishBotGame(t *testing.T) {
 }
 
 func TestBotClockTime(t *testing.T) {
-	s := time.Second
-	for _, c := range []struct{ left, inc, want time.Duration }{
-		{180 * s, 2 * s, 3600*time.Millisecond + 1500*time.Millisecond}, // 3+2 at the start: about 5 s
-		{1800 * s, 0, 15 * s},                   // 30+0: capped
-		{4 * s, 0, 80 * time.Millisecond},       // short of time: a 50th
-		{1 * s, 10 * s, 250 * time.Millisecond}, // never more than a quarter of what's left
-		{0, 0, 50 * time.Millisecond},
+	s, ms := time.Second, time.Millisecond
+	lo, hi := store.MinElo, store.MaxElo
+	for _, c := range []struct {
+		left, inc time.Duration
+		elo       int
+		want      time.Duration
+	}{
+		{180 * s, 2 * s, hi, 3600*ms + 1500*ms}, // 3+2 at the start: about 5 s
+		{180 * s, 2 * s, lo, 3 * s},             // a weak bot: at most 3 s
+		{1800 * s, 0, hi, 6 * s},                // 30+0: at most 6 s, even at the top
+		{4 * s, 0, hi, 80 * ms},                 // short of time: a 50th
+		{1 * s, 10 * s, hi, 250 * ms},           // never more than a quarter of what's left
+		{0, 0, hi, 50 * ms},
 	} {
-		if got := botClockTime(c.left, c.inc); got != c.want {
-			t.Errorf("botClockTime(%v, %v) = %v, want %v", c.left, c.inc, got, c.want)
+		if got := botClockTime(c.left, c.inc, c.elo); got != c.want {
+			t.Errorf("botClockTime(%v, %v, %d) = %v, want %v", c.left, c.inc, c.elo, got, c.want)
 		}
 	}
 }

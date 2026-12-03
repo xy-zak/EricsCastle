@@ -63,6 +63,10 @@ func (s *Server) apiEngineInstall(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, statusJSON(s.engine.Status()))
 }
 
+// apiEngineCustom makes the program at a full path the engine, after starting it once to see that it speaks UCI. It
+// runs a program the user names, so it is reachable only as every write is: guard's loopback Host check,
+// CrossOriginProtection (no cross-site POST) and decodeBody's Content-Type: application/json (which no plain HTML
+// form can send). The program is started with no arguments, in its own folder.
 func (s *Server) apiEngineCustom(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Path string `json:"path"`
@@ -90,7 +94,6 @@ func (s *Server) apiEngineCustom(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, sentence(err.Error()))
 		return
 	}
-	s.broadcastEngine(st)
 	writeJSON(w, http.StatusOK, statusJSON(st))
 }
 
@@ -100,7 +103,6 @@ func (s *Server) apiEngineReset(w http.ResponseWriter, r *http.Request) {
 		engineError(w, err)
 		return
 	}
-	s.broadcastEngine(st)
 	writeJSON(w, http.StatusOK, statusJSON(st))
 }
 
@@ -172,17 +174,18 @@ func playPosition(w http.ResponseWriter, start string, moves []string) (string, 
 
 // The bot's thinking time. Untimed it grows with its strength, from 1 s at the bottom to 2 s at the top. With
 // clocks it is a share of the bot's own time: a 50th of what's left plus most of the increment, never more than a
-// quarter of what's left, and never longer than maxBotTime. It's sent as movetime only: UCI's movetime overrides
-// wtime/btime, so sending both would make every move take the cap.
+// quarter of what's left, and never more than three times its untimed time (3 s at the bottom, 6 s at the top), so
+// a long time control doesn't make a weak bot slow. It's sent as movetime only: UCI's movetime overrides
+// wtime/btime, so sending both would make every move take the cap. maxBotTime bounds every case.
 const maxBotTime = 15 * time.Second
 
 func botMoveTime(elo int) time.Duration {
 	return time.Duration(1000+(elo-store.MinElo)*1000/(store.MaxElo-store.MinElo)) * time.Millisecond
 }
 
-func botClockTime(left, inc time.Duration) time.Duration {
+func botClockTime(left, inc time.Duration, elo int) time.Duration {
 	t := left/50 + inc*3/4
-	t = min(t, left/4, maxBotTime)
+	t = min(t, left/4, 3*botMoveTime(elo), maxBotTime)
 	return max(t, 50*time.Millisecond)
 }
 
@@ -220,11 +223,13 @@ func (s *Server) apiBotMove(w http.ResponseWriter, r *http.Request) {
 		if pos.Turn() == chess.Black {
 			left, inc = body.BTime, body.BInc
 		}
-		limits = engine.Limits{MoveTime: botClockTime(time.Duration(left)*time.Millisecond, time.Duration(inc)*time.Millisecond)}
+		limits = engine.Limits{MoveTime: botClockTime(time.Duration(left)*time.Millisecond, time.Duration(inc)*time.Millisecond, body.Elo)}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), maxBotTime+15*time.Second) // a stuck engine doesn't hold the request
 	defer cancel()
-	res, err := s.engine.Search(ctx, engine.Request{FEN: start, Moves: body.Moves, Limits: limits, Elo: body.Elo})
+	// The bot's first move of a game (as White, or its reply to White's first) starts the engine on a new game.
+	newGame := len(body.Moves) < 2
+	res, err := s.engine.Search(ctx, engine.Request{FEN: start, Moves: body.Moves, Limits: limits, Elo: body.Elo, NewGame: newGame})
 	if err != nil {
 		searchError(w, r, err)
 		return

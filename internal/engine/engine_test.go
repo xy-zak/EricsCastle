@@ -363,6 +363,57 @@ func TestAnalyseReplaced(t *testing.T) {
 	}
 }
 
+// An Analyse that was stopped before it began (a window's older live.start, overtaken by its newer one) returns at
+// once and doesn't replace the analysis already running.
+func TestAnalyseStoppedFirst(t *testing.T) {
+	m := fakeManager(t, Options{})
+	ctxA, cancelA := context.WithCancel(ctxT(t))
+	first := make(chan struct{})
+	errA := make(chan error, 1)
+	var once sync.Once
+	go func() { errA <- m.Analyse(ctxA, "", 1, func(Info) { once.Do(func() { close(first) }) }) }()
+	<-first
+	stale, cancel := context.WithCancel(ctxT(t))
+	cancel()
+	if err := m.Analyse(stale, "", 1, func(Info) {}); err != nil {
+		t.Errorf("stale Analyse: %v", err)
+	}
+	select {
+	case err := <-errA:
+		t.Fatalf("the running Analyse ended: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	cancelA()
+	if err := <-errA; err != nil {
+		t.Errorf("Analyse: %v", err)
+	}
+}
+
+// A new game starts with ucinewgame and isready before the position; other searches don't send it.
+func TestNewGame(t *testing.T) {
+	log := enginetest.LogTo(t)
+	m := fakeManager(t, Options{})
+	for _, ng := range []bool{true, false, true} {
+		if _, err := m.Search(ctxT(t), Request{Moves: []string{"e2e4"}, Limits: Limits{Nodes: 1}, NewGame: ng}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmds := log()
+	n := 0
+	for i, c := range cmds {
+		if c != "ucinewgame" {
+			continue
+		}
+		n++
+		if i+2 >= len(cmds) || cmds[i+1] != "isready" || !strings.HasPrefix(cmds[i+2], "position ") {
+			t.Errorf("ucinewgame isn't followed by isready and the position: %q", cmds)
+		}
+	}
+	if n != 2 {
+		t.Errorf("ucinewgame sent %d times, want 2: %q", n, cmds)
+	}
+}
+
 func TestSearchCancel(t *testing.T) {
 	t.Setenv(enginetest.EnvDelay, "100ms")
 	log := enginetest.LogTo(t)
