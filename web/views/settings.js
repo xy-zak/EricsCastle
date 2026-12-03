@@ -4,6 +4,15 @@ import { dropdown, esc, key, withKey } from "../ui.js";
 
 key({ keys: ["o"], label: "Open the data folder", group: "Settings", view: "settings", run: () => app.revealData() });
 
+// the board's checkboxes: setting name, key, caption, what the box says, the note under it
+const BOARD = [
+  ["coords", "c", "Coordinates", "Show coordinates", "Files and ranks in faint type along the board's edges."],
+  ["legalDots", "l", "Legal moves", "Show legal-move dots", "Dots on the squares a picked-up piece can go to, rings where it can capture."],
+  ["autoQueen", "q", "Promotion", "Always promote to a queen", "Otherwise a menu asks which piece a pawn becomes."],
+];
+const flipSetting = (name) => app.setSettings({ [name]: !S.settings[name] });
+for (const [name, k, , text] of BOARD) key({ keys: [k], label: text, group: "Settings", view: "settings", run: () => flipSetting(name) });
+
 export default {
   title: "Settings",
   render(root) {
@@ -16,6 +25,10 @@ export default {
       <div class="pad set-rows">
         <div class="set-row"><span class="label faint" id="l-theme">Theme</span><span data-slot="theme"></span><p class="faint">System follows the computer's light or dark mode. <kbd>T</kbd> switches anywhere.</p></div>
         <div class="set-row"><span class="label faint" id="l-motion">Motion</span><span data-slot="motion"></span><p class="faint">How pieces and panels move. The computer's reduce-motion setting always turns it off. <kbd>M</kbd> switches anywhere.</p></div>
+      </div>
+      <h2 class="bar">Board</h2>
+      <div class="pad set-rows">
+        ${BOARD.map(([name, k, caption, text, note]) => `<div class="set-row"><span class="label faint">${caption}</span><label class="pl-check" data-tip="${esc(withKey(text, k))}"><input type="checkbox" data-set="${name}"> ${text}</label><p class="faint">${note}</p></div>`).join("")}
       </div>
       <h2 class="bar">Data</h2>
       <div class="pad set-rows">
@@ -44,9 +57,16 @@ export default {
     root.querySelector('[data-slot="theme"]').replaceWith(theme);
     root.querySelector('[data-slot="motion"]').replaceWith(mot);
     root.querySelector("[data-reveal]").addEventListener("click", () => app.revealData());
+    const boxes = root.querySelectorAll("[data-set]");
+    boxes.forEach((b) => b.addEventListener("change", () => app.setSettings({ [b.dataset.set]: b.checked }).then(sync)));
 
-    // a setting changed elsewhere (T, M or the finder): show it here too
-    const sync = () => { theme.value = S.settings.theme; mot.value = S.settings.motion; };
+    // a setting changed elsewhere (T, M, a key or the finder), or refused by the server: show it as it is
+    const sync = () => {
+      theme.value = S.settings.theme;
+      mot.value = S.settings.motion;
+      boxes.forEach((b) => (b.checked = !!S.settings[b.dataset.set]));
+    };
+    sync();
     document.addEventListener("settings", sync);
     return () => document.removeEventListener("settings", sync);
   },
