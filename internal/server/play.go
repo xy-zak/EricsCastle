@@ -58,7 +58,7 @@ func (s *Server) apiFinishPlay(w http.ResponseWriter, r *http.Request) {
 		bodyError(w, err, `{"state": {…}, "result": "1-0", "termination": "checkmate"}`)
 		return
 	}
-	id, err := s.store.FinishPlay(body.State, body.Result, body.Termination)
+	id, err := s.store.FinishPlayBy(body.State, body.Result, body.Termination, s.engineName())
 	if err != nil {
 		storeError(w, err)
 		return

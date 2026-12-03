@@ -1,0 +1,710 @@
+// Package engine runs Stockfish: it downloads and checks the pinned release
+// into the data folder's engine/ folder, talks UCI to it, and keeps two
+// engine processes (live and work). It knows UCI only: nothing about games,
+// PGN, players or labels. Scores are as UCI gives them, from the side to
+// move's point of view.
+//
+// Files: engine.go (the API and the Manager), uci.go (one engine process and
+// the protocol), install.go (download, verify, extract, check), conf.go
+// (engine.json), proc_*.go (per-OS process details).
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+var (
+	// ErrNotInstalled: there is no engine yet (none downloaded, none chosen).
+	ErrNotInstalled = errors.New("The engine isn't installed yet.")
+	// ErrBusy: an install is already running.
+	ErrBusy = errors.New("The engine is being installed.")
+	// ErrUnsupported: the release has no download for this computer; the user can still choose their own engine.
+	ErrUnsupported = errors.New("There's no Stockfish download for this computer; choose an engine of your own in Settings.")
+	// ErrReplaced: a live analysis stopped because a newer one took the live engine.
+	ErrReplaced = errors.New("Another analysis took over the engine.")
+)
+
+// Options set up a Manager.
+type Options struct {
+	Threads int // total threads for both processes; 0 = NumCPU-1 (at least 1)
+	HashMB  int // the work engine's hash; the live engine gets a quarter (at least 16); 0 = 256
+	// DownloadBase overrides engine.DownloadBase (tests, and ERICSCASTLE_DOWNLOAD_BASE in development).
+	DownloadBase string
+	// OnStatus is called (from any goroutine, not concurrently) whenever Status changes: install progress at most
+	// about 4 times a second, and every change of state.
+	OnStatus func(Status)
+	// IdleStop is how long an unused process lives; 0 = 5 minutes.
+	IdleStop time.Duration
+}
+
+// Status is what the app shows about the engine.
+type Status struct {
+	State     string    `json:"state"`              // "missing" | "installing" | "ready" | "broken"
+	Name      string    `json:"name,omitempty"`     // as the engine says (id name), e.g. "Stockfish 19"
+	Path      string    `json:"path,omitempty"`     // the executable, absolute
+	Custom    bool      `json:"custom"`             // the user's own engine rather than the download
+	Asset     *Asset    `json:"asset,omitempty"`    // this computer's download, if there is one
+	Progress  *Progress `json:"progress,omitempty"` // while installing
+	Error     string    `json:"error,omitempty"`    // why it's broken, or why the last install failed (a sentence)
+	Threads   int       `json:"threads"`            // in use (after resolving 0)
+	HashMB    int       `json:"hashMB"`             // in use
+	Cores     int       `json:"cores"`              // runtime.NumCPU()
+	Licence   string    `json:"licence"`            // LicenceURL
+	Source    string    `json:"source"`             // SourceURL
+	Supported bool      `json:"supported"`          // a download exists for this OS/arch
+}
+
+// Progress of an install.
+type Progress struct {
+	Stage string `json:"stage"` // "download" | "verify" | "extract" | "check"
+	Done  int64  `json:"done"`  // bytes, during download
+	Total int64  `json:"total"`
+}
+
+// Limits for one search. Zero fields are unset; with none set, the search runs until stopped.
+type Limits struct {
+	Nodes        int64
+	Depth        int
+	MoveTime     time.Duration
+	WTime, BTime time.Duration
+	WInc, BInc   time.Duration
+}
+
+// Request is one search.
+type Request struct {
+	FEN     string   // the start position ("" = the standard start)
+	Moves   []string // UCI moves from FEN
+	Limits  Limits
+	MultiPV int  // 0 = 1
+	Elo     int  // 0 = full strength; 1320..3190 = UCI_LimitStrength with UCI_Elo
+	NewGame bool // the first search of a new game: ucinewgame (and isready) before the position
+}
+
+// Line is one principal variation.
+type Line struct {
+	MultiPV int      `json:"multipv"` // 1-based
+	Depth   int      `json:"depth"`
+	PV      []string `json:"pv"`             // UCI moves
+	CP      *int     `json:"cp,omitempty"`   // centipawns, side to move's view
+	Mate    *int     `json:"mate,omitempty"` // moves to mate, side to move's view (negative: being mated)
+}
+
+// Info is a snapshot of a running search: the best line for each MultiPV slot, as of the latest report.
+type Info struct {
+	Depth    int    `json:"depth"`
+	SelDepth int    `json:"seldepth"`
+	Nodes    int64  `json:"nodes"`
+	NPS      int64  `json:"nps"`
+	TimeMS   int64  `json:"time"`
+	Lines    []Line `json:"lines"` // sorted by MultiPV
+}
+
+// Result of a finished search.
+type Result struct {
+	Best   string // UCI bestmove ("(none)" when there is no legal move)
+	Ponder string
+	Info   Info // the last snapshot
+}
+
+var (
+	errClosed      = errors.New("The engine has been shut down.")
+	errBadPosition = errors.New("That position isn't a valid FEN.")
+	errBadMoves    = errors.New("Those moves aren't in UCI form (such as e2e4 or e7e8q).")
+)
+
+// brokenError is why the engine can't be used: a sentence for the user. It counts as ErrNotInstalled
+// (errors.Is), so callers that offer the download for a missing engine offer it here too.
+type brokenError struct{ msg string }
+
+func (e *brokenError) Error() string        { return e.msg }
+func (e *brokenError) Is(target error) bool { return target == ErrNotInstalled }
+
+// assetFor is this computer's download; tests replace it.
+var assetFor = func() (Asset, bool) { return AssetFor(runtime.GOOS, runtime.GOARCH) }
+
+// Manager owns the installed engine and its two processes:
+//   - live: Analyse (the engine panel) and Hint;
+//   - work: Search (the bot now; game analysis in M4).
+//
+// Processes start on first use, stop after IdleStop unused, and are restarted if they die.
+type Manager struct {
+	dir  string
+	opts Options
+
+	ctx    context.Context // done at Close: stops searches and the install
+	cancel context.CancelFunc
+
+	live, work *slot
+
+	mu          sync.Mutex
+	conf        *conf  // the engine in use (engine.json); nil = missing
+	broken      string // why conf's engine can't be used, or ""
+	installErr  string // why the last install failed, or ""
+	installing  bool
+	progress    *Progress
+	installDone chan struct{}
+	threads     int // as configured; 0 = the default
+	hashMB      int
+	liveCancel  context.CancelCauseFunc // the Analyse holding (or waiting for) the live engine
+	liveGen     int
+	closed      bool
+
+	notifyMu   sync.Mutex // OnStatus is never called concurrently
+	lastNotify time.Time  // install progress throttle (install goroutine only)
+}
+
+// slot is one of the two processes. Holding sem (a send) gives the right to use p.
+type slot struct {
+	sem      chan struct{}
+	p        *proc
+	lastUsed time.Time
+	timer    *time.Timer
+}
+
+// New makes the manager for dir (the data folder's engine/ folder, created when needed) and reads engine.json.
+func New(dir string, opts Options) *Manager {
+	ctx, cancel := context.WithCancel(context.Background())
+	m := &Manager{
+		dir: dir, opts: opts, ctx: ctx, cancel: cancel,
+		live:    &slot{sem: make(chan struct{}, 1)},
+		work:    &slot{sem: make(chan struct{}, 1)},
+		threads: opts.Threads,
+		hashMB:  opts.HashMB,
+	}
+	os.MkdirAll(dir, 0o755)
+	cleanTemp(dir)
+	c, err := readConf(dir)
+	if err != nil {
+		m.installErr = fmt.Sprintf("The engine's settings (%s) can't be read.", filepath.Join(dir, confFile))
+	}
+	m.conf = c
+	if c != nil {
+		if _, err := os.Stat(c.abs(dir)); err != nil {
+			m.broken = missingSentence(c, c.abs(dir))
+		}
+	}
+	return m
+}
+
+func missingSentence(c *conf, path string) string {
+	if c.Custom {
+		return fmt.Sprintf("Your engine is no longer at %s; choose it again in Settings.", path)
+	}
+	return "Stockfish's program is missing from the data folder; download it again."
+}
+
+// resources resolves threads and hash: total threads T (live max(1, T/3), work max(1, T-live)) and the work
+// engine's hash H (live max(16, H/4)). Call with mu held.
+func (m *Manager) resources() (total, liveThreads, workThreads, liveHash, workHash int) {
+	total = m.threads
+	if total <= 0 {
+		total = max(1, runtime.NumCPU()-1)
+	}
+	liveThreads = max(1, total/3)
+	workThreads = max(1, total-liveThreads)
+	workHash = m.hashMB
+	if workHash <= 0 {
+		workHash = 256
+	}
+	liveHash = max(16, workHash/4)
+	return
+}
+
+// Status reports the engine as it is now.
+func (m *Manager) Status() Status {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	total, _, _, _, hash := m.resources()
+	s := Status{
+		Threads: total, HashMB: hash, Cores: runtime.NumCPU(),
+		Licence: LicenceURL, Source: SourceURL,
+	}
+	if a, ok := assetFor(); ok {
+		s.Asset, s.Supported = &a, true
+	}
+	switch {
+	case m.installing:
+		s.State = "installing"
+	case m.conf == nil:
+		s.State = "missing"
+	case m.broken != "":
+		s.State = "broken"
+	default:
+		s.State = "ready"
+	}
+	if m.conf != nil {
+		s.Name, s.Path, s.Custom = m.conf.Name, m.conf.abs(m.dir), m.conf.Custom
+	}
+	if m.progress != nil {
+		p := *m.progress
+		s.Progress = &p
+	}
+	s.Error = m.installErr
+	if m.broken != "" && m.conf != nil {
+		s.Error = m.broken
+	}
+	return s
+}
+
+func (m *Manager) notify() {
+	if m.opts.OnStatus == nil {
+		return
+	}
+	m.notifyMu.Lock()
+	defer m.notifyMu.Unlock()
+	m.opts.OnStatus(m.Status()) // taken inside the lock, so the last call always has the latest status
+}
+
+// Install starts downloading this computer's asset in the background and returns at once. Progress and the
+// outcome come through Options.OnStatus (and Status). ErrBusy if already installing, ErrUnsupported if there's
+// no download. A reinstall replaces a downloaded engine; a custom one stays chosen until ResetCustom.
+func (m *Manager) Install() error {
+	a, ok := assetFor()
+	if !ok {
+		return ErrUnsupported
+	}
+	m.mu.Lock()
+	switch {
+	case m.closed:
+		m.mu.Unlock()
+		return errClosed
+	case m.installing:
+		m.mu.Unlock()
+		return ErrBusy
+	}
+	m.installing, m.installErr = true, ""
+	m.progress = &Progress{Stage: "download", Total: a.Size}
+	done := make(chan struct{})
+	m.installDone = done
+	m.mu.Unlock()
+	m.notify()
+	go func() {
+		defer close(done)
+		err := m.install(m.ctx, a)
+		m.mu.Lock()
+		m.installing, m.progress = false, nil
+		if err != nil && m.ctx.Err() == nil {
+			m.installErr = err.Error()
+		}
+		closed := m.closed
+		m.mu.Unlock()
+		if !closed {
+			m.notify()
+		}
+	}()
+	return nil
+}
+
+// UseCustom checks that path is a UCI engine (starts it, uci → uciok, within 10 s) and makes it the engine.
+// The error is a sentence for the user.
+func (m *Manager) UseCustom(ctx context.Context, path string) (Status, error) {
+	path = strings.TrimSpace(path)
+	if !filepath.IsAbs(path) {
+		return m.Status(), errors.New("Give the full path to the engine's program.")
+	}
+	path = filepath.Clean(path)
+	fi, err := os.Stat(path)
+	switch {
+	case err != nil && errors.Is(err, os.ErrNotExist):
+		return m.Status(), fmt.Errorf("There's no file at %s.", path)
+	case err != nil:
+		return m.Status(), fmt.Errorf("%s can't be read.", path)
+	case fi.IsDir():
+		return m.Status(), fmt.Errorf("%s is a folder, not a program.", path)
+	case !isExecutable(fi):
+		return m.Status(), fmt.Errorf("%s isn't executable.", path)
+	}
+	ctx, done := m.merge(ctx)
+	defer done()
+	p, err := startProc(ctx, path)
+	if err != nil {
+		return m.Status(), m.ctxError(ctx, err)
+	}
+	name := p.name
+	p.quit()
+	c := &conf{Name: name, Path: path, Custom: true}
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return m.Status(), errClosed
+	}
+	if err := writeConf(m.dir, c); err != nil {
+		m.mu.Unlock()
+		return m.Status(), errors.New("The engine couldn't be saved in the data folder.")
+	}
+	m.conf, m.broken, m.installErr = c, "", ""
+	m.mu.Unlock()
+	m.retireIdle()
+	m.notify()
+	return m.Status(), nil
+}
+
+// ResetCustom goes back to the downloaded engine (missing if there is none).
+func (m *Manager) ResetCustom() (Status, error) {
+	m.mu.Lock()
+	if m.conf == nil || !m.conf.Custom {
+		m.mu.Unlock()
+		return m.Status(), nil
+	}
+	if rel, ok := findDownloaded(m.dir); ok {
+		c := &conf{Name: Version, Path: rel}
+		if a, ok := assetFor(); ok {
+			c.Asset, c.SHA256 = a.Name, a.SHA256
+		}
+		if err := writeConf(m.dir, c); err != nil {
+			m.mu.Unlock()
+			return m.Status(), errors.New("The engine couldn't be saved in the data folder.")
+		}
+		m.conf = c
+	} else {
+		if err := os.Remove(filepath.Join(m.dir, confFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			m.mu.Unlock()
+			return m.Status(), errors.New("The engine couldn't be saved in the data folder.")
+		}
+		m.conf = nil
+	}
+	m.broken = ""
+	m.mu.Unlock()
+	m.retireIdle()
+	m.notify()
+	return m.Status(), nil
+}
+
+// Configure changes threads and hash (0 = the defaults, as in Options); running processes pick them up before
+// their next search.
+func (m *Manager) Configure(threads, hashMB int) {
+	m.mu.Lock()
+	m.threads, m.hashMB = threads, hashMB
+	m.mu.Unlock()
+	m.notify()
+}
+
+// Analyse runs the live engine on fen with multipv lines, without a limit, calling fn with each new snapshot,
+// until ctx is done (returns nil) or another Analyse or Hint takes the live engine (returns ErrReplaced).
+func (m *Manager) Analyse(ctx context.Context, fen string, multipv int, fn func(Info)) error {
+	mctx, done := m.merge(ctx)
+	defer done()
+	lctx, cancel := context.WithCancelCause(mctx)
+	defer cancel(nil)
+	m.mu.Lock()
+	if lctx.Err() != nil {
+		// Stopped before it began (a window's newer live.start can reach here first): it mustn't replace that one.
+		m.mu.Unlock()
+		if errors.Is(context.Cause(lctx), errClosed) {
+			return errClosed
+		}
+		return nil
+	}
+	if m.liveCancel != nil {
+		m.liveCancel(ErrReplaced)
+	}
+	m.liveGen++
+	gen := m.liveGen
+	m.liveCancel = cancel
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		if m.liveGen == gen {
+			m.liveCancel = nil
+		}
+		m.mu.Unlock()
+	}()
+
+	_, err := m.use(lctx, m.live, Request{FEN: fen, MultiPV: multipv}, true, fn)
+	if err == nil {
+		<-lctx.Done() // the engine finished by itself (a mate on the board): wait to be stopped all the same
+	}
+	if lctx.Err() == nil {
+		return err
+	}
+	switch cause := context.Cause(lctx); {
+	case errors.Is(cause, ErrReplaced):
+		return ErrReplaced
+	case ctx.Err() != nil:
+		return nil
+	default:
+		return cause // errClosed
+	}
+}
+
+// Hint searches req on the live engine (stopping any live analysis, which returns ErrReplaced).
+func (m *Manager) Hint(ctx context.Context, req Request) (Result, error) {
+	m.mu.Lock()
+	if m.liveCancel != nil {
+		m.liveCancel(ErrReplaced)
+		m.liveCancel = nil
+	}
+	m.liveGen++
+	m.mu.Unlock()
+	mctx, done := m.merge(ctx)
+	defer done()
+	res, err := m.use(mctx, m.live, req, true, nil)
+	return res, m.ctxError(mctx, err)
+}
+
+// Search runs req on the work engine and waits for its bestmove. Cancelling ctx stops the search (the engine
+// is still asked for its bestmove, as UCI requires) and returns ctx.Err().
+func (m *Manager) Search(ctx context.Context, req Request) (Result, error) {
+	mctx, done := m.merge(ctx)
+	defer done()
+	res, err := m.use(mctx, m.work, req, false, nil)
+	return res, m.ctxError(mctx, err)
+}
+
+// merge adds Close to ctx: the result is cancelled with errClosed when the Manager closes.
+func (m *Manager) merge(ctx context.Context) (context.Context, func()) {
+	c, cancel := context.WithCancelCause(ctx)
+	stop := context.AfterFunc(m.ctx, func() { cancel(errClosed) })
+	return c, func() { stop(); cancel(nil) }
+}
+
+// ctxError turns a cancelled merged context's error into the caller's ctx.Err(), or errClosed.
+func (m *Manager) ctxError(mctx context.Context, err error) error {
+	if err == nil || mctx.Err() == nil || !errors.Is(err, mctx.Err()) {
+		return err
+	}
+	if cause := context.Cause(mctx); errors.Is(cause, errClosed) {
+		return errClosed
+	}
+	return mctx.Err()
+}
+
+// use runs one search on slot s: starting (or restarting) its process, setting its options and waiting for
+// bestmove.
+func (m *Manager) use(ctx context.Context, s *slot, req Request, live bool, fn func(Info)) (Result, error) {
+	if err := validate(req); err != nil {
+		return Result{}, err
+	}
+	path, err := m.enginePath()
+	if err != nil {
+		return Result{}, err
+	}
+	select {
+	case s.sem <- struct{}{}:
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	}
+	defer m.release(s)
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	if s.p != nil && (s.p.hasExited() || s.p.path != path) {
+		s.p.quit()
+		s.p = nil
+	}
+	if s.p == nil {
+		p, err := startProc(ctx, path)
+		if err != nil {
+			var se *startError
+			if errors.As(err, &se) {
+				m.setBroken(se.msg)
+				return Result{}, &brokenError{se.msg}
+			}
+			return Result{}, err
+		}
+		s.p = p
+		m.setBroken("")
+	}
+	res, err := m.searchOn(ctx, s.p, req, live, fn)
+	if s.p.dead {
+		s.p.kill()
+		s.p = nil
+	}
+	return res, err
+}
+
+func (m *Manager) searchOn(ctx context.Context, p *proc, req Request, live bool, fn func(Info)) (Result, error) {
+	m.mu.Lock()
+	_, lt, wt, lh, wh := m.resources()
+	m.mu.Unlock()
+	threads, hash := wt, wh
+	if live {
+		threads, hash = lt, lh
+	}
+	opts := []option{
+		{"Threads", strconv.Itoa(threads)},
+		{"Hash", strconv.Itoa(hash)},
+		{"MultiPV", strconv.Itoa(max(1, req.MultiPV))},
+	}
+	if req.Elo == 0 {
+		opts = append(opts, option{"UCI_LimitStrength", "false"})
+	} else {
+		opts = append(opts, option{"UCI_LimitStrength", "true"}, option{"UCI_Elo", strconv.Itoa(min(max(req.Elo, 1320), 3190))})
+	}
+	if err := p.prepare(opts); err != nil {
+		return Result{}, err
+	}
+	if req.NewGame {
+		if err := p.newGame(); err != nil {
+			return Result{}, err
+		}
+	}
+	return p.search(ctx, req, fn)
+}
+
+func (m *Manager) enginePath() (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case m.closed:
+		return "", errClosed
+	case m.conf == nil:
+		return "", ErrNotInstalled
+	}
+	return m.conf.abs(m.dir), nil
+}
+
+// setBroken records why the engine won't start ("" when it started), telling OnStatus when that changes.
+func (m *Manager) setBroken(msg string) {
+	m.mu.Lock()
+	changed := m.broken != msg
+	m.broken = msg
+	m.mu.Unlock()
+	if changed {
+		m.notify()
+	}
+}
+
+// release lets go of s, arming its idle stop.
+func (m *Manager) release(s *slot) {
+	if s.p != nil {
+		s.lastUsed = time.Now()
+		if s.timer != nil {
+			s.timer.Stop()
+		}
+		idle := m.opts.IdleStop
+		if idle <= 0 {
+			idle = 5 * time.Minute
+		}
+		s.timer = time.AfterFunc(idle, func() { m.idleCheck(s, idle) })
+	}
+	<-s.sem
+}
+
+func (m *Manager) idleCheck(s *slot, idle time.Duration) {
+	select {
+	case s.sem <- struct{}{}:
+	default:
+		return // in use; it is re-armed when released
+	}
+	if s.p != nil && time.Since(s.lastUsed) >= idle {
+		s.p.quit()
+		s.p = nil
+	}
+	<-s.sem
+}
+
+// retireIdle quits idle processes that run another engine than the one now chosen. Busy ones are replaced
+// when next used.
+func (m *Manager) retireIdle() {
+	m.mu.Lock()
+	path := ""
+	if m.conf != nil {
+		path = m.conf.abs(m.dir)
+	}
+	m.mu.Unlock()
+	for _, s := range []*slot{m.live, m.work} {
+		select {
+		case s.sem <- struct{}{}:
+		default:
+			continue
+		}
+		if s.p != nil && s.p.path != path {
+			s.p.quit()
+			s.p = nil
+		}
+		<-s.sem
+	}
+}
+
+// holdAll stops the live analysis (with cause) and takes both slots (waiting at most timeout for a running search),
+// quitting their processes, so files can be replaced. The returned function gives the slots back.
+func (m *Manager) holdAll(timeout time.Duration, cause error) func() {
+	m.mu.Lock()
+	if m.liveCancel != nil {
+		m.liveCancel(cause)
+		m.liveCancel = nil
+	}
+	m.liveGen++
+	m.mu.Unlock()
+	deadline, stop := context.WithTimeout(context.Background(), timeout) // one deadline for both slots; stays done
+	defer stop()
+	var held []*slot
+	for _, s := range []*slot{m.live, m.work} {
+		select {
+		case s.sem <- struct{}{}:
+			held = append(held, s)
+			if s.timer != nil {
+				s.timer.Stop()
+			}
+			if s.p != nil {
+				s.p.quit()
+				s.p = nil
+			}
+		case <-deadline.Done():
+		}
+	}
+	return func() {
+		for _, s := range held {
+			<-s.sem
+		}
+	}
+}
+
+// Close quits both processes (quit, then kill after 1 s) and stops a running install.
+func (m *Manager) Close() {
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
+	m.closed = true
+	installDone := m.installDone
+	m.mu.Unlock()
+	m.cancel()
+	m.holdAll(stopTimeout+5*time.Second, errClosed)() // searches see the cancel, stop, and give their slots back
+	if installDone != nil {
+		select {
+		case <-installDone:
+		case <-time.After(10 * time.Second):
+		}
+	}
+}
+
+// validate keeps what goes to the engine to a FEN's characters and UCI moves, so nothing can add a command.
+func validate(req Request) error {
+	for _, r := range req.FEN {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '/' || r == '-' || r == ' ') {
+			return errBadPosition
+		}
+	}
+	if req.FEN != "" && len(strings.Fields(req.FEN)) < 4 {
+		return errBadPosition
+	}
+	for _, mv := range req.Moves {
+		if !isUCIMove(mv) {
+			return errBadMoves
+		}
+	}
+	return nil
+}
+
+func isUCIMove(s string) bool {
+	if len(s) != 4 && len(s) != 5 {
+		return false
+	}
+	sq := func(f, r byte) bool { return f >= 'a' && f <= 'h' && r >= '1' && r <= '8' }
+	if !sq(s[0], s[1]) || !sq(s[2], s[3]) {
+		return false
+	}
+	return len(s) == 4 || strings.IndexByte("qrbn", s[4]) >= 0
+}

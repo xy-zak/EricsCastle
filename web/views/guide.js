@@ -16,7 +16,10 @@ const KEYS = {
     [["←", "→"], "step back and forward"],
     [["↑", "↓"], "the start and the end (Home and End too)"],
     [["f"], "flip the board"],
-    [["x"], "your arrows on or off (right-drag draws one)"],
+    [["e"], "the engine on or off: the eval bar, the best lines and the best move as an arrow"],
+    [["l"], "preview the engine's best line; ← → walk it, Esc comes back"],
+    [["b"], "the Book tab, or back to the Engine tab"],
+    [["x"], "your arrows on or off (right-drag draws one); the engine's stay"],
     [["⌫"], "back to the game from a variation"],
     [["p"], "set this position up in the board editor"],
   ],
@@ -29,16 +32,16 @@ export default {
       <section class="page">
         <p class="label faint">Guide</p>
         <h1 class="page-h">How Eric's Castle works</h1>
-        <p class="lede">Eric's Castle is one program on this computer. It runs while its window is open and shows itself in your browser. Nothing is sent anywhere unless you sync from Lichess.</p>
+        <p class="lede">Eric's Castle is one program on this computer. It runs while its window is open and shows itself in your browser. Nothing is sent anywhere unless you sync from Lichess. The one download is Stockfish, from its official release, the first time it's needed.</p>
         <div class="guide-cols">
           <section class="guide-card">
             <h2>The views</h2>
             <dl class="ruled-dl">
               <dt>Library</dt><dd>Every game: played here, imported as PGN, or synced from Lichess. Filter by player, colour, result, speed, opening, source, dates or any words; click a header to sort.</dd>
-              <dt>Play</dt><dd>A friend on this screen (the bot arrives with the engine), with clocks and takebacks, from the start or any position.</dd>
-              <dt>Analyse</dt><dd>One game, move by move: the opening's name as it's played, Book moves marked, the clocks and the captured pieces. Move a piece to explore a variation; it isn't saved.</dd>
+              <dt>Play</dt><dd>A friend on this screen, or the bot: Stockfish at any strength from 1320 to 3190 Elo, with hints if you allow them. Clocks and takebacks either way, from the start or any position. The bot plays every game out, so it declines draw offers.</dd>
+              <dt>Analyse</dt><dd>One game, move by move: the opening's name as it's played, Book moves marked, the clocks and the captured pieces. Move a piece to explore a variation; it isn't saved. Turn the engine on for Stockfish's eval bar and its three best lines; click a move in a line to see that position.</dd>
               <dt>Board editor</dt><dd>Set up any position, then play it or analyse it. Open it from Play's start choice or from Analyse.</dd>
-              <dt>Settings</dt><dd>Theme, motion, the board, and the data folder.</dd>
+              <dt>Settings</dt><dd>Theme, motion, the board, the data folder, and the engine: its threads and memory, or an engine of your own.</dd>
             </dl>
           </section>
           <section class="guide-card">

@@ -69,7 +69,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     }
     await page.fill('#pl-white', white);
     await page.fill('#pl-black', black);
-    const [timeDD, startDD] = await page.locator('.pl-form .dd').all();
+    if (!/Friend/.test(await page.locator('#pl-opp').innerText())) await pick(page.locator('#pl-opp'), 'Friend');  // the setup remembers the bot
+    const timeDD = page.locator('#pl-time'), startDD = page.locator('#pl-start');
     await pick(timeDD, time === 'custom' ? 'Custom' : time);
     if (time === 'custom') { await page.fill('#pl-min', String(min)); await page.fill('#pl-inc', String(inc)); }
     if (fen) { await pick(startDD, 'From FEN'); await page.fill('#pl-fen', fen); }

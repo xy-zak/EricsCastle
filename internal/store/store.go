@@ -3,7 +3,8 @@
 //
 // It holds config.json (the settings), games/<id>.pgn (one game per file),
 // trash/ (deleted games), play/current.json (the game in progress) and
-// cache/ (files the app can rebuild, such as the library index). Analysis
+// cache/ (files the app can rebuild, such as the library index). engine/ is
+// the engine package's (see EngineDir). Analysis
 // and the library's own metadata join it in later milestones (docs/PLAN.md).
 package store
 
@@ -58,6 +59,10 @@ func Open(dir string) (*Store, error) {
 
 // Root is the data folder's absolute path.
 func (s *Store) Root() string { return s.root }
+
+// EngineDir is the data folder's engine/ folder. The engine package owns it (it downloads Stockfish there and keeps
+// engine.json); the store only names it, so the data folder's layout is decided in one place.
+func (s *Store) EngineDir() string { return s.path("engine") }
 
 func (s *Store) path(name string) string { return filepath.Join(s.root, name) }
 

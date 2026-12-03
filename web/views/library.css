@@ -54,14 +54,17 @@
 .imp-errors td { font-size: 0.875rem; vertical-align: top; }
 .imp-errors td:first-child { font-weight: 600; }
 
-/* ── Analyse: the board on the left (eval bar slot, players, board, controls), the game on the right ── */
-.an { --bw: min(46rem, calc(100svh - var(--top-h, 3.5rem) - 8.5rem), calc(100vw - 2 * var(--gutter) - 25rem));
+/* ── Analyse: the board on the left (eval bar, players, board, controls), the game on the right ── */
+.an { --ebw: 1.375rem; --ebg: 0.625rem;  /* the eval bar's width, and its gap to the board */
+  --bw: min(46rem, calc(100svh - var(--top-h, 3.5rem) - 8.5rem), calc(100vw - 2 * var(--gutter) - 25.75rem));
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 1.5rem 2.5rem; padding: 1.25rem var(--gutter) 1rem; }
 .an-wait { min-height: 40svh; }
-.an-left { display: flex; gap: 0.625rem; }
-.an-eval { flex: none; width: 0.625rem; margin: 2.5rem 0 3.75rem; border: 0.0625rem dashed var(--line-2); }  /* the eval bar's place, until the engine (M3) */
+.an-left { display: flex; padding-left: calc(var(--ebw) + var(--ebg)); }  /* room for the eval bar */
 .an-col { width: max(var(--bw), 16rem); }
+.an-bwrap { position: relative; }
 .an-board { width: 100%; }
+.an-eval { position: absolute; top: 0; bottom: 0; right: calc(100% + var(--ebg)); width: var(--ebw); }  /* the eval bar's place (its look: board.css) */
+
 .an-strip { display: flex; align-items: center; gap: 0.5rem 0.75rem; min-height: 2.5rem; padding: 0.25rem 0; font-size: 0.9375rem; }
 .an-who { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; }
 .an-king { flex: none; width: 1.25rem; height: 1.25rem; }
@@ -89,6 +92,28 @@
 .an-tab[aria-selected="true"]::after { transform: none; }
 .an-tab[aria-disabled="true"] { color: var(--line-2); cursor: default; text-decoration: underline dashed var(--line-2); text-underline-offset: 0.3em; }
 .an-tools .do { margin-bottom: 0.375rem; }
+
+/* the Engine tab: the on/off box and the status on one line, then the lines (analysis/enginepanel.js) */
+.an-engine { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0.25rem 1rem; min-height: 5.5rem; align-content: start; font-size: 0.9375rem; }
+.an-engine .ep { display: contents; }
+.an-eng-on { align-self: center; }
+.ep-state { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 0.25rem 1rem; margin: 0; min-height: 1.5em; color: var(--ink-2); text-align: right; }
+.ep-says .ep-state { grid-column: 1 / -1; justify-content: flex-start; text-align: left; }  /* a state in words: its own line, under the box */
+.ep-text:empty, .ep-depth:empty { display: none; }
+.ep-depth { color: var(--faint); font-size: 0.875rem; }
+.ep-lines { grid-column: 1 / -1; margin: 0.25rem 0 0; padding: 0; list-style: none; }
+.ep-line { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); align-items: baseline; gap: 0 0.5rem; padding: 0.3125rem 0; border-top: 0.0625rem solid var(--line); }
+.ep-line:first-child .ep-ev { color: var(--ink); }
+.ep-ev { color: var(--ink-2); font-weight: 600; text-align: right; }
+.ep-mvs { display: flex; flex-wrap: wrap; gap: 0 0.125rem; max-height: 3em; overflow: hidden; line-height: 1.5; }  /* two rows at most */
+.ep-line.open .ep-mvs { max-height: none; }  /* except the line being previewed */
+.ep-mv { padding: 0 0.25rem; border: 0; background: none; font: inherit; color: var(--ink-2); cursor: pointer; white-space: nowrap;
+  transition: background .2s, color .2s, --rond .3s var(--ease); }
+.ep-mv:hover { background: var(--fill); color: var(--ink); --rond: 100; }
+.ep-mv.cur { background: var(--ink); color: var(--bg); --rond: 100; }  /* the move being previewed: inked, like the move list's current move */
+.ep-no { margin-right: 0.2em; color: var(--faint); font-feature-settings: "tnum"; }
+.ep-mv.cur .ep-no { color: inherit; }
+.ep-stale .ep-lines { opacity: .5; }  /* lines kept from before (the engine went to another window, or the app is out of reach) */
 .an-book { min-height: 5.5rem; font-size: 0.9375rem; }
 .an-book p { margin: 0 0 0.5rem; }
 .an-bk-name { font-weight: 600; }
@@ -113,8 +138,13 @@
   .lib-table .c-acc { display: none; }
   .an { --bw: min(100%, calc(100svh - var(--top-h, 3.5rem) - 9rem), 40rem); grid-template-columns: minmax(0, 1fr); }
   .an-left { justify-content: center; }
-  .an-col { width: var(--bw); max-width: calc(100vw - 2 * var(--gutter) - 1.25rem); }
+  .an-col { width: var(--bw); max-width: calc(100vw - 2 * var(--gutter) - var(--ebw) - var(--ebg)); }
   .an-moves { height: 14rem; }
+  /* one column: the engine (or Book) comes straight under the board, then a preview's row, so a line's move and the
+     board it changes are on screen together; the opening and the moves follow */
+  .an-tools { order: -3; margin-top: 0; }
+  .an-engine, .an-book { order: -2; }
+  [data-pvrow] { order: -1; }
 }
 @media (max-width: 560px) {
   .lib-filters { gap: 0.625rem 1rem; }
@@ -140,8 +170,9 @@
   .c-player { max-width: none; }
   .lib-table td .faint { font-weight: 450; }
   .c-open { min-width: 0; }
-  .an { --bw: calc(100vw - 2 * var(--gutter) - 1.25rem); padding-top: 0.5rem; }
-  .an-eval { margin: 2.5rem 0 3.25rem; width: 0.5rem; }
+  .an { --ebw: 1.125rem; --ebg: 0.375rem; --bw: calc(100vw - 2 * var(--gutter) - var(--ebw) - var(--ebg)); padding-top: 0.5rem; }
+  .ep-line { grid-template-columns: 3.25rem minmax(0, 1fr); }
+  .ep-mvs { max-height: 1.5em; }  /* one row each on a phone (all of the line being previewed) */
   .an-ctl { gap: 0.5rem 0.875rem; }
   .an-ctl [data-go="arrows"] { display: none; }  /* arrows are drawn with the right button: not on a phone */
   .an-clock { font-size: 1.0625rem; }

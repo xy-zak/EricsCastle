@@ -6,28 +6,39 @@ import (
 	"net/http"
 	"runtime"
 
+	"ericscastle/internal/engine"
 	"ericscastle/internal/index"
 	"ericscastle/internal/store"
 )
 
-// Server serves the app. It asks the store for anything on disk, and the
-// index for the library list.
+// Server serves the app. It asks the store for anything on disk, the index
+// for the library list and the engine manager for anything Stockfish does.
 type Server struct {
 	store   *store.Store
 	index   *index.Index
+	engine  *engine.Manager
+	hub     *hub
 	version string
 	handler http.Handler
 }
 
-// New makes the server for st and its index idx. version is shown in the
-// app and the banner.
-func New(st *store.Store, idx *index.Index, version string) *Server {
-	s := &Server{store: st, index: idx, version: version}
+// New makes the server for st, its index idx and the engine eng. version is
+// shown in the app and the banner. The engine's status changes should be
+// passed to EngineStatus, which tells every open window.
+func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string) *Server {
+	s := &Server{store: st, index: idx, engine: eng, hub: newHub(eng), version: version}
 	s.handler = s.guard(s.routes())
 	return s
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
+
+// EngineStatus tells every open window the engine's new status (engine.Options.OnStatus).
+func (s *Server) EngineStatus(st engine.Status) { s.hub.broadcast(st) }
+
+// Close ends the WebSocket connections and their live analyses. http.Server.Shutdown doesn't know about them
+// (they've left HTTP behind), so the program calls this when it stops.
+func (s *Server) Close() { s.hub.close() }
 
 func (s *Server) routes() *http.ServeMux {
 	m := http.NewServeMux()
@@ -49,6 +60,15 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("PUT /api/play/current", s.apiPutPlay)
 	m.HandleFunc("DELETE /api/play/current", s.apiDeletePlay)
 	m.HandleFunc("POST /api/play/finish", s.apiFinishPlay)
+	m.HandleFunc("POST /api/play/bot-move", s.apiBotMove)
+	m.HandleFunc("POST /api/play/hint", s.apiHint)
+
+	m.HandleFunc("GET /api/engine", s.apiEngine)
+	m.HandleFunc("POST /api/engine/install", s.apiEngineInstall)
+	m.HandleFunc("POST /api/engine/custom", s.apiEngineCustom)
+	m.HandleFunc("DELETE /api/engine/custom", s.apiEngineReset)
+
+	m.HandleFunc("GET /ws", s.serveWS)
 
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { notFound(w, r) })
 	return m
@@ -77,6 +97,9 @@ func (s *Server) apiPatchSettings(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		storeError(w, err)
 		return
+	}
+	if p.EngineThreads != nil || p.EngineHash != nil {
+		s.engine.Configure(set.EngineThreads, set.EngineHash) // its OnStatus tells every window the threads and hash in use
 	}
 	writeJSON(w, http.StatusOK, set)
 }

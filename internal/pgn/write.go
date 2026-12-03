@@ -20,6 +20,11 @@ type Local struct {
 	Termination  string    // Lichess's Termination tag: "Normal", "Time forfeit", …
 	Started      time.Time // when the game began
 	Takebacks    int
+	// A game against the bot: the bot side's Elo (0 for a person, who has none), the Bot tag ("Stockfish 19, Elo
+	// 1800") and the hints used.
+	WhiteElo, BlackElo int
+	Bot                string
+	Hints              int
 }
 
 // WriteLocal writes l as a PGN file, with the headers Eric's Castle gives
@@ -43,12 +48,26 @@ func WriteLocal(l Local) ([]byte, error) {
 		{"Result", l.Result},
 		{"UTCDate", start.Format("2006.01.02")},
 		{"UTCTime", start.Format("15:04:05")},
+	}
+	if l.WhiteElo > 0 {
+		tags = append(tags, Tag{"WhiteElo", strconv.Itoa(l.WhiteElo)})
+	}
+	if l.BlackElo > 0 {
+		tags = append(tags, Tag{"BlackElo", strconv.Itoa(l.BlackElo)})
+	}
+	tags = append(tags, Tags{
 		{"TimeControl", tc},
 		{"Termination", l.Termination},
 		{"EricsCastleSource", "local"},
-	}
+	}...)
 	if l.Start != "" && l.Start != StartFEN {
 		tags = append(tags, Tag{"SetUp", "1"}, Tag{"FEN", l.Start})
+	}
+	if l.Bot != "" {
+		tags = append(tags, Tag{"Bot", l.Bot})
+	}
+	if l.Hints > 0 {
+		tags = append(tags, Tag{"Hints", strconv.Itoa(l.Hints)})
 	}
 	if l.Takebacks > 0 {
 		tags = append(tags, Tag{"Takebacks", strconv.Itoa(l.Takebacks)})

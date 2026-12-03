@@ -74,12 +74,12 @@ Each milestone ends with something usable.
 | M0 ✓ | **Skeleton** (done) | `go run ./cmd/ericscastle` opens an empty, themed app (top bar, tabs, Allo, light/dark). Build scripts produce 6 binaries. |
 | M1 ✓ | **Board + local play** (done) | Animated board with drag and click to move, the motion settings, arrows, hotseat play with clocks, takebacks, auto-flip and the position editor. Finished games are saved as PGN. |
 | M2 ✓ | **Library + import** (done) | Paste/drop/file import, a dedupe-aware store, the library table with search and filters, a game viewer without engine, opening names and Book labels. |
-| M3 | **Engine** | First-run download with a progress bar, the UCI process manager, the live engine panel (eval bar, top 3 lines, arrows), the bot at any Elo, hints. |
+| M3 ✓ | **Engine** (done) | First-run download with a progress bar, the UCI process manager, the live engine panel (eval bar, top 3 lines, arrows), the bot at any Elo, hints. |
 | M4 | **Game analysis** | Analyse game / Analyse all, move labels, accuracy, the eval graph, labels on the board and in the move list, saved analysis. |
 | M5 | **Lichess** | OAuth sign-in, the username list, incremental streaming sync with progress, the explorer panel. |
 | M6 | **Polish + release** | Keys list, global search, the Guide tab, empty and error states, trash/undo, README and licences, a cross-platform smoke test, a GitHub release. |
 
-**As built (M1–M2), where this plan and the code differ.** [ARCHITECTURE.md](ARCHITECTURE.md) describes what exists.
+**As built (M1–M3), where this plan and the code differ.** [ARCHITECTURE.md](ARCHITECTURE.md) describes what exists.
 - Go: there is no `internal/play` package; the game in progress lives in `store` (`play/current.json`). The dependency direction is `cmd → server → index → store → pgn`, with `openings → pgn`.
 - Web: the game viewer is `views/analyse.js` (not `game.js`), with `views/import.js` and `views/playsetup.js` as helper modules; shared chess and wording helpers are `web/position.js` and `web/words.js`. The move list carries one in-memory variation; saving it is still M6.
 - Game ids may be any `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` (minus Windows device names), so a PGN dropped into `games/` by hand under its own name shows up. The app still writes only `pl-`, `im-` and `li-` ids.
@@ -87,11 +87,17 @@ Each milestone ends with something usable.
 - `GET /api/play/current` answers 204 when no game is in progress. Settings are `GET`/`PATCH`. Import takes JSON (`{"pgn": …}`, up to 32 MiB), read in the browser from files; no multipart.
 - The index has no `positions` set yet (for "games reaching this position", later), and `library.json` doesn't exist yet (M5/M6).
 - The move spring is ζ 0.67, not 0.72: 0.72 overshoots only about 4%, and the ~6% overshoot was the point.
+- M3, Go: the dependency direction is `cmd → server → {index, engine} → store → pgn`, and `engine` imports no internal package. The engine owns `engine/` in the data folder (the store only names it). The engine package has no exported UCI client (`Start`, `SetOption`, `Go`…): the `Manager` offers `Analyse` (live, until stopped), `Hint` (live) and `Search` (work), each taking a `Request {FEN, Moves, Limits, MultiPV, Elo, NewGame}`. Each process sits in a slot held by one caller at a time rather than behind one goroutine. The fake engine is `internal/engine/enginetest`.
+- M3, the work queue: the work process is first come, first served. Nothing else uses it yet, so the bot never waits; letting a bot move jump ahead of game analysis is M4's (per-ply searches, so a bot search slips in between plies).
+- M3, data: `engine/engine.json` is `{name, path, custom, asset, sha256}` (path relative to `engine/` for the download, absolute for your own engine), and `Copying.txt` is kept beside the executable in `stockfish-19/`. `config.json` gains `engineThreads` (0 = automatic) and `engineHash` (16 to 2048 MB; Settings offers 64 to 2048).
+- M3, API: `GET /api/engine` is a Status `{state: missing | installing | ready | broken, name, path, custom, asset, progress, error, threads, hashMB, cores, licence, source, supported, version}`; your own engine is `POST`/`DELETE /api/engine/custom`. bot-move takes `{start, moves, elo, wtime, btime, winc, binc}` and hint `{start, moves}` → `{uci, san, pv}`. Install progress is the socket's `{t:"engine"}` message (the status), not `job`; the socket also has `hello` and `live.stopped` (replaced, missing, error), live.info carries no `wdl`, its scores are from White's point of view, and there is no `changed` message yet.
+- M3, the bot: its thinking time is always `movetime` (UCI's movetime overrides wtime/btime): 1–2 s untimed, and with clocks a 50th of its time left plus ¾ of the increment, capped at a quarter of what's left and at three times its untimed time (3–6 s). Its first move of a game sends `ucinewgame`. It declines draw offers (draws on the board still end the game), resigning against it is always yours, a takeback goes back to your move and counts once, and a hint is allowed once per position. The Bot tag reads `[Bot "Stockfish 19, Elo 1800"]`, with the bot side's Elo tag.
+- M3, Analyse: the engine is off the first time and remembered per browser. Keys: `e` the engine, `l` previews the best line (a click previews any move of a line; a move made from a preview explores from there), `b` switches Book and Engine, `r` takes the engine back from another window, `i` installs it; `a` and `n`/`p` wait for M4's labels. The live engine is one for every window: the newest window to ask has it.
 
 ## Risks to settle early
 
-- **macOS and the downloaded Stockfish.** Files fetched by our own HTTP client get no quarantine flag, so Gatekeeper shouldn't block them. An Apple-silicon binary needs at least an ad-hoc signature (the official build should have one). Test on a real Mac in M3. Fallback: run `codesign -s -` on it after download.
-- **Windows console flashes.** Start the engine with `CREATE_NO_WINDOW`, behind a build tag.
+- **macOS and the downloaded Stockfish.** Files fetched by our own HTTP client get no quarantine flag, so Gatekeeper shouldn't block them. An Apple-silicon binary needs at least an ad-hoc signature (the official build should have one). Fallback: run `codesign -s -` on it after download. M3 builds that fallback in, but was tested on Linux only: try the first-run download on a real Mac before the release.
+- **Windows console flashes.** Start the engine with `CREATE_NO_WINDOW`, behind a build tag (done in M3, `proc_windows.go`; still to see on a real Windows machine).
 - **Brilliant and Great tuning.** These are heuristics. Build a fixture set of known brilliancies and non-brilliancies in M4 and tune against it.
 - **Lichess API details.** The rate limits and token scopes in Part 2 need checking against `lichess.org/api` when M5 starts (third-party docs disagree).
 - **The Pi as a dev machine.** Go isn't installed yet: install the arm64 tarball to `/srv/work/opt/go`. Stockfish's `linux-arm64-universal` build runs on the Pi for development. The bot and analysis will be slower there than on Eric's computer.
@@ -516,7 +522,7 @@ Same roles, inverted paper:
   - **analysis**: the win %/accuracy formulas against Lichess's published values; label fixtures.
   - **lichess**: an `httptest` server for OAuth, the NDJSON stream with resume, 429 backoff and the explorer cache.
   - **server**: guard (Host/Origin/framing), routes, WS messages.
-- **Browser**: Playwright scripts (the Pi has Playwright's Chromium), each against the app on a temp data folder. Since M2 there are four suites in `test/e2e/`, board, play, library and a screenshot tour (see ARCHITECTURE.md, "Testing"): importing PGN, opening and stepping through games, playing hotseat games to mate and finding them in the library, and the board's moves and animations in each motion mode. Board animation is also reviewed by hand.
+- **Browser**: Playwright scripts (the Pi has Playwright's Chromium), each against the app on a temp data folder. Since M3 there are six suites in `test/e2e/`, board, play, library, a screenshot tour, engine and bot (see ARCHITECTURE.md, "Testing"): importing PGN, opening and stepping through games, playing hotseat games to mate and finding them in the library, the board's moves and animations in each motion mode, Analyse's live engine and games against the bot. The engine and bot suites use a local Stockfish (`ERICSCASTLE_STOCKFISH`) as the app's own engine and download nothing. Board animation is also reviewed by hand.
 - **Before each release**: run the binaries on Windows, macOS (Apple silicon) and Linux. Check the first-run download, a bot game, a full analysis and a Lichess sync.
 
 ## Build and release

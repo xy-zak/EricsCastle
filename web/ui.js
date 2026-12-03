@@ -14,9 +14,10 @@ export function el(tag, cls, text) {
   return e;
 }
 
-// ── the API: JSON in and out; a failed request throws an Error whose message is the server's sentence ──
-export async function api(path, { method = "GET", body } = {}) {
-  const opt = { method, headers: {} };
+// ── the API: JSON in and out; a failed request throws an Error whose message is the server's sentence and whose
+//    .status is the HTTP status. signal: an AbortSignal; an aborted request throws the AbortError itself. ──
+export async function api(path, { method = "GET", body, signal } = {}) {
+  const opt = { method, headers: {}, signal };
   if (body !== undefined) {
     opt.headers["Content-Type"] = "application/json";
     opt.body = JSON.stringify(body);
@@ -24,12 +25,13 @@ export async function api(path, { method = "GET", body } = {}) {
   let res;
   try {
     res = await fetch(path, opt);
-  } catch {
+  } catch (err) {
+    if (signal?.aborted) throw err;
     throw new Error("Eric's Castle isn't answering. Is it still running?");
   }
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error((data && data.error) || res.statusText);
+  if (!res.ok) throw Object.assign(new Error((data && data.error) || res.statusText), { status: res.status });
   return data;
 }
 
@@ -108,10 +110,10 @@ export function keyName(k) { return KEY_NAMES[k] || (k.length === 1 ? k.toUpperC
 // "Settings · 5": a tooltip that names its key
 export function withKey(label, k) { return label + " · " + keyName(k); }
 
-// typing in a field, or picking from an open dropdown: the keys are theirs. A closed dropdown, and a checkbox (Space
-// ticks it, nothing else is typed), leave them to the app.
+// typing in a field, or picking from an open dropdown: the keys are theirs. A closed dropdown, a checkbox (Space
+// ticks it, nothing else is typed) and a slider (the arrows, Page Up/Down, Home and End move it) leave the rest to the app.
 function typing(t) {
-  return t.closest?.("input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable], [aria-haspopup='listbox'][aria-expanded='true']");
+  return t.closest?.("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable], [aria-haspopup='listbox'][aria-expanded='true']");
 }
 
 export function initKeys(viewNow) {
@@ -288,10 +290,12 @@ export function menuButton(b, opts, pick) {
 
 // dropdown(opts, value, { name, cls }): stands in for a <select>. It has .value, and fires "change" when one is picked.
 // openDropdown(dd): what a key does to a dropdown: focus it and open its menu, so the arrows and Enter pick
+// (focus without the page's smooth scroll, which would close the menu as it moves; bring it into view at once instead)
 export function openDropdown(dd) {
   if (dd.disabled) return false;
-  dd.focus();
-  if (menuFor !== dd) dd.click();
+  dd.focus({ preventScroll: true });
+  dd.scrollIntoView({ block: "nearest", behavior: "instant" });
+  if (menuFor !== dd) requestAnimationFrame(() => { if (menuFor !== dd && document.activeElement === dd) dd.click(); });
   return true;
 }
 

@@ -1,0 +1,387 @@
+package engine
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+// Limits of the install; variables so tests can shorten them.
+var (
+	stallTimeout    = 60 * time.Second // a download that receives nothing for this long fails
+	progressEvery   = 250 * time.Millisecond
+	maxDownload     = int64(512 << 20)
+	maxExecutable   = int64(1 << 30)
+	maxCopying      = int64(4 << 20)
+	errStalled      = errors.New("The download stopped receiving data. Check your internet connection and try again.")
+	errUnsafeName   = errors.New("The download contains a file with an unsafe name, so it wasn't installed.")
+	errNoExecutable = errors.New("The download doesn't contain a Stockfish program.")
+	errReinstalled  = errors.New("The engine was replaced by the new download; ask it again.")
+)
+
+// httpClient times out connecting and waiting for headers, but not the whole download, which can be slow.
+var httpClient = &http.Client{Transport: &http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	TLSHandshakeTimeout:   30 * time.Second,
+	ResponseHeaderTimeout: 30 * time.Second,
+	ForceAttemptHTTP2:     true,
+}}
+
+func (m *Manager) downloadBase() string {
+	if m.opts.DownloadBase != "" {
+		return m.opts.DownloadBase
+	}
+	if b := os.Getenv("ERICSCASTLE_DOWNLOAD_BASE"); b != "" {
+		return b
+	}
+	return DownloadBase
+}
+
+// setProgress records the install's stage, telling OnStatus at most every progressEvery unless force.
+func (m *Manager) setProgress(stage string, done, total int64, force bool) {
+	m.mu.Lock()
+	m.progress = &Progress{Stage: stage, Done: done, Total: total}
+	m.mu.Unlock()
+	if force || time.Since(m.lastNotify) >= progressEvery {
+		m.lastNotify = time.Now()
+		m.notify()
+	}
+}
+
+// install downloads a, verifies it, extracts the executable into stockfish-19/, checks that it speaks UCI and
+// makes it the engine (unless a custom one is chosen). Errors are sentences.
+func (m *Manager) install(ctx context.Context, a Asset) error {
+	if err := os.MkdirAll(m.dir, 0o755); err != nil {
+		return errors.New("The engine folder couldn't be created in the data folder.")
+	}
+	f, err := os.CreateTemp(m.dir, ".download-*.part")
+	if err != nil {
+		return errors.New("The download couldn't be saved in the data folder.")
+	}
+	archive := f.Name()
+	defer os.Remove(archive)
+	h := sha256.New()
+	err = m.download(ctx, a, f, h)
+	if cerr := f.Close(); err == nil && cerr != nil {
+		err = errors.New("The download couldn't be saved in the data folder.")
+	}
+	if err != nil {
+		return err
+	}
+
+	m.setProgress("verify", 0, 0, true)
+	if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, a.SHA256) {
+		return errors.New("The download was damaged (its checksum doesn't match), so it was deleted. Try again.")
+	}
+
+	m.setProgress("extract", 0, 0, true)
+	tmp, err := os.MkdirTemp(m.dir, ".install-*")
+	if err != nil {
+		return errors.New("The engine couldn't be unpacked in the data folder.")
+	}
+	defer os.RemoveAll(tmp)
+	var exe string
+	if strings.HasSuffix(strings.ToLower(a.Name), ".zip") {
+		exe, err = extractZip(archive, tmp)
+	} else {
+		exe, err = extractTarGz(archive, tmp)
+	}
+	if err != nil {
+		return err
+	}
+	exePath := filepath.Join(tmp, exe)
+	if err := os.Chmod(exePath, 0o755); err != nil {
+		return errors.New("The engine couldn't be made executable.")
+	}
+
+	m.setProgress("check", 0, 0, true)
+	name, err := checkEngine(ctx, exePath)
+	if err != nil && runtime.GOOS == "darwin" && ctx.Err() == nil {
+		// an unsigned download may need an ad-hoc signature before macOS runs it
+		if exec.CommandContext(ctx, "codesign", "-s", "-", "--force", exePath).Run() == nil {
+			name, err = checkEngine(ctx, exePath)
+		}
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("The downloaded Stockfish didn't start. %s", err.Error())
+	}
+
+	// Replace the old download. Its processes are stopped first: Windows can't replace a running program.
+	release := m.holdAll(30*time.Second, errReinstalled)
+	defer release()
+	final := filepath.Join(m.dir, installDir)
+	old := ""
+	if _, err := os.Stat(final); err == nil {
+		old = filepath.Join(m.dir, ".old-"+filepath.Base(tmp))
+		if err := os.Rename(final, old); err != nil {
+			return errors.New("The old engine couldn't be replaced; close anything using it and try again.")
+		}
+	}
+	os.Chmod(tmp, 0o755) // MkdirTemp made it private
+	if err := os.Rename(tmp, final); err != nil {
+		if old != "" {
+			os.Rename(old, final)
+		}
+		return errors.New("The engine couldn't be moved into place in the data folder.")
+	}
+	if old != "" {
+		os.RemoveAll(old)
+	}
+	c := &conf{Name: name, Path: installDir + "/" + exe, Asset: a.Name, SHA256: a.SHA256}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.conf != nil && m.conf.Custom {
+		return nil // the user's own engine stays chosen; ResetCustom finds this one
+	}
+	if err := writeConf(m.dir, c); err != nil {
+		return errors.New("The engine couldn't be saved in the data folder.")
+	}
+	m.conf, m.broken = c, ""
+	return nil
+}
+
+// download fetches a into f and h, reporting progress. A read that waits longer than stallTimeout fails.
+func (m *Manager) download(ctx context.Context, a Asset, f io.Writer, h hash.Hash) error {
+	url := strings.TrimRight(m.downloadBase(), "/") + "/" + a.Name
+	dctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	req, err := http.NewRequestWithContext(dctx, http.MethodGet, url, nil)
+	if err != nil {
+		return errors.New("The download address isn't valid.")
+	}
+	stall := time.AfterFunc(stallTimeout, func() { cancel(errStalled) })
+	defer stall.Stop()
+	fail := func(err error) error {
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case errors.Is(context.Cause(dctx), errStalled):
+			return errStalled
+		}
+		return errors.New("Stockfish couldn't be downloaded. Check your internet connection and try again.")
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return fail(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("The download failed: the server answered %s.", resp.Status)
+	}
+	total := resp.ContentLength
+	if total <= 0 {
+		total = a.Size
+	}
+	m.setProgress("download", 0, total, true)
+	buf := make([]byte, 64<<10)
+	var done int64
+	for {
+		n, err := resp.Body.Read(buf)
+		if n > 0 {
+			stall.Reset(stallTimeout)
+			if done += int64(n); done > maxDownload {
+				return errors.New("The download is much larger than expected, so it was stopped.")
+			}
+			if _, werr := f.Write(buf[:n]); werr != nil {
+				return errors.New("The download couldn't be saved in the data folder; is the disk full?")
+			}
+			h.Write(buf[:n])
+			m.setProgress("download", done, max(total, done), false)
+		}
+		if err == io.EOF {
+			m.setProgress("download", done, done, true)
+			return nil
+		}
+		if err != nil {
+			return fail(err)
+		}
+	}
+}
+
+// checkEngine starts path and returns its id name, or a sentence about why it isn't a UCI engine.
+func checkEngine(ctx context.Context, path string) (string, error) {
+	p, err := startProc(ctx, path)
+	if err != nil {
+		return "", err
+	}
+	name := p.name
+	p.quit()
+	return name, nil
+}
+
+// safeName refuses absolute paths and any ".." (zip-slip), with / or \ as separators.
+func safeName(name string) bool {
+	n := strings.ReplaceAll(name, `\`, "/")
+	if n == "" || strings.HasPrefix(n, "/") || filepath.IsAbs(name) || filepath.VolumeName(name) != "" || len(n) > 1 && n[1] == ':' {
+		return false
+	}
+	for _, part := range strings.Split(n, "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// entryKind is what an archive entry is to the install: the executable ("stockfish/stockfish-*", not a
+// document), the licence ("stockfish/Copying.txt"), or nothing.
+func entryKind(name string) string {
+	dir, base := path.Split(path.Clean(strings.ReplaceAll(name, `\`, "/")))
+	if dir != "stockfish/" {
+		return ""
+	}
+	if strings.EqualFold(base, "Copying.txt") {
+		return "licence"
+	}
+	switch strings.ToLower(path.Ext(base)) {
+	case ".txt", ".md", ".cff", ".sh":
+		return ""
+	}
+	if strings.HasPrefix(base, "stockfish-") {
+		return "exe"
+	}
+	return ""
+}
+
+// writeEntry copies r into dir/name, refusing more than limit bytes.
+func writeEntry(dir, name string, r io.Reader, limit int64) error {
+	mode := os.FileMode(0o755)
+	if name == "Copying.txt" {
+		mode = 0o644
+	}
+	out, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
+	if err != nil {
+		return errors.New("The engine couldn't be unpacked in the data folder.")
+	}
+	n, err := io.Copy(out, io.LimitReader(r, limit+1))
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	switch {
+	case err != nil:
+		return errors.New("The download couldn't be unpacked; it may be damaged.")
+	case n > limit:
+		return errors.New("The download contains a file that is far too large, so it wasn't installed.")
+	}
+	return nil
+}
+
+// extractTarGz extracts the largest executable entry and Copying.txt from a .tar.gz into dir, returning the
+// executable's file name.
+func extractTarGz(archive, dir string) (string, error) {
+	f, err := os.Open(archive)
+	if err != nil {
+		return "", errors.New("The download couldn't be opened.")
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return "", errors.New("The download isn't a valid .tar.gz archive.")
+	}
+	tr := tar.NewReader(gz)
+	best, bestSize := "", int64(-1)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", errors.New("The download couldn't be unpacked; it may be damaged.")
+		}
+		if !safeName(hdr.Name) {
+			return "", errUnsafeName
+		}
+		if !hdr.FileInfo().Mode().IsRegular() {
+			continue
+		}
+		base := path.Base(strings.ReplaceAll(hdr.Name, `\`, "/"))
+		switch entryKind(hdr.Name) {
+		case "exe":
+			if hdr.Size <= bestSize {
+				continue
+			}
+			if err := writeEntry(dir, base, tr, maxExecutable); err != nil {
+				return "", err
+			}
+			if best != "" && best != base {
+				os.Remove(filepath.Join(dir, best))
+			}
+			best, bestSize = base, hdr.Size
+		case "licence":
+			if err := writeEntry(dir, "Copying.txt", tr, maxCopying); err != nil {
+				return "", err
+			}
+		}
+	}
+	if best == "" {
+		return "", errNoExecutable
+	}
+	return best, nil
+}
+
+// extractZip is extractTarGz for a .zip.
+func extractZip(archive, dir string) (string, error) {
+	zr, err := zip.OpenReader(archive)
+	if err != nil {
+		return "", errors.New("The download isn't a valid .zip archive.")
+	}
+	defer zr.Close()
+	var exe, licence *zip.File
+	for _, zf := range zr.File {
+		if !safeName(zf.Name) {
+			return "", errUnsafeName
+		}
+		if !zf.Mode().IsRegular() {
+			continue
+		}
+		switch entryKind(zf.Name) {
+		case "exe":
+			if exe == nil || zf.UncompressedSize64 > exe.UncompressedSize64 {
+				exe = zf
+			}
+		case "licence":
+			licence = zf
+		}
+	}
+	if exe == nil {
+		return "", errNoExecutable
+	}
+	copyOut := func(zf *zip.File, name string, limit int64) error {
+		r, err := zf.Open()
+		if err != nil {
+			return errors.New("The download couldn't be unpacked; it may be damaged.")
+		}
+		defer r.Close()
+		return writeEntry(dir, name, r, limit)
+	}
+	name := path.Base(strings.ReplaceAll(exe.Name, `\`, "/"))
+	if err := copyOut(exe, name, maxExecutable); err != nil {
+		return "", err
+	}
+	if licence != nil {
+		if err := copyOut(licence, "Copying.txt", maxCopying); err != nil {
+			return "", err
+		}
+	}
+	return name, nil
+}

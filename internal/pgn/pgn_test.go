@@ -281,6 +281,36 @@ func TestWriteLocalRoundTrip(t *testing.T) {
 	}
 }
 
+func TestWriteLocalBotGame(t *testing.T) {
+	b, err := WriteLocal(Local{
+		White: "Eric", Black: "Stockfish (1800)", Moves: []string{"f2f3", "e7e5", "g2g4", "d8h4"},
+		Result: "0-1", Termination: "Normal", Started: time.Date(2026, 12, 3, 15, 4, 5, 0, time.UTC),
+		BlackElo: 1800, Bot: "Stockfish 19, Elo 1800", Hints: 3, Takebacks: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := parseOK(t, string(b))[0]
+	var names []string
+	for _, tag := range g.Tags {
+		names = append(names, tag.Name)
+	}
+	want := []string{"Event", "Site", "Date", "Round", "White", "Black", "Result", "UTCDate", "UTCTime", "BlackElo", "TimeControl", "Termination", "EricsCastleSource", "Bot", "Hints", "Takebacks"}
+	if !slices.Equal(names, want) {
+		t.Errorf("tags = %v", names)
+	}
+	if g.Tags.Get("BlackElo") != "1800" || g.Tags.Get("Bot") != "Stockfish 19, Elo 1800" || g.Tags.Get("Hints") != "3" || len(g.Plies) != 4 {
+		t.Errorf("tags = %v", g.Tags)
+	}
+	// A game between people has none of them.
+	b, _ = WriteLocal(Local{White: "A", Black: "B", Result: "*", Started: time.Now()})
+	for _, tag := range []string{"WhiteElo", "BlackElo", "Bot", "Hints"} {
+		if strings.Contains(string(b), "["+tag+" ") {
+			t.Errorf("a game between people has %s:\n%s", tag, b)
+		}
+	}
+}
+
 func TestWriteLocalFromPositionUntimed(t *testing.T) {
 	fen := "4k3/8/8/8/8/8/4P3/4K3 b - - 0 12"
 	b, err := WriteLocal(Local{White: "A", Black: "B", Start: fen, Moves: []string{"e8d7", "e2e4"}, Result: "*", Termination: "Normal", Started: time.Now()})

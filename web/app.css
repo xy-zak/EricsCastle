@@ -43,6 +43,22 @@
 .set-row p { margin: 0; font-size: 0.875rem; }
 .set-row code { justify-self: start; }
 .set-row .dd { justify-self: start; min-width: 10rem; }
+/* the engine section: its state (name and path, the download's progress, or why it can't start), the path of an
+   engine of your own, Stockfish's licence and source */
+.set-eng-state { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; min-width: 0; }
+.set-eng-state > p, .set-eng-note > p { margin: 0; }
+.set-eng-name { font-weight: 600; --rond: 100; }
+.set-eng-note { display: flex; flex-direction: column; gap: 0.375rem; font-size: 0.875rem; }
+.set-bar { align-self: stretch; margin-top: 0.25rem; }
+.set-words { font-size: 0.8125rem; }
+.set-acts { margin-top: 0.125rem !important; }
+.set-bad { color: var(--del); }
+.set-bad::before { content: "× "; font-weight: 650; }  /* the mark as well as the colour */
+.set-path { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.625rem 1rem; min-width: 0; }
+.set-path .field { flex: 1 0 100%; min-width: 0; font-size: 0.875rem; }
+.set-check { margin-top: 0.375rem !important; }
+.set-eng-links { display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
+.set-link { white-space: nowrap; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 0.2em; }
 
 /* ── footer ── */
 .foot { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 3.75rem var(--gutter) var(--gutter); }
