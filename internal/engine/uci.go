@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"ericscastle/internal/msg"
 )
 
 // Timeouts of the protocol; variables so tests can shorten them.
@@ -24,16 +26,23 @@ var (
 )
 
 var (
-	errDied    = errors.New("The engine stopped unexpectedly.")
-	errNoReply = errors.New("The engine stopped answering.")
-	errNotUCI  = errors.New("That program isn't a UCI chess engine.")
+	errDied    error = msg.New("server.engine.died", "The engine stopped unexpectedly.").With()
+	errNoReply error = msg.New("server.engine.noReply", "The engine stopped answering.").With()
+	errNotUCI  error = msg.New("server.engine.notUCI", "That program isn't a UCI chess engine.").With()
+
+	errSlowUCI       = msg.New("server.engine.slowUCI", "That program didn't answer like a UCI chess engine within {seconds} seconds.")
+	errNoEngine      = msg.New("server.engine.noEngine", "There's no engine at {path}.")
+	errCantRun       = msg.New("server.engine.cantRun", "{path} can't be run: it isn't executable.")
+	errWrongPlatform = msg.New("server.engine.wrongPlatform", "{path} isn't a program this computer can run.")
+	errCantStart     = msg.New("server.engine.cantStart", "{path} couldn't be started.")
 )
 
-// startError is a sentence about an engine that won't start. It makes the engine broken (Status.Error), unlike
-// a crash during a search, after which the engine is simply restarted on next use.
-type startError struct{ msg string }
+// startError is a sentence (err, a msg) about an engine that won't start. It makes the engine broken
+// (Status.Error), unlike a crash during a search, after which the engine is simply restarted on next use.
+type startError struct{ err error }
 
-func (e *startError) Error() string { return e.msg }
+func (e *startError) Error() string { return e.err.Error() }
+func (e *startError) Unwrap() error { return e.err }
 
 // proc is one running engine. Only the holder of its slot uses it, so it needs no lock of its own; its reader
 // goroutine hands lines over a channel.
@@ -92,16 +101,16 @@ func startProc(ctx context.Context, path string) (*proc, error) {
 	return p, nil
 }
 
-func startSentence(path string, err error) string {
+func startSentence(path string, err error) error {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Sprintf("There's no engine at %s.", path)
+		return errNoEngine.With("path", path)
 	case errors.Is(err, fs.ErrPermission):
-		return fmt.Sprintf("%s can't be run: it isn't executable.", path)
+		return errCantRun.With("path", path)
 	case strings.Contains(err.Error(), "exec format error"), strings.Contains(err.Error(), "not a valid Win32"):
-		return fmt.Sprintf("%s isn't a program this computer can run.", path)
+		return errWrongPlatform.With("path", path)
 	}
-	return fmt.Sprintf("%s couldn't be started.", path)
+	return errCantStart.With("path", path)
 }
 
 func (p *proc) read(r io.Reader) {
@@ -147,16 +156,16 @@ func (p *proc) next(ctx context.Context, timeout <-chan time.Time) (string, erro
 
 func (p *proc) handshake(ctx context.Context) error {
 	if err := p.send("uci"); err != nil {
-		return &startError{errNotUCI.Error()}
+		return &startError{errNotUCI}
 	}
 	timeout := time.After(checkTimeout)
 	for {
 		l, err := p.next(ctx, timeout)
 		switch {
 		case errors.Is(err, errNoReply):
-			return &startError{fmt.Sprintf("That program didn't answer like a UCI chess engine within %d seconds.", int(checkTimeout.Seconds()))}
+			return &startError{errSlowUCI.With("seconds", int(checkTimeout.Seconds()))}
 		case errors.Is(err, errDied):
-			return &startError{errNotUCI.Error()}
+			return &startError{errNotUCI}
 		case err != nil:
 			return err
 		}

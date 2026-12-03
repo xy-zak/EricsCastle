@@ -17,6 +17,7 @@ Eric's Castle is one program with nothing to install, and it runs the way Mother
 | **Play** | Play a friend on one screen, or the bot at a strength from 1320 to 3190 Elo. Clocks, takebacks and hints are available. You can start from any position (FEN or a board editor), and the board can auto-flip in local play. Every finished game goes into the library. |
 | **Library** | Every game in one searchable, filterable table, sorted by player, opening, result, speed, date and accuracy. Games are kept as standard `.pgn` files. |
 | **Lichess** | Sign in once (OAuth, no password stored). Then sync the games of **any** username, e.g. Eric's own or an opponent's you want to study. A re-sync pulls only new games. |
+| **Chess.com** | Link any Chess.com username through its public API (no sign-in): its games are synced alongside Lichess's, a month at a time. |
 | **Import** | Paste PGN, drop `.pgn` files anywhere (multi-game files too), or paste a FEN. Duplicates are recognised. |
 | **Analyse** | Step through a game with an animated board. You get an eval bar, the engine's top lines as arrows, opening names and book moves (offline), and the Lichess explorer's move statistics (online). Move labels run from **Brilliant** to **Blunder**, with an accuracy score per player and an eval graph. Analysis runs **on demand** (Analyse game / Analyse all). |
 
@@ -32,7 +33,7 @@ Eric's Castle is one program with nothing to install, and it runs the way Mother
 | Storage | **PGN files + JSON**, with no database. An in-memory index is rebuilt from a cached index file at start. |
 | Move labels | **Full set**: Brilliant, Great, Best, Excellent, Good, Book, Inaccuracy, Mistake, Miss, Blunder, plus accuracy %. Built on Lichess's open win-% and accuracy formulas, with our own documented Brilliant, Great and Miss rules. The thresholds are fixed constants. |
 | Analysis | **On demand.** Per game (Analyse), across the library (Analyse all, queued) and live (the engine panel on any position). |
-| Sources | Lichess with OAuth sign-in; a username list for any player. PGN, FEN and file import. No Chess.com. |
+| Sources | Lichess with OAuth sign-in; a username list for any player. Chess.com through its public API, a username list too (changed from "no Chess.com": both can be linked, side by side). PGN, FEN and file import. |
 | Book theory | Offline names and Book labels from Lichess's CC0 `chess-openings` list, **plus** the Lichess opening explorer (masters + Lichess games) when online and signed in. The explorer requires a token now. |
 | Theme | Light **and** dark, following the OS, switchable in Settings. |
 | Board | Ink & paper squares, with **our own flat SVG piece set** drawn to Allo's weight. The bright palette is used only for meaning (arrows, highlights, labels). |
@@ -63,7 +64,7 @@ The Design Changelog page (`VopusGameDesign/Changelog/assets/changelog.css`) is 
 7. **Keyboard first.** Every action has a key, named in its tooltip. `?` lists them all, `/` searches, `Esc` closes the top-most thing, and `← →` step through moves.
 8. **Scaling.** Root font size grows on big screens (Vopus's `html { font-size: max(16px, …) }`). Breakpoints are MotherGoose's 560 / 900 px plus `pointer: coarse`.
 
-Vopus's M3-Expressive **point shapes** (sunburst, cookie, soft square, puffy diamond) also come across. They become the move-label marks on the eval graph, so the tree's visual language carries into the analysis.
+Vopus's M3-Expressive **point shapes** (sunburst, cookie, soft square, puffy diamond) also come across. They become the move-label marks on the eval graph (the move list and the board use plain dots and squares), so the tree's visual language carries into the analysis.
 
 ## Milestones
 
@@ -76,7 +77,7 @@ Each milestone ends with something usable.
 | M2 ✓ | **Library + import** (done) | Paste/drop/file import, a dedupe-aware store, the library table with search and filters, a game viewer without engine, opening names and Book labels. |
 | M3 ✓ | **Engine** (done) | First-run download with a progress bar, the UCI process manager, the live engine panel (eval bar, top 3 lines, arrows), the bot at any Elo, hints. |
 | M4 | **Game analysis** | Analyse game / Analyse all, move labels, accuracy, the eval graph, labels on the board and in the move list, saved analysis. |
-| M5 | **Lichess** | OAuth sign-in, the username list, incremental streaming sync with progress, the explorer panel. |
+| M5 | **Lichess + Chess.com** | OAuth sign-in, the username list, incremental streaming sync with progress, the explorer panel. Chess.com usernames beside the Lichess ones, synced a month at a time (`internal/chesscom`: the client and the mapping are built). |
 | M6 | **Polish + release** | Keys list, global search, the Guide tab, empty and error states, trash/undo, README and licences, a cross-platform smoke test, a GitHub release. |
 
 **As built (M1–M3), where this plan and the code differ.** [ARCHITECTURE.md](ARCHITECTURE.md) describes what exists.
@@ -93,6 +94,7 @@ Each milestone ends with something usable.
 - M3, API: `GET /api/engine` is a Status `{state: missing | installing | ready | broken, name, path, custom, asset, progress, error, threads, hashMB, cores, licence, source, supported, version}`; your own engine is `POST`/`DELETE /api/engine/custom`. bot-move takes `{start, moves, elo, wtime, btime, winc, binc}` and hint `{start, moves}` → `{uci, san, pv}`. Install progress is the socket's `{t:"engine"}` message (the status), not `job`; the socket also has `hello` and `live.stopped` (replaced, missing, error), live.info carries no `wdl`, its scores are from White's point of view, and there is no `changed` message yet.
 - M3, the bot: its thinking time is always `movetime` (UCI's movetime overrides wtime/btime): 1–2 s untimed, and with clocks a 50th of its time left plus ¾ of the increment, capped at a quarter of what's left and at three times its untimed time (3–6 s). Its first move of a game sends `ucinewgame`. It declines draw offers (draws on the board still end the game), resigning against it is always yours, a takeback goes back to your move and counts once, and a hint is allowed once per position. The Bot tag reads `[Bot "Stockfish 19, Elo 1800"]`, with the bot side's Elo tag.
 - M3, Analyse: the engine is off the first time and remembered per browser. Keys: `e` the engine, `l` previews the best line (a click previews any move of a line; a move made from a preview explores from there), `b` switches Book and Engine, `r` takes the engine back from another window, `i` installs it; `a` and `n`/`p` wait for M4's labels. The live engine is one for every window: the newest window to ask has it.
+- Chess.com (decided after M3): `internal/chesscom` reads the public API, which has no stream and no "games since". A sync lists a player's months (`Archives`), fetches the ones after the last month it finished plus that month again (`ToFetch`), and dedupes by id; answers are cached on Chess.com's side ("at most once every 24 hours", its docs say), so a new game can show up to a day late. Requests go one at a time (parallel ones get 429), a 429 is waited out (Retry-After, else 2 s doubling, 3 tries), and every request names the app (`UserAgent`: the app and its version). Chess.com doesn't require a contact in it (one only means it tries to get in touch before blocking an app), and for now no personal information leaves the app: no username, email or other contact in any request. To be decided again in M5. The PGN has clocks, no evals. A game is mapped to the same tags as a Lichess one (`Variant`, `EricsCastleRated`, `EricsCastleEnding`, `EricsCastleTournament`: the tournament's name from its address, or a team match's, asked for once). Chess960 and other variants are refused, like every PGN.
 
 ## Risks to settle early
 
@@ -120,6 +122,7 @@ internal/
   engine/               Stockfish install (manifest, download, verify, extract), UCI client, process pool
   analysis/             full-game pass, win%/accuracy, move classification, job queue
   lichess/              OAuth PKCE, user game stream (NDJSON), explorer proxy + cache, rate-limit backoff
+  chesscom/             the public API: monthly archives, one request at a time, 429 backoff, the User-Agent
   play/                 current local game autosave, bot move, hint
   server/               routes, guard (Host/Origin/framing), JSON API, WebSocket hub, notifier
 web/                    embedded UI, no build step (plain HTML/CSS/ES modules)
@@ -127,7 +130,6 @@ web/                    embedded UI, no build step (plain HTML/CSS/ES modules)
   tokens.css            palette + semantic tokens (light/dark), Allo @font-face, sizes, z-ladder
   theme.css             the Vopus controls and surfaces: .bk .do .inl .dd fields, sheets, menus, ask, toast, tip
   app.css               layout of the views
-  finder.js             the finder (/): views, settings and actions now; games, players and openings later
   ui.js                 api(), esc(), keys, toast, tip, menu, ask, sheet, listen() on the WebSocket
   app.js                entry: router, top bar, search, keys list; app{} hooks (no import cycles)
   state.js              the one state object S
@@ -192,12 +194,13 @@ data/
 
 **Game ids** come from the source, which makes dedupe automatic:
 - `li-<lichessId>` for Lichess games (also when one is pasted, from its Site tag). If both players are synced, the game is stored once.
+- `cc-live-<n>` and `cc-daily-<n>` for Chess.com games (also when one is pasted, from its Link tag), the same way.
 - `pl-<yyyymmdd>-<6 random>` for games played locally.
 - `im-<12 hex of sha256(normalised movetext + White + Black + Date)>` for imports. Importing the same PGN twice reports a duplicate.
 
 **PGN headers** carry everything the index needs. Seven Roster tags, plus:
 - `TimeControl`, `WhiteElo`/`BlackElo`, `ECO`/`Opening`, `Termination`, `Site`, `UTCDate`/`UTCTime`;
-- our own headers, which other programs ignore: `[EricsCastleSource "lichess:<user>|local|import"]`, `[Variant]`, `[FEN]`/`[SetUp]` for custom starts, `[Bot "stockfish 19 elo 1800"]`, `[Hints "2"]`, `[Takebacks "1"]`.
+- our own headers, which other programs ignore: `[EricsCastleSource "lichess:<user>|local|import"]`, `[EricsCastleEnding "resignation"]` (local and synced), `[EricsCastleRated "true"]` and `[EricsCastleTournament "<arena>"]` (synced, from the API's JSON: `internal/lichess`), `[Variant]`, `[FEN]`/`[SetUp]` for custom starts, `[Bot "stockfish 19 elo 1800"]`, `[Hints "2"]`, `[Takebacks "1"]`.
 
 Clocks are stored as `{[%clk 0:04:58]}` comments (the standard Lichess form). Lichess server evals (`[%eval 0.32]`) are kept when present.
 
@@ -379,14 +382,15 @@ Plain ES modules and HTML-string views. Every data value goes through `esc()`. E
 
 **Top bar** (sticky, blurred paper):
 - **Eric's Castle** on the left; it goes home to the Library.
-- `[ Search  / ]` in the middle: one finder over games, players and openings.
+- `⌕ Search the games  / ` in the middle, in the Library only: the library's words search (players, opening, event, site). Elsewhere the middle is empty.
 - Tabs on the right: **Library · Play · Analyse**, then a rule, then **Guide · Settings** (Vopus's set-apart tab).
 
 **Library**:
 - **Hero**: the big Allo title (heavy and round, thinning on scroll) and a one-line summary ("4,212 games · 3 players · last sync 2 h ago").
 - **Players** list on the right, like Vopus's pillars: each Lichess user with ratings, `[ Sync ]` and the time of the last sync. A teal `+ Player` box adds a user and asks for sign-in if needed.
-- **Filter row**: dropdowns `PLAYER ⌄ COLOUR ⌄ RESULT ⌄ SPEED ⌄ OPENING ⌄ ANALYSED ⌄`, a date range, and a filter field.
-- **Table** with Vopus's style (hairlines, uppercase faint headers, bold first column): Date · White · Black · Result · Opening (ECO) · Speed · Moves · Accuracy.
+- **Tabs**: `All games · Your games · Other games`, with counts. Your games are the ones played here and any game with one of your names (Settings → Library → Your names) on a side no engine plays. Beside them: who you play as.
+- **Filter row**, in the table's column order, each a small label over its control: `DATE` from–to · `PLAYER` (a field suggesting the library's players as you type) · `COLOUR ⌄` · `RESULT ⌄` · `OPENING` (a field suggesting openings; empty, the main families) · `SPEED ⌄` · `SOURCE ⌄` (`ANALYSED ⌄` with M4), and Clear filters.
+- **Table** with Vopus's style (hairlines, uppercase faint headers, bold first column): Date · White · Rating · Black · Rating · Result · Opening (ECO) · Speed · Moves · Accuracy. Your games are tinted blue, paler against an engine; other games are plain, or grey with an engine. Your side's name is bold, an engine's is marked Bot. Every engine is one player (Stockfish, Lichess AI), its Elo or level in the rating.
   - Accuracy shows as two small numbers, plus label dots when analysed.
   - Paged by 100 with `[ More ]`.
   - Clicking a row opens the game in Analyse. Keys `j/k` move, `Enter` opens.
@@ -456,9 +460,10 @@ Castling and en passant come out of this naturally.
 | Move | lift: scale 1.08 + shadow, then glide on a **spring** (CSS `linear()` easing generated from a damped spring, ζ≈0.67 for ~6% overshoot; 0.72 gives only 4%), 260 ms, settle | `--ease`, 200 ms, no lift | instant |
 | Capture | captured piece pops (scale 1.15 → 0, opacity → 0, slight rotate) as the mover lands; a small 4-shard burst in faint ink | fade 150 ms | instant |
 | From/to squares | the highlight **wipes** in along the move's direction (clip-path inset), the old pair wipes out | crossfade | instant |
-| Check | the king's square gets a `--del` ring that pulses once (scale 0.9→1.1→1) | ring fades in | ring |
-| Label badge | glyph chip springs onto the destination square's corner (scale 0→1, rotate −12°→0), in the label's colour and Vopus shape | fades in | static |
-| Arrows | draw in from tail to head (stroke-dashoffset), head pops; best-move arrow reshapes smoothly between plies when it stays similar | fade | static |
+| Check | the king's square fills with `--del` under the king, flooding out from the centre (a growing circle clip) | fill fades in | fill |
+| Label marks | every labelled move is a small dot in its label's colour (move list); the current move's dot grows into a rounded square with the glyph centred on it, in the move list and on the corner of its board square, and closes back into a dot as you move on | fades | static |
+| Arrows | drawn like a pen: the source piece's outline sweeps round behind a soft gradient front, from where the line leaves and back, then the line grows out to the head and the target ring pops; going, the ring goes, the line un-grows and the outline unwinds; a changed set takes the old arrows off first, then draws the new | shorter sweep, grow and shrink | static |
+| Legal-move dots | pop up in a chain out from the picked-up piece (34 ms a square, on the spring) | fade in, 16 ms a square | static |
 | Multi-ply jumps | all moves run together, staggered 25 ms by distance | together, no stagger | instant |
 | Drag | piece follows the pointer with a slight lag and tilts in the direction of travel (±8°), the target square shows a hairline frame; dropped pieces settle on the spring; illegal drops fly home | no tilt | — |
 | Selected piece | Allo-style "rounding": the piece's stroke-linejoin and radius soften and it scales 1.04 | scale only | outline |
@@ -467,7 +472,7 @@ Castling and en passant come out of this naturally.
 
 **Input.**
 - Pointer events: drag, or click-click. Legal destinations come from chess.js (faint dots, rings on captures).
-- Right-drag draws user arrows. Right-click marks a square. Colours come from the palette (with shift/alt/ctrl for alternates).
+- Right-drag draws user arrows. Or right-click a square (a faint ring marks it, and the arrow follows the pointer) and right-click another to place the arrow there; right-click the same square again to mark it. Esc or a left click puts a picked square down. They are in ink; Shift, Alt and Ctrl/⌘ give green, blue and violet.
 - Keyboard: a focusable board, arrow keys to move a cursor, `Enter` to pick up and drop.
 - Promotion opens a small framed menu on the square (queen first; auto-queen is a setting).
 
@@ -482,12 +487,14 @@ Drawing them is a design task inside M1: sketch, test at sizes, then iterate in 
 
 | Token | Light | Dark |
 |---|---|---|
-| Light squares | `#fbfaf7` | `#2b2a27` |
-| Dark squares | `#e4e0d6` | `#1e1d1b` |
+| Light squares | `#fbfaf7` | `#3d3b36` |
+| Dark squares | `#d5cebe` | `#1c1b19` |
 | Frame | 1px ink hairline | 1px ink hairline |
 
 - Last move: an 8% ink tint plus a hairline. Selected: an ink outline.
-- Engine best move: a green arrow. Second line: a faint ink arrow. Hint: a blue arrow. User arrows: orange by default.
+- Arrows are thin (the board's 4-unit line weight) with an open chevron head. Each starts at the edge of its source piece, which gets an outline in the arrow's colour (an empty square gets a filled dot), and points at a ring on the target's centre. The user's own arrows are straight; every engine arrow (its lines, hints) is wavy: fixed wavelength and height, straight at both ends. The wave's phase is counted from the source square's centre, so arrows from one square in one direction lie exactly on one another.
+- Check: the king's square filled red (`--del`), under the king.
+- Engine: each of the top lines' first moves in the same green, graded from faint (mostly transparent) to opaque by win-chance lost; the best on top. Hint: a wavy blue arrow. User arrows and marks: straight, in ink by default (Shift green, Alt blue, Ctrl/⌘ violet), so they read as your own notes and never as a label's colour.
 
 **Eval bar and graph.**
 - The bar is ink vs paper. Its height follows win % on the spring, and the number sits at the leading edge in tabular Allo.

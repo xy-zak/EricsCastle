@@ -28,7 +28,8 @@ func (g *Game) ImportID() string {
 	return "im-" + hex.EncodeToString(sum[:])[:12]
 }
 
-var lichessSite = regexp.MustCompile(`^https?://(?:www\.)?lichess\.org/([A-Za-z0-9]{8})(?:[/?#].*)?$`)
+// Lichess's exports now say "https://lichess.org/game/abcdEFGH"; older ones "https://lichess.org/abcdEFGH".
+var lichessSite = regexp.MustCompile(`^https?://(?:www\.)?lichess\.org/(?:game/)?([A-Za-z0-9]{8})(?:[/?#].*)?$`)
 
 // lichessPages are Lichess addresses that look like a game id (eight
 // letters) but aren't games: an analysis-board export has Site
@@ -39,7 +40,7 @@ var lichessPages = map[string]bool{
 }
 
 // LichessID is the Lichess game id from a Site tag like
-// "https://lichess.org/abcdEFGH", or "".
+// "https://lichess.org/abcdEFGH" or "https://lichess.org/game/abcdEFGH", or "".
 func (g *Game) LichessID() string {
 	if m := lichessSite.FindStringSubmatch(strings.TrimSpace(g.Tags.Get("Site"))); m != nil && !lichessPages[strings.ToLower(m[1])] {
 		return m[1]
@@ -47,11 +48,30 @@ func (g *Game) LichessID() string {
 	return ""
 }
 
+// Chess.com's games link to https://www.chess.com/game/live/<n> or …/game/daily/<n> (older ones: …/live/game/<n>,
+// …/daily/game/<n>); live and daily games are numbered apart.
+var chesscomLink = regexp.MustCompile(`^https?://(?:www\.)?chess\.com/(?:game/(live|daily)|(live|daily)/game)/(\d{1,30})(?:[/?#].*)?$`)
+
+// ChessComID is the Chess.com game from a Link tag (or a Site tag with the address), as "live-<n>" or "daily-<n>",
+// or "".
+func (g *Game) ChessComID() string {
+	for _, tag := range []string{"Link", "Site"} {
+		if m := chesscomLink.FindStringSubmatch(strings.TrimSpace(g.Tags.Get(tag))); m != nil {
+			return m[1] + m[2] + "-" + m[3]
+		}
+	}
+	return ""
+}
+
 // ID is the id an imported game is stored under: "li-<lichess id>" for a
-// Lichess game, so a later sync finds it, else ImportID.
+// Lichess game and "cc-live-<n>" or "cc-daily-<n>" for a Chess.com one, so a
+// later sync finds it, else ImportID.
 func (g *Game) ID() string {
 	if id := g.LichessID(); id != "" {
 		return "li-" + id
+	}
+	if id := g.ChessComID(); id != "" {
+		return "cc-" + id
 	}
 	return g.ImportID()
 }

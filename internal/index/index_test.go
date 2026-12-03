@@ -350,3 +350,132 @@ func BenchmarkQuery(b *testing.B) {
 		x.Query(q)
 	}
 }
+
+// Engines are listed under one name, with their strength as the rating.
+func TestBots(t *testing.T) {
+	game := func(tags string) *pgn.Game {
+		gs, errs := pgn.Parse(tags + "\n1. e4 e5 *\n")
+		if len(gs) != 1 {
+			t.Fatalf("%s: %v", tags, errs)
+		}
+		return gs[0]
+	}
+	cases := []struct {
+		tags              string
+		white, black      string
+		wBot, bBot        bool
+		wElo, bElo, level int
+	}{
+		// played here against the bot
+		{`[White "Zak"] [Black "Stockfish (1800)"] [BlackElo "1800"] [Bot "Stockfish 19, Elo 1800"]`, "Zak", "Stockfish", false, true, 0, 1800, 0},
+		{`[White "Stockfish (2400)"] [Black "Zak"] [WhiteElo "2400"] [Bot "Stockfish 19, Elo 2400"]`, "Stockfish", "Zak", true, false, 2400, 0, 0},
+		// imported
+		{`[White "Stockfish 16 (2100)"] [Black "eric"]`, "Stockfish", "eric", true, false, 2100, 0, 0},
+		{`[White "eric"] [Black "lichess AI level 6"]`, "eric", "Lichess AI", false, true, 0, 0, 6},
+		{`[White "maia1"] [WhiteTitle "BOT"] [Black "eric"] [WhiteElo "1500"]`, "maia1", "eric", true, false, 1500, 0, 0},
+		{`[White "Stockfishy"] [Black "eric"]`, "Stockfishy", "eric", false, false, 0, 0, 0},
+	}
+	for _, c := range cases {
+		r := BuildRow("x", game(c.tags))
+		level := r.WhiteLevel + r.BlackLevel
+		if r.White != c.white || r.Black != c.black || r.WhiteBot != c.wBot || r.BlackBot != c.bBot || r.WhiteElo != c.wElo || r.BlackElo != c.bElo || level != c.level {
+			t.Errorf("%s:\n got %q %q bot %v %v elo %d %d level %d", c.tags, r.White, r.Black, r.WhiteBot, r.BlackBot, r.WhiteElo, r.BlackElo, level)
+		}
+	}
+}
+
+func TestOwnerAndOpening(t *testing.T) {
+	_, x := library(t)
+	q := func(params string, names ...string) Page {
+		t.Helper()
+		v, _ := url.ParseQuery(params)
+		qq, err := ParseQuery(v)
+		if err != nil {
+			t.Fatalf("%s: %v", params, err)
+		}
+		qq.Names = names
+		return x.Query(qq)
+	}
+	// with no names, only the game played here is yours
+	if p := q("owner=mine"); p.Total != 1 || !p.Rows[0].Mine || p.Rows[0].Source != "local" {
+		t.Errorf("owner=mine, no names: %v", ids(p))
+	}
+	if p := q("owner=mine", "EricTheRed"); p.Total != 4 {
+		t.Errorf("owner=mine as ericthered: %d, want 4", p.Total)
+	}
+	p := q("owner=others", "ericthered")
+	if p.Total != 2 || slices.ContainsFunc(p.Rows, func(r Row) bool { return r.Mine }) {
+		t.Errorf("owner=others: %v", ids(p))
+	}
+	if f := p.Facets["owner"]; len(f) != 2 {
+		t.Errorf("owner facet = %v", f)
+	}
+	for params, want := range map[string]int{"opening=italian": 1, "opening=sicilian najdorf": 1, "opening=Sicilian": 2, "opening=b9": 1, "opening=B": 2, "opening=zzz": 0} {
+		if p := q(params); p.Total != want {
+			t.Errorf("%s: %d, want %d", params, p.Total, want)
+		}
+	}
+	if _, err := ParseQuery(url.Values{"owner": {"theirs"}}); err == nil {
+		t.Error("owner=theirs: no error")
+	}
+	// ratings sort with the unknown ones last, either way
+	for _, s := range []string{"whiteElo", "-whiteElo"} {
+		rows := query(t, x, "sort="+s).Rows
+		if rows[len(rows)-1].WhiteElo != 0 || rows[0].WhiteElo == 0 {
+			t.Errorf("sort=%s: first %d, last %d", s, rows[0].WhiteElo, rows[len(rows)-1].WhiteElo)
+		}
+	}
+}
+
+func TestSuggest(t *testing.T) {
+	_, x := library(t)
+	ps := x.SuggestPlayers("eric", []string{"ericthered"}, 5)
+	if len(ps) < 2 || ps[0].Value != "ericthered" || !ps[0].Mine || ps[0].Count != 4 {
+		t.Errorf("players eric = %+v", ps)
+	}
+	if all := x.SuggestPlayers("", nil, MaxSuggestions); len(all) == 0 || all[0].Value != "ericthered" {
+		t.Errorf("players, nothing typed = %+v", all)
+	}
+	fams := x.SuggestOpenings("", MaxSuggestions)
+	if len(fams) == 0 || slices.ContainsFunc(fams, func(s Suggestion) bool { return !s.Family || strings.Contains(s.Value, ":") }) {
+		t.Errorf("openings, nothing typed: families only = %+v", fams)
+	}
+	sic := x.SuggestOpenings("sicil", MaxSuggestions)
+	if len(sic) < 2 || sic[0].Value != "Sicilian Defense" || !sic[0].Family || sic[0].Count != 2 || sic[1].Family {
+		t.Errorf("openings sicil = %+v", sic)
+	}
+}
+
+// Rated, variant, ending and tournament: filled in for a game played here (and one synced from Lichess:
+// internal/lichess), blank for an import.
+func TestDetails(t *testing.T) {
+	_, x := library(t)
+	local := query(t, x, "source=local").Rows[0]
+	if local.Rated != nil || local.Variant != "standard" || local.Ending != "resignation" || local.Tournament != AppName {
+		t.Errorf("played here: rated %v variant %q ending %q tournament %q", local.Rated, local.Variant, local.Ending, local.Tournament)
+	}
+	for _, r := range query(t, x, "source=import&limit=1000").Rows {
+		if r.Rated != nil || r.Variant != "" || r.Ending != "" || r.Tournament != "" {
+			t.Errorf("import %s: rated %v variant %q ending %q tournament %q", r.ID, r.Rated, r.Variant, r.Ending, r.Tournament)
+		}
+	}
+	// a game played here before these tags: the variant from its start, a mate from its moves, a flag from Termination
+	old := func(tags, moves string) Row {
+		gs, _ := pgn.Parse(`[EricsCastleSource "local"] ` + tags + "\n" + moves + "\n")
+		return BuildRow("pl-20260101-aaaaaa", gs[0])
+	}
+	if r := old(`[Result "0-1"]`, "1. f3 e5 2. g4 Qh4# 0-1"); r.Variant != "standard" || r.Ending != "checkmate" {
+		t.Errorf("old mate: %q %q", r.Variant, r.Ending)
+	}
+	if r := old(`[Result "1-0"] [Termination "Time forfeit"] [SetUp "1"] [FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]`, "1. e4 1-0"); r.Variant != "fromPosition" || r.Ending != "time" {
+		t.Errorf("old flag from a position: %q %q", r.Variant, r.Ending)
+	}
+	if r := old(`[Variant "From Position"] [SetUp "1"] [FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"] [EricsCastleEnding "nonsense"]`, "1. e4 *"); r.Variant != "fromPosition" || r.Ending != "" {
+		t.Errorf("variant tag and a bad ending: %q %q", r.Variant, r.Ending)
+	}
+	for tag, want := range map[string]string{"Standard": "standard", "From Position": "fromPosition", "Three-check": "threeCheck", "King of the Hill": "kingOfTheHill", "Chess960": "chess960", "?": ""} {
+		if got := variantKey(tag); got != want {
+			t.Errorf("variantKey(%q) = %q, want %q", tag, got, want)
+		}
+	}
+}

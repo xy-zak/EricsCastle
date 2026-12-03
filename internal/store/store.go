@@ -10,14 +10,15 @@ package store
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
+
+	"ericscastle/internal/msg"
 )
 
-// Store errors wrap one of these sentinels. Each is written as a sentence a
-// person can read, because it reaches the app as it is.
+// Store errors wrap one of these sentinels. Each is a sentence a person can read (a msg, which the server says in
+// the user's language), because it reaches the app as it is.
 var (
 	ErrNotFound = errors.New("not found")
 	ErrInvalid  = errors.New("invalid")
@@ -66,6 +67,5 @@ func (s *Store) EngineDir() string { return s.path("engine") }
 
 func (s *Store) path(name string) string { return filepath.Join(s.root, name) }
 
-func invalid(format string, a ...any) error {
-	return fmt.Errorf("%w: "+format, append([]any{ErrInvalid}, a...)...)
-}
+// invalid is m as an error that wraps ErrInvalid.
+func invalid(m msg.Msg, args ...any) error { return m.Wrap(ErrInvalid, args...) }

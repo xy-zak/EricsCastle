@@ -206,13 +206,13 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     await page.evaluate(() => T.thaw());
     await page.evaluate(() => T.settled());
     await shot('arrows-light');
-    // the best-move arrow reshapes when the next one shares an end
+    // a changed set: the old arrows shrink away first, then the new one grows in
     await page.evaluate(() => T.b.arrows([{ from: 'f3', to: 'g5', colour: 'green' }, { from: 'd2', to: 'd4', colour: 'faint' }]));
     await page.evaluate(() => T.freeze(100));
     await shot('mid-reshape');
     await page.evaluate(() => T.thaw());
     await page.evaluate(() => T.settled());
-    ok(await page.evaluate(() => T.b.arrowL.querySelectorAll('.ar').length) === 2, 'arrows: two after the update (one reshaped, one removed)');
+    ok(await page.evaluate(() => T.b.arrowL.querySelectorAll('.ar').length) === 2, 'arrows: two after the update (two shrunk away, one grew in)');
     await page.evaluate(() => T.b.flip());
     await page.evaluate(() => T.freeze(110));
     await shot('mid-flip');
@@ -229,6 +229,76 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     await theme('light');
     await page.evaluate(() => T.b.flip('white'));
     await page.evaluate(() => T.settled());
+  }
+
+  // ── 4b. arrows draw like a pen, waves in one direction overlap, legal dots chain out, check fills the square ──
+  if (run('draw')) {
+    await page.evaluate(() => T.mk({}, '4k3/8/8/8/8/8/8/3QK3 w - - 0 1'));
+    await page.evaluate(() => T.settled());
+    await page.evaluate(() => T.b.arrows([{ from: 'd1', to: 'd7', colour: 'green', wave: true, strength: 0.5 }, { from: 'd1', to: 'd4', colour: 'green', wave: true }, { from: 'e1', to: 'e2', colour: 'blue', wave: true }]));
+    const early = await page.evaluate(() => { T.freeze(160); const s = T.b.ar.shown.get('d1d7green~'); return { swept: T.b.ar.swept(s), grown: T.b.ar.grown(s) }; });
+    await shot('draw-outline');
+    await page.evaluate(() => T.freeze(420));
+    await shot('draw-line');
+    await page.evaluate(() => T.thaw());
+    ok(early.swept > 0.2 && early.swept < 1 && early.grown === 0, `the outline draws before the line (160 ms: outline ${early.swept.toFixed(2)}, line ${early.grown.toFixed(2)})`);
+    await page.evaluate(() => T.settled());
+    await shot('draw-done');
+    const pts = await page.evaluate(() => ['d1d7green~', 'd1d4green~'].map((k) => T.b.ar.shown.get(k).shaft.getAttribute('d').match(/-?[\d.]+ -?[\d.]+/g)));
+    let same = 0;
+    while (same < pts[1].length && pts[0][same] === pts[1][same]) same++;
+    ok(same >= pts[1].length - 12, `d1-d7 and d1-d4 wave as one line (${same} of ${pts[1].length} points shared; the rest is d1-d4 easing out to its head)`);
+    ok(await page.evaluate(() => { const s = T.b.ar.shown.get('d1d4green~'); return T.b.ar.swept(s) === 1 && T.b.ar.grown(s) === 1 && getComputedStyle(s.dst).opacity === '1'; }), 'drawn: outline, line and ring all on');
+    // legal-move dots pop up in a chain out from the queen
+    const dl = await page.evaluate(() => {
+      T.b.arrows([]);
+      T.b.select('d1');
+      const at = (sq) => T.b.hlL.querySelector(`.hl-dot[data-sq="${sq}"]`).getAnimations()[0]?.effect.getTiming().delay;
+      return [at('d2'), at('d5'), at('d8'), at('a4')];
+    });
+    ok(dl[0] === 0 && dl[1] > dl[0] && dl[2] > dl[1] && dl[3] > dl[0], `legal-move dots chain out from the piece (delays ${dl.map((d) => Math.round(d)).join(', ')} ms)`);
+    await page.evaluate(() => T.freeze(90));
+    await shot('dots-chain');
+    await page.evaluate(() => { T.thaw(); T.b.select(null); });
+    // check: the king's square filled red under the king
+    await page.evaluate(() => T.b.set('3Qk3/8/8/8/8/8/8/4K3 b - - 0 1', { lastMove: ['d1', 'd8'], check: 'e8' }));
+    await page.evaluate(() => T.settled());
+    const chk = await page.evaluate(() => {
+      const i = T.b.hlL.querySelector('.hl-check i'), r = i.getBoundingClientRect(), sq = T.b.root.getBoundingClientRect().width / 8;
+      return { bg: getComputedStyle(i).backgroundColor, full: Math.abs(r.width - sq) < 1 && Math.abs(r.height - sq) < 1, under: getComputedStyle(T.b.hlL).zIndex !== '' && +getComputedStyle(T.b.pieceL).zIndex > (+getComputedStyle(T.b.hlL).zIndex || 0) };
+    });
+    ok(chk.full && /srgb 0\.[6-9]|srgb 1 |rgba?\((2[0-5]\d|1\d\d)/.test(chk.bg) && chk.under, `check fills the king's square red, under the king (${chk.bg})`);
+    await shot('check-fill');
+  }
+
+  // ── 4c. a pinned piece: its square flashes yellow, it stays put, the yellow fades when you let go ──
+  if (run('pin')) {
+    await page.evaluate(async () => {
+      const { pinned } = await import('/static/position.js');
+      T.mk({ pinned: (sq) => pinned(T.g, sq) }, '4k3/8/8/b7/8/8/3N4/4K3 w - - 0 1');  // the a5 bishop pins the d2 knight
+    });
+    await page.evaluate(() => T.settled());
+    const c = (sq) => page.evaluate((sq) => T.center(sq), sq);
+    const a = await c('d2'), b = await c('e4');
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 6 });
+    await page.waitForTimeout(150);
+    await shot('pinned-held');
+    const held = await page.evaluate(() => ({
+      pin: !!T.b.hlL.querySelector('.hl-pin[data-sq="d2"]'), ghost: !!T.b.dragL.querySelector('.b-ghost'), sel: T.b.sel,
+      bg: getComputedStyle(T.b.hlL.querySelector('.hl-pin') || document.body).backgroundColor,
+    }));
+    ok(held.pin && !held.ghost && held.sel === null, `pinned knight: d2 flashes (${held.bg}), the knight doesn't lift`);
+    await page.mouse.up();
+    const fading = await page.evaluate(() => { const e = T.b.hlL.querySelector('.hl-pin'); return !!e && e.getAnimations().some((x) => x.effect.getKeyframes().at(-1).opacity === '0'); });
+    ok(fading, 'let go: the yellow fades');
+    await page.evaluate(() => T.settled());
+    ok(await page.evaluate(() => !T.b.hlL.querySelector('.hl-pin') && T.g.history().length === 0 && T.matches(T.g.fen()) === 'same'), 'the yellow has gone, nothing moved');
+    // the king isn't pinned: it lifts as usual
+    const k = await c('e1');
+    await page.mouse.click(k.x, k.y);
+    ok(await page.evaluate(() => T.b.sel === 'e1' && !T.b.hlL.querySelector('.hl-pin')), 'an unpinned piece picks up as usual');
   }
 
   // ── 5. mouse: drag, click-click, illegal drop, right-drag arrows and marks ──
@@ -275,19 +345,44 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     await page.evaluate(() => T.settled());
     ok(await page.evaluate(() => T.g.history().join(' ')) === 'e4 d5 exd5', 'drag capture exd5');
     ok(await page.evaluate(() => T.matches(T.g.fen())) === 'same', 'drag capture: board matches');
-    // right-drag: an orange arrow g8 → f6; right-click: a mark on e7; a left click clears both
+    // right-drag: an ink arrow g8 → f6; right-click twice: a mark on e7; a left click clears both
     a = await c('g8'); b = await c('f6');
     await page.mouse.move(a.x, a.y); await page.mouse.down({ button: 'right' }); await page.mouse.move(b.x, b.y, { steps: 5 }); await page.mouse.up({ button: 'right' });
     a = await c('e7');
     await page.mouse.click(a.x, a.y, { button: 'right' });
+    ok(await page.evaluate(() => T.b.hlL.querySelectorAll('.hl-arm').length === 1 && !T.b.hlL.querySelector('.hl-mark:not(.hl-arm)')), 'right-click: picks e7 (a faint ring), no mark yet');
+    await page.mouse.click(a.x, a.y, { button: 'right' });
+    // right-click b8, the arrow follows the pointer, right-click c6: an arrow b8 → c6
+    a = await c('b8'); b = await c('c6');
+    await page.mouse.click(a.x, a.y, { button: 'right' });
+    await page.mouse.move(b.x, b.y, { steps: 4 });
+    ok(await page.evaluate(() => !!T.b.arrowL.querySelector('.ar-preview')), 'right-click, then move: the arrow follows the pointer');
+    await page.mouse.click(b.x, b.y, { button: 'right' });
+    ok(await page.evaluate(() => T.b.ar.shown.has('b8c6ink') && !T.b.hlL.querySelector('.hl-arm') && !T.b.arrowL.querySelector('.ar-preview')), 'right-click b8, right-click c6: an arrow b8 → c6');
+    // the arrow following the pointer glides to its new square instead of jumping there
+    const e5 = await c('e5'), h5 = await c('h5');
+    await page.mouse.move(a.x, a.y); await page.mouse.down({ button: 'right' });
+    await page.mouse.move(e5.x, e5.y, { steps: 3 }); await page.waitForTimeout(350);
+    await page.mouse.move(h5.x, h5.y);
+    await page.waitForTimeout(40);
+    const mid = await page.evaluate(() => ({ at: T.b.ar.preview?.at, e: T.b.xy('e5'), h: T.b.xy('h5') }));
+    const glide = !!mid.at && mid.at[0] > mid.e[0] + 0.05 && mid.at[0] < mid.h[0] - 0.05;
+    await page.waitForTimeout(450);
+    const there = await page.evaluate(() => { const pv = T.b.ar.preview, t = T.b.xy('h5'); return pv.at[0] === t[0] && pv.at[1] === t[1] && !pv.raf; });
+    ok(glide && there, `the arrow following the pointer glides to the new square (after 40 ms its head is at column ${mid.at?.[0]?.toFixed(2)}, between ${mid.e[0]} and ${mid.h[0]}; there and still after 500)`);
+    await page.mouse.up({ button: 'right' });  // an arrow b8 → h5
+    // picked, then Esc: nothing
+    await page.mouse.click(a.x, a.y, { button: 'right' });
+    await page.keyboard.press('Escape');
+    ok(await page.evaluate(() => !T.b.hlL.querySelector('.hl-arm')), 'Esc puts a picked square down');
     a = await c('c1'); b = await c('g5');
     await page.keyboard.down('Shift');
     await page.mouse.move(a.x, a.y); await page.mouse.down({ button: 'right' }); await page.mouse.move(b.x, b.y, { steps: 5 }); await page.mouse.up({ button: 'right' });
     await page.keyboard.up('Shift');
     await page.evaluate(() => T.settled());
     await shot('user-arrows');
-    ok(await page.evaluate(() => [...T.b.arrowL.querySelectorAll('.ar')].map((g) => g.getAttribute('class')).join('|')).then((s) => s.includes('c-orange') && s.includes('c-green')), 'right-drag: orange arrow, Shift gives green');
-    ok(await page.evaluate(() => T.b.hlL.querySelectorAll('.hl-mark.c-orange').length) === 1, 'right-click: an orange mark');
+    ok(await page.evaluate(() => [...T.b.arrowL.querySelectorAll('.ar')].map((g) => g.getAttribute('class')).join('|')).then((s) => s.includes('c-ink') && s.includes('c-green')), 'right-drag: ink arrow, Shift gives green');
+    ok(await page.evaluate(() => T.b.hlL.querySelectorAll('.hl-mark.c-ink').length) === 1, 'right-click twice: an ink mark');
     a = await c('a3');
     await page.mouse.click(a.x, a.y);
     await page.evaluate(() => T.settled());

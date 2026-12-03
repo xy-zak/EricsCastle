@@ -3,6 +3,8 @@
 // reasons in the same words). Legality itself is chess.js's; the board never decides it.
 import { Chess, validateFen } from "./vendor/chess.js";
 import { parseFen, sqName } from "./board/anim.js";
+import { colourName } from "./words.js";
+import { t } from "./i18n/i18n.js";
 
 export const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -25,12 +27,26 @@ export function checkSquare(chess) {
   return chess.inCheck() ? chess.findPiece({ type: "k", color: chess.turn() })[0] || null : null;
 }
 
-// What a castling letter needs on its home squares: the king and the rook.
+// Whether the piece on square is pinned to its own king: with it off the board, an enemy piece would attack the king
+// along the line it was blocking. chess: a Chess (left as it is).
+export function pinned(chess, square) {
+  const pc = chess.get(square);
+  if (!pc || pc.type === "k") return false;
+  const king = chess.findPiece({ type: "k", color: pc.color })[0];
+  if (!king) return false;
+  const them = pc.color === "w" ? "b" : "w";
+  const before = new Set(chess.attackers(king, them));
+  const c = new Chess(chess.fen(), { skipValidation: true });
+  c.remove(square);
+  return c.attackers(king, them).some((sq) => !before.has(sq));
+}
+
+// What a castling letter needs on its home squares: the king and the rook; and its name, in words.
 export const CASTLE = {
-  K: { king: ["e1", "wK"], rook: ["h1", "wR"], name: "White short (O-O)" },
-  Q: { king: ["e1", "wK"], rook: ["a1", "wR"], name: "White long (O-O-O)" },
-  k: { king: ["e8", "bK"], rook: ["h8", "bR"], name: "Black short (O-O)" },
-  q: { king: ["e8", "bK"], rook: ["a8", "bR"], name: "Black long (O-O-O)" },
+  K: { king: ["e1", "wK"], rook: ["h1", "wR"], name: t("play.pos.castle.K") },
+  Q: { king: ["e1", "wK"], rook: ["a1", "wR"], name: t("play.pos.castle.Q") },
+  k: { king: ["e8", "bK"], rook: ["h8", "bR"], name: t("play.pos.castle.k") },
+  q: { king: ["e8", "bK"], rook: ["a8", "bR"], name: t("play.pos.castle.q") },
 };
 // pos: Map("e1" → "wK"), as parseFen gives
 export const canCastle = (pos, c) => pos.get(CASTLE[c].king[0]) === CASTLE[c].king[1] && pos.get(CASTLE[c].rook[0]) === CASTLE[c].rook[1];
@@ -66,19 +82,19 @@ export function placement(pos) {
 
 // chess.js's reasons, in our words
 const REASONS = [
-  [/six space-delimited/, "A FEN needs six parts: the pieces, the side to move, castling, en passant and two move counts."],
-  [/move number/, "The move number (the last part) must be 1 or more."],
-  [/half move/, "The half-move count (the fifth part) must be 0 or more."],
-  [/en-passant square is invalid|illegal en-passant/, "The en passant square doesn't fit: it must be on the sixth rank when White is to move, or the third when Black is."],
-  [/castling availability/, "Castling must be written with K, Q, k and q, or - for none."],
-  [/side-to-move/, "The side to move must be w or b."],
-  [/8 '\/'-delimited rows/, "The pieces need eight ranks, separated by /."],
-  [/consecutive number|invalid piece|too many squares/, "One of the ranks doesn't add up to eight squares."],
-  [/missing white king/, "White has no king."],
-  [/missing black king/, "Black has no king."],
-  [/too many white kings/, "White has more than one king."],
-  [/too many black kings/, "Black has more than one king."],
-  [/pawns are on the edge/, "A pawn can't stand on the first or last rank."],
+  [/six space-delimited/, t("play.pos.sixParts")],
+  [/move number/, t("play.pos.moveNumber")],
+  [/half move/, t("play.pos.halfMoves")],
+  [/en-passant square is invalid|illegal en-passant/, t("play.pos.epRank")],
+  [/castling availability/, t("play.pos.castlingLetters")],
+  [/side-to-move/, t("play.pos.sideLetter")],
+  [/8 '\/'-delimited rows/, t("play.pos.eightRanks")],
+  [/consecutive number|invalid piece|too many squares/, t("play.pos.rankSquares")],
+  [/missing white king/, t("play.pos.noWhiteKing")],
+  [/missing black king/, t("play.pos.noBlackKing")],
+  [/too many white kings/, t("play.pos.whiteKings")],
+  [/too many black kings/, t("play.pos.blackKings")],
+  [/pawns are on the edge/, t("play.pos.edgePawn")],
 ];
 
 // checkPosition(fen) → { ok: true, fen, chess, over } or { ok: false, error: "<a sentence>" }.
@@ -87,7 +103,7 @@ const REASONS = [
 // "stalemate" when there is nothing left to play.
 export function checkPosition(raw) {
   const fen = fullFen(raw);
-  if (!fen) return { ok: false, error: "There's no FEN to read." };
+  if (!fen) return { ok: false, error: t("play.pos.noFen") };
   const v = validateFen(fen);
   if (!v.ok) {
     const hit = REASONS.find(([re]) => re.test(v.error));
@@ -96,10 +112,10 @@ export function checkPosition(raw) {
   const [place, turn, castling, ep] = fen.split(" ");
   const pos = parseFen(place);
   for (const c of castling.replace("-", "")) {
-    if (!canCastle(pos, c)) return { ok: false, error: `${CASTLE[c].name} castling needs the king on ${CASTLE[c].king[0]} and the rook on ${CASTLE[c].rook[0]}.` };
+    if (!canCastle(pos, c)) return { ok: false, error: t("play.pos.castleNeeds", { castle: CASTLE[c].name, king: CASTLE[c].king[0], rook: CASTLE[c].rook[0] }) };
   }
   if (ep !== "-" && !epSquares(pos, turn).includes(ep)) {
-    return { ok: false, error: `There's no pawn that could just have passed ${ep}, so en passant on it can't be right.` };
+    return { ok: false, error: t("play.pos.noEp", { square: ep }) };
   }
   let chess;
   try {
@@ -110,8 +126,16 @@ export function checkPosition(raw) {
   const other = turn === "w" ? "b" : "w";
   const king = chess.findPiece({ type: "k", color: other })[0];
   if (chess.isAttacked(king, turn)) {
-    const [mover, idle] = turn === "w" ? ["White", "Black"] : ["Black", "White"];
-    return { ok: false, error: `${idle}'s king is in check, but it's ${mover}'s move.` };
+    return { ok: false, error: t(turn === "w" ? "play.pos.checkW" : "play.pos.checkB") };
   }
   return { ok: true, fen: chess.fen(), chess, over: chess.isCheckmate() ? "checkmate" : chess.isStalemate() ? "stalemate" : null };
 }
+
+// A usable position in words, for the check line under a FEN: "A legal position, White to move." turn: "w" | "b";
+// over: checkPosition's ("checkmate", "stalemate" or null).
+export function legalWords(turn, over) {
+  const colour = colourName(turn);
+  return t(over === "checkmate" ? "play.pos.legalCheckmate" : over === "stalemate" ? "play.pos.legalStalemate" : "play.pos.legal", { colour });
+}
+// A finished position can't be a start: "It's checkmate already: there's nothing to play."
+export const nothingToPlay = (over) => t(over === "checkmate" ? "play.pos.overCheckmate" : "play.pos.overStalemate");

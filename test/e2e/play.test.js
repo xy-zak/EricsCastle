@@ -112,6 +112,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const lib = (await api('/api/library')).body;
     const row = lib.rows.find((r) => r.white === 'Alice' && r.black === 'Bob');
     ok(row && row.result === '1-0' && row.plies === 7 && row.timeControl === '180+2', 'the game is in the library: ' + JSON.stringify(row && { id: row.id, result: row.result, tc: row.timeControl }));
+    ok(row && row.ending === 'checkmate' && row.variant === 'standard' && row.tournament === "Eric's Castle" && row.rated === null, 'and says how it ended, its variant and "this app": ' + JSON.stringify(row && { ending: row.ending, variant: row.variant, tournament: row.tournament, rated: row.rated }));
     ok((await api('/api/play/current')).status === 204, 'no game in progress after the finish (204)');
     // look back in the finished game
     await page.locator('.movelist [data-ply="2"]').click();

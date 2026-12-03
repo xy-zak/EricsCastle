@@ -4,8 +4,11 @@ import (
 	"errors"
 	"net/http"
 
+	"ericscastle/internal/msg"
 	"ericscastle/internal/store"
 )
+
+var errWantPlay = msg.New("server.body.play", "expected the game in progress, e.g. {example}").With("example", `{"white": "Eric", "black": "Zak", "moves": ["e2e4"]}`)
 
 // The local game in progress lives in play/current.json, saved after every
 // move. Finishing it turns it into a PGN in the library.
@@ -20,7 +23,7 @@ func (s *Server) apiGetPlay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		storeError(w, err)
+		s.storeError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, ps)
@@ -29,12 +32,12 @@ func (s *Server) apiGetPlay(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiPutPlay(w http.ResponseWriter, r *http.Request) {
 	var ps store.PlayState
 	if err := decodeBody(w, r, &ps); err != nil {
-		bodyError(w, err, `the game in progress, e.g. {"white": "Eric", "black": "Zak", "moves": ["e2e4"]}`)
+		s.bodyError(w, err, errWantPlay)
 		return
 	}
 	saved, err := s.store.SavePlay(ps)
 	if err != nil {
-		storeError(w, err)
+		s.storeError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
@@ -42,7 +45,7 @@ func (s *Server) apiPutPlay(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) apiDeletePlay(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.ClearPlay(); err != nil {
-		storeError(w, err)
+		s.storeError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -55,12 +58,12 @@ func (s *Server) apiFinishPlay(w http.ResponseWriter, r *http.Request) {
 		Termination string          `json:"termination"`
 	}
 	if err := decodeBody(w, r, &body); err != nil {
-		bodyError(w, err, `{"state": {…}, "result": "1-0", "termination": "checkmate"}`)
+		s.bodyError(w, err, errExpected.With("example", `{"state": {…}, "result": "1-0", "termination": "checkmate"}`))
 		return
 	}
 	id, err := s.store.FinishPlayBy(body.State, body.Result, body.Termination, s.engineName())
 	if err != nil {
-		storeError(w, err)
+		s.storeError(w, err)
 		return
 	}
 	s.index.Refresh(id)

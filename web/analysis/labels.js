@@ -1,20 +1,22 @@
 // The move labels, shared by the move list, the board badges and (from M4) the analysis: glyph, word, colour and
 // shape, never colour alone (docs/PLAN.md, "Analysis: pass, win %, accuracy, labels").
 import { esc } from "../ui.js";
+import { t } from "../i18n/i18n.js";
 
-// colour is a palette token's name. shape is the mark's outline: the four Vopus point shapes for the labels that
-// matter most, a disc for the rest; outline: drawn as a ring, not filled (a slip).
+// word and note are in the catalog (analyse.label.<id>, analyse.labelNote.<id>). colour is a palette token's name.
+// outline: drawn as a ring, not filled (a slip). shape: a Vopus point shape for the eval graph (labelShape); the
+// marks in the move list and on the board are all the same square.
 export const LABELS = [
-  { id: "brilliant", glyph: "!!", word: "Brilliant", note: "a sound, unforced sacrifice", colour: "cyan", shape: "sunburst" },
-  { id: "great", glyph: "!", word: "Great", note: "the only move that holds", colour: "blue", shape: "cookie" },
-  { id: "best", glyph: "★", word: "Best", note: "the engine's first choice", colour: "green", shape: "disc" },
-  { id: "excellent", glyph: "✓", word: "Excellent", note: "almost as good as best", colour: "ink", shape: "disc" },
-  { id: "good", glyph: "·", word: "Good", note: "a small loss", colour: "faint", shape: "disc" },
-  { id: "book", glyph: "□", word: "Book", note: "opening theory", colour: "violet", shape: "disc" },
-  { id: "inaccuracy", glyph: "?!", word: "Inaccuracy", note: "a slip", colour: "orange", shape: "square", outline: true },
-  { id: "mistake", glyph: "?", word: "Mistake", note: "a real loss", colour: "orange", shape: "square" },
-  { id: "miss", glyph: "✗", word: "Miss", note: "an opponent's error, not punished", colour: "pink", shape: "square" },
-  { id: "blunder", glyph: "??", word: "Blunder", note: "a game-changing loss", colour: "del", shape: "diamond" },
+  { id: "brilliant", glyph: "!!", word: t("analyse.label.brilliant"), note: t("analyse.labelNote.brilliant"), colour: "cyan", shape: "sunburst" },
+  { id: "great", glyph: "!", word: t("analyse.label.great"), note: t("analyse.labelNote.great"), colour: "blue", shape: "cookie" },
+  { id: "best", glyph: "★", word: t("analyse.label.best"), note: t("analyse.labelNote.best"), colour: "green", shape: "disc" },
+  { id: "excellent", glyph: "✓", word: t("analyse.label.excellent"), note: t("analyse.labelNote.excellent"), colour: "ink", shape: "disc" },
+  { id: "good", glyph: "·", word: t("analyse.label.good"), note: t("analyse.labelNote.good"), colour: "faint", shape: "disc" },
+  { id: "book", glyph: "□", word: t("analyse.label.book"), note: t("analyse.labelNote.book"), colour: "violet", shape: "disc" },
+  { id: "inaccuracy", glyph: "?!", word: t("analyse.label.inaccuracy"), note: t("analyse.labelNote.inaccuracy"), colour: "orange", shape: "square", outline: true },
+  { id: "mistake", glyph: "?", word: t("analyse.label.mistake"), note: t("analyse.labelNote.mistake"), colour: "orange", shape: "square" },
+  { id: "miss", glyph: "✗", word: t("analyse.label.miss"), note: t("analyse.labelNote.miss"), colour: "pink", shape: "square" },
+  { id: "blunder", glyph: "??", word: t("analyse.label.blunder"), note: t("analyse.labelNote.blunder"), colour: "del", shape: "diamond" },
 ];
 
 export const label = (id) => LABELS.find((l) => l.id === id) || null;
@@ -46,10 +48,11 @@ export function labelShape(shape) {
   return SHAPES[shape];
 }
 
-// A label's mark as inline SVG: the shape in the label's colour with the glyph on it. Sized by its CSS (.lab-mark).
+// A label's mark: a small dot in the label's colour that opens (cls "open", or on the move list's current move) into a
+// square with the glyph centred on it. Sized by its CSS (.lab-mark); the dot grows into the square.
 export function labelMark(id, cls = "") {
   const l = label(id);
   if (!l) return "";
   return `<span class="lab-mark ${cls}${l.outline ? " lab-outline" : ""}" style="--c: var(--${l.colour})" role="img" aria-label="${esc(l.word)}">` +
-    `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${labelShape(l.shape)}"/></svg><b aria-hidden="true">${esc(l.glyph)}</b></span>`;
+    `<i class="lab-box" aria-hidden="true"></i><b aria-hidden="true">${esc(l.glyph)}</b></span>`;
 }

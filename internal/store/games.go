@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"ericscastle/internal/msg"
 )
 
 const (
@@ -87,7 +89,7 @@ func (s *Store) AddGame(id string, pgn []byte) error {
 	s.gamesMu.Lock()
 	defer s.gamesMu.Unlock()
 	if _, err := os.Stat(s.gamePath(id)); err == nil {
-		return fmt.Errorf("%w: Game %s is already in the library.", ErrExists, id)
+		return errExists.Wrap(ErrExists, "id", id)
 	}
 	return writeAtomic(s.gamePath(id), pgn)
 }
@@ -127,6 +129,9 @@ func (s *Store) DeleteGame(id string) error {
 	return nil
 }
 
-func notFoundGame(id string) error {
-	return fmt.Errorf("%w: There's no game %s in the library.", ErrNotFound, id)
-}
+var (
+	errExists = msg.New("server.store.exists", "Game {id} is already in the library.")
+	errNoGame = msg.New("server.store.noGame", "There's no game {id} in the library.")
+)
+
+func notFoundGame(id string) error { return errNoGame.Wrap(ErrNotFound, "id", id) }

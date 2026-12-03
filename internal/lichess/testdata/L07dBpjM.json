@@ -1,0 +1,43 @@
+{
+  "id": "L07dBpjM",
+  "rated": true,
+  "variant": "standard",
+  "speed": "blitz",
+  "perf": "blitz",
+  "createdAt": 1795636441790,
+  "lastMoveAt": 1795636732233,
+  "status": "resign",
+  "source": "arena",
+  "winner": "black",
+  "opening": {
+    "eco": "A00",
+    "name": "Polish Opening: King's Indian Variation",
+    "ply": 4
+  },
+  "arenaTour": {
+    "id": "7Dh4UC56",
+    "name": "Square Jungle 8 Arena"
+  },
+  "clock": {
+    "initial": 180,
+    "increment": 0,
+    "totalTime": 180
+  },
+  "players": {
+    "white": {
+      "user": {
+        "name": "Budanov_Aleksandr",
+        "id": "budanov_aleksandr"
+      },
+      "rating": 2300
+    },
+    "black": {
+      "user": {
+        "name": "DrNykterstein",
+        "id": "drnykterstein",
+        "title": "GM"
+      },
+      "rating": 3195
+    }
+  }
+}

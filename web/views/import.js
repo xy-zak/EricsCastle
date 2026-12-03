@@ -5,13 +5,14 @@ import { app } from "../state.js";
 import { api, el, toast, dialog } from "../ui.js";
 import { validateFen } from "../vendor/chess.js";
 import { fullFen } from "../position.js";
+import { t, num } from "../i18n/i18n.js";
 
 // items: [{ name, text }]; name is the file's, or "" for pasted text
 async function importTexts(lib, items) {
   const sum = { added: [], duplicates: [], errors: [] };
   for (const it of items) {
     if (!it.text.trim()) {
-      sum.errors.push({ file: it.name, game: 0, line: 0, message: "There's nothing in this file." });
+      sum.errors.push({ file: it.name, game: 0, line: 0, message: t("library.import.emptyFile") });
       continue;
     }
     try {
@@ -28,7 +29,7 @@ async function importTexts(lib, items) {
 
 export async function importFiles(lib, files) {
   if (!files.length) return;
-  toast(files.length === 1 ? `Reading ${files[0].name}…` : `Reading ${files.length} files…`);
+  toast(files.length === 1 ? t("library.import.reading", { name: files[0].name }) : t("library.import.readingFiles", { count: files.length }));
   const items = await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text().catch(() => "") })));
   importTexts(lib, items);
 }
@@ -36,12 +37,12 @@ export async function importFiles(lib, files) {
 // "38 added · 2 duplicates"; a single new game opens; problems open a list naming the game and the line
 function report(lib, { added, duplicates, errors }, byFile) {
   const parts = [];
-  if (added.length) parts.push(`${added.length.toLocaleString("en-GB")} added`);
-  if (duplicates.length) parts.push(`${duplicates.length.toLocaleString("en-GB")} ${duplicates.length === 1 ? "duplicate" : "duplicates"}`);
-  if (errors.length) parts.push(`${errors.length} couldn't be read`);
-  if (!parts.length) parts.push("No games found");
+  if (added.length) parts.push(t("library.import.added", { count: num(added.length) }));
+  if (duplicates.length) parts.push(t("library.import.duplicates", { n: duplicates.length, count: num(duplicates.length) }));
+  if (errors.length) parts.push(t("library.import.unread", { count: errors.length }));
+  if (!parts.length) parts.push(t("library.import.none"));
   if (added.length === 1 && !duplicates.length && !errors.length) {
-    toast("1 game added. Here it is.");
+    toast(t("library.import.one"));
     app.go("analyse", added[0]);
     return;
   }
@@ -52,9 +53,10 @@ function report(lib, { added, duplicates, errors }, byFile) {
 
 function showErrors(errors, byFile) {
   const body = el("div", "imp-errors");
-  body.appendChild(el("p", "faint", errors.length === 1 ? "This game was left out; the rest were imported." : "These games were left out; the rest were imported."));
+  body.appendChild(el("p", "faint", t("library.import.leftOut", { n: errors.length })));
   const table = el("table"), head = el("tr");
-  const cols = byFile ? ["File", "Game", "Line", "Problem"] : ["Game", "Line", "Problem"];
+  const cols = [t("library.import.game"), t("library.import.line"), t("library.import.problem")];
+  if (byFile) cols.unshift(t("library.import.file"));
   cols.forEach((c) => head.appendChild(el("th", null, c)));
   table.appendChild(el("thead")).appendChild(head);
   const tb = table.appendChild(el("tbody"));
@@ -65,24 +67,24 @@ function showErrors(errors, byFile) {
     tb.appendChild(tr);
   }
   body.appendChild(table);
-  dialog({ title: errors.length === 1 ? "1 game couldn't be read" : `${errors.length} games couldn't be read`, body, cls: "imp-dlg" });
+  dialog({ title: t("library.import.unreadTitle", { n: errors.length }), body, cls: "imp-dlg" });
 }
 
 // Paste PGN: a dialog with a text area. Ctrl+Enter imports.
 export async function pastePGN(lib) {
   const body = el("div", "imp-paste");
   const ta = el("textarea", "field imp-ta");
-  ta.placeholder = "[Event \"…\"]\n\n1. e4 e5 2. Nf3 …\n\nOne game or many.";
+  ta.placeholder = "[Event \"…\"]\n\n1. e4 e5 2. Nf3 …\n\n" + t("library.paste.many");  // the PGN is an example, the same in every language
   ta.spellcheck = false;
   ta.setAttribute("aria-label", "PGN");
-  body.append(ta, el("p", "faint imp-hint", "Ctrl+Enter imports."));
+  body.append(ta, el("p", "faint imp-hint", t("library.paste.hint")));
   ta.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ta.closest("dialog").querySelector(".ask-row .do")?.click(); }
   });
-  const go = dialog({ title: "Paste PGN", body, picks: [["+ Import", "do add", true]], cls: "imp-dlg" });
+  const go = dialog({ title: t("library.pastePGN"), body, picks: [[t("library.paste.import"), "do add", true]], cls: "imp-dlg" });
   ta.focus();
   if (!(await go)) return;
-  if (!ta.value.trim()) return toast("Nothing to import.");
+  if (!ta.value.trim()) return toast(t("library.paste.nothing"));
   importTexts(lib, [{ name: "", text: ta.value }]);
 }
 
@@ -100,13 +102,14 @@ export async function pasteFEN(text = "", problem = "") {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); input.closest("dialog").querySelector(".ask-row .do")?.click(); }
   });
-  const go = dialog({ title: "Paste FEN", text: "A position to analyse, as FEN.", body, picks: [["Analyse", "do", true]], cls: "imp-dlg" });
+  const go = dialog({ title: t("library.pasteFEN"), text: t("library.fen.text"), body, picks: [[t("library.fen.analyse"), "do", true]], cls: "imp-dlg" });
   input.focus();
   input.select();
   if (!(await go)) return;
   const fen = fullFen(input.value);
   if (!fen) return;
   const ok = validateFen(fen);
-  if (!ok.ok) return pasteFEN(input.value, "That isn't a position: " + ok.error.replace(/^Invalid FEN: /, "").replace(/\.?$/, "."));
+  // chess.js says what's wrong in English
+  if (!ok.ok) return pasteFEN(input.value, t("library.fen.bad", { error: ok.error.replace(/^Invalid FEN: /, "").replace(/\.?$/, "") }));
   app.go("analyse", "fen", fen);
 }

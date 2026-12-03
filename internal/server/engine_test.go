@@ -86,7 +86,7 @@ func TestBotMoveRefusesBadInput(t *testing.T) {
 			{`{"moves":[],"elo":3191}`, "The bot's Elo must be between 1320 and 3190."},
 			{`{"moves":[]}`, "The bot's Elo must be between 1320 and 3190."},
 			{`{"moves":[],"elo":1500,"wtime":-1}`, "The clocks can't be negative."},
-			{`{"moves":[],"elo":1500,"ponder":true}`, "expected"},
+			{`{"moves":[],"elo":1500,"ponder":true}`, "Expected"},
 		}
 		for _, c := range cases {
 			w := do(s, "POST", "/api/play/bot-move", c.body, jsonHdr)
@@ -111,7 +111,7 @@ func TestEngineCustomErrors(t *testing.T) {
 		{`{"path":"stockfish"}`, "The engine's path must be a full path"},
 		{`{"path":"` + filepath.ToSlash(filepath.Join(t.TempDir(), "nothing-here")) + `"}`, ""},
 		{`{"path":"` + filepath.ToSlash(notEngine) + `"}`, ""},
-		{`{"file":"/x"}`, "expected"},
+		{`{"file":"/x"}`, "Expected"},
 	}
 	for _, c := range cases {
 		w := do(s, "POST", "/api/engine/custom", c.body, jsonHdr)
@@ -283,7 +283,7 @@ func TestEngineSettings(t *testing.T) {
 		`{"engineThreads":` + strconv.Itoa(runtime.NumCPU()+1) + `}`: "The engine's threads must be",
 		`{"engineHash":8}`:     "The engine's hash must be 16 to 2048 MB.",
 		`{"engineHash":4096}`:  "The engine's hash must be 16 to 2048 MB.",
-		`{"engineHash":"big"}`: "expected",
+		`{"engineHash":"big"}`: "Expected",
 	} {
 		w := do(s, "PATCH", "/api/settings", body, jsonHdr)
 		if w.Code != http.StatusBadRequest || !strings.Contains(errorOf(t, w.Body), want) {
@@ -318,7 +318,7 @@ func TestPlayBotState(t *testing.T) {
 		{`{"opponent":"friend","bot":{"elo":1800,"side":"black"}}`, "Only a game against the bot has a bot."},
 		{`{"opponent":"bot","bot":{"elo":1000,"side":"black"}}`, "The bot's Elo must be between 1320 and 3190."},
 		{`{"opponent":"bot","bot":{"elo":1800,"side":"random"}}`, "The bot's side must be white or black."},
-		{`{"opponent":"bot","bot":{"elo":1800,"side":"black","nerf":true}}`, "expected"},
+		{`{"opponent":"bot","bot":{"elo":1800,"side":"black","nerf":true}}`, "Expected"},
 	} {
 		w := do(s, "PUT", "/api/play/current", c.body, jsonHdr)
 		if w.Code != http.StatusBadRequest || !strings.Contains(errorOf(t, w.Body), c.want) {

@@ -126,9 +126,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.locator('.pl-game').waitFor();
     await page.waitForTimeout(300);
   }
+  // the library lists the bot as Stockfish, its strength in the rating: "Stockfish (1320)" is Stockfish at 1320
   const savedHeaders = async (white, black) => {
     const lib = (await api('/api/library?limit=1000')).body;
-    const row = lib.rows.find((r) => r.white === white && r.black === black);
+    const name = (n) => /^Stockfish \((\d+)\)$/.exec(n);
+    const is = (r, side, want) => (name(want) ? r[side] === 'Stockfish' && r[side + 'Bot'] && r[side + 'Elo'] === Number(name(want)[1]) : r[side] === want);
+    const row = lib.rows.find((r) => is(r, 'white', white) && is(r, 'black', black));
     if (!row) return null;
     return (await api('/api/games/' + encodeURIComponent(row.id))).body.headers;
   };
@@ -233,7 +236,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.screenshot({ path: OUT + 'bot-hint-light.png' });
     await playLegal(0);
     await page.waitForTimeout(500);
-    ok(await page.locator('.b-arrows .ar.c-blue').count() === 0, 'the arrow goes with the next move');
+    ok(await page.locator('.b-arrows .ar.c-blue:not(.ar-out)').count() === 0, 'the arrow goes with the next move');
     await movesReach(4);
     await page.waitForTimeout(300);
     // takeback on your move: your move and the bot's reply

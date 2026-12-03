@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"ericscastle/internal/msg"
 )
 
 // Game ids are file names (games/<id>.pgn), so they are checked before
@@ -31,9 +33,11 @@ func ValidID(id string) bool {
 	return idPattern.MatchString(id) && !reservedNames[strings.ToLower(id)]
 }
 
+var errBadID = msg.New("server.store.badID", `"{id}" isn't a valid game id.`)
+
 func checkID(id string) error {
 	if !ValidID(id) {
-		return invalid("%q isn't a valid game id.", id)
+		return invalid(errBadID, "id", id)
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 package pgn
 
 import (
+	"cmp"
 	"os"
 	"slices"
 	"strings"
@@ -225,6 +226,7 @@ func TestLichessID(t *testing.T) {
 	for site, want := range map[string]string{
 		"https://lichess.org/abcdEFGH":       "abcdEFGH",
 		"https://lichess.org/abcdEFGH/black": "abcdEFGH",
+		"https://lichess.org/game/L07dBpjM":  "L07dBpjM", // the export's newer form
 		"http://lichess.org/abcd1234":        "abcd1234",
 		"https://lichess.org/study/abcdEFGH": "",
 		"https://lichess.org/abcdEFG":        "",
@@ -267,7 +269,7 @@ func TestWriteLocalRoundTrip(t *testing.T) {
 	for _, tag := range g.Tags {
 		names = append(names, tag.Name)
 	}
-	wantTags := []string{"Event", "Site", "Date", "Round", "White", "Black", "Result", "UTCDate", "UTCTime", "TimeControl", "Termination", "EricsCastleSource", "Takebacks"}
+	wantTags := []string{"Event", "Site", "Date", "Round", "White", "Black", "Result", "UTCDate", "UTCTime", "Variant", "TimeControl", "Termination", "EricsCastleSource", "Takebacks"}
 	if !slices.Equal(names, wantTags) {
 		t.Errorf("tags = %v", names)
 	}
@@ -284,7 +286,7 @@ func TestWriteLocalRoundTrip(t *testing.T) {
 func TestWriteLocalBotGame(t *testing.T) {
 	b, err := WriteLocal(Local{
 		White: "Eric", Black: "Stockfish (1800)", Moves: []string{"f2f3", "e7e5", "g2g4", "d8h4"},
-		Result: "0-1", Termination: "Normal", Started: time.Date(2026, 12, 3, 15, 4, 5, 0, time.UTC),
+		Result: "0-1", Termination: "Normal", Ending: "checkmate", Started: time.Date(2026, 12, 3, 15, 4, 5, 0, time.UTC),
 		BlackElo: 1800, Bot: "Stockfish 19, Elo 1800", Hints: 3, Takebacks: 1,
 	})
 	if err != nil {
@@ -295,11 +297,11 @@ func TestWriteLocalBotGame(t *testing.T) {
 	for _, tag := range g.Tags {
 		names = append(names, tag.Name)
 	}
-	want := []string{"Event", "Site", "Date", "Round", "White", "Black", "Result", "UTCDate", "UTCTime", "BlackElo", "TimeControl", "Termination", "EricsCastleSource", "Bot", "Hints", "Takebacks"}
+	want := []string{"Event", "Site", "Date", "Round", "White", "Black", "Result", "UTCDate", "UTCTime", "BlackElo", "Variant", "TimeControl", "Termination", "EricsCastleSource", "EricsCastleEnding", "Bot", "Hints", "Takebacks"}
 	if !slices.Equal(names, want) {
 		t.Errorf("tags = %v", names)
 	}
-	if g.Tags.Get("BlackElo") != "1800" || g.Tags.Get("Bot") != "Stockfish 19, Elo 1800" || g.Tags.Get("Hints") != "3" || len(g.Plies) != 4 {
+	if g.Tags.Get("Variant") != "Standard" || g.Tags.Get("EricsCastleEnding") != "checkmate" || g.Tags.Get("BlackElo") != "1800" || g.Tags.Get("Bot") != "Stockfish 19, Elo 1800" || g.Tags.Get("Hints") != "3" || len(g.Plies) != 4 {
 		t.Errorf("tags = %v", g.Tags)
 	}
 	// A game between people has none of them.
@@ -318,7 +320,7 @@ func TestWriteLocalFromPositionUntimed(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(b)
-	if !strings.Contains(text, "[SetUp \"1\"]\n[FEN \""+fen+"\"]") || !strings.Contains(text, "[TimeControl \"-\"]") || !strings.Contains(text, "\n12... Kd7 13. e4 *\n") {
+	if !strings.Contains(text, "[SetUp \"1\"]\n[FEN \""+fen+"\"]") || !strings.Contains(text, "[Variant \"From Position\"]") || !strings.Contains(text, "[TimeControl \"-\"]") || !strings.Contains(text, "\n12... Kd7 13. e4 *\n") {
 		t.Errorf("got:\n%s", text)
 	}
 	if _, err := WriteLocal(Local{Moves: []string{"e2e5"}, Result: "*"}); err == nil {
@@ -481,6 +483,26 @@ func TestEachMatchesParse(t *testing.T) {
 	for i := range games {
 		if seen[i].Number != games[i].Number || seen[i].Raw != games[i].Raw {
 			t.Errorf("game %d differs: %d vs %d", i, seen[i].Number, games[i].Number)
+		}
+	}
+}
+
+func TestChessComID(t *testing.T) {
+	for tags, want := range map[string]string{
+		`[Link "https://www.chess.com/game/live/186857487618"]`:   "cc-live-186857487618",
+		`[Link "https://www.chess.com/game/daily/1034198172"]`:    "cc-daily-1034198172",
+		`[Site "https://www.chess.com/live/game/123456"]`:         "cc-live-123456", // the older form
+		`[Link "https://www.chess.com/daily/game/77?tab=review"]`: "cc-daily-77",
+		`[Site "Chess.com"]`: "",
+		`[Link "https://www.chess.com/analysis/game/live/1"]`: "",
+	} {
+		games, errs := Parse(tags + "\n1. e4 *\n")
+		if len(games) != 1 {
+			t.Fatalf("%s: %v", tags, errs)
+		}
+		id := games[0].ID()
+		if want == "" && !strings.HasPrefix(id, "im-") || want != "" && id != want {
+			t.Errorf("%s: id %s, want %s", tags, id, cmp.Or(want, "im-…"))
 		}
 	}
 }

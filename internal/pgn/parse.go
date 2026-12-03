@@ -1,13 +1,14 @@
 package pgn
 
 import (
-	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/corentings/chess/v2"
+
+	"ericscastle/internal/msg"
 )
 
 // Parse reads every game in text, replaying each mainline to check it and
@@ -24,6 +25,24 @@ func Each(text string, fn func(*Game)) []*Error { return parse(text, true, fn) }
 // and the mainline's moves as written, without checking that they are
 // legal. Ply.SAN is the text as written; UCI, FEN and Key are empty.
 func ParseHeaders(text string) ([]*Game, []*Error) { return collect(text, false) }
+
+// Why a game can't be read: fragments, each shown after the game and line (Error).
+var (
+	errUnclosedComment   = msg.New("server.pgn.unclosedComment", "a comment opened with { is never closed")
+	errNAG               = msg.New("server.pgn.nag", "a $ must be followed by a number (a NAG)")
+	errStray             = msg.New("server.pgn.stray", "there's a stray {char} outside a tag or comment")
+	errTagForm           = msg.New("server.pgn.tagForm", `a tag must look like [Name "value"]`)
+	errTagQuotes         = msg.New("server.pgn.tagQuotes", "the {tag} tag's value must be in double quotes")
+	errTagQuote          = msg.New("server.pgn.tagQuote", "the {tag} tag's value is missing its closing quote")
+	errTagBracket        = msg.New("server.pgn.tagBracket", "the {tag} tag is missing its closing ]")
+	errUnclosedVariation = msg.New("server.pgn.unclosedVariation", "a variation opened with ( is never closed")
+	errVariant           = msg.New("server.pgn.variant", `the variant "{variant}" isn't supported, only standard chess`)
+	errFENTag            = msg.New("server.pgn.fenTag", "the FEN tag isn't a valid position")
+	errVariationFirst    = msg.New("server.pgn.variationFirst", "a variation can't come before the first move")
+	errStrayClose        = msg.New("server.pgn.strayClose", "there's a ) without a matching (")
+	errNullMove          = msg.New("server.pgn.nullMove", "null moves (--) aren't supported")
+	errAtMove            = msg.New("server.pgn.atMove", "{label} {why}") // "12... Qxh7 isn't a legal move here"
+)
 
 func collect(text string, replay bool) ([]*Game, []*Error) {
 	var games []*Game
@@ -77,7 +96,7 @@ func (p *parser) run() {
 		}
 		p.end = t.end
 		if t.kind == tError {
-			p.fail(t.line, t.val)
+			p.fail(t.line, t.err)
 			continue
 		}
 		if t.kind == tTag {
@@ -119,9 +138,9 @@ func (p *parser) begin(t token) {
 	p.tagLines = map[string]int{}
 }
 
-func (p *parser) fail(line int, msg string) {
+func (p *parser) fail(line int, err error) {
 	if !p.failed {
-		p.errs = append(p.errs, &Error{Game: p.g.Number, Line: line, Message: msg})
+		p.errs = append(p.errs, &Error{Game: p.g.Number, Line: line, Message: err.Error(), Err: err})
 		p.failed = true
 	}
 }
@@ -130,7 +149,7 @@ func (p *parser) fail(line int, msg string) {
 // or where the next game's tags begin.
 func (p *parser) cutOff(line int) {
 	if p.depth > 0 {
-		p.fail(line, "a variation opened with ( is never closed")
+		p.fail(line, errUnclosedVariation.With())
 	}
 	p.finish()
 }
@@ -169,7 +188,7 @@ func (p *parser) setup(line int) {
 	switch v := strings.ToLower(g.Tags.Get("Variant")); v {
 	case "", "standard", "chess", "from position", "fromposition":
 	default:
-		p.fail(p.lineOf("Variant", line), fmt.Sprintf("the variant %q isn't supported, only standard chess", g.Tags.Get("Variant")))
+		p.fail(p.lineOf("Variant", line), errVariant.With("variant", g.Tags.Get("Variant")))
 		return
 	}
 	fen := g.Tags.Get("FEN")
@@ -183,7 +202,7 @@ func (p *parser) setup(line int) {
 	}
 	pos, err := Position(fen)
 	if err != nil {
-		p.fail(p.lineOf("FEN", line), "the FEN tag isn't a valid position")
+		p.fail(p.lineOf("FEN", line), errFENTag.With())
 		return
 	}
 	if fen != "" {
@@ -204,13 +223,13 @@ func (p *parser) movetext(t token) {
 	switch t.kind {
 	case tOpen:
 		if len(g.Plies) == 0 && p.depth == 0 {
-			p.fail(t.line, "a variation can't come before the first move")
+			p.fail(t.line, errVariationFirst.With())
 			return
 		}
 		p.depth++
 	case tClose:
 		if p.depth == 0 {
-			p.fail(t.line, "there's a ) without a matching (")
+			p.fail(t.line, errStrayClose.With())
 			return
 		}
 		p.depth--
@@ -252,7 +271,7 @@ func (p *parser) symbol(t token) {
 		s = m[1]
 	}
 	if s == "--" || s == "Z0" {
-		p.fail(t.line, "null moves (--) aren't supported")
+		p.fail(t.line, errNullMove.With())
 		return
 	}
 	if annotation.MatchString(s) {
@@ -269,7 +288,7 @@ func (p *parser) symbol(t token) {
 	}
 	m, err := DecodeSAN(p.pos, san)
 	if err != nil {
-		p.fail(t.line, p.moveLabel()+" "+err.Error())
+		p.fail(t.line, errAtMove.With("label", p.moveLabel(), "why", err))
 		return
 	}
 	ply := Ply{SAN: SAN(p.pos, m), UCI: UCI(m)}

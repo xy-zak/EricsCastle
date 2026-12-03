@@ -8,7 +8,9 @@ import (
 
 	"ericscastle/internal/engine"
 	"ericscastle/internal/index"
+	"ericscastle/internal/msg"
 	"ericscastle/internal/store"
+	"ericscastle/web"
 )
 
 // Server serves the app. It asks the store for anything on disk, the index
@@ -20,15 +22,31 @@ type Server struct {
 	hub     *hub
 	version string
 	handler http.Handler
+	allowed map[string]bool // extra Host names guard accepts (AllowHosts), normalised by hostName
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
 // shown in the app and the banner. The engine's status changes should be
 // passed to EngineStatus, which tells every open window.
 func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string) *Server {
-	s := &Server{store: st, index: idx, engine: eng, hub: newHub(eng), version: version}
+	s := &Server{store: st, index: idx, engine: eng, version: version}
+	s.hub = newHub(eng, s.words)
 	s.handler = s.guard(s.routes())
 	return s
+}
+
+// AllowHosts adds names (or addresses) that guard accepts in the Host header besides loopback ones: for reaching
+// the server through a proxy on this computer that keeps the name it was asked for, such as Tailscale serve
+// (`--allow-host zak-pi.example.ts.net`). A port in a name is ignored. Call it before serving.
+func (s *Server) AllowHosts(names ...string) {
+	if s.allowed == nil {
+		s.allowed = map[string]bool{}
+	}
+	for _, n := range names {
+		if h := hostName(n); h != "" {
+			s.allowed[h] = true
+		}
+	}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
@@ -43,7 +61,7 @@ func (s *Server) Close() { s.hub.close() }
 func (s *Server) routes() *http.ServeMux {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /{$}", s.serveIndex)
-	m.Handle("GET /static/", http.StripPrefix("/static/", staticHandler()))
+	m.Handle("GET /static/", http.StripPrefix("/static/", s.staticHandler()))
 
 	m.HandleFunc("GET /api/info", s.apiInfo)
 	m.HandleFunc("GET /api/settings", s.apiGetSettings)
@@ -51,6 +69,7 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("POST /api/data/reveal", s.apiRevealData)
 
 	m.HandleFunc("GET /api/library", s.apiLibrary)
+	m.HandleFunc("GET /api/library/suggest", s.apiSuggest)
 	m.HandleFunc("POST /api/games/import", s.apiImport)
 	m.HandleFunc("GET /api/games/{id}", s.apiGetGame)
 	m.HandleFunc("DELETE /api/games/{id}", s.apiDeleteGame)
@@ -70,44 +89,70 @@ func (s *Server) routes() *http.ServeMux {
 
 	m.HandleFunc("GET /ws", s.serveWS)
 
-	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { notFound(w, r) })
+	m.HandleFunc("/", s.notFound)
 	return m
 }
 
 func (s *Server) apiInfo(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{
-		"version": s.version,
-		"data":    s.store.Root(),
-		"os":      runtime.GOOS,
-		"arch":    runtime.GOARCH,
+	writeJSON(w, http.StatusOK, map[string]any{
+		"version":   s.version,
+		"data":      s.store.Root(),
+		"os":        runtime.GOOS,
+		"arch":      runtime.GOARCH,
+		"languages": web.Languages(),
 	})
 }
 
-func (s *Server) apiGetSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.store.Settings())
+// settings are the store's, with a language the UI has no words for (config.json edited by hand, or a language
+// taken out) shown as the source language, which is what the app then speaks.
+func (s *Server) settings() store.Settings {
+	set := s.store.Settings()
+	if !web.HasLanguage(set.Lang) {
+		set.Lang = web.Source
+	}
+	return set
 }
+
+// lang is the language the app speaks now, and words its catalog for the server's sentences.
+func (s *Server) lang() string         { return s.settings().Lang }
+func (s *Server) words() msg.Words     { return web.Words(s.lang()) }
+func (s *Server) say(err error) string { return sentence(msg.Say(err, s.words())) }
+
+func (s *Server) apiGetSettings(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.settings())
+}
+
+var (
+	errNoLanguage   = msg.New("server.settings.noLanguage", "There are no words for the language {lang}.")
+	errWantSettings = msg.New("server.body.settings", "expected settings, e.g. {example}").With("example", `{"theme": "dark"}`)
+	errDataOpen     = msg.New("server.data.open", "Couldn't open the data folder: {why}")
+)
 
 func (s *Server) apiPatchSettings(w http.ResponseWriter, r *http.Request) {
 	var p store.SettingsPatch
 	if err := decodeBody(w, r, &p); err != nil {
-		bodyError(w, err, `settings, e.g. {"theme": "dark"}`)
+		s.bodyError(w, err, errWantSettings)
+		return
+	}
+	if p.Lang != nil && !web.HasLanguage(*p.Lang) {
+		s.fail(w, http.StatusBadRequest, errNoLanguage.With("lang", *p.Lang))
 		return
 	}
 	set, err := s.store.UpdateSettings(p)
 	if err != nil {
-		storeError(w, err)
+		s.storeError(w, err)
 		return
 	}
 	if p.EngineThreads != nil || p.EngineHash != nil {
 		s.engine.Configure(set.EngineThreads, set.EngineHash) // its OnStatus tells every window the threads and hash in use
 	}
-	writeJSON(w, http.StatusOK, set)
+	writeJSON(w, http.StatusOK, s.settings())
 }
 
 // apiRevealData opens the data folder in the computer's file manager.
 func (s *Server) apiRevealData(w http.ResponseWriter, r *http.Request) {
 	if err := OpenInOS(s.store.Root()); err != nil {
-		jsonError(w, http.StatusInternalServerError, "Couldn't open the data folder: "+err.Error())
+		s.fail(w, http.StatusInternalServerError, errDataOpen.With("why", err))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -1,24 +1,27 @@
 // The app's one state object, and the app{} hooks views use to ask the entry module (app.js) for something
 // without importing it, so there are no import cycles.
+import { t } from "./i18n/i18n.js";
 
 export const S = {
-  info: null, // { version, data, os, arch } from /api/info
-  settings: null, // { theme, motion, coords, legalDots, autoQueen } from /api/settings
+  info: null, // { version, data, os, arch, languages: [{ code, name }] } from /api/info
+  settings: null, // { theme, motion, lang, coords, legalDots, autoQueen, engineThreads, engineHash } from /api/settings
   view: null, // the view shown: "library", "play", "analyse", "guide", "settings" or "editor"
 };
 
 // the settings' choices, as dropdown options
 export const THEMES = [
-  { value: "system", text: "System", note: "follows the computer" },
-  { value: "light", text: "Light" },
-  { value: "dark", text: "Dark" },
+  { value: "system", text: t("app.theme.system"), note: t("app.theme.systemNote") },
+  { value: "light", text: t("app.theme.light") },
+  { value: "dark", text: t("app.theme.dark") },
 ];
 export const MOTIONS = [
-  { value: "expressive", text: "Expressive", note: "springs and flourishes" },
-  { value: "calm", text: "Calm", note: "smooth, no overshoot" },
-  { value: "off", text: "Off", note: "nothing moves" },
+  { value: "expressive", text: t("app.motion.expressive"), note: t("app.motion.expressiveNote") },
+  { value: "calm", text: t("app.motion.calm"), note: t("app.motion.calmNote") },
+  { value: "off", text: t("app.motion.off"), note: t("app.motion.offNote") },
 ];
+// the languages, each in its own words (S.info.languages, from the folders in i18n/), once the info is in
+export const languages = () => (S.info?.languages || []).map((l) => ({ value: l.code, text: l.name }));
 
-// filled in by app.js: go(view, ...args), setArgs(args, { replace }), setSettings(patch), cycle(name), revealData(),
-// find(). A changed setting also fires a "settings" event on document, for views that draw with it (the board).
+// filled in by app.js: go(view, ...args), setArgs(args, { replace }), setSettings(patch), setLanguage(code), cycle(name),
+// revealData(). A changed setting also fires a "settings" event on document, for views that draw with it (the board).
 export const app = {};

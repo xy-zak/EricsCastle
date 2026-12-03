@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/corentings/chess/v2"
 
 	"ericscastle/internal/engine"
+	"ericscastle/internal/msg"
 	"ericscastle/internal/pgn"
 	"ericscastle/internal/store"
 )
@@ -20,8 +20,9 @@ import (
 // for (the bot's move and a hint). Positions are checked here with pgn before the engine sees them, so an
 // impossible position never reaches Stockfish, and moves come back as SAN made by pgn.
 
-// engineStatus is engine.Status as JSON, with the asset's fields in lowerCamel like everything else, and the
-// release the app downloads ("Stockfish 19"), which the UI names before there is an engine to ask.
+// engineStatus is engine.Status as JSON, with the asset's fields in lowerCamel like everything else, its error said
+// in the user's language, and the release the app downloads ("Stockfish 19"), which the UI names before there is an
+// engine to ask.
 type engineStatus struct {
 	engine.Status
 	Asset   *engineAsset `json:"asset,omitempty"`
@@ -34,13 +35,32 @@ type engineAsset struct {
 	Size   int64  `json:"size"`
 }
 
-func statusJSON(st engine.Status) engineStatus {
+// statusJSON is st to send now: its error (Status.Err) said in words, the language at the moment it's sent.
+func statusJSON(st engine.Status, words msg.Words) engineStatus {
+	if st.Err != nil {
+		st.Error = msg.Say(st.Err, words)
+	}
 	out := engineStatus{Status: st, Version: engine.Version}
 	if a := st.Asset; a != nil {
 		out.Asset = &engineAsset{Name: a.Name, SHA256: a.SHA256, Size: a.Size}
 	}
 	return out
 }
+
+var (
+	errNoPath        = msg.New("server.engine.noPath", "Give the full path of the engine's program.")
+	errRelative      = msg.New("server.engine.relative", "The engine's path must be a full path, starting from the top of the disk.")
+	errCantStart     = msg.New("server.engine.cantBeStarted", "The engine can't be started.")
+	errStart         = msg.New("server.play.start", "The start position can't be used: {why}.")
+	errTooManyMoves  = msg.New("server.play.tooManyMoves", "That's more moves than a game has.")
+	errMoves         = msg.New("server.play.moves", "{why}.") // pgn's sentence about the first illegal move, capitalised
+	errOver          = msg.New("server.play.over", "The game is already over.")
+	errBotElo        = msg.New("server.play.botElo", "The bot's Elo must be between {min} and {max}.")
+	errNegativeClock = msg.New("server.play.negativeClock", "The clocks can't be negative.")
+	errEngineIllegal = msg.New("server.play.engineIllegal", `The engine answered "{move}", which isn't a legal move here.`)
+	errCancelled     = msg.New("server.play.cancelled", "The search was cancelled.")
+	errTooSlow       = msg.New("server.play.tooSlow", "The engine took too long to answer.")
+)
 
 // engineName is what a finished game against the bot calls the engine: as it names itself, else the release.
 func (s *Server) engineName() string {
@@ -51,16 +71,16 @@ func (s *Server) engineName() string {
 }
 
 func (s *Server) apiEngine(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, statusJSON(s.engine.Status()))
+	writeJSON(w, http.StatusOK, statusJSON(s.engine.Status(), s.words()))
 }
 
 // apiEngineInstall starts the download and answers at once; progress comes over the WebSocket (and GET /api/engine).
 func (s *Server) apiEngineInstall(w http.ResponseWriter, r *http.Request) {
 	if err := s.engine.Install(); err != nil {
-		engineError(w, err)
+		s.engineError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, statusJSON(s.engine.Status()))
+	writeJSON(w, http.StatusAccepted, statusJSON(s.engine.Status(), s.words()))
 }
 
 // apiEngineCustom makes the program at a full path the engine, after starting it once to see that it speaks UCI. It
@@ -72,44 +92,44 @@ func (s *Server) apiEngineCustom(w http.ResponseWriter, r *http.Request) {
 		Path string `json:"path"`
 	}
 	if err := decodeBody(w, r, &body); err != nil {
-		bodyError(w, err, `{"path": "/full/path/to/engine"}`)
+		s.bodyError(w, err, errExpected.With("example", `{"path": "/full/path/to/engine"}`))
 		return
 	}
 	// "Copy as path" on Windows puts quotes around it.
 	p := strings.Trim(strings.TrimSpace(body.Path), `"'`)
 	if p == "" {
-		jsonError(w, http.StatusBadRequest, "Give the full path of the engine's program.")
+		s.fail(w, http.StatusBadRequest, errNoPath.With())
 		return
 	}
 	if !filepath.IsAbs(p) {
-		jsonError(w, http.StatusBadRequest, "The engine's path must be a full path, starting from the top of the disk.")
+		s.fail(w, http.StatusBadRequest, errRelative.With())
 		return
 	}
 	st, err := s.engine.UseCustom(r.Context(), p)
 	if err != nil {
 		if errors.Is(err, engine.ErrBusy) {
-			engineError(w, err)
+			s.engineError(w, err)
 			return
 		}
-		jsonError(w, http.StatusBadRequest, sentence(err.Error()))
+		s.fail(w, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, statusJSON(st))
+	writeJSON(w, http.StatusOK, statusJSON(st, s.words()))
 }
 
 func (s *Server) apiEngineReset(w http.ResponseWriter, r *http.Request) {
 	st, err := s.engine.ResetCustom()
 	if err != nil {
-		engineError(w, err)
+		s.engineError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, statusJSON(st))
+	writeJSON(w, http.StatusOK, statusJSON(st, s.words()))
 }
 
 // engineError answers with the engine's sentence: 409 when there's no engine to use yet (the UI then offers to
 // install it) or a newer analysis took the live engine from a hint, 400 when this computer has no download, 500
 // for anything else (the engine crashed, say).
-func engineError(w http.ResponseWriter, err error) {
+func (s *Server) engineError(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	switch {
 	case errors.Is(err, engine.ErrNotInstalled), errors.Is(err, engine.ErrBusy), errors.Is(err, engine.ErrReplaced):
@@ -117,7 +137,7 @@ func engineError(w http.ResponseWriter, err error) {
 	case errors.Is(err, engine.ErrUnsupported):
 		status = http.StatusBadRequest
 	}
-	jsonError(w, status, sentence(err.Error()))
+	s.fail(w, status, err)
 }
 
 // engineReady answers 409 (and returns false) unless the engine can be used now.
@@ -126,26 +146,26 @@ func (s *Server) engineReady(w http.ResponseWriter) bool {
 	case "ready":
 		return true
 	case "installing":
-		engineError(w, engine.ErrBusy)
+		s.engineError(w, engine.ErrBusy)
 	case "broken":
-		msg := st.Error
-		if msg == "" {
-			msg = "The engine can't be started."
+		why := st.Err
+		if why == nil {
+			why = errCantStart.With()
 		}
-		jsonError(w, http.StatusConflict, sentence(msg))
+		s.fail(w, http.StatusConflict, why)
 	default:
-		engineError(w, engine.ErrNotInstalled)
+		s.engineError(w, engine.ErrNotInstalled)
 	}
 	return false
 }
 
 // playPosition replays a game for the engine: the start (checked as a position a game can start from) and the
 // moves, which must be legal and leave the game unfinished. It returns the start in one form and the position now.
-func playPosition(w http.ResponseWriter, start string, moves []string) (string, *chess.Position, bool) {
+func (s *Server) playPosition(w http.ResponseWriter, start string, moves []string) (string, *chess.Position, bool) {
 	if strings.TrimSpace(start) != "" {
 		pos, err := pgn.CheckFEN(start)
 		if err != nil {
-			jsonError(w, http.StatusBadRequest, "The start position can't be used: "+err.Error()+".")
+			s.fail(w, http.StatusBadRequest, errStart.With("why", err))
 			return "", nil, false
 		}
 		start = pgn.FEN(pos)
@@ -153,12 +173,12 @@ func playPosition(w http.ResponseWriter, start string, moves []string) (string, 
 		start = ""
 	}
 	if len(moves) > 1000 {
-		jsonError(w, http.StatusBadRequest, "That's more moves than a game has.")
+		s.fail(w, http.StatusBadRequest, errTooManyMoves.With())
 		return "", nil, false
 	}
 	positions, err := pgn.Replay(start, moves)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, sentence(err.Error())+".")
+		s.fail(w, http.StatusBadRequest, errMoves.With("why", err))
 		return "", nil, false
 	}
 	pos, _ := pgn.Position(start)
@@ -166,7 +186,7 @@ func playPosition(w http.ResponseWriter, start string, moves []string) (string, 
 		pos = positions[len(positions)-1]
 	}
 	if st := pos.Status(); st == chess.Checkmate || st == chess.Stalemate {
-		jsonError(w, http.StatusBadRequest, "The game is already over.")
+		s.fail(w, http.StatusBadRequest, errOver.With())
 		return "", nil, false
 	}
 	return start, pos, true
@@ -202,18 +222,18 @@ type botMoveBody struct {
 func (s *Server) apiBotMove(w http.ResponseWriter, r *http.Request) {
 	var body botMoveBody
 	if err := decodeBody(w, r, &body); err != nil {
-		bodyError(w, err, `{"start": "", "moves": ["e2e4"], "elo": 1800}`)
+		s.bodyError(w, err, errExpected.With("example", `{"start": "", "moves": ["e2e4"], "elo": 1800}`))
 		return
 	}
 	if body.Elo < store.MinElo || body.Elo > store.MaxElo {
-		jsonError(w, http.StatusBadRequest, fmt.Sprintf("The bot's Elo must be between %d and %d.", store.MinElo, store.MaxElo))
+		s.fail(w, http.StatusBadRequest, errBotElo.With("min", store.MinElo, "max", store.MaxElo))
 		return
 	}
 	if body.WTime < 0 || body.BTime < 0 || body.WInc < 0 || body.BInc < 0 {
-		jsonError(w, http.StatusBadRequest, "The clocks can't be negative.")
+		s.fail(w, http.StatusBadRequest, errNegativeClock.With())
 		return
 	}
-	start, pos, ok := playPosition(w, body.Start, body.Moves)
+	start, pos, ok := s.playPosition(w, body.Start, body.Moves)
 	if !ok || !s.engineReady(w) {
 		return
 	}
@@ -231,10 +251,10 @@ func (s *Server) apiBotMove(w http.ResponseWriter, r *http.Request) {
 	newGame := len(body.Moves) < 2
 	res, err := s.engine.Search(ctx, engine.Request{FEN: start, Moves: body.Moves, Limits: limits, Elo: body.Elo, NewGame: newGame})
 	if err != nil {
-		searchError(w, r, err)
+		s.searchError(w, r, err)
 		return
 	}
-	m, ok := bestMove(w, pos, res.Best)
+	m, ok := s.bestMove(w, pos, res.Best)
 	if !ok {
 		return
 	}
@@ -249,10 +269,10 @@ func (s *Server) apiHint(w http.ResponseWriter, r *http.Request) {
 		Moves []string `json:"moves"`
 	}
 	if err := decodeBody(w, r, &body); err != nil {
-		bodyError(w, err, `{"start": "", "moves": ["e2e4"]}`)
+		s.bodyError(w, err, errExpected.With("example", `{"start": "", "moves": ["e2e4"]}`))
 		return
 	}
-	start, pos, ok := playPosition(w, body.Start, body.Moves)
+	start, pos, ok := s.playPosition(w, body.Start, body.Moves)
 	if !ok || !s.engineReady(w) {
 		return
 	}
@@ -260,10 +280,10 @@ func (s *Server) apiHint(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	res, err := s.engine.Hint(ctx, engine.Request{FEN: start, Moves: body.Moves, Limits: engine.Limits{MoveTime: hintTime}})
 	if err != nil {
-		searchError(w, r, err)
+		s.searchError(w, r, err)
 		return
 	}
-	m, ok := bestMove(w, pos, res.Best)
+	m, ok := s.bestMove(w, pos, res.Best)
 	if !ok {
 		return
 	}
@@ -286,24 +306,24 @@ func (s *Server) apiHint(w http.ResponseWriter, r *http.Request) {
 }
 
 // bestMove checks the engine's move against the position: a broken engine mustn't put an illegal move in a game.
-func bestMove(w http.ResponseWriter, pos *chess.Position, best string) (*chess.Move, bool) {
+func (s *Server) bestMove(w http.ResponseWriter, pos *chess.Position, best string) (*chess.Move, bool) {
 	m, err := pgn.DecodeUCI(pos, best)
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, fmt.Sprintf("The engine answered %q, which isn't a legal move here.", best))
+		s.fail(w, http.StatusInternalServerError, errEngineIllegal.With("move", best))
 		return nil, false
 	}
 	return m, true
 }
 
-func searchError(w http.ResponseWriter, r *http.Request, err error) {
+func (s *Server) searchError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case r.Context().Err() != nil:
 		// The page stopped waiting (a takeback, a resignation, leaving Play): nobody reads the answer.
-		jsonError(w, http.StatusServiceUnavailable, "The search was cancelled.")
+		s.fail(w, http.StatusServiceUnavailable, errCancelled.With())
 	case errors.Is(err, context.DeadlineExceeded):
-		jsonError(w, http.StatusGatewayTimeout, "The engine took too long to answer.")
+		s.fail(w, http.StatusGatewayTimeout, errTooSlow.With())
 	default:
-		engineError(w, err)
+		s.engineError(w, err)
 	}
 }
 

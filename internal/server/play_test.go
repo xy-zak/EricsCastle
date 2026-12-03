@@ -51,7 +51,7 @@ func TestPlayCurrentErrors(t *testing.T) {
 		{`{"moves":["e4"]}`, "UCI"},
 		{`{"moves":["e2e4"],"clocks":[1000]}`, "untimed game can't have clocks"},
 		{`{"start":"8/8/8/8/8/8/8/8 w - - 0 1"}`, "start position"},
-		{`{"mystery":true}`, "expected"},
+		{`{"mystery":true}`, "Expected"},
 	}
 	for _, c := range cases {
 		w := do(s, "PUT", "/api/play/current", c.body, jsonHdr)

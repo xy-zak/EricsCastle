@@ -2,13 +2,13 @@ package index
 
 import (
 	"cmp"
-	"errors"
-	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"ericscastle/internal/msg"
 )
 
 // Query is a page of the library: filters, a sort and a window.
@@ -19,12 +19,17 @@ type Query struct {
 	Result string // "", win, loss, draw (win and loss are Player's), 1-0, 0-1 or 1/2-1/2
 	Speed  string
 	ECO    string // a prefix: "B9" finds B90 to B99
-	Source string
-	From   string // YYYY-MM-DD, inclusive
-	To     string // YYYY-MM-DD, inclusive
-	Sort   string // a sort key, "-" first for descending; default -date
-	Offset int
-	Limit  int // default 100, at most MaxLimit
+	// Opening is an ECO prefix ("B9") or words in the opening's name, any case: "sicilian najdorf",
+	// "Queen's Gambit" (Accepted and Declined too)
+	Opening string
+	Source  string
+	Owner   string   // "", mine or others: games you play in (Mine), or the rest
+	Names   []string // your names, from the settings (the server fills it in, not the address)
+	From    string   // YYYY-MM-DD, inclusive
+	To      string   // YYYY-MM-DD, inclusive
+	Sort    string   // a sort key, "-" first for descending; default -date
+	Offset  int
+	Limit   int // default 100, at most MaxLimit
 }
 
 // Facet is how many games (matching the other filters) have a value.
@@ -47,43 +52,61 @@ const (
 )
 
 var (
-	sortKeys = []string{"date", "white", "black", "result", "opening", "speed", "plies"}
+	sortKeys = []string{"date", "white", "whiteElo", "black", "blackElo", "result", "opening", "speed", "plies"}
 	results  = []string{"win", "loss", "draw", "1-0", "0-1", "1/2-1/2"}
+	owners   = []string{"mine", "others"}
 	isoDate  = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+	ecoLike  = regexp.MustCompile(`^[A-Ea-e]\d{0,2}$`)
 )
 
-// ParseQuery reads a query from URL parameters. Its errors are sentences
-// to show as they are.
+// Why a query is refused (the server capitalises them).
+var (
+	errColour = msg.New("server.index.colour", "colour must be white or black")
+	errResult = msg.New("server.index.result", "result must be win, loss, draw, 1-0, 0-1 or 1/2-1/2")
+	errSpeed  = msg.New("server.index.speed", "speed must be one of {list}")
+	errSource = msg.New("server.index.source", "source must be local, import, lichess or chesscom")
+	errOwner  = msg.New("server.index.owner", "owner must be mine or others")
+	errDate   = msg.New("server.index.date", "dates must look like 2026-12-03")
+	errSort   = msg.New("server.index.sort", "sort must be one of {list}, with - in front for descending")
+	errCount  = msg.New("server.index.count", "{name} must be a whole number, 0 or more")
+)
+
+// ParseQuery reads a query from URL parameters. Its errors are sentences (msg)
+// for the server to say.
 func ParseQuery(v url.Values) (Query, error) {
 	q := Query{
-		Q:      strings.TrimSpace(v.Get("q")),
-		Player: strings.TrimSpace(v.Get("player")),
-		Colour: v.Get("colour"),
-		Result: v.Get("result"),
-		Speed:  v.Get("speed"),
-		ECO:    strings.ToUpper(strings.TrimSpace(v.Get("eco"))),
-		Source: v.Get("source"),
-		From:   v.Get("from"),
-		To:     v.Get("to"),
-		Sort:   v.Get("sort"),
-		Limit:  DefaultLimit,
+		Q:       strings.TrimSpace(v.Get("q")),
+		Player:  strings.TrimSpace(v.Get("player")),
+		Colour:  v.Get("colour"),
+		Result:  v.Get("result"),
+		Speed:   v.Get("speed"),
+		ECO:     strings.ToUpper(strings.TrimSpace(v.Get("eco"))),
+		Source:  v.Get("source"),
+		Owner:   v.Get("owner"),
+		Opening: strings.TrimSpace(v.Get("opening")),
+		From:    v.Get("from"),
+		To:      v.Get("to"),
+		Sort:    v.Get("sort"),
+		Limit:   DefaultLimit,
 	}
 	if q.Sort == "" {
 		q.Sort = "-date"
 	}
 	switch {
 	case q.Colour != "" && q.Colour != "white" && q.Colour != "black":
-		return q, errors.New("colour must be white or black")
+		return q, errColour.With()
 	case q.Result != "" && !slices.Contains(results, q.Result):
-		return q, errors.New("result must be win, loss, draw, 1-0, 0-1 or 1/2-1/2")
+		return q, errResult.With()
 	case q.Speed != "" && !slices.Contains(Speeds, q.Speed):
-		return q, fmt.Errorf("speed must be one of %s", strings.Join(Speeds, ", "))
+		return q, errSpeed.With("list", strings.Join(Speeds, ", "))
 	case q.Source != "" && !slices.Contains(Sources, q.Source):
-		return q, errors.New("source must be local, import or lichess")
+		return q, errSource.With()
+	case q.Owner != "" && !slices.Contains(owners, q.Owner):
+		return q, errOwner.With()
 	case q.From != "" && !isoDate.MatchString(q.From), q.To != "" && !isoDate.MatchString(q.To):
-		return q, errors.New("dates must look like 2026-12-03")
+		return q, errDate.With()
 	case !slices.Contains(sortKeys, strings.TrimPrefix(q.Sort, "-")):
-		return q, fmt.Errorf("sort must be one of %s, with - in front for descending", strings.Join(sortKeys, ", "))
+		return q, errSort.With("list", strings.Join(sortKeys, ", "))
 	}
 	for name, dst := range map[string]*int{"offset": &q.Offset, "limit": &q.Limit} {
 		s := v.Get(name)
@@ -92,7 +115,7 @@ func ParseQuery(v url.Values) (Query, error) {
 		}
 		n, err := strconv.Atoi(s)
 		if err != nil || n < 0 {
-			return q, fmt.Errorf("%s must be a whole number, 0 or more", name)
+			return q, errCount.With("name", name)
 		}
 		*dst = n
 	}
@@ -111,10 +134,11 @@ const (
 	dimECO
 	dimSource
 	dimDate
+	dimOwner
 	dims
 )
 
-var facetDims = map[string]int{"player": dimPlayer, "result": dimResult, "speed": dimSpeed, "source": dimSource, "eco": dimECO}
+var facetDims = map[string]int{"player": dimPlayer, "result": dimResult, "speed": dimSpeed, "source": dimSource, "eco": dimECO, "owner": dimOwner}
 
 // Query returns one page of matching rows, the number that match, and
 // facet counts. Each facet counts the games that match every filter except
@@ -147,11 +171,13 @@ func (x *Index) Query(q Query) Page {
 			}
 		}
 		if len(failed) == 0 {
-			hits = append(hits, hit{e.Row, e.Time})
+			h := hit{e.Row, e.Time}
+			h.Mine = m.mine(&e.Row)
+			hits = append(hits, h)
 		}
 		for name, ign := range ignore {
 			if allIn(failed, ign) {
-				countFacet(counts[name], name, e.Row)
+				countFacet(counts[name], name, e.Row, m)
 			}
 		}
 	}
@@ -180,8 +206,14 @@ func allIn(failed, ign []int) bool {
 	return true
 }
 
-func countFacet(c map[string]int, name string, r Row) {
+func countFacet(c map[string]int, name string, r Row, m *matcher) {
 	switch name {
+	case "owner":
+		if m.mine(&r) {
+			c["mine"]++
+		} else {
+			c["others"]++
+		}
 	case "player":
 		c[r.White]++
 		if r.Black != r.White {
@@ -217,16 +249,40 @@ func topOf(c map[string]int, limit bool) []Facet {
 type matcher struct {
 	q        Query
 	words    []string
-	from, to string // as PGN dates, 2026.12.03
+	from, to string   // as PGN dates, 2026.12.03
+	eco      string   // the Opening filter as an ECO prefix
+	opening  []string // or as words in the opening's name
+	names    map[string]bool
 }
 
 func newMatcher(q Query) *matcher {
-	return &matcher{
+	m := &matcher{
 		q:     q,
 		words: strings.Fields(strings.ToLower(q.Q)),
 		from:  strings.ReplaceAll(q.From, "-", "."),
 		to:    strings.ReplaceAll(q.To, "-", "."),
+		names: map[string]bool{},
 	}
+	if ecoLike.MatchString(q.Opening) {
+		m.eco = strings.ToUpper(q.Opening)
+	} else {
+		m.opening = strings.Fields(strings.ToLower(q.Opening))
+	}
+	for _, n := range q.Names {
+		m.names[strings.ToLower(strings.TrimSpace(n))] = true
+	}
+	return m
+}
+
+// mine reports whether r is one of your games: played here, or with one of your names on a side an engine
+// doesn't play.
+func (m *matcher) mine(r *Row) bool {
+	return r.Source == "local" || !r.WhiteBot && m.names[strings.ToLower(r.White)] || !r.BlackBot && m.names[strings.ToLower(r.Black)]
+}
+
+// IsMine reports whether r is one of your games, as Query's Mine says, for your names.
+func IsMine(r Row, names []string) bool {
+	return newMatcher(Query{Names: names}).mine(&r)
 }
 
 // match reports whether e passes the filters of dimension d.
@@ -272,9 +328,21 @@ func (m *matcher) match(d int, e *entry) bool {
 	case dimSpeed:
 		return q.Speed == "" || r.Speed == q.Speed
 	case dimECO:
-		return strings.HasPrefix(r.ECO, q.ECO)
+		if !strings.HasPrefix(r.ECO, q.ECO) || !strings.HasPrefix(r.ECO, m.eco) {
+			return false
+		}
+		if len(m.opening) > 0 {
+			name := strings.ToLower(r.Opening)
+			for _, w := range m.opening {
+				if !strings.Contains(name, w) {
+					return false
+				}
+			}
+		}
 	case dimSource:
 		return q.Source == "" || r.Source == q.Source
+	case dimOwner:
+		return q.Owner == "" || (q.Owner == "mine") == m.mine(r)
 	case dimDate:
 		if m.from != "" && (r.Date == "" || r.Date < m.from) {
 			return false
@@ -284,6 +352,21 @@ func (m *matcher) match(d int, e *entry) bool {
 		}
 	}
 	return true
+}
+
+// cmpRating orders two ratings, with unknown ones (0) last either way round.
+func cmpRating(a, b int, desc bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a == 0, b == 0:
+		c := cmp.Compare(b, a) // the known one first…
+		if desc {
+			c = -c // …and undone by the flip to descending
+		}
+		return c
+	}
+	return cmp.Compare(a, b)
 }
 
 var resultOrder = map[string]int{"1-0": 0, "1/2-1/2": 1, "0-1": 2, "*": 3}
@@ -309,6 +392,10 @@ func sortHits(hits []hit, key string) {
 			c = cmp.Compare(strings.ToLower(a.White), strings.ToLower(b.White))
 		case "black":
 			c = cmp.Compare(strings.ToLower(a.Black), strings.ToLower(b.Black))
+		case "whiteElo":
+			c = cmpRating(a.WhiteElo, b.WhiteElo, desc)
+		case "blackElo":
+			c = cmpRating(a.BlackElo, b.BlackElo, desc)
 		case "result":
 			c = cmp.Compare(resultOrder[a.Result], resultOrder[b.Result])
 		case "opening":

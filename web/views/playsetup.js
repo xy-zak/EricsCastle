@@ -5,44 +5,48 @@ import { S, app } from "../state.js";
 import { esc, el, toast, ask, dropdown, openDropdown, withKey } from "../ui.js";
 import { Board } from "../board/board.js";
 import { ensureEngine } from "../engine.js";
-import { START, checkPosition } from "../position.js";
+import { START, checkPosition, legalWords, nothingToPlay } from "../position.js";
 import { colourName } from "../words.js";
+import { t, th } from "../i18n/i18n.js";
 
 // ── the setup's choices ──
 const OPPONENTS = [
-  { value: "friend", text: "Friend", note: "on this screen" },
-  { value: "bot", text: "Bot", note: "Stockfish" },
+  { value: "friend", text: t("play.setup.friend"), note: t("play.setup.friendNote") },
+  { value: "bot", text: t("play.setup.bot"), note: "Stockfish" },
 ];
 const COLOURS = [
-  { value: "white", text: "White" },
-  { value: "black", text: "Black" },
-  { value: "random", text: "Random", note: "decided at the start" },
+  { value: "white", text: t("app.white") },
+  { value: "black", text: t("app.black") },
+  { value: "random", text: t("play.setup.random"), note: t("play.setup.randomNote") },
 ];
 const TIMES = [
-  { value: "none", text: "None", note: "no clocks" },
-  { value: "3+2", text: "3+2", note: "blitz" },
-  { value: "5+3", text: "5+3", note: "blitz" },
-  { value: "10+5", text: "10+5", note: "rapid" },
-  { value: "15+10", text: "15+10", note: "rapid" },
-  { value: "30+0", text: "30+0", note: "classical" },
-  { value: "custom", text: "Custom", note: "minutes + seconds" },
+  { value: "none", text: t("play.setup.none"), note: t("play.setup.noneNote") },
+  { value: "3+2", text: "3+2", note: t("play.setup.blitz") },
+  { value: "5+3", text: "5+3", note: t("play.setup.blitz") },
+  { value: "10+5", text: "10+5", note: t("play.setup.rapid") },
+  { value: "15+10", text: "15+10", note: t("play.setup.rapid") },
+  { value: "30+0", text: "30+0", note: t("play.setup.classical") },
+  { value: "custom", text: t("play.setup.custom"), note: t("play.setup.customNote") },
 ];
 const STARTS = [
-  { value: "standard", text: "Standard" },
-  { value: "fen", text: "From FEN" },
-  { value: "editor", text: "Board editor", note: "set it up" },
+  { value: "standard", text: t("play.setup.standard") },
+  { value: "fen", text: t("play.setup.fromFen") },
+  { value: "editor", text: t("app.view.editor"), note: t("play.setup.editorNote") },
 ];
 // The bot's strength: Stockfish's UCI_Elo range, with named stops on the way
 export const ELO = { min: 1320, max: 3190, step: 10 };
-export const STOPS = [[1400, "Club"], [1800, "Strong club"], [2100, "Expert"], [2400, "Master"], [2750, "Super-GM"], [3190, "Max"]];
+export const STOPS = [
+  [1400, t("play.setup.stop.club")], [1800, t("play.setup.stop.strongClub")], [2100, t("play.setup.stop.expert")],
+  [2400, t("play.setup.stop.master")], [2750, t("play.setup.stop.superGM")], [3190, t("play.setup.stop.max")],
+];
 const clampElo = (v) => Math.min(ELO.max, Math.max(ELO.min, Math.round(v / ELO.step) * ELO.step));
 // the strength in words: a stop's name, or where it lies between two
 function eloWords(v) {
   const at = STOPS.find(([e]) => e === v);
   if (at) return at[1];
   const next = STOPS.findIndex(([e]) => e > v);
-  if (next === 0) return `below ${STOPS[0][1]}`;
-  return `between ${STOPS[next - 1][1]} and ${STOPS[next][1]}`;
+  if (next === 0) return t("play.setup.below", { stop: STOPS[0][1] });
+  return t("play.setup.between", { low: STOPS[next - 1][1], high: STOPS[next][1] });
 }
 const frac = (v) => (v - ELO.min) / (ELO.max - ELO.min);
 export const botName = (elo) => `Stockfish (${elo})`;
@@ -80,34 +84,34 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
     <section class="pl">
       <div class="pl-main"><div class="pl-board"></div></div>
       <aside class="pl-side">
-        <p class="label faint">Play</p>
-        <h1 class="pl-h">A new game</h1>
-        ${current ? `<p class="pl-note">A game is in progress: ${esc(current.white)} against ${esc(current.black)}, ${current.moves.length} ${current.moves.length === 1 ? "move" : "moves"}. <button class="bk" type="button" data-act="resume" data-tip="${esc(withKey("Continue that game", "c"))}">Resume</button></p>` : ""}
+        <p class="label faint">${th("app.view.play")}</p>
+        <h1 class="pl-h">${th("play.setup.title")}</h1>
+        ${current ? `<p class="pl-note">${th("play.setup.inProgress", { white: current.white, black: current.black, n: current.moves.length })} <button class="bk" type="button" data-act="resume" data-tip="${esc(withKey(t("play.setup.resumeTip"), "c"))}">${th("play.setup.resume")}</button></p>` : ""}
         <div class="pl-form">
-          <div class="pl-row"><span class="label faint" id="pl-l-opp">Opponent</span><span class="pl-cell"><span data-slot="opp"></span></span></div>
-          <div class="pl-row" data-for="friend"><label class="label faint" for="pl-white">White</label><input class="field" id="pl-white" maxlength="100" placeholder="White" autocomplete="off" value="${esc(pref.white)}"></div>
-          <div class="pl-row" data-for="friend"><label class="label faint" for="pl-black">Black</label><input class="field" id="pl-black" maxlength="100" placeholder="Black" autocomplete="off" value="${esc(pref.black)}"></div>
-          <div class="pl-row" data-for="bot"><label class="label faint" for="pl-elo">Strength</label>
+          <div class="pl-row"><span class="label faint" id="pl-l-opp">${th("play.setup.opponent")}</span><span class="pl-cell"><span data-slot="opp"></span></span></div>
+          <div class="pl-row" data-for="friend"><label class="label faint" for="pl-white">${th("app.white")}</label><input class="field" id="pl-white" maxlength="100" placeholder="${esc(t("app.white"))}" autocomplete="off" value="${esc(pref.white)}"></div>
+          <div class="pl-row" data-for="friend"><label class="label faint" for="pl-black">${th("app.black")}</label><input class="field" id="pl-black" maxlength="100" placeholder="${esc(t("app.black"))}" autocomplete="off" value="${esc(pref.black)}"></div>
+          <div class="pl-row" data-for="bot"><label class="label faint" for="pl-elo">${th("play.setup.strength")}</label>
             <div class="pl-elo">
               <p class="pl-elo-v"><output class="num" for="pl-elo" id="pl-elo-n"></output><span class="pl-elo-w"></span></p>
-              <div class="pl-range"><input type="range" id="pl-elo" min="${ELO.min}" max="${ELO.max}" step="${ELO.step}" value="${pref.elo}" data-tip="${esc(withKey("The bot's Elo: ← → by 10, Page Up/Down by 100; [ ] jump between the named stops", "e"))}"><span class="pl-ticks" aria-hidden="true">${ticks}</span></div>
-              <p class="pl-stops" role="group" aria-label="Named strengths">${stops}</p>
+              <div class="pl-range"><input type="range" id="pl-elo" min="${ELO.min}" max="${ELO.max}" step="${ELO.step}" value="${pref.elo}" data-tip="${esc(withKey(t("play.setup.eloTip"), "e"))}"><span class="pl-ticks" aria-hidden="true">${ticks}</span></div>
+              <p class="pl-stops" role="group" aria-label="${esc(t("play.setup.stops"))}">${stops}</p>
             </div></div>
-          <div class="pl-row" data-for="bot"><span class="label faint" id="pl-l-colour">You play</span><span class="pl-cell"><span data-slot="colour"></span></span></div>
-          <div class="pl-row" data-for="bot"><label class="label faint" for="pl-you">Your name</label><input class="field" id="pl-you" maxlength="100" placeholder="You" autocomplete="off" value="${esc(pref.you)}"></div>
-          <div class="pl-row"><span class="label faint" id="pl-l-time">Time</span><span class="pl-cell"><span data-slot="time"></span>
-            <span class="pl-custom" hidden><input class="field num" id="pl-min" inputmode="decimal" aria-label="Minutes each" value="${esc(pref.minutes)}"><span class="faint">min +</span>
-            <input class="field num" id="pl-inc" inputmode="decimal" aria-label="Seconds added per move" value="${esc(pref.inc)}"><span class="faint">s a move</span></span></span></div>
-          <div class="pl-row"><span class="label faint" id="pl-l-start">Start</span><span class="pl-cell"><span data-slot="start"></span></span></div>
-          <div class="pl-row pl-row-wide pl-fen-row" hidden><label class="label faint" for="pl-fen">FEN</label><input class="field num" id="pl-fen" spellcheck="false" autocomplete="off" aria-describedby="pl-fen-check" placeholder="Paste a position"></div>
-          <div class="pl-row"><span class="label faint">Options</span><span class="pl-opts">
-            <label class="check" data-tip="${esc(withKey("Allow taking moves back", "u"))}"><input type="checkbox" id="pl-takebacks"${pref.takebacks ? " checked" : ""}> Takebacks</label>
-            <label class="check" data-for="bot" data-tip="${esc(withKey("Allow asking the engine for a hint", "h"))}"><input type="checkbox" id="pl-hints"${pref.hints ? " checked" : ""}> Hints</label>
-            <label class="check" data-for="friend" data-tip="${esc(withKey("Turn the board to the side to move", "f"))}"><input type="checkbox" id="pl-autoflip"${pref.autoFlip ? " checked" : ""}> Auto-flip</label></span></div>
+          <div class="pl-row" data-for="bot"><span class="label faint" id="pl-l-colour">${th("play.setup.youPlay")}</span><span class="pl-cell"><span data-slot="colour"></span></span></div>
+          <div class="pl-row" data-for="bot"><label class="label faint" for="pl-you">${th("play.setup.yourName")}</label><input class="field" id="pl-you" maxlength="100" placeholder="${esc(t("play.setup.you"))}" autocomplete="off" value="${esc(pref.you)}"></div>
+          <div class="pl-row"><span class="label faint" id="pl-l-time">${th("play.setup.time")}</span><span class="pl-cell"><span data-slot="time"></span>
+            <span class="pl-custom" hidden><input class="field num" id="pl-min" inputmode="decimal" aria-label="${esc(t("play.setup.minutes"))}" value="${esc(pref.minutes)}"><span class="faint">${th("play.setup.minPlus")}</span>
+            <input class="field num" id="pl-inc" inputmode="decimal" aria-label="${esc(t("play.setup.seconds"))}" value="${esc(pref.inc)}"><span class="faint">${th("play.setup.perMove")}</span></span></span></div>
+          <div class="pl-row"><span class="label faint" id="pl-l-start">${th("play.setup.start")}</span><span class="pl-cell"><span data-slot="start"></span></span></div>
+          <div class="pl-row pl-row-wide pl-fen-row" hidden><label class="label faint" for="pl-fen">FEN</label><input class="field num" id="pl-fen" spellcheck="false" autocomplete="off" aria-describedby="pl-fen-check" placeholder="${esc(t("play.setup.fenPlaceholder"))}"></div>
+          <div class="pl-row"><span class="label faint">${th("play.setup.options")}</span><span class="pl-opts">
+            <label class="check" data-tip="${esc(withKey(t("play.setup.takebacksTip"), "u"))}"><input type="checkbox" id="pl-takebacks"${pref.takebacks ? " checked" : ""}> ${th("play.setup.takebacks")}</label>
+            <label class="check" data-for="bot" data-tip="${esc(withKey(t("play.setup.hintsTip"), "h"))}"><input type="checkbox" id="pl-hints"${pref.hints ? " checked" : ""}> ${th("play.setup.hints")}</label>
+            <label class="check" data-for="friend" data-tip="${esc(withKey(t("play.setup.autoFlipTip"), "f"))}"><input type="checkbox" id="pl-autoflip"${pref.autoFlip ? " checked" : ""}> ${th("play.setup.autoFlip")}</label></span></div>
         </div>
         <p class="pl-check-line" id="pl-fen-check" role="status" hidden></p>
-        <p class="row"><button class="do" type="button" data-act="start" data-tip="${esc(withKey("Start the game", "s"))}">Start</button>
-          <span class="faint pl-small">Clocks start after White's first move.</span></p>
+        <p class="row"><button class="do" type="button" data-act="start" data-tip="${esc(withKey(t("play.setup.goTip"), "s"))}">${th("play.setup.go")}</button>
+          <span class="faint pl-small">${th("play.setup.clocks", { colour: colourName("w") })}</span></p>
       </aside>
     </section>`;
 
@@ -118,10 +122,10 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
     dd.dataset.tip = withKey(tip, k);
     return dd;
   };
-  const oppDD = mk(OPPONENTS, pref.opponent, "Opponent", "pl-l-opp", "Who you play against", "o");
-  const colourDD = mk(COLOURS, pref.colour, "You play", "pl-l-colour", "Your colour against the bot", "y");
-  const timeDD = mk(TIMES, pref.time, "Time", "pl-l-time", "The time each player has", "k");
-  const startDD = mk(STARTS, fen ? "fen" : "standard", "Start", "pl-l-start", "Where the game starts", "p");
+  const oppDD = mk(OPPONENTS, pref.opponent, t("play.setup.opponent"), "pl-l-opp", t("play.setup.opponentTip"), "o");
+  const colourDD = mk(COLOURS, pref.colour, t("play.setup.youPlay"), "pl-l-colour", t("play.setup.colourTip"), "y");
+  const timeDD = mk(TIMES, pref.time, t("play.setup.time"), "pl-l-time", t("play.setup.timeTip"), "k");
+  const startDD = mk(STARTS, fen ? "fen" : "standard", t("play.setup.start"), "pl-l-start", t("play.setup.startTip"), "p");
   oppDD.id = "pl-opp"; colourDD.id = "pl-colour"; timeDD.id = "pl-time"; startDD.id = "pl-start";
   $('[data-slot="opp"]').replaceWith(oppDD);
   $('[data-slot="colour"]').replaceWith(colourDD);
@@ -143,16 +147,16 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
       chosen = { fen: START, turn: "w" };
       board.set(START);
     } else {
-      const c = fenEl.value.trim() ? checkPosition(fenEl.value) : { ok: false, error: "Paste a FEN to start from." };
+      const c = fenEl.value.trim() ? checkPosition(fenEl.value) : { ok: false, error: t("play.setup.pasteFen") };
       const bad = !c.ok || c.over;
       chosen = bad ? null : { fen: c.fen, turn: c.chess.turn() };
       fenCheck.classList.toggle("bad", bad);
       fenCheck.textContent = "";
       fenCheck.append(el("span", "pl-glyph", bad ? "×" : "✓"),
-        document.createTextNode(!c.ok ? c.error : c.over ? `It's ${c.over} already: there's nothing to play.` : `A legal position, ${colourName(c.chess.turn())} to move.`));
+        document.createTextNode(!c.ok ? c.error : c.over ? nothingToPlay(c.over) : legalWords(c.chess.turn())));
       if (c.ok) board.set(c.fen);
     }
-    $(".pl-small").textContent = `Clocks start after ${colourName(chosen?.turn || "w")}'s first move.`;
+    $(".pl-small").textContent = t("play.setup.clocks", { colour: colourName(chosen?.turn || "w") });
   }
   const showTime = () => {
     $(".pl-custom").hidden = timeDD.value !== "custom";
@@ -203,8 +207,8 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
     }
     // in whole seconds, as the PGN's TimeControl tag keeps them
     const base = Math.round(Number(p.minutes.replace(",", ".")) * 60), inc = Math.round(Number(p.inc.replace(",", ".") || "0"));
-    if (!(base >= 1 && base <= 36000)) return { error: "Custom time: the minutes must be more than 0 and at most 600." };
-    if (!(inc >= 0 && inc <= 180)) return { error: "Custom time: the seconds added per move must be between 0 and 180." };
+    if (!(base >= 1 && base <= 36000)) return { error: t("play.setup.badMinutes") };
+    if (!(inc >= 0 && inc <= 180)) return { error: t("play.setup.badSeconds") };
     return { tc: { base: base * 1000, inc: inc * 1000 } };
   }
 
@@ -214,7 +218,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
     if (oppDD.value === "bot" && !asking) {
       asking = true;
       oppDD.value = "friend";  // until the engine is there
-      const ok = await ensureEngine("to play the bot");
+      const ok = await ensureEngine("bot");
       asking = false;
       if (dead) return;
       oppDD.value = ok ? "bot" : "friend";
@@ -228,23 +232,24 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
     if (starting) return;
     const p = prefs();
     saveSetup(p);
-    const t = timeControl(p);
-    if (t.error) return toast(t.error);
-    if (!chosen) return toast(fenCheck.textContent.slice(1) || "That position can't be played.");
+    const time = timeControl(p);
+    if (time.error) return toast(time.error);
+    if (!chosen) return toast(fenCheck.textContent.slice(1) || t("play.setup.cantPlay"));
     starting = true;
     try {
-      if (p.opponent === "bot" && !(await ensureEngine("to play the bot"))) return;
+      if (p.opponent === "bot" && !(await ensureEngine("bot"))) return;
       if (dead) return;
-      if (current && !(await ask("Start a new game?", `The game in progress (${current.white} against ${current.black}) will be thrown away.`, "Start", "do del"))) return;
+      if (current && !(await ask(t("play.setup.newTitle"), t("play.setup.newText", { white: current.white, black: current.black }), t("play.setup.go"), "do del"))) return;
+      // the names left empty are the ones the fields show (in the app's language); they're saved with the game
       const state = {
-        white: p.white || "White", black: p.black || "Black", opponent: "friend", bot: null,
-        start: chosen.fen === START ? "" : chosen.fen, timeControl: t.tc,
+        white: p.white || t("app.white"), black: p.black || t("app.black"), opponent: "friend", bot: null,
+        start: chosen.fen === START ? "" : chosen.fen, timeControl: time.tc,
         options: { takebacks: p.takebacks, autoFlip: p.autoFlip, hints: false },
         moves: [], clocks: [], takebacks: 0, hints: 0, started: "",
       };
       if (p.opponent === "bot") {
         const you = p.colour === "random" ? (Math.random() < 0.5 ? "white" : "black") : p.colour;
-        const name = p.you || "You", bot = botName(p.elo);
+        const name = p.you || t("play.setup.you"), bot = botName(p.elo);
         Object.assign(state, {
           white: you === "white" ? name : bot, black: you === "white" ? bot : name, opponent: "bot",
           bot: { elo: p.elo, side: you === "white" ? "black" : "white" },

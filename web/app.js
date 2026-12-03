@@ -1,8 +1,8 @@
 // The entry module: loads the info and settings, then runs the views (one at a time, by the address's #/view),
-// the top bar, the finder and the app-wide keys.
+// the top bar and the app-wide keys. The middle of the top bar is the view's own (#top-mid): the library's search.
 import { S, app, THEMES, MOTIONS } from "./state.js";
+import { t } from "./i18n/i18n.js";
 import { api, toast, initTips, initSoon, initKeys, key, showKeys, withKey, motion } from "./ui.js";
-import { openFinder } from "./finder.js";
 import library from "./views/library.js";
 import play from "./views/play.js";
 import analyse from "./views/analyse.js";
@@ -44,7 +44,15 @@ app.cycle = (name) => {
   const list = name === "theme" ? THEMES : MOTIONS;
   const i = list.findIndex((o) => o.value === S.settings[name]);
   const next = list[(i + 1) % list.length];
-  app.setSettings({ [name]: next.value }).then(() => toast((name === "theme" ? "Theme: " : "Motion: ") + next.text));
+  app.setSettings({ [name]: next.value }).then(() => toast(t(name === "theme" ? "app.themeIs" : "app.motionIs", { value: next.text })));
+};
+
+// A new language reloads the page: every module looks its words up as it loads (i18n.js), and the server writes
+// the language into <html lang> before any of them runs. The address, and so the view, stay as they are.
+app.setLanguage = async (code) => {
+  if (code === S.settings.lang) return;
+  const set = await app.setSettings({ lang: code });
+  if (set.lang === code) location.reload();
 };
 
 app.revealData = async () => {
@@ -98,11 +106,12 @@ function show() {
   main.replaceChildren();
   main.className = "view view-" + id;
   cleanup = v.render(main, args) || null;
-  document.title = id === "library" ? "Eric's Castle" : v.title + " · Eric's Castle";
+  document.title = id === "library" ? "Eric's Castle" : v.title + " · Eric's Castle";  // the name isn't translated
   document.querySelectorAll(".tab").forEach((t) => {
     if (t.dataset.view === id) t.setAttribute("aria-current", "page");
     else t.removeAttribute("aria-current");
   });
+  tabIntoView(first);
   if (!first && !same) {
     scrollTo({ top: 0, behavior: "instant" });
     main.classList.remove("swap");
@@ -113,34 +122,49 @@ function show() {
   first = false;
 }
 
-// only #/… addresses are views; anything else (#view from the skip link) is a place on the page
+// only #/… addresses are views; anything else (#view from the skip link) is a place on the page. Before the info and
+// settings are in, start() draws whichever address it finds once they are.
 addEventListener("hashchange", () => {
-  if (location.hash === "" || location.hash.startsWith("#/")) show();
+  if (S.settings && (location.hash === "" || location.hash.startsWith("#/"))) show();
 });
 
-// ── the finder ──
-function commands() {
-  const list = ORDER.map((id, i) => ({ label: VIEWS[id].title, hint: String(i + 1), words: "go view open " + id, run: () => app.go(id) }));
-  THEMES.forEach((o) => list.push({ label: "Theme: " + o.text, hint: S.settings.theme === o.value ? "current" : "", words: "appearance dark light mode colour color", run: () => app.setSettings({ theme: o.value }) }));
-  MOTIONS.forEach((o) => list.push({ label: "Motion: " + o.text, hint: S.settings.motion === o.value ? "current" : "", words: "animation animations movement reduce", run: () => app.setSettings({ motion: o.value }) }));
-  list.push({ label: "Open the data folder", hint: "Settings", words: "files folder games pgn", run: app.revealData });
-  list.push({ label: "Show the keys", hint: "?", words: "keyboard shortcuts help", run: showKeys });
-  return list;
-}
-const findBtn = document.getElementById("find-open");
-app.find = () => openFinder(commands(), findBtn);
-findBtn.addEventListener("click", app.find);
-
 // ── keys that work anywhere ──
-ORDER.forEach((id, i) => key({ keys: [String(i + 1)], label: VIEWS[id].title, group: "Go to", run: () => app.go(id) }));
-key({ keys: ["/"], label: "Search and commands", group: "Anywhere", run: app.find });
-key({ keys: ["?"], label: "Show the keys", group: "Anywhere", run: showKeys });
-key({ keys: ["t"], label: "Switch theme: system, light, dark", group: "Anywhere", run: () => app.cycle("theme") });
-key({ keys: ["m"], label: "Switch motion: expressive, calm, off", group: "Anywhere", run: () => app.cycle("motion") });
+const ANY = t("app.keys.anywhere");
+ORDER.forEach((id, i) => key({ keys: [String(i + 1)], label: VIEWS[id].title, group: t("app.keys.goTo"), run: () => app.go(id) }));
+key({ keys: ["?"], label: t("app.keys.show"), group: ANY, run: showKeys });
+key({ keys: ["t"], label: t("app.keys.theme"), group: ANY, run: () => app.cycle("theme") });
+key({ keys: ["m"], label: t("app.keys.motion"), group: ANY, run: () => app.cycle("motion") });
 
 // ── the top bar ──
 function topHeight() { root.style.setProperty("--top-h", top.offsetHeight + "px"); }
 addEventListener("resize", topHeight);
+
+// On a narrow screen the tabs scroll sideways (longer words, as in German, need it): an edge with more tabs beyond it
+// fades out (more-start, more-end in theme.css), and the current tab is brought into view.
+const tabs = top.querySelector(".tabs");
+function tabFade() {
+  const more = tabs.scrollWidth - tabs.clientWidth;
+  tabs.classList.toggle("more-start", more > 1 && tabs.scrollLeft > 1);
+  tabs.classList.toggle("more-end", more > 1 && tabs.scrollLeft < more - 1);
+}
+function tabIntoView(now) {
+  const cur = tabs.querySelector('[aria-current="page"]');
+  if (cur && tabs.scrollWidth > tabs.clientWidth) {
+    const t = tabs.getBoundingClientRect(), c = cur.getBoundingClientRect(), room = 40;  // past the fade
+    const by = c.left < t.left + room ? c.left - t.left - room : c.right > t.right - room ? c.right - t.right + room : 0;
+    if (by) tabs.scrollBy({ left: by, behavior: now || motion() === "off" ? "instant" : "smooth" });
+  }
+  tabFade();
+}
+tabs.addEventListener("scroll", tabFade, { passive: true });
+// the current tab's type grows as it's chosen (--rond in theme.css): measure again once it has
+tabs.addEventListener("transitionend", (e) => { if (e.target.matches?.('.tab[aria-current="page"]')) tabIntoView(true); });
+addEventListener("resize", () => tabIntoView(true));
+document.fonts?.ready.then(() => tabIntoView(true));
+
+// ── the page's own words (index.html): data-t is an element's text, data-t-label its aria-label ──
+document.querySelectorAll("[data-t]").forEach((e) => (e.textContent = t(e.dataset.t)));
+document.querySelectorAll("[data-t-label]").forEach((e) => e.setAttribute("aria-label", t(e.dataset.tLabel)));
 
 // ── start ──
 async function start() {
@@ -156,8 +180,7 @@ async function start() {
   }
   apply(S.settings);
   document.querySelectorAll(".tab").forEach((t) => (t.dataset.tip = withKey(VIEWS[t.dataset.view].title, String(ORDER.indexOf(t.dataset.view) + 1))));
-  document.querySelector(".brand").dataset.tip = withKey("Library", "1");
-  findBtn.dataset.tip = withKey("Search and commands", "/");
+  document.querySelector(".brand").dataset.tip = withKey(t("app.view.library"), "1");
   document.getElementById("foot-l").textContent = "Eric's Castle " + S.info.version;
   document.getElementById("to-top").addEventListener("click", () => scrollTo({ top: 0, behavior: motion() === "off" ? "instant" : "smooth" }));
   initTips();

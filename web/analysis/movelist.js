@@ -1,6 +1,6 @@
-// The move list: two columns (White, Black) with move numbers, the label's mark after a labelled move, and the
-// current move inked and rounded. Clicking a move picks it; the current move is kept in view. One variation can hang
-// under the mainline move it replaces, faint and indented.
+// The move list: two columns (White, Black) with move numbers, the label's dot after a labelled move (it opens into a
+// square with the glyph on the current move), and the current move inked and rounded. Clicking a move picks it; the
+// current move is kept in view. One variation can hang under the mainline move it replaces, faint and indented.
 //
 //   const ml = new MoveList(el, { onPick: (ply) => …, onPickVariation: (i) => … });
 //   ml.set(plies, startPly)   plies: [{ san, label? }]; startPly: the game's ply count at the start position
@@ -11,6 +11,7 @@
 //   ml.destroy()
 import { esc, motion } from "../ui.js";
 import { labelMark } from "./labels.js";
+import { t } from "../i18n/i18n.js";
 
 export class MoveList {
   constructor(el, { onPick, onPickVariation } = {}) {
@@ -54,7 +55,7 @@ export class MoveList {
       if (!white && i === 0) h += `<span class="ml-m ml-skip" aria-hidden="true">…</span>`;
       h += `<button class="ml-m" type="button" tabindex="-1" data-ply="${i + 1}"><span class="ml-san">${esc(m.san)}</span>${m.label ? labelMark(m.label) : ""}</button>`;
     });
-    this.root.innerHTML = this.plies.length ? `<div class="ml-grid" role="list">${h}</div>` : this.vr ? "" : `<p class="ml-empty faint">No moves yet.</p>`;
+    this.root.innerHTML = this.plies.length ? `<div class="ml-grid" role="list">${h}</div>` : this.vr ? "" : `<p class="ml-empty faint">${esc(t("analyse.noMoves"))}</p>`;
     if (this.vr) this.renderVariation();
     this.current(Math.min(this.cur, this.plies.length), this.vi, true);
   }
@@ -65,7 +66,7 @@ export class MoveList {
     const row = document.createElement("div");
     row.className = "ml-var";
     row.setAttribute("role", "group");
-    row.setAttribute("aria-label", "Variation");
+    row.setAttribute("aria-label", t("analyse.variation"));
     let h = "";
     plies.forEach((m, i) => {
       const abs = this.start + at + i + 1, white = abs % 2 === 1;
