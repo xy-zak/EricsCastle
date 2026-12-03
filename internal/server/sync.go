@@ -1,0 +1,284 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+	"sync"
+	"time"
+
+	"ericscastle/internal/chesscom"
+	"ericscastle/internal/lichess"
+	"ericscastle/internal/store"
+	"ericscastle/internal/syncer"
+	"ericscastle/internal/useragent"
+)
+
+// Lichess and Chess.com sync (M5): the players' routes, the syncer's clients and the WebSocket's sync message.
+//
+//	server → client  {t:"sync", site, name, state, added, seen, skipped, latest?, month?, months?, waitUntil?, error?,
+//	                  started?, finished?}   (syncer.State) at most syncRate a second per player, the final one always
+
+// syncRate is how many sync messages a second a player's sync sends at most.
+const syncRate = 4
+
+// Sites are where the clients go: "" for Lichess's and Chess.com's own addresses. The e2e tests point them at a
+// fake (ERICSCASTLE_LICHESS_URL, ERICSCASTLE_CHESSCOM_URL).
+type Sites struct {
+	Lichess  string // lichess.Client.BaseURL, like https://lichess.org
+	ChessCom string // chesscom.Client.Base, like https://api.chess.com/pub
+}
+
+// UseSites sets where the syncs go. Call it before serving.
+func (s *Server) UseSites(sites Sites) { s.sites = sites }
+
+var errWantPlayer = errExpected.With("example", `{"site": "lichess", "name": "DrNykterstein"}`)
+
+// newSyncer makes the server's syncer. Its clients are made per sync, so each request carries the contact address
+// as it is in the settings at the time.
+func (s *Server) newSyncer() *syncer.Syncer {
+	s.newLichess = func(onWait func(time.Duration)) syncer.Lichess {
+		return &lichess.Client{BaseURL: s.sites.Lichess, UserAgent: s.userAgent(), OnWait: onWait}
+	}
+	// Chess.com's client waits out its 429s itself (a few seconds) and doesn't say so.
+	s.newChessCom = func(func(time.Duration)) syncer.ChessCom {
+		return &chesscom.Client{Base: s.sites.ChessCom, UserAgent: s.userAgent()}
+	}
+	s.syncSends = newThrottle(time.Second/syncRate, s.sendSync)
+	return syncer.New(syncer.Options{
+		Store: s.store,
+		Clients: syncer.Clients{ // looked up as they're called, so tests can swap in fakes
+			Lichess:  func(w func(time.Duration)) syncer.Lichess { return s.newLichess(w) },
+			ChessCom: func(w func(time.Duration)) syncer.ChessCom { return s.newChessCom(w) },
+		},
+		Added:   func(id string) { s.index.Refresh(id) },
+		Analyse: s.autoAnalyse,
+		OnState: func(st syncer.State) { s.syncSends.put(st.Site+"/"+st.Name, st, st.Final()) },
+	})
+}
+
+func (s *Server) userAgent() string { return useragent.String(s.version, s.store.Settings().Contact) }
+
+// syncView is a sync state as the API and the WebSocket give it: the error said in the app's language now.
+type syncView struct {
+	syncer.State
+	Error string `json:"error,omitempty"`
+}
+
+func (s *Server) syncView(st syncer.State) *syncView {
+	v := &syncView{State: st}
+	if st.Err != nil {
+		v.Error = s.say(st.Err)
+	}
+	return v
+}
+
+func (s *Server) sendSync(v any) {
+	st := v.(syncer.State)
+	s.hub.broadcastJSON(struct {
+		T string `json:"t"`
+		*syncView
+	}{"sync", s.syncView(st)})
+}
+
+// playerView is a listed player with their sync (null when there's been none since the app started).
+type playerView struct {
+	store.Player
+	Sync *syncView `json:"sync"`
+}
+
+func (s *Server) playerView(p store.Player) playerView {
+	v := playerView{Player: p}
+	if st, ok := s.sync.State(p.Site, p.Name); ok {
+		v.Sync = s.syncView(st)
+	}
+	return v
+}
+
+func (s *Server) playerViews() ([]playerView, error) {
+	players, err := s.store.Players()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]playerView, len(players))
+	for i, p := range players {
+		out[i] = s.playerView(p)
+	}
+	return out, nil
+}
+
+func (s *Server) apiPlayers(w http.ResponseWriter, r *http.Request) {
+	views, err := s.playerViews()
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"players": views})
+}
+
+// apiAddPlayer lists a player after asking their site about them (they exist; their spelling and ratings), and
+// starts their first sync.
+func (s *Server) apiAddPlayer(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Site string `json:"site"`
+		Name string `json:"name"`
+	}
+	if err := decodeBody(w, r, &body); err != nil {
+		s.bodyError(w, err, errWantPlayer)
+		return
+	}
+	if err := s.store.CheckNewPlayer(body.Site, body.Name); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	p, err := s.sync.Lookup(r.Context(), body.Site, body.Name)
+	switch {
+	case errors.Is(err, syncer.ErrNoPlayer):
+		s.fail(w, http.StatusNotFound, err)
+		return
+	case err != nil:
+		s.fail(w, http.StatusBadGateway, err)
+		return
+	}
+	if err := s.store.AddPlayer(p); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	if _, err := s.sync.Start(p.Site, p.Name); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	p, err = s.store.Player(p.Site, p.Name)
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, s.playerView(p))
+}
+
+// pathPlayer is the listed player the path names ({site}/{name}, the name in any case).
+func (s *Server) pathPlayer(w http.ResponseWriter, r *http.Request) (store.Player, bool) {
+	p, err := s.store.Player(r.PathValue("site"), r.PathValue("name"))
+	if err != nil {
+		s.storeError(w, err)
+		return p, false
+	}
+	return p, true
+}
+
+// apiRemovePlayer takes a player off the list and cancels their sync; the games stay.
+func (s *Server) apiRemovePlayer(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.pathPlayer(w, r)
+	if !ok {
+		return
+	}
+	s.sync.Forget(p.Site, p.Name)
+	if err := s.store.RemovePlayer(p.Site, p.Name); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) apiSyncPlayer(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.pathPlayer(w, r)
+	if !ok {
+		return
+	}
+	st, err := s.sync.Start(p.Site, p.Name)
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, s.syncView(st))
+}
+
+func (s *Server) apiCancelSync(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.pathPlayer(w, r)
+	if !ok {
+		return
+	}
+	s.sync.Cancel(p.Site, p.Name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// apiSyncAll queues every player's sync, in the list's order (one already queued or running keeps its place).
+func (s *Server) apiSyncAll(w http.ResponseWriter, r *http.Request) {
+	players, err := s.store.Players()
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	for _, p := range players {
+		if _, err := s.sync.Start(p.Site, p.Name); err != nil && !errors.Is(err, store.ErrNotFound) { // removed meanwhile
+			s.storeError(w, err)
+			return
+		}
+	}
+	views, err := s.playerViews()
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"players": views})
+}
+
+// throttle passes on each key's newest value at most once every gap. A final value goes at once, and drops any
+// still waiting for that key, so the last one sent is always the last one put.
+type throttle struct {
+	gap  time.Duration
+	send func(v any)
+
+	mu   sync.Mutex
+	keys map[string]*throttled
+}
+
+type throttled struct {
+	last    time.Time
+	pending any
+	timer   *time.Timer
+}
+
+func newThrottle(gap time.Duration, send func(v any)) *throttle {
+	return &throttle{gap: gap, send: send, keys: map[string]*throttled{}}
+}
+
+// put hands over key's newest value v (final: the last there will be for a while).
+func (t *throttle) put(key string, v any, final bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	k := t.keys[key]
+	if k == nil {
+		k = &throttled{}
+		t.keys[key] = k
+	}
+	wait := t.gap - time.Since(k.last)
+	if final || wait <= 0 {
+		if k.timer != nil {
+			k.timer.Stop()
+			k.timer = nil
+		}
+		k.pending = nil
+		k.last = time.Now()
+		t.send(v)
+		if final {
+			delete(t.keys, key)
+		}
+		return
+	}
+	k.pending = v
+	if k.timer == nil {
+		k.timer = time.AfterFunc(wait, func() { t.flush(key, k) })
+	}
+}
+
+// flush sends k's waiting value, unless a final one has gone since (or a newer timer took over).
+func (t *throttle) flush(key string, k *throttled) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.keys[key] != k || k.pending == nil {
+		return
+	}
+	v := k.pending
+	k.pending, k.timer, k.last = nil, nil, time.Now()
+	t.send(v)
+}

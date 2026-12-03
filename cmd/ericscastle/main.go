@@ -140,6 +140,10 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 	defer eng.Close() // quit the engine processes (and a download) before the program ends
 	srv := server.New(st, idx, eng, version)
 	srv.AllowHosts(allow...)
+	srv.UseSites(server.Sites{ // tests: fakes of Lichess and Chess.com; "" is the real sites
+		Lichess:  os.Getenv("ERICSCASTLE_LICHESS_URL"),
+		ChessCom: os.Getenv("ERICSCASTLE_CHESSCOM_URL"),
+	})
 	srvp.Store(srv)
 	srv.AutoAnalyseAll() // every game without an analysis, newest first, if auto-analyse is on and the engine is ready
 	httpSrv := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}
@@ -192,7 +196,7 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 	case <-ctx.Done():
 	}
 	fmt.Println("  Shutting down...")
-	srv.Close() // the analysis queue and the WebSockets first: Shutdown doesn't wait for them
+	srv.Close() // a sync (saving where it got to), the analysis queue and the WebSockets first: Shutdown doesn't wait for them
 	shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutCtx)

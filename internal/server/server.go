@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"runtime"
 	"sync"
+	"time"
 
 	"ericscastle/internal/analysis"
 	"ericscastle/internal/engine"
 	"ericscastle/internal/index"
 	"ericscastle/internal/msg"
 	"ericscastle/internal/store"
+	"ericscastle/internal/syncer"
 	"ericscastle/web"
 )
 
@@ -30,6 +32,12 @@ type Server struct {
 	version     string
 	handler     http.Handler
 	allowed     map[string]bool // extra Host names guard accepts (AllowHosts), normalised by hostName
+
+	sync        *syncer.Syncer // Lichess and Chess.com syncs (sync.go)
+	syncSends   *throttle      // the sync messages, at most syncRate a second per player
+	sites       Sites
+	newLichess  func(onWait func(time.Duration)) syncer.Lichess
+	newChessCom func(onWait func(time.Duration)) syncer.ChessCom
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
@@ -39,6 +47,7 @@ func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string)
 	s := &Server{store: st, index: idx, engine: eng, version: version, engineState: eng.Status().State}
 	s.hub = newHub(eng, s.words)
 	s.queue = s.newQueue()
+	s.sync = s.newSyncer()
 	idx.OnAdded(s.autoAnalyse) // games the watcher finds
 	s.handler = s.guard(s.routes())
 	return s
@@ -73,9 +82,11 @@ func (s *Server) EngineStatus(st engine.Status) {
 	}
 }
 
-// Close ends the analysis queue and the WebSocket connections and their live analyses. http.Server.Shutdown doesn't
-// know about them (they've left HTTP behind), so the program calls this when it stops, before closing the engine.
+// Close ends the syncs (each saves where it got to), the analysis queue and the WebSocket connections and their live
+// analyses. http.Server.Shutdown doesn't know about them (they've left HTTP behind), so the program calls this when
+// it stops, before closing the engine.
 func (s *Server) Close() {
+	s.sync.Close()
 	s.queue.Close()
 	s.hub.close()
 }
@@ -103,6 +114,13 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("DELETE /api/analysis/queue", s.apiCancelQueue)
 	m.HandleFunc("GET /api/stats/accuracy", s.apiAccuracyStats)
 	m.HandleFunc("GET /api/openings", s.apiOpenings)
+
+	m.HandleFunc("GET /api/players", s.apiPlayers)
+	m.HandleFunc("POST /api/players", s.apiAddPlayer)
+	m.HandleFunc("DELETE /api/players/{site}/{name}", s.apiRemovePlayer)
+	m.HandleFunc("POST /api/players/{site}/{name}/sync", s.apiSyncPlayer)
+	m.HandleFunc("DELETE /api/players/{site}/{name}/sync", s.apiCancelSync)
+	m.HandleFunc("POST /api/sync", s.apiSyncAll)
 
 	m.HandleFunc("GET /api/play/current", s.apiGetPlay)
 	m.HandleFunc("PUT /api/play/current", s.apiPutPlay)

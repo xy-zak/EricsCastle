@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"ericscastle/internal/analysis"
@@ -29,6 +30,9 @@ type Settings struct {
 	// and the depth Analyse game, Analyse all and auto-analyse use (analysis.PresetNames).
 	AutoAnalyse    bool   `json:"autoAnalyse"`
 	AnalysisPreset string `json:"analysisPreset"`
+	// An email address sent in the User-Agent of every request to Lichess and Chess.com, so they can reach whoever
+	// runs the app before blocking it. Optional: "" sends none (contactOK).
+	Contact string `json:"contact"`
 }
 
 // SettingsPatch changes some settings: nil fields stay as they are.
@@ -47,6 +51,8 @@ type SettingsPatch struct {
 
 	AutoAnalyse    *bool   `json:"autoAnalyse"`
 	AnalysisPreset *string `json:"analysisPreset"`
+
+	Contact *string `json:"contact"`
 }
 
 var (
@@ -64,6 +70,23 @@ const (
 // A language is a code such as en, de or pt-BR. Which ones exist is the UI's business (web.Languages): the store
 // only keeps the code, and the server refuses one it has no words for.
 var langCode = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$`)
+
+// MaxContact is the longest contact address (an address's limit).
+const MaxContact = 254
+
+// contactOK is whether c can be the contact: "" or one plain address. It goes into a request header, so nothing
+// that could end the header, or the User-Agent's comment it sits in, gets through.
+func contactOK(c string) bool {
+	if c == "" {
+		return true
+	}
+	if len(c) > MaxContact || strings.Count(c, "@") != 1 || strings.HasPrefix(c, "@") || strings.HasSuffix(c, "@") {
+		return false
+	}
+	return utf8.ValidString(c) && !strings.ContainsFunc(c, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune(`()<>;,\`, r)
+	})
+}
 
 func threadsOK(n int) bool { return n >= 0 && n <= runtime.NumCPU() }
 func hashOK(n int) bool    { return n >= MinHash && n <= MaxHash }
@@ -133,6 +156,9 @@ func (s *Store) loadSettings() error {
 	if !slices.Contains(analysis.PresetNames, set.AnalysisPreset) {
 		set.AnalysisPreset = def.AnalysisPreset
 	}
+	if !contactOK(set.Contact) {
+		set.Contact = def.Contact
+	}
 	s.settings = set
 	return nil
 }
@@ -153,6 +179,7 @@ var (
 	errHash    = msg.New("server.store.hash", "the engine's hash must be {min} to {max} MB.")
 	errNames   = msg.New("server.store.names", "give at most {max} names, each at most {len} characters.")
 	errPreset  = msg.New("server.store.preset", "the analysis depth must be quick, standard or deep.")
+	errContact = msg.New("server.store.contact", "the contact must be one email address, such as you@example.com, or nothing.")
 )
 
 // UpdateSettings checks and applies p, saves config.json and returns the
@@ -207,6 +234,13 @@ func (s *Store) UpdateSettings(p SettingsPatch) (Settings, error) {
 			return s.settings, invalid(errPreset)
 		}
 		next.AnalysisPreset = *p.AnalysisPreset
+	}
+	if p.Contact != nil {
+		c := strings.TrimSpace(*p.Contact)
+		if !contactOK(c) {
+			return s.settings, invalid(errContact)
+		}
+		next.Contact = c
 	}
 	if err := writeJSON(s.path(configFile), next); err != nil {
 		return s.settings, err
