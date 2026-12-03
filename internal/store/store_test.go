@@ -117,3 +117,16 @@ func TestBoardSettingsPatch(t *testing.T) {
 		t.Fatalf("reloaded = %+v, want %+v", again.Settings(), got)
 	}
 }
+
+// A config.json that doesn't fit is set aside whole: none of its values are used.
+func TestBrokenConfigKeepsNothing(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"theme":"dark","coords":"yes"}`), 0o644)
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Settings(); got != DefaultSettings() {
+		t.Errorf("settings = %+v, want the defaults", got)
+	}
+}

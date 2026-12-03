@@ -21,11 +21,63 @@ func Position(fen string) (*chess.Position, error) {
 	default:
 		return nil, errors.New("a FEN has six fields separated by spaces")
 	}
+	f[2], f[3] = tidyRights(f[0], f[1], f[2], f[3])
 	pos := &chess.Position{}
 	if err := pos.UnmarshalText([]byte(strings.Join(f, " "))); err != nil {
 		return nil, errors.New("that isn't a valid FEN")
 	}
 	return pos, nil
+}
+
+// tidyRights keeps only the castling rights whose king and rook stand on
+// their home squares, and the en-passant square only when a pawn of the side
+// that just moved stands in front of it with the square and the one behind
+// it empty. The chess library would otherwise castle a king that isn't there
+// or take en passant onto an empty square. Anything unreadable is left for
+// UnmarshalText to refuse.
+func tidyRights(placement, turn, castling, ep string) (string, string) {
+	board := map[string]byte{}
+	ranks := strings.Split(placement, "/")
+	if len(ranks) != 8 {
+		return castling, ep
+	}
+	for i, row := range ranks {
+		file := 0
+		for j := 0; j < len(row); j++ {
+			c := row[j]
+			if c >= '1' && c <= '8' {
+				file += int(c - '0')
+				continue
+			}
+			if file < 8 {
+				board[string(rune('a'+file))+string(rune('8'-i))] = c
+			}
+			file++
+		}
+	}
+	home := map[byte][2]string{'K': {"e1K", "h1R"}, 'Q': {"e1K", "a1R"}, 'k': {"e8k", "h8r"}, 'q': {"e8k", "a8r"}}
+	kept := ""
+	for i := 0; i < len(castling); i++ {
+		h, ok := home[castling[i]]
+		if ok && board[h[0][:2]] == h[0][2] && board[h[1][:2]] == h[1][2] && !strings.ContainsRune(kept, rune(castling[i])) {
+			kept += string(castling[i])
+		}
+	}
+	if kept == "" && castling != "" {
+		kept = "-"
+	}
+	if len(ep) == 2 && ep[0] >= 'a' && ep[0] <= 'h' {
+		// White to move: Black's pawn went from the 7th rank to the 5th, past the 6th
+		behind, front, from, pawn := "6", "5", "7", byte('p')
+		if turn == "b" {
+			behind, front, from, pawn = "3", "4", "2", 'P'
+		}
+		file := ep[:1]
+		if ep[1:] != behind || board[file+front] != pawn || board[file+behind] != 0 || board[file+from] != 0 {
+			ep = "-"
+		}
+	}
+	return kept, ep
 }
 
 // CheckFEN reads fen and checks that it is a position a game can start
@@ -61,7 +113,8 @@ func CheckFEN(fen string) (*chess.Position, error) {
 }
 
 // FEN writes pos as a FEN, giving the en-passant square only when a pawn
-// stands ready to take there (as chess.js and Lichess do).
+// stands beside the one that just moved (close to chess.js and Lichess,
+// which also check that the capture is legal; Key does that too).
 func FEN(pos *chess.Position) string { return pos.XFENString() }
 
 // Key is pos as an EPD (board, side to move, castling, en passant), the

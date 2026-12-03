@@ -9,6 +9,13 @@
 // Every piece element keeps a stable identity from one position to the next, which is what lets set() animate any
 // jump (one ply or forty) as moves, captures, arrivals and promotions (anim.js has the diff and the presets).
 // The board never decides legality: the caller passes dests() and gets onMove(); positions only come in through set().
+//
+//   const b = new Board(host, { orientation, coords, interactive, movable, dests, legalDots, onMove, promote, userArrows })
+//   b.set(fen, { lastMove, check, animate })   the position (a full FEN or its placement); animates the difference
+//   b.flip(orientation?)  b.setOptions({ … })  b.arrows([{ from, to, colour }])  b.marks([{ square, colour }])
+//   b.badge(square, labelId | null)  b.askPromotion(square, colour)  b.select(square | null)  b.sqAt(x, y)
+//   b.orientation  b.root  b.destroy()
+// The options are described at DEFAULTS; docs/ARCHITECTURE.md has the whole contract.
 import { motion } from "../ui.js";
 import { label, labelMark } from "../analysis/labels.js";
 import { parseFen, diff, preset, currentXY, at, clamp, sqFR, sqName, FILES } from "./anim.js";
@@ -25,8 +32,16 @@ export function pieceSVG(code, cls = "") {
 }
 
 const DEFAULTS = {
-  orientation: "white", coords: true, interactive: false, movable: null, dests: null, legalDots: true,
-  onMove: null, promote: undefined,  // undefined: the board's own menu; a function: yours; null: don't ask
+  orientation: "white",  // "white" | "black": the side at the bottom
+  coords: true,          // files and ranks along the edges
+  interactive: false,    // the user may move pieces of the `movable` colour ("white" | "black" | "both" | null)
+  movable: null,
+  dests: null,           // (square) → the legal destinations of the piece there; without it, any square but its own side's
+  legalDots: true,       // dots on empty destinations, rings on captures
+  onMove: null,          // (from, to, promotion?) → answer with set(), or return false (or a promise of false) to refuse
+  promote: undefined,    // undefined: the board's own menu; a function (square, colour) → "q"|"r"|"b"|"n"|null: yours;
+                         // null: don't ask (onMove gets no promotion)
+  userArrows: true,      // false: the user's right-button arrows and marks are hidden, and the right button draws none
 };
 
 export class Board {
@@ -92,6 +107,7 @@ export class Board {
     if (x < 0 || x > 7 || y < 0 || y > 7) return null;
     return this.o.orientation === "black" ? sqName(7 - x, y) : sqName(x, 7 - y);
   }
+  // the square under a point on the screen (client coordinates), or null off the board
   sqAt(cx, cy) {
     const r = this.root.getBoundingClientRect();
     return this.sqOf(Math.floor(((cx - r.left) / r.width) * 8), Math.floor(((cy - r.top) / r.height) * 8));
@@ -357,7 +373,7 @@ export class Board {
     pc.at = dropAt;
     const d = p ? (dropAt ? p.settle : p.move) : 0;
     this.glide(pc, to, p, d, 0, !dropAt);
-    if (victim) this.capture(victim, p, dropAt ? 0 : d * p.land, false);
+    if (victim) this.capture(victim, p, p && !dropAt ? d * p.land : 0, false);
     this.setLast([from, to], p, d);
     this.say(`${NAMES[pc.code[1]]} ${from} to ${to}${victim ? ", takes " + NAMES[victim.code[1]] : ""}`);
 
@@ -496,6 +512,12 @@ export class Board {
       this.applyInteractive();
     }
     if ("legalDots" in opts) this.renderSel();
+    if ("userArrows" in opts && !!opts.userArrows !== !!prev.userArrows) {
+      this.rdrag = null;
+      this.ar.clearPreview();
+      this.renderArrows(true);
+      this.renderMarks();
+    }
   }
 
   applyInteractive() {
@@ -524,7 +546,7 @@ export class Board {
     this.renderArrows(true);
   }
   renderArrows(animate) {
-    this.ar.render([...this.progArrows, ...this.userArrows], preset(motion()), animate);
+    this.ar.render([...this.progArrows, ...(this.o.userArrows ? this.userArrows : [])], preset(motion()), animate);
   }
   marks(list) {
     this.progMarks = Array.isArray(list) ? list : [];
@@ -532,7 +554,7 @@ export class Board {
   }
   renderMarks() {
     this.hlL.querySelectorAll(".hl-mark").forEach((e) => e.remove());
-    for (const m of [...this.progMarks, ...this.userMarks]) if (m && m.square) this.hl(`hl-mark c-${m.colour || "orange"}`, m.square);
+    for (const m of [...this.progMarks, ...(this.o.userArrows ? this.userMarks : [])]) if (m && m.square) this.hl(`hl-mark c-${m.colour || "orange"}`, m.square);
   }
   toggle(list, match, item) {
     const i = list.findIndex(match);
@@ -570,7 +592,7 @@ export class Board {
     const sq = this.sqAt(e.clientX, e.clientY);
     if (e.button === 2) {
       e.preventDefault();
-      if (sq) {
+      if (sq && this.o.userArrows) {
         this.rdrag = { from: sq, to: sq, id: e.pointerId, colour: userColour(e) };
         this.root.setPointerCapture(e.pointerId);
       }

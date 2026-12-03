@@ -1,5 +1,5 @@
 /* Shared components: the base, the five kinds of control, the top bar, and the surfaces (menus, dialogs, toasts, tips).
-   Each view's own layout is in app.css.
+   The views' own layout is in app.css, board/board.css and views/*.css.
 
    The controls, one look per kind, everywhere (from the VOPUS Design Changelog):
    1. Quiet   [ Label ]   moves, shows or closes; never changes the library. The brackets spread apart on hover.
@@ -66,6 +66,9 @@ kbd { display: inline-block; min-width: 1.5em; padding: 0 .35em; border: 0.0625r
 .do.add:hover, .do.add:focus-visible { background: var(--add); color: var(--bg); }
 .do.del:hover, .do.del:focus-visible { background: var(--del); color: var(--bg); }
 .do:disabled { border-color: var(--line); background: var(--bg); color: var(--faint); cursor: default; }
+/* an action that opens the shared menu (menuButton: + Import ⌄) stays rounded, a teal one filled, while the menu is open */
+.do[aria-expanded="true"] { --rond: 100; }
+.do.add[aria-expanded="true"] { background: var(--add); color: var(--bg); }
 /* not built yet: looks quiet, says so when pressed (aria-disabled, so its tooltip still shows) */
 .do[aria-disabled="true"], .bk[aria-disabled="true"] { border-style: dashed; border-color: var(--line-2); background: var(--bg); color: var(--faint); cursor: default; --rond: 30; }
 .bk[aria-disabled="true"]::before, .bk[aria-disabled="true"]::after { color: var(--line-2); margin: 0 .55em; }
@@ -97,6 +100,10 @@ input[type="checkbox"] { -webkit-appearance: none; appearance: none; display: in
   border: 0.0625rem solid var(--ink); border-radius: 0; background: var(--bg); cursor: pointer; vertical-align: -2px; transition: background .2s; }
 input[type="checkbox"]::before { content: "\2713"; font: 600 0.6875rem/1 var(--font); color: var(--bg); }
 input[type="checkbox"]:checked { background: var(--ink); }
+input[type="checkbox"]:disabled { border-color: var(--line-2); cursor: default; }
+/* a checkbox with its words after it, all of it clickable: <label class="check"><input type="checkbox"> Takebacks</label> */
+.check { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.9375rem; cursor: pointer; white-space: nowrap; }
+.check:has(input:disabled) { color: var(--faint); cursor: default; }
 
 /* ── the top bar: the name (home), search in the middle, the views as tabs on the right ── */
 .top {

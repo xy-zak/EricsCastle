@@ -1,4 +1,5 @@
-/* The views' own layout. Shared components are in theme.css. */
+/* The plain views' layout: the view frame, the library's title page, Guide and Settings. Shared components are in
+   theme.css; the board in board/board.css; Library and Analyse in views/library.css; Play and the editor in views/play.css. */
 
 /* ── a view: one at a time under the top bar. Changing view fades the new one in and lifts it a little, on the spring
    when motion is expressive. ── */
@@ -24,35 +25,6 @@
 .ruled li { padding: 0.5625rem 0; border-top: 0.0625rem solid var(--line-2); font-size: 0.9375rem; line-height: 1.4; }
 .empty-big { margin: 1.25rem 0 0.5rem; font-size: 1.625rem; font-weight: 450; letter-spacing: -.01em; }
 
-/* ── Play and Analyse until their views arrive: the board on the left (views/stage.js), words on the right ── */
-.stage { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; gap: 2.5rem 4rem; padding: 6vh var(--gutter) 4rem; }
-.stage-board { display: flex; gap: 0.75rem; justify-content: center; }
-.stage-h { margin: 0.25rem 0 1rem; font-size: clamp(1.75rem, 3.4vw, 2.75rem); font-weight: 450; line-height: 1.1; letter-spacing: -.015em; }
-.props { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0; margin: 0 0 1.5rem; max-width: 34rem; }
-.props > div { display: contents; }
-.props dt, .props dd { margin: 0; padding: 0.5rem 1.5rem 0.5rem 0; border-top: 0.0625rem solid var(--line); }
-.props dd { font-size: 0.9375rem; }
-
-.evalbar { position: relative; flex: none; width: 0.625rem; align-self: stretch; max-height: min(72vh, 36rem); background: var(--side-black); box-shadow: 0 0 0 0.0625rem var(--line-2); }
-.evalbar span { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: var(--side-white); animation: eval-in 1.4s var(--spring) .4s both; }
-@keyframes eval-in { from { height: 0; } }
-
-/* the move labels: a glyph chip in its colour (or ink), then the word; never colour alone */
-.labels { list-style: none; margin: 0 0 1.5rem; padding: 0; columns: 2 15rem; column-gap: 2rem; }
-.labels li { display: grid; grid-template-columns: 2rem auto minmax(0, 1fr); align-items: baseline; gap: 0 .6rem; padding: 0.3125rem 0; border-top: 0.0625rem solid var(--line); break-inside: avoid; font-size: 0.875rem; }
-.labels .faint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; }
-.lab { --c: var(--ink); justify-self: start; min-width: 1.6rem; padding: 0 .3em; color: var(--bg); background: var(--c); font-weight: 700; text-align: center; font-feature-settings: "tnum"; --rond: 100; }
-.lab-brilliant { --c: var(--cyan); }
-.lab-great { --c: var(--blue); }
-.lab-best { --c: var(--green); }
-.lab-excellent { --c: var(--ink); }
-.lab-good { --c: var(--faint); }
-.lab-book { --c: var(--violet); }
-.lab-inaccuracy { --c: var(--orange); background: none; color: var(--c); box-shadow: inset 0 0 0 0.0938rem var(--c); }  /* outlined: a slip */
-.lab-mistake { --c: var(--orange); }
-.lab-miss { --c: var(--pink); }
-.lab-blunder { --c: var(--del); }
-
 /* ── a plain page: Guide and the head of Settings ── */
 .page { padding: 6vh var(--gutter) 1.5rem; }
 .page-h { margin: 0.25rem 0 1rem; font-size: clamp(2rem, 4vw, 3.25rem); font-weight: 450; line-height: 1.05; letter-spacing: -.02em; }
@@ -76,7 +48,6 @@
 .foot { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 3.75rem var(--gutter) var(--gutter); }
 
 @media (max-width: 900px) {
-  .stage { grid-template-columns: minmax(0, 1fr); }
   .set-row { grid-template-columns: 9rem minmax(0, 1fr); }
   .set-row > p { grid-column: 2; }
 }

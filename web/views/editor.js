@@ -1,116 +1,12 @@
 // The board editor (#/editor, or #/editor/<FEN>): set up any position, then play it or analyse it. It has no tab of
-// its own; Play's setup sheet and the Analyse view link here.
-//
-// Also the one place that decides whether a FEN is a position worth starting from (checkPosition), so Play's
-// "From FEN" and the editor give the same reasons in the same words.
+// its own; Play's setup sheet and the Analyse view link here. Whether the position can be played is checkPosition's
+// call (position.js), so the editor and Play's "From FEN" give the same reasons.
 import { S, app } from "../state.js";
 import { esc, el, key, withKey, dropdown, toast } from "../ui.js";
 import { Board, pieceSVG } from "../board/board.js";
-import { parseFen, sqName, sqFR } from "../board/anim.js";
-import { Chess, validateFen, SQUARES } from "../vendor/chess.js";
-import { START } from "./stage.js";
-
-export { START };
-
-// ── positions ──
-
-// What a castling letter needs on its home squares: the king and the rook.
-const CASTLE = {
-  K: { king: ["e1", "wK"], rook: ["h1", "wR"], name: "White short (O-O)" },
-  Q: { king: ["e1", "wK"], rook: ["a1", "wR"], name: "White long (O-O-O)" },
-  k: { king: ["e8", "bK"], rook: ["h8", "bR"], name: "Black short (O-O)" },
-  q: { king: ["e8", "bK"], rook: ["a8", "bR"], name: "Black long (O-O-O)" },
-};
-const canCastle = (pos, c) => pos.get(CASTLE[c].king[0]) === CASTLE[c].king[1] && pos.get(CASTLE[c].rook[0]) === CASTLE[c].rook[1];
-
-// En passant squares that make sense for the side to move: just behind a pawn that could have come two squares,
-// with both squares it crossed empty.
-export function epSquares(pos, turn) {
-  const [behind, pawnRank, fromRank, pawn] = turn === "w" ? [5, 4, 6, "bP"] : [2, 3, 1, "wP"];
-  const out = [];
-  for (let f = 0; f < 8; f++) {
-    if (pos.get(sqName(f, pawnRank)) === pawn && !pos.has(sqName(f, behind)) && !pos.has(sqName(f, fromRank))) out.push(sqName(f, behind));
-  }
-  return out;
-}
-
-// Map("e4" → "wP") → the FEN's placement field
-export function placement(pos) {
-  let out = "";
-  for (let r = 7; r >= 0; r--) {
-    let gap = 0;
-    for (let f = 0; f < 8; f++) {
-      const code = pos.get(sqName(f, r));
-      if (!code) { gap++; continue; }
-      if (gap) out += gap;
-      gap = 0;
-      out += code[0] === "w" ? code[1] : code[1].toLowerCase();
-    }
-    if (gap) out += gap;
-    if (r) out += "/";
-  }
-  return out;
-}
-
-// A FEN with its missing trailing fields filled in ("… w KQkq -" is common), and its spaces tidied.
-export function fullFen(fen) {
-  const t = String(fen || "").trim().split(/\s+/).filter(Boolean);
-  const fill = ["w", "-", "-", "0", "1"];
-  while (t.length && t.length < 6) t.push(fill[t.length - 1]);
-  return t.join(" ");
-}
-
-// chess.js's reasons, in our words
-const REASONS = [
-  [/six space-delimited/, "A FEN needs six parts: the pieces, the side to move, castling, en passant and two move counts."],
-  [/move number/, "The move number (the last part) must be 1 or more."],
-  [/half move/, "The half-move count (the fifth part) must be 0 or more."],
-  [/en-passant square is invalid|illegal en-passant/, "The en passant square doesn't fit: it must be on the sixth rank when White is to move, or the third when Black is."],
-  [/castling availability/, "Castling must be written with K, Q, k and q, or - for none."],
-  [/side-to-move/, "The side to move must be w or b."],
-  [/8 '\/'-delimited rows/, "The pieces need eight ranks, separated by /."],
-  [/consecutive number|invalid piece|too many squares/, "One of the ranks doesn't add up to eight squares."],
-  [/missing white king/, "White has no king."],
-  [/missing black king/, "Black has no king."],
-  [/too many white kings/, "White has more than one king."],
-  [/too many black kings/, "Black has more than one king."],
-  [/pawns are on the edge/, "A pawn can't stand on the first or last rank."],
-];
-
-// checkPosition(fen) → { ok: true, fen, chess, over } or { ok: false, error: "<a sentence>" }.
-// Legal here means what the server will accept as a start: chess.js's checks, castling rights that the pieces
-// allow, an en passant square behind a pawn, and the side not to move not in check. over: "checkmate" or
-// "stalemate" when there is nothing left to play.
-export function checkPosition(raw) {
-  const fen = fullFen(raw);
-  if (!fen) return { ok: false, error: "There's no FEN to read." };
-  const v = validateFen(fen);
-  if (!v.ok) {
-    const hit = REASONS.find(([re]) => re.test(v.error));
-    return { ok: false, error: hit ? hit[1] : v.error.replace(/^Invalid FEN: /, "") };
-  }
-  const [place, turn, castling, ep] = fen.split(" ");
-  const pos = parseFen(place);
-  for (const c of castling.replace("-", "")) {
-    if (!canCastle(pos, c)) return { ok: false, error: `${CASTLE[c].name} castling needs the king on ${CASTLE[c].king[0]} and the rook on ${CASTLE[c].rook[0]}.` };
-  }
-  if (ep !== "-" && !epSquares(pos, turn).includes(ep)) {
-    return { ok: false, error: `There's no pawn that could just have passed ${ep}, so en passant on it can't be right.` };
-  }
-  let chess;
-  try {
-    chess = new Chess(fen);
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-  const other = turn === "w" ? "b" : "w";
-  const king = chess.findPiece({ type: "k", color: other })[0];
-  if (chess.isAttacked(king, turn)) {
-    const [mover, idle] = turn === "w" ? ["White", "Black"] : ["Black", "White"];
-    return { ok: false, error: `${idle}'s king is in check, but it's ${mover}'s move.` };
-  }
-  return { ok: true, fen: chess.fen(), chess, over: chess.isCheckmate() ? "checkmate" : chess.isStalemate() ? "stalemate" : null };
-}
+import { parseFen } from "../board/anim.js";
+import { SQUARES } from "../vendor/chess.js";
+import { START, CASTLE, canCastle, epSquares, placement, fullFen, checkPosition } from "../position.js";
 
 // ── the view ──
 
@@ -182,7 +78,7 @@ class Editor {
           <div class="pl-form">
             <div class="pl-row"><span class="label faint" id="ed-l-turn">To move</span><span data-slot="turn"></span></div>
             <div class="pl-row"><span class="label faint">Castling</span><span class="ed-castle">
-              ${["K", "Q", "k", "q"].map((c) => `<label class="pl-check"><input type="checkbox" data-castle="${c}"> ${c === c.toUpperCase() ? "White" : "Black"} ${c.toLowerCase() === "k" ? "O-O" : "O-O-O"}</label>`).join("")}
+              ${["K", "Q", "k", "q"].map((c) => `<label class="check"><input type="checkbox" data-castle="${c}"> ${c === c.toUpperCase() ? "White" : "Black"} ${c.toLowerCase() === "k" ? "O-O" : "O-O-O"}</label>`).join("")}
             </span></div>
             <div class="pl-row"><span class="label faint" id="ed-l-ep">En passant</span><span data-slot="ep"></span></div>
             <div class="pl-row pl-row-wide"><label class="label faint" for="ed-fen">FEN</label><input class="field ed-fen num" id="ed-fen" spellcheck="false" autocomplete="off" aria-describedby="ed-check"></div>
@@ -262,14 +158,6 @@ class Editor {
     this.setTool(this.tool === "w" + p ? "b" + p : "w" + p);
   }
 
-  // the square under a point on the screen, or null off the board
-  sqAt(x, y) {
-    const r = this.board.root.getBoundingClientRect();
-    const fx = Math.floor(((x - r.left) / r.width) * 8), fy = Math.floor(((y - r.top) / r.height) * 8);
-    if (fx < 0 || fx > 7 || fy < 0 || fy > 7) return null;
-    return this.board.orientation === "black" ? sqName(7 - fx, fy) : sqName(fx, 7 - fy);
-  }
-
   put(sq, code) {
     if (!sq || this.pos.get(sq) === code || (!code && !this.pos.has(sq))) return;
     if (code) this.pos.set(sq, code);
@@ -279,7 +167,7 @@ class Editor {
 
   boardDown(e) {
     if (e.button !== 0 || !e.isPrimary) return;
-    const sq = this.sqAt(e.clientX, e.clientY);
+    const sq = this.board.sqAt(e.clientX, e.clientY);
     if (this.tool) {
       // a tool in hand: place (or erase) here, and on every square the pointer is dragged over
       e.preventDefault();
@@ -297,7 +185,7 @@ class Editor {
   boardMove(e) {
     const p = this.paint;
     if (!p || e.pointerId !== p.id) return;
-    const sq = this.sqAt(e.clientX, e.clientY);
+    const sq = this.board.sqAt(e.clientX, e.clientY);
     if (sq && sq !== p.last) {
       p.last = sq;
       this.put(sq, p.code);
@@ -308,7 +196,7 @@ class Editor {
     const l = this.lift;
     this.lift = null;
     if (!l || e.pointerId !== l.id || Math.hypot(e.clientX - l.x, e.clientY - l.y) < 4) return;
-    if (this.sqAt(e.clientX, e.clientY)) return;  // a drop on the board is the board's move
+    if (this.board.sqAt(e.clientX, e.clientY)) return;  // a drop on the board is the board's move
     // dropped off the board: the piece is taken away (set() ends the board's drag before its own pointerup)
     this.put(l.sq, null);
   }
@@ -337,7 +225,7 @@ class Editor {
       b.removeEventListener("pointercancel", up);
       if (!ghost) return;
       ghost.remove();
-      if (u.type === "pointerup") this.put(this.sqAt(u.clientX, u.clientY), code);
+      if (u.type === "pointerup") this.put(this.board.sqAt(u.clientX, u.clientY), code);
       setTimeout(() => { this.palDragged = false; });  // the click that follows a drag isn't a pick
     };
     b.setPointerCapture(e.pointerId);
@@ -469,7 +357,7 @@ function readable(fen) {
 export default {
   title: "Board editor",
   render(root, args) {
-    const ed = (live = new Editor(root, args[0] || ""));
+    const ed = (live = new Editor(root, args.join("/")));  // a FEN typed into the address may keep its slashes
     return () => {
       ed.destroy();
       if (live === ed) live = null;

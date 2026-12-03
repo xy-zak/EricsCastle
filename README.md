@@ -6,7 +6,7 @@ Made by Zak Silver-Lennard.
 
 You play a friend on one screen or a bot at any strength. You pull your games from Lichess or import any PGN, then go through each one move by move with the Stockfish engine on your own computer: best lines, opening names, and every move labelled from Brilliant to Blunder.
 
-> **Status:** early. The skeleton (M0) is done: the app starts, opens in your browser, has its views, light and dark themes, motion settings, search (`/`) and keys (`?`). Playing, the library, the engine and Lichess come next. See [docs/PLAN.md](docs/PLAN.md).
+> **Status:** M0–M2 are done. You can play a friend on one screen (clocks, takebacks, auto-flip, any start position from a FEN or the board editor), and every finished game goes into the library. You can import PGN (paste, choose or drop files; duplicates are skipped), search and filter the library, and step through any game with opening names and Book moves, exploring variations on the board. The engine (M3), game analysis (M4) and Lichess (M5) come next. See [docs/PLAN.md](docs/PLAN.md).
 
 ---
 
@@ -73,4 +73,11 @@ The UI is plain HTML, CSS and JavaScript with no build step, embedded in the bin
 
 Eric's Castle is released under the [MIT License](LICENSE).
 
-It uses [Allo](https://joshpuckett.me) by Josh Puckett, a variable font under the SIL Open Font License 1.1 (`web/fonts/OFL.txt`). Stockfish, from a later version, is downloaded from its official release on first use and isn't part of this repository. It is GPL-3.0, with its source at [github.com/official-stockfish/Stockfish](https://github.com/official-stockfish/Stockfish).
+It includes:
+
+- [Allo](https://joshpuckett.me) by Josh Puckett, a variable font under the SIL Open Font License 1.1 (`web/fonts/OFL.txt`);
+- [chess.js](https://github.com/jhlywa/chess.js) 1.4.0 by Jeff Hlywa, under the BSD 2-Clause License (`web/vendor/chess.js.LICENSE`);
+- the [Lichess openings list](https://github.com/lichess-org/chess-openings), dedicated to the public domain under CC0 1.0 (`internal/openings/data/README.md`);
+- [corentings/chess](https://github.com/corentings/chess), a Go module under the MIT License, compiled into the program.
+
+The chess pieces are our own. Stockfish, from a later version, is downloaded from its official release on first use and isn't part of this repository. It is GPL-3.0, with its source at [github.com/official-stockfish/Stockfish](https://github.com/official-stockfish/Stockfish).

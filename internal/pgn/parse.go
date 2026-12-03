@@ -56,8 +56,9 @@ func (p *parser) run() {
 			return
 		}
 		// A tag after movetext begins the next game, even when the last one
-		// didn't end with a result.
-		if p.g != nil && p.inMoves && t.kind == tTag {
+		// didn't end with a result. So does a broken tag: it belongs to the
+		// next game, which it spoils, not to the one before.
+		if p.g != nil && p.inMoves && (t.kind == tTag || t.kind == tError && p.text[t.start] == '[') {
 			p.cutOff(t.line)
 		}
 		if p.g == nil {
@@ -125,6 +126,13 @@ func (p *parser) cutOff(line int) {
 
 func (p *parser) finish() {
 	g := p.g
+	if !p.failed && len(g.Tags) == 0 && len(g.Plies) == 0 && g.Result == "" {
+		// Only comments: an exporter's note before the first game, or a
+		// comment after a result. That isn't a game of its own.
+		p.g = nil
+		p.number--
+		return
+	}
 	if !p.failed && p.pos == nil {
 		p.setup(g.Line) // a game with tags and no moves
 	}
@@ -239,6 +247,9 @@ func (p *parser) symbol(t token) {
 	if annotation.MatchString(s) {
 		return // !, ?!, +-, = …: the reader's opinion, not a move
 	}
+	if s == "e.p." || s == "ep" {
+		return // "exd6 e.p.": the en passant capture is already the move before
+	}
 	san := strings.TrimRight(s, "!?")
 	g := p.g
 	if !p.replay {
@@ -307,18 +318,17 @@ func (p *parser) comment(text string) {
 	ply.Comment = strings.TrimSpace(ply.Comment + " " + text)
 }
 
-// parseClock reads h:mm:ss, h:mm:ss.f or mm:ss into milliseconds.
+var clockForm = regexp.MustCompile(`^\d{1,3}(?::\d{1,2}){1,2}(?:\.\d{1,3})?$`)
+
+// parseClock reads h:mm:ss, h:mm:ss.f or mm:ss into milliseconds. Only
+// digits: ParseFloat alone would also take "Inf", "NaN" or "1e3".
 func parseClock(s string) (int64, bool) {
-	parts := strings.Split(s, ":")
-	if len(parts) < 2 || len(parts) > 3 {
+	if !clockForm.MatchString(s) {
 		return 0, false
 	}
 	var ms float64
-	for _, part := range parts {
-		v, err := strconv.ParseFloat(part, 64)
-		if err != nil || v < 0 {
-			return 0, false
-		}
+	for _, part := range strings.Split(s, ":") {
+		v, _ := strconv.ParseFloat(part, 64)
 		ms = ms*60 + v
 	}
 	return int64(ms*1000 + 0.5), true

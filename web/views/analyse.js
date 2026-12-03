@@ -2,13 +2,13 @@
 // steps through the mainline; a move made on it starts a variation in memory, shown faint under the move it replaces.
 // The engine (M3), labels other than Book (M4) and the Lichess explorer (M5) are dashed placeholders until then.
 import { S, app } from "../state.js";
-import { api, el, esc, motion, toast, ask, key, withKey } from "../ui.js";
+import { api, esc, motion, toast, ask, key, withKey } from "../ui.js";
 import { Chess, validateFen } from "../vendor/chess.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
-import { longDate, resultText, tcText, fullFen } from "./library.js";
+import { START, fullFen, startPly, checkSquare } from "../position.js";
+import { longDate, resultText, tcText, clockText } from "../words.js";
 
-const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const NAMED_PLIES = 40;  // the openings list's longest line is 36 plies: past this nothing has a name
 
@@ -20,7 +20,7 @@ export default {
     root.innerHTML = `<section class="pad an-wait"><p class="lede faint">Opening…</p></section>`;
     const a = new Analysis(root);
     view = a;
-    if (args[0] === "fen") a.free(args[1] || "");
+    if (args[0] === "fen") a.free(args.slice(1).join("/"));  // a FEN typed into the address may keep its slashes
     else if (args[0]) a.loadGame(args[0]);
     else a.free("");
     return () => {
@@ -41,7 +41,7 @@ class Analysis {
     this.ply = 0;         // the cursor on the mainline: 0 = the start position
     this.vr = null;       // the variation: { at: the mainline ply it leaves from, moves: [same shape as main] }
     this.vi = 0;          // the cursor in the variation: 0 = not in it, 1… = after vr.moves[vi - 1]
-    this.arrowsOn = true;
+    this.arrowsOn = true; // the user's right-button arrows shown (x)
     this.looks = new Map();  // FEN → the openings lookup (a promise), so stepping back and forth asks once
   }
 
@@ -93,7 +93,7 @@ class Analysis {
               <button class="bk" type="button" data-go="next" data-tip="${withKey("Next move", "ArrowRight")}" aria-label="Next move">→</button>
               <button class="bk" type="button" data-go="end" data-tip="${withKey("End", "End")}" aria-label="End">⇥</button>
               <button class="bk" type="button" data-go="flip" data-tip="${withKey("Flip the board", "f")}">Flip</button>
-              <button class="bk" type="button" data-go="arrows" data-tip="${withKey("Your arrows on or off (right-drag draws one)", "x")}">Arrows</button>
+              <button class="bk" type="button" data-go="arrows" aria-pressed="true" data-tip="${withKey("Your arrows on or off (right-drag draws one)", "x")}">Arrows</button>
             </p>
           </div>
         </div>
@@ -126,7 +126,7 @@ class Analysis {
       onMove: (from, to, promotion) => this.played(from, to, promotion),
       promote: S.settings?.autoQueen ? () => "q" : undefined,
     });
-    this.ml = new MoveList(this.$("[data-moves]"), { onPick: (ply) => this.jump(ply) });
+    this.ml = new MoveList(this.$("[data-moves]"), { onPick: (ply) => this.jump(ply), onPickVariation: (i) => this.jumpVar(i) });
     this.startPly = startPly(this.start);
     this.renderMoves();
     this.bind();
@@ -177,9 +177,7 @@ class Analysis {
     this.b.set(fen, { lastMove: m ? [m.from, m.to] : null, check: checkSquare(this.pos), animate });
     if (!this.vi && m?.book) this.b.badge(m.to, "book");
     this.b.setOptions({ movable: this.pos.turn() === "w" ? "white" : "black" });
-    this.ml.current(this.vi ? this.vr.at : this.ply);
-    this.$("[data-moves]").classList.toggle("in-var", !!this.vi);
-    this.markVar();
+    this.ml.current(this.vi ? this.vr.at : this.ply, this.vi);
     this.$("[data-varrow]").hidden = !this.vi;
     this.strips();
     this.note();
@@ -230,10 +228,12 @@ class Analysis {
     this.b.flip();
     this.strips();
   }
+  // the user's right-button arrows and marks only: the engine's (M3) stay
   toggleArrows() {
     this.arrowsOn = !this.arrowsOn;
-    this.boardHost.classList.toggle("no-arrows", !this.arrowsOn);
-    toast(this.arrowsOn ? "Arrows on" : "Arrows off");
+    this.b.setOptions({ userArrows: this.arrowsOn });
+    this.$('[data-go="arrows"]').setAttribute("aria-pressed", String(this.arrowsOn));
+    toast(this.arrowsOn ? "Your arrows on" : "Your arrows off");
   }
 
   // ── exploring: a move made on the board ──
@@ -263,38 +263,10 @@ class Analysis {
     this.draw();
   }
 
-  // ── the move list, and the variation as a faint indented row under the move it replaces ──
+  // ── the move list, and the variation under the move it replaces ──
   renderMoves() {
     this.ml.set(this.main.map((p) => ({ san: p.san, label: p.book ? "book" : null })), this.startPly);
-    if (!this.vr) return;
-    const grid = this.ml.root.querySelector(".ml-grid") || this.ml.root;
-    const row = el("div", "ml-var");
-    row.setAttribute("role", "group");
-    row.setAttribute("aria-label", "Variation");
-    let h = "";
-    this.vr.moves.forEach((m, i) => {
-      const abs = this.startPly + this.vr.at + i + 1, white = abs % 2 === 1;
-      if (white || i === 0) h += `<span class="ml-vn">${Math.ceil(abs / 2)}${white ? "." : "…"}</span>`;
-      h += `<button class="ml-vm" type="button" tabindex="-1" data-vi="${i + 1}">${esc(m.san)}</button>`;
-    });
-    row.innerHTML = h;
-    // under the row of the mainline move the variation replaces (or at the end, from the last position)
-    const alt = grid.querySelector(`[data-ply="${this.vr.at + 1}"]`);
-    if (!alt) return grid.appendChild(row);
-    const altWhite = (this.startPly + this.vr.at + 1) % 2 === 1;
-    const partner = altWhite ? grid.querySelector(`[data-ply="${this.vr.at + 2}"]`) : null;
-    (partner || alt).after(row);
-  }
-  markVar() {
-    const box = this.ml.root;
-    box.querySelector(".ml-vm.cur")?.classList.remove("cur");
-    if (!this.vi) return;
-    const b = box.querySelector(`.ml-vm[data-vi="${this.vi}"]`);
-    if (!b) return;
-    b.classList.add("cur");
-    // keep it in view inside the list only
-    const top = b.offsetTop, bottom = top + b.offsetHeight;
-    if (top < box.scrollTop || bottom > box.scrollTop + box.clientHeight) box.scrollTo({ top: Math.max(0, top - box.clientHeight / 2), behavior: motion() === "off" ? "instant" : "smooth" });
+    this.ml.variation(this.vr && { at: this.vr.at, plies: this.vr.moves });
   }
 
   // ── the players above and below the board: name, Elo, captured material and the clock at this ply ──
@@ -340,12 +312,15 @@ class Analysis {
   // ── the opening's name over the move list, as it was at this ply ──
   async opening() {
     let o = null;
-    if (!this.vi && this.mode === "game") o = this.ply ? this.main[this.ply - 1].opening : null;
-    else {
-      // a variation or a free board: the deepest named position along the line, looked up by position
-      const line = [...this.main.slice(0, this.vi ? this.vr.at : this.ply), ...(this.vi ? this.vr.moves.slice(0, this.vi) : [])];
+    const from = this.vi ? this.vr.at : this.ply;  // the mainline plies on the way here
+    // in a game, the server has named every mainline ply (the deepest named position reached so far)
+    if (this.mode === "game") o = from ? this.main[from - 1].opening : null;
+    if (this.vi || this.mode === "free") {
+      // a variation or a free board: the deepest named position along the rest of the line, looked up by position
+      const line = this.mode === "game" ? this.vr.moves.slice(0, this.vi) : [...this.main.slice(0, from), ...(this.vi ? this.vr.moves.slice(0, this.vi) : [])];
+      const skip = this.mode === "game" ? from : 0;
       const want = this.fen;
-      const looks = await Promise.all(line.slice(0, NAMED_PLIES).map((p) => this.lookup(p.fen)));
+      const looks = await Promise.all(line.slice(0, Math.max(0, NAMED_PLIES - skip)).map((p) => this.lookup(p.fen)));
       if (this.dead || want !== this.fen) return;
       for (const l of looks) if (l?.name) o = l;
     }
@@ -405,8 +380,6 @@ class Analysis {
   bind() {
     this.onClick = (e) => {
       const go = e.target.closest("[data-go]")?.dataset.go;
-      const vm = e.target.closest("[data-vi]");
-      if (vm) return this.jumpVar(+vm.dataset.vi);
       const acts = { start: () => this.first(), prev: () => this.prev(), next: () => this.next(), end: () => this.last(), flip: () => this.flip(),
         arrows: () => this.toggleArrows(), back: () => this.backToGame(), delete: () => this.remove(), play: () => this.playFromHere(), edit: () => this.editHere() };
       if (go && acts[go]) acts[go]();
@@ -432,19 +405,9 @@ class Analysis {
   }
 }
 
-// ── chess helpers ──
+// ── material ──
 const NAMES = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen" };
 
-// the game's ply count at its start position, for the move numbers (odd when Black moves first)
-function startPly(fen) {
-  const [, turn, , , , full] = fen.split(" ");
-  return Math.max(0, ((+full || 1) - 1) * 2 + (turn === "b" ? 1 : 0));
-}
-function checkSquare(g) {
-  if (!g.inCheck()) return null;
-  for (const row of g.board()) for (const s of row) if (s && s.type === "k" && s.color === g.turn()) return s.square;
-  return null;
-}
 function counts(fen) {
   const c = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
   for (const ch of fen.split(" ")[0]) {
@@ -461,12 +424,6 @@ function material(startFen, fen, side) {
   const sum = (c) => Object.entries(c).reduce((a, [t, k]) => a + VALUE[t] * k, 0);
   const adv = (sum(n[side]) - sum(n[them])) - (sum(s[side]) - sum(s[them]));
   return { caps, adv };
-}
-// 298000 → "4:58"; under 10 s with tenths: "0:09.4"; an hour or more: "1:02:03"
-function clockText(ms) {
-  const t = Math.max(0, ms), s = Math.floor(t / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
-  const mmss = (h ? h + ":" + String(m).padStart(2, "0") : String(m)) + ":" + String(x).padStart(2, "0");
-  return t < 10000 ? mmss + "." + Math.floor((t % 1000) / 100) : mmss;
 }
 
 // ── the keys (registered once; they act on the analysis on screen) ──

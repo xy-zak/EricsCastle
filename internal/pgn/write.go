@@ -103,10 +103,14 @@ func Write(tags Tags, start string, uci []string, clocks []int64, result string)
 }
 
 // FormatClock writes ms as h:mm:ss, adding tenths under ten seconds so a
-// player on 0.4 s doesn't read as flagged.
+// player on 0.4 s doesn't read as flagged. Under a tenth that isn't zero
+// rounds up to 0.1 for the same reason.
 func FormatClock(ms int64) string {
 	if ms < 0 {
 		ms = 0
+	}
+	if ms > 0 && ms < 100 {
+		ms = 100
 	}
 	s := ms / 1000
 	out := fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)

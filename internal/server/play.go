@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 
 	"ericscastle/internal/store"
@@ -9,8 +10,15 @@ import (
 // The local game in progress lives in play/current.json, saved after every
 // move. Finishing it turns it into a PGN in the library.
 
+// apiGetPlay answers 204 when no game is in progress: that's the usual state,
+// not an error (a 404 would show as a failed request in the browser's console
+// on every visit to Play).
 func (s *Server) apiGetPlay(w http.ResponseWriter, r *http.Request) {
 	ps, err := s.store.Play()
+	if errors.Is(err, store.ErrNotFound) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if err != nil {
 		storeError(w, err)
 		return

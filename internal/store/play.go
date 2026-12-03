@@ -75,18 +75,23 @@ func (ps *PlayState) check() (*chess.Position, error) {
 	if !slices.Contains(Opponents, ps.Opponent) {
 		return nil, invalid("the opponent must be friend or bot.")
 	}
-	ps.Start = strings.Join(strings.Fields(ps.Start), " ")
-	if ps.Start == pgn.StartFEN {
-		ps.Start = ""
-	}
-	if ps.Start != "" {
-		if _, err := pgn.CheckFEN(ps.Start); err != nil {
+	if strings.TrimSpace(ps.Start) != "" {
+		pos, err := pgn.CheckFEN(ps.Start)
+		if err != nil {
 			return nil, invalid("the start position can't be used: %v.", err)
 		}
+		// kept in one form: six fields, castling and en passant only as the pieces allow
+		ps.Start = pgn.FEN(pos)
+	}
+	if ps.Start == pgn.StartFEN {
+		ps.Start = ""
 	}
 	if tc := ps.TimeControl; tc != nil {
 		if tc.Base < 0 || tc.Inc < 0 || tc.Base+tc.Inc == 0 || tc.Base > maxClock || tc.Inc > maxClock {
 			return nil, invalid("the time control needs a base and increment between 0 and 24 hours, not both 0.")
+		}
+		if tc.Base%1000 != 0 || tc.Inc%1000 != 0 { // the PGN TimeControl tag counts whole seconds
+			return nil, invalid("the time control must be in whole seconds.")
 		}
 	}
 	if ps.Moves == nil {
@@ -186,7 +191,7 @@ func (s *Store) FinishPlay(ps PlayState, result, termination string) (string, er
 	if err != nil {
 		return "", err
 	}
-	if err := checkEnding(last, result, termination); err != nil {
+	if err := checkEnding(last, ps.TimeControl != nil, result, termination); err != nil {
 		return "", err
 	}
 	started, _ := time.Parse(time.RFC3339, ps.Started)
@@ -220,16 +225,32 @@ func (s *Store) FinishPlay(ps PlayState, result, termination string) (string, er
 	return "", err
 }
 
-// checkEnding refuses a result that doesn't fit how the game ended.
-func checkEnding(last *chess.Position, result, termination string) error {
+// checkEnding refuses a result that doesn't fit how the game ended. A
+// checkmate or stalemate on the board is the ending, whatever else is
+// claimed; a flag needs clocks.
+func checkEnding(last *chess.Position, timed bool, result, termination string) error {
 	if !slices.Contains(Terminations, termination) {
 		return invalid("termination must be one of %s.", strings.Join(Terminations, ", "))
 	}
 	if !slices.Contains(pgn.Results[:3], result) {
 		return invalid("the result must be 1-0, 0-1 or 1/2-1/2.")
 	}
+	switch last.Status() {
+	case chess.Checkmate:
+		if termination != "checkmate" {
+			return invalid("the moves end in checkmate, so the game ended by checkmate.")
+		}
+	case chess.Stalemate:
+		if termination != "stalemate" {
+			return invalid("the moves end in stalemate, so the game ended by stalemate.")
+		}
+	}
 	draw := result == "1/2-1/2"
 	switch termination {
+	case "time":
+		if !timed {
+			return invalid("a game without clocks can't be lost on time.")
+		}
 	case "checkmate":
 		winner := "1-0"
 		if last.Turn() == chess.White {

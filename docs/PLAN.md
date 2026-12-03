@@ -72,12 +72,21 @@ Each milestone ends with something usable.
 | # | Milestone | Done when |
 |---|---|---|
 | M0 ✓ | **Skeleton** (done) | `go run ./cmd/ericscastle` opens an empty, themed app (top bar, tabs, Allo, light/dark). Build scripts produce 6 binaries. |
-| M1 | **Board + local play** | Animated board with drag and click to move, the motion settings, arrows, hotseat play with clocks, takebacks, auto-flip and the position editor. Finished games are saved as PGN. |
-| M2 | **Library + import** | Paste/drop/file import, a dedupe-aware store, the library table with search and filters, a game viewer without engine, opening names and Book labels. |
+| M1 ✓ | **Board + local play** (done) | Animated board with drag and click to move, the motion settings, arrows, hotseat play with clocks, takebacks, auto-flip and the position editor. Finished games are saved as PGN. |
+| M2 ✓ | **Library + import** (done) | Paste/drop/file import, a dedupe-aware store, the library table with search and filters, a game viewer without engine, opening names and Book labels. |
 | M3 | **Engine** | First-run download with a progress bar, the UCI process manager, the live engine panel (eval bar, top 3 lines, arrows), the bot at any Elo, hints. |
 | M4 | **Game analysis** | Analyse game / Analyse all, move labels, accuracy, the eval graph, labels on the board and in the move list, saved analysis. |
 | M5 | **Lichess** | OAuth sign-in, the username list, incremental streaming sync with progress, the explorer panel. |
 | M6 | **Polish + release** | Keys list, global search, the Guide tab, empty and error states, trash/undo, README and licences, a cross-platform smoke test, a GitHub release. |
+
+**As built (M1–M2), where this plan and the code differ.** [ARCHITECTURE.md](ARCHITECTURE.md) describes what exists.
+- Go: there is no `internal/play` package; the game in progress lives in `store` (`play/current.json`). The dependency direction is `cmd → server → index → store → pgn`, with `openings → pgn`.
+- Web: the game viewer is `views/analyse.js` (not `game.js`), with `views/import.js` and `views/playsetup.js` as helper modules; shared chess and wording helpers are `web/position.js` and `web/words.js`. The move list carries one in-memory variation; saving it is still M6.
+- Game ids may be any `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` (minus Windows device names), so a PGN dropped into `games/` by hand under its own name shows up. The app still writes only `pl-`, `im-` and `li-` ids.
+- A Lichess game pasted or dropped in gets its `li-` id but source `import`; `lichess` is for synced games (M5).
+- `GET /api/play/current` answers 204 when no game is in progress. Settings are `GET`/`PATCH`. Import takes JSON (`{"pgn": …}`, up to 32 MiB), read in the browser from files; no multipart.
+- The index has no `positions` set yet (for "games reaching this position", later), and `library.json` doesn't exist yet (M5/M6).
+- The move spring is ζ 0.67, not 0.72: 0.72 overshoots only about 4%, and the ~6% overshoot was the point.
 
 ## Risks to settle early
 
@@ -176,7 +185,7 @@ data/
 ```
 
 **Game ids** come from the source, which makes dedupe automatic:
-- `li-<lichessId>` for Lichess games. If both players are synced, the game is stored once.
+- `li-<lichessId>` for Lichess games (also when one is pasted, from its Site tag). If both players are synced, the game is stored once.
 - `pl-<yyyymmdd>-<6 random>` for games played locally.
 - `im-<12 hex of sha256(normalised movetext + White + Black + Date)>` for imports. Importing the same PGN twice reports a duplicate.
 
@@ -215,7 +224,7 @@ As in MotherGoose:
 | GET | `/api/openings?fen=` | name/ECO/book for a position (the game payload already includes them) |
 | GET | `/api/explorer?db=masters\|lichess&fen=&speeds=&ratings=` | Lichess explorer proxy (token added server-side, cached) |
 | GET/POST | `/api/engine` / `/api/engine/install` | status (installed, version, path, CPU) / start download; progress over WS |
-| GET/PUT | `/api/settings` | config.json |
+| GET/PATCH | `/api/settings` | config.json |
 | GET | `/auth/lichess/login` → `/auth/lichess/callback` | OAuth PKCE (below) |
 | POST | `/api/lichess/logout` | revoke + delete token |
 | GET/POST/DELETE | `/api/lichess/users[/{name}]` | the synced usernames |
@@ -438,7 +447,7 @@ Castling and en passant come out of this naturally.
 
 | | Expressive (default) | Calm | Off |
 |---|---|---|---|
-| Move | lift: scale 1.08 + shadow, then glide on a **spring** (CSS `linear()` easing generated from a damped spring, ζ≈0.72, ~6% overshoot), 260 ms, settle | `--ease`, 200 ms, no lift | instant |
+| Move | lift: scale 1.08 + shadow, then glide on a **spring** (CSS `linear()` easing generated from a damped spring, ζ≈0.67 for ~6% overshoot; 0.72 gives only 4%), 260 ms, settle | `--ease`, 200 ms, no lift | instant |
 | Capture | captured piece pops (scale 1.15 → 0, opacity → 0, slight rotate) as the mover lands; a small 4-shard burst in faint ink | fade 150 ms | instant |
 | From/to squares | the highlight **wipes** in along the move's direction (clip-path inset), the old pair wipes out | crossfade | instant |
 | Check | the king's square gets a `--del` ring that pulses once (scale 0.9→1.1→1) | ring fades in | ring |
@@ -507,7 +516,7 @@ Same roles, inverted paper:
   - **analysis**: the win %/accuracy formulas against Lichess's published values; label fixtures.
   - **lichess**: an `httptest` server for OAuth, the NDJSON stream with resume, 429 backoff and the explorer cache.
   - **server**: guard (Host/Origin/framing), routes, WS messages.
-- **Browser**: a small Playwright smoke script (the Pi has Playwright's Chromium). It covers starting the app with a temp data folder, importing a PGN, opening it, stepping with keys, playing a hotseat game to mate and checking it appears in the library. Board animation is reviewed by hand with a screen recording per motion preset.
+- **Browser**: Playwright scripts (the Pi has Playwright's Chromium), each against the app on a temp data folder. Since M2 there are three suites, board, play and library (see ARCHITECTURE.md, "Testing"): importing PGN, opening and stepping through games, playing hotseat games to mate and finding them in the library, and the board's moves and animations in each motion mode. Board animation is also reviewed by hand.
 - **Before each release**: run the binaries on Windows, macOS (Apple silicon) and Linux. Check the first-run download, a bot game, a full analysis and a Lichess sync.
 
 ## Build and release
@@ -515,7 +524,7 @@ Same roles, inverted paper:
 - `scripts/build.sh` / `build.ps1` are copied from MotherGoose: `CGO_ENABLED=0`, `-trimpath -ldflags "-s -w -X main.version=$VERSION"`, 6 targets, output `dist/ericscastle-<os>-<arch>[.exe]`. They need nothing except Go, so the Pi can build every target.
 - Releases go to GitHub Releases by hand, as with MotherGoose. A tag-triggered Actions workflow running the same script is optional.
 - The README gets MotherGoose's "Running it" section: the table of files and the macOS `chmod`/`xattr` first run.
-- Licences: `LICENSE` (MIT), `web/fonts/OFL.txt` (Allo), `web/vendor/chess.js.LICENSE` (BSD-2), `internal/openings/LICENSE` (CC0), and a THIRD-PARTY section naming Stockfish (GPL-3, downloaded from the official release, not redistributed).
+- Licences: `LICENSE` (MIT), `web/fonts/OFL.txt` (Allo), `web/vendor/chess.js.LICENSE` (chess.js, BSD-2), `internal/openings/data/README.md` (the Lichess openings list, CC0, with its source commit), and a THIRD-PARTY section naming Stockfish (GPL-3, downloaded from the official release, not redistributed). The README's Licence section names all of them.
 
 ## First steps (M0, concretely)
 

@@ -140,3 +140,23 @@ func TestCache(t *testing.T) {
 		t.Fatalf("broken cache: %v %v", ok, err)
 	}
 }
+
+// A trash that isn't a folder makes deleting fail, not hang.
+func TestDeleteWithTrashAsFile(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	if err := s.AddGame("im-aaaaaaaaaaaa", []byte("1. e4 *\n")); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "trash"), []byte("not a folder"), 0o644)
+	done := make(chan error, 1)
+	go func() { done <- s.DeleteGame("im-aaaaaaaaaaaa") }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("deleting into a trash that is a file succeeded")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("DeleteGame hangs when trash is a file")
+	}
+}

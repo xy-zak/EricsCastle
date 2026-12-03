@@ -30,10 +30,18 @@ func (g *Game) ImportID() string {
 
 var lichessSite = regexp.MustCompile(`^https?://(?:www\.)?lichess\.org/([A-Za-z0-9]{8})(?:[/?#].*)?$`)
 
+// lichessPages are Lichess addresses that look like a game id (eight
+// letters) but aren't games: an analysis-board export has Site
+// "https://lichess.org/analysis", and every such game would share one id.
+var lichessPages = map[string]bool{
+	"analysis": true, "training": true, "practice": true, "tutorial": true, "streamer": true,
+	"insights": true, "calendar": true, "features": true, "download": true, "settings": true,
+}
+
 // LichessID is the Lichess game id from a Site tag like
 // "https://lichess.org/abcdEFGH", or "".
 func (g *Game) LichessID() string {
-	if m := lichessSite.FindStringSubmatch(strings.TrimSpace(g.Tags.Get("Site"))); m != nil {
+	if m := lichessSite.FindStringSubmatch(strings.TrimSpace(g.Tags.Get("Site"))); m != nil && !lichessPages[strings.ToLower(m[1])] {
 		return m[1]
 	}
 	return ""

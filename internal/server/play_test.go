@@ -16,7 +16,7 @@ const scholarsMate = `{"white":"Eric","black":"Zak","opponent":"friend","start":
 func TestPlayCurrent(t *testing.T) {
 	s := newTestServer(t)
 	w := do(s, "GET", "/api/play/current", "", nil)
-	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"No game in progress."`) {
+	if w.Code != http.StatusNoContent || w.Body.Len() != 0 {
 		t.Fatalf("no game: %d %s", w.Code, w.Body)
 	}
 	w = do(s, "PUT", "/api/play/current", scholarsMate, jsonHdr)
@@ -36,7 +36,7 @@ func TestPlayCurrent(t *testing.T) {
 	if w := do(s, "DELETE", "/api/play/current", "", jsonHdr); w.Code != http.StatusNoContent {
 		t.Errorf("delete: %d", w.Code)
 	}
-	if w := do(s, "GET", "/api/play/current", "", nil); w.Code != http.StatusNotFound {
+	if w := do(s, "GET", "/api/play/current", "", nil); w.Code != http.StatusNoContent {
 		t.Errorf("after delete: %d", w.Code)
 	}
 }
@@ -47,7 +47,7 @@ func TestPlayCurrentErrors(t *testing.T) {
 		body string
 		want string
 	}{
-		{`{"moves":["e2e4","e2e4"]}`, "move 2 (e2e4) isn't legal"},
+		{`{"moves":["e2e4","e2e4"]}`, "Move 2 (e2e4) isn't legal"},
 		{`{"moves":["e4"]}`, "UCI"},
 		{`{"moves":["e2e4"],"clocks":[1000]}`, "untimed game can't have clocks"},
 		{`{"start":"8/8/8/8/8/8/8/8 w - - 0 1"}`, "start position"},
@@ -74,7 +74,7 @@ func TestPlayFinish(t *testing.T) {
 	if !strings.HasPrefix(id, "pl-20261203-") || len(id) != len("pl-20261203-abc123") {
 		t.Fatalf("id = %q", id)
 	}
-	if w := do(s, "GET", "/api/play/current", "", nil); w.Code != http.StatusNotFound {
+	if w := do(s, "GET", "/api/play/current", "", nil); w.Code != http.StatusNoContent {
 		t.Error("finishing left the game in progress")
 	}
 	// It's in the library at once, and opens as a game.

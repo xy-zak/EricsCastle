@@ -49,6 +49,15 @@
   --side-white: light-dark(#fbfaf7, #e9e6df);  /* White's and Black's colours where a side is drawn (the eval bar): the same way round in both themes */
   --side-black: light-dark(#171717, #050505);
   --sq-tint: light-dark(rgba(23, 23, 23, .08), rgba(236, 235, 231, .1));  /* the last move */
+  /* the pieces (board/pieces.svg): body, outline and inner lines. White is paper with ink lines, Black ink with paper
+     lines, the same way round in both themes. On the dark board a black piece's outline is a mid grey, so its
+     silhouette reads on the dark squares. */
+  --pc-w-body: light-dark(#fbfaf7, #ebe8e1);
+  --pc-w-line: light-dark(#171717, #000000);
+  --pc-b-body: light-dark(#232220, #0b0b0a);
+  --pc-b-rim: light-dark(#171717, #8f8b83);
+  --pc-b-line: light-dark(#fbfaf7, #c9c6bf);
+  --pc-shadow: light-dark(rgba(23, 23, 23, .28), rgba(0, 0, 0, .6));  /* a lifted or dragged piece's shadow */
 
   --font: "Allo", system-ui, -apple-system, "Segoe UI", sans-serif;
   --gutter: 1.0625rem;

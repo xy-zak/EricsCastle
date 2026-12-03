@@ -107,7 +107,11 @@ func (s *Store) DeleteGame(id string) error {
 	stamp := time.Now().UTC().Format("20060102-150405")
 	dir := filepath.Join(s.root, trashDir, stamp+"-"+id)
 	for n := 2; ; n++ {
-		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		_, err := os.Stat(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if err != nil || n > 100 { // trash isn't a folder, or can't be read: MkdirAll below says why
 			break
 		}
 		dir = filepath.Join(s.root, trashDir, fmt.Sprintf("%s-%s-%d", stamp, id, n))

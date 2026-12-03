@@ -37,16 +37,6 @@ func (t Tags) Get(name string) string {
 	return ""
 }
 
-// Has reports whether a tag called name is present.
-func (t Tags) Has(name string) bool {
-	for _, tag := range t {
-		if tag.Name == name {
-			return true
-		}
-	}
-	return false
-}
-
 // Ply is one half-move of the mainline.
 type Ply struct {
 	SAN     string // as the library writes it, e.g. "Nxe5+"; the text as written when parsed with ParseHeaders
@@ -63,7 +53,7 @@ type Game struct {
 	Number  int    // 1-based position in the text it came from
 	Line    int    // the line it starts on
 	Tags    Tags   // in file order
-	Start   string // the start position's FEN (StartFEN unless SetUp/FEN say otherwise)
+	Start   string // the start position's FEN (StartFEN unless there is a FEN tag)
 	Comment string // a comment before the first move
 	Plies   []Ply  // the mainline
 	Result  string // "1-0", "0-1", "1/2-1/2" or "*"
@@ -87,9 +77,10 @@ const StartFEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 // Results are the four PGN game results.
 var Results = []string{"1-0", "0-1", "1/2-1/2", "*"}
 
-// normalise removes a byte-order mark and turns CRLF and CR into LF.
+// normalise removes byte-order marks (also the ones in the middle of files
+// joined together) and turns CRLF and CR into LF.
 func normalise(s string) string {
-	s = strings.TrimPrefix(s, "\ufeff")
+	s = strings.ReplaceAll(s, "\ufeff", "")
 	if strings.ContainsRune(s, '\r') {
 		s = strings.ReplaceAll(s, "\r\n", "\n")
 		s = strings.ReplaceAll(s, "\r", "\n")

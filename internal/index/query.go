@@ -43,7 +43,7 @@ type Page struct {
 const (
 	DefaultLimit = 100
 	MaxLimit     = 1000
-	topFacets    = 50 // players and ECO codes beyond this many aren't counted
+	topFacets    = 50 // the player and ECO facets send only the most common this many
 )
 
 var (

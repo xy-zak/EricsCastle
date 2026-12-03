@@ -10,6 +10,8 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"ericscastle/internal/store"
 )
@@ -60,7 +62,7 @@ func storeError(w http.ResponseWriter, err error) {
 	if i := strings.Index(msg, ": "); i >= 0 && status != http.StatusInternalServerError {
 		msg = msg[i+2:] // "invalid: the theme must be…" reads as the sentence alone
 	}
-	jsonError(w, status, msg)
+	jsonError(w, status, sentence(msg))
 }
 
 var errNotJSON = errors.New("expected Content-Type: application/json")
@@ -97,4 +99,13 @@ func bodyError(w http.ResponseWriter, err error, want string) {
 	default:
 		jsonError(w, http.StatusBadRequest, "expected "+want)
 	}
+}
+
+// sentence starts msg with a capital letter, as the UI shows it on its own.
+func sentence(msg string) string {
+	if msg == "" {
+		return msg
+	}
+	r, n := utf8.DecodeRuneInString(msg)
+	return string(unicode.ToUpper(r)) + msg[n:]
 }

@@ -5,52 +5,19 @@
 // #/play               resumes the game in progress, or shows the setup sheet
 // #/play/fen/<FEN>     the setup sheet with that start position chosen (the editor and Analyse link here)
 import { S, app } from "../state.js";
-import { api, esc, el, toast, ask, dropdown, key, withKey } from "../ui.js";
+import { api, esc, el, toast, ask, key, withKey } from "../ui.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
-import { checkPosition, START } from "./editor.js";
+import { START, startPly, checkSquare } from "../position.js";
+import { clockText, colourName } from "../words.js";
+import { setupScreen } from "./playsetup.js";
 
-// ── the setup's choices ──
-const TIMES = [
-  { value: "none", text: "None", note: "no clocks" },
-  { value: "3+2", text: "3+2", note: "blitz" },
-  { value: "5+3", text: "5+3", note: "blitz" },
-  { value: "10+5", text: "10+5", note: "rapid" },
-  { value: "15+10", text: "15+10", note: "rapid" },
-  { value: "30+0", text: "30+0", note: "classical" },
-  { value: "custom", text: "Custom", note: "minutes + seconds" },
-];
-const STARTS = [
-  { value: "standard", text: "Standard" },
-  { value: "fen", text: "From FEN" },
-  { value: "editor", text: "Board editor", note: "set it up" },
-];
 const LOW = 20000;  // under 20 s a clock turns red and pulses
 
-// What the setup remembers between visits (names, time, options). localStorage can be missing or refuse
-// (private windows, blocked storage), so every access is guarded and the defaults stand in.
-const SAVED = "ericscastle.play.setup";
-const DEFAULTS = { white: "", black: "", time: "10+5", minutes: "10", inc: "5", takebacks: true, autoFlip: false };
-function loadSetup() {
-  try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SAVED) || "{}") };
-  } catch {
-    return { ...DEFAULTS };
-  }
-}
-function saveSetup(s) {
-  try { localStorage.setItem(SAVED, JSON.stringify(s)); } catch { /* not remembered; nothing else depends on it */ }
-}
-
 // ── small chess helpers ──
-const colourName = (c) => (c === "w" ? "White" : "Black");
 const other = (c) => (c === "w" ? "b" : "w");
 const side = (c) => (c === "w" ? "white" : "black");
-
-function checkSquare(chess) {
-  return chess.inCheck() ? chess.findPiece({ type: "k", color: chess.turn() })[0] || null : null;
-}
 
 // How a position ends by itself, or null. Threefold and fifty moves end the game at once (no claim needed here).
 function ending(chess) {
@@ -68,14 +35,6 @@ function onTime(chess, flagged) {
   const winner = other(flagged);
   const bare = chess.board().flat().every((p) => !p || p.color !== winner || p.type === "k");
   return { result: bare ? "1/2-1/2" : winner === "w" ? "1-0" : "0-1", termination: "time" };
-}
-
-// 4:05 · 0:09.4 · 1:02:00
-function fmt(ms) {
-  ms = Math.max(0, ms);
-  if (ms < 10000) return "0:0" + (Math.floor(ms / 100) / 10).toFixed(1);
-  const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = String(s % 60).padStart(2, "0");
-  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
 // The result in words: a headline and a sentence, from the names.
@@ -117,142 +76,6 @@ key({ ...P, keys: ["n"], label: "Rematch: same setup, colours swapped", when: ()
 key({ ...P, keys: ["g"], label: "Set up a new game", when: () => inGame() && !!live.savedId, run: () => live.newGame() });
 key({ ...P, keys: ["l"], label: "Go to the library", when: () => inGame() && !!live.savedId, run: () => app.go("library") });
 
-// ── the setup sheet ──
-function setupScreen(ctx, { fen = "", current = null } = {}) {
-  const pref = loadSetup();
-  const root = ctx.root;
-  root.innerHTML = `
-    <section class="pl">
-      <div class="pl-main"><div class="pl-board"></div></div>
-      <aside class="pl-side">
-        <p class="label faint">Play</p>
-        <h1 class="pl-h">A new game</h1>
-        ${current ? `<p class="pl-note">A game is in progress: ${esc(current.white)} against ${esc(current.black)}, ${current.moves.length} ${current.moves.length === 1 ? "move" : "moves"}. <button class="bk" type="button" data-act="resume" data-tip="${esc(withKey("Continue that game", "c"))}">Resume</button></p>` : ""}
-        <div class="pl-form">
-          <div class="pl-row"><span class="label faint">Opponent</span><span class="pl-opp"><span>Friend, on this screen</span>
-            <button class="bk" type="button" aria-disabled="true" data-soon="Playing the bot" data-tip="The bot needs the engine: coming soon">Bot</button></span></div>
-          <div class="pl-row"><label class="label faint" for="pl-white">White</label><input class="field" id="pl-white" maxlength="100" placeholder="White" autocomplete="off" value="${esc(pref.white)}"></div>
-          <div class="pl-row"><label class="label faint" for="pl-black">Black</label><input class="field" id="pl-black" maxlength="100" placeholder="Black" autocomplete="off" value="${esc(pref.black)}"></div>
-          <div class="pl-row"><span class="label faint" id="pl-l-time">Time</span><span class="pl-cell"><span data-slot="time"></span>
-            <span class="pl-custom" hidden><input class="field num" id="pl-min" inputmode="decimal" aria-label="Minutes each" value="${esc(pref.minutes)}"><span class="faint">min +</span>
-            <input class="field num" id="pl-inc" inputmode="decimal" aria-label="Seconds added per move" value="${esc(pref.inc)}"><span class="faint">s a move</span></span></span></div>
-          <div class="pl-row"><span class="label faint" id="pl-l-start">Start</span><span class="pl-cell"><span data-slot="start"></span></span></div>
-          <div class="pl-row pl-row-wide pl-fen-row" hidden><label class="label faint" for="pl-fen">FEN</label><input class="field num" id="pl-fen" spellcheck="false" autocomplete="off" aria-describedby="pl-fen-check" placeholder="Paste a position"></div>
-          <div class="pl-row"><span class="label faint">Options</span><span class="pl-opts">
-            <label class="pl-check"><input type="checkbox" id="pl-takebacks"${pref.takebacks ? " checked" : ""}> Takebacks</label>
-            <label class="pl-check"><input type="checkbox" id="pl-autoflip"${pref.autoFlip ? " checked" : ""}> Auto-flip</label></span></div>
-        </div>
-        <p class="pl-check-line" id="pl-fen-check" role="status" hidden></p>
-        <p class="row"><button class="do" type="button" data-act="start" data-tip="${esc(withKey("Start the game", "s"))}">Start</button>
-          <span class="faint pl-small">Clocks start after White's first move.</span></p>
-      </aside>
-    </section>`;
-
-  const $ = (s) => root.querySelector(s);
-  const timeDD = dropdown(TIMES, pref.time, { name: "Time" });
-  const startDD = dropdown(STARTS, fen ? "fen" : "standard", { name: "Start" });
-  timeDD.setAttribute("aria-labelledby", "pl-l-time");
-  startDD.setAttribute("aria-labelledby", "pl-l-start");
-  $('[data-slot="time"]').replaceWith(timeDD);
-  $('[data-slot="start"]').replaceWith(startDD);
-  const fenEl = $("#pl-fen"), fenCheck = $("#pl-fen-check");
-  fenEl.value = fen;
-
-  const board = new Board($(".pl-board"), { coords: S.settings.coords });
-  let chosen = null;  // the checked start position, or null when the FEN can't be used
-
-  // the start position: the preview board follows it, and a FEN that can't be played says why
-  function showStart() {
-    const useFen = startDD.value === "fen";
-    $(".pl-fen-row").hidden = !useFen;
-    fenCheck.hidden = !useFen;
-    if (!useFen) {
-      chosen = { fen: START, turn: "w" };
-      board.set(START);
-      return;
-    }
-    const c = fenEl.value.trim() ? checkPosition(fenEl.value) : { ok: false, error: "Paste a FEN to start from." };
-    const bad = !c.ok || c.over;
-    chosen = bad ? null : { fen: c.fen, turn: c.chess.turn() };
-    fenCheck.classList.toggle("bad", bad);
-    fenCheck.textContent = "";
-    fenCheck.append(el("span", "pl-glyph", bad ? "×" : "✓"),
-      document.createTextNode(!c.ok ? c.error : c.over ? `It's ${c.over} already: there's nothing to play.` : `A legal position, ${colourName(c.chess.turn())} to move.`));
-    if (c.ok) board.set(c.fen);
-    $(".pl-small").textContent = `Clocks start after ${colourName(chosen?.turn || "w")}'s first move.`;
-  }
-  const showTime = () => {
-    $(".pl-custom").hidden = timeDD.value !== "custom";
-    $(".pl-small").hidden = timeDD.value === "none";
-  };
-
-  function prefs() {
-    return {
-      white: $("#pl-white").value.trim(), black: $("#pl-black").value.trim(), time: timeDD.value,
-      minutes: $("#pl-min").value.trim(), inc: $("#pl-inc").value.trim(),
-      takebacks: $("#pl-takebacks").checked, autoFlip: $("#pl-autoflip").checked,
-    };
-  }
-
-  // the time control, or a sentence saying what's wrong with the custom one
-  function timeControl(p) {
-    if (p.time === "none") return { tc: null };
-    if (p.time !== "custom") {
-      const [m, i] = p.time.split("+").map(Number);
-      return { tc: { base: m * 60000, inc: i * 1000 } };
-    }
-    const m = Number(p.minutes.replace(",", ".")), i = Number(p.inc.replace(",", ".") || "0");
-    if (!(m > 0 && m <= 600)) return { error: "Custom time: the minutes must be more than 0 and at most 600." };
-    if (!(i >= 0 && i <= 180)) return { error: "Custom time: the seconds added per move must be between 0 and 180." };
-    return { tc: { base: Math.round(m * 60000), inc: Math.round(i * 1000) } };
-  }
-
-  async function start() {
-    const p = prefs();
-    saveSetup(p);
-    const t = timeControl(p);
-    if (t.error) return toast(t.error);
-    if (!chosen) return toast(fenCheck.textContent.slice(1) || "That position can't be played.");
-    if (current && !(await ask("Start a new game?", `The game in progress (${current.white} against ${current.black}) will be thrown away.`, "Start", "do del"))) return;
-    const state = {
-      white: p.white || "White", black: p.black || "Black", opponent: "friend",
-      start: chosen.fen === START ? "" : chosen.fen, timeControl: t.tc,
-      options: { takebacks: p.takebacks, autoFlip: p.autoFlip },
-      moves: [], clocks: [], takebacks: 0, started: "",
-    };
-    await ctx.begin(state);
-  }
-
-  timeDD.addEventListener("change", showTime);
-  startDD.addEventListener("change", () => {
-    // the editor is a view of its own: go there, taking a usable FEN along
-    if (startDD.value === "editor") return app.go("editor", ...(chosen && chosen.fen !== START ? [chosen.fen] : []));
-    showStart();
-  });
-  fenEl.addEventListener("input", showStart);
-  const onClick = (e) => {
-    const act = e.target.closest("[data-act]")?.dataset.act;
-    if (act === "start") start();
-    if (act === "resume") ctx.resume(current);
-  };
-  root.addEventListener("click", onClick);
-  // names and options are remembered as soon as they change, not only on Start
-  const onChange = () => saveSetup(prefs());
-  root.addEventListener("change", onChange);
-  const onSettings = () => board.setOptions({ coords: S.settings.coords });
-  document.addEventListener("settings", onSettings);
-
-  showTime();
-  showStart();
-  live = { screen: "setup", root, start, resume: current && (() => ctx.resume(current)) };
-  return () => {
-    root.removeEventListener("click", onClick);
-    root.removeEventListener("change", onChange);
-    document.removeEventListener("settings", onSettings);
-    board.destroy();
-  };
-}
-
 // ── the game ──
 class Game {
   constructor(ctx, state) {
@@ -292,8 +115,7 @@ class Game {
   replay() {
     this.chess = new Chess(this.st.start || START);
     this.startTurn = this.chess.turn();
-    const [, , , , , full] = this.chess.fen().split(" ");
-    this.startPly = (Number(full) - 1) * 2 + (this.startTurn === "b" ? 1 : 0);
+    this.startPly = startPly(this.chess.fen());
     this.fens = [this.chess.fen()];
     this.lasts = [null];
     this.sans = [];
@@ -348,7 +170,8 @@ class Game {
     this.root.addEventListener("click", this.onClick);
     // looking back: a press on the board returns to the game
     this.onBoardDown = () => { if (this.viewing !== null) this.look(null); };
-    this.root.querySelector(".pl-board").addEventListener("pointerdown", this.onBoardDown, true);
+    this.boardHost = this.root.querySelector(".pl-board");
+    this.boardHost.addEventListener("pointerdown", this.onBoardDown, true);
     this.onSettings = () => this.board.setOptions(this.boardPrefs());
     document.addEventListener("settings", this.onSettings);
   }
@@ -379,7 +202,7 @@ class Game {
   paintClocks() {
     for (const s of Object.values(this.strips)) {
       const c = s.dataset.c, ms = this.timeLeft(c), clock = s.querySelector(".pl-clock");
-      const text = this.st.timeControl ? fmt(ms) : "";
+      const text = this.st.timeControl ? clockText(ms) : "";
       if (clock.textContent !== text) clock.textContent = text;
       s.classList.toggle("low", !!this.st.timeControl && ms < LOW && !this.over);
     }
@@ -588,6 +411,7 @@ class Game {
     this.dead = true;
     cancelAnimationFrame(this.raf);
     this.root.removeEventListener("click", this.onClick);
+    this.boardHost.removeEventListener("pointerdown", this.onBoardDown, true);
     document.removeEventListener("settings", this.onSettings);
     this.list.destroy();
     this.board.destroy();
@@ -598,14 +422,15 @@ export default {
   title: "Play",
   render(root, args) {
     // ctx: the view on screen; one screen at a time (setup or game), each with its own cleanup
-    let undo = null;
+    // make() returns the screen: { screen: "setup" | "game", destroy(), … what its keys call }
+    let shown = null;
     const ctx = {
       root, dead: false,
       show(make) {
         if (ctx.dead) return;
-        undo?.();
-        live = null;
-        undo = make();
+        shown?.destroy();
+        live = shown = null;
+        live = shown = make();
       },
       setup(opts) { ctx.show(() => setupScreen(ctx, opts)); },
       // the game lives at #/play: from #/play/fen/… go there (the view draws again and picks the game up)
@@ -613,13 +438,7 @@ export default {
         if (location.hash === "#/play") ctx.game(state);
         else app.go("play");
       },
-      game(state) {
-        ctx.show(() => {
-          const g = new Game(ctx, state);
-          live = g;
-          return () => g.destroy();
-        });
-      },
+      game(state) { ctx.show(() => new Game(ctx, state)); },
       // a new game: saved on the server first, then played from what the server kept
       async begin(state) {
         try {
@@ -632,20 +451,20 @@ export default {
     };
     root.innerHTML = `<section class="pl"><p class="faint pad">Loading…</p></section>`;
     (async () => {
-      let current = null;
+      let current = null;  // null (204) when no game is in progress
       try {
         current = await api("/api/play/current");
       } catch (err) {
-        if (!/No game in progress/.test(err.message)) toast(err.message);
+        toast(err.message);
       }
-      if (args[0] === "fen") ctx.setup({ fen: args[1] || "", current });
+      if (args[0] === "fen") ctx.setup({ fen: args.slice(1).join("/"), current });  // a typed FEN may keep its slashes
       else if (current) ctx.game(current);
       else ctx.setup();
     })();
     return () => {
       ctx.dead = true;
-      undo?.();
-      live = null;
+      shown?.destroy();
+      live = shown = null;
     };
   },
 };

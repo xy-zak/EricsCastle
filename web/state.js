@@ -3,8 +3,8 @@
 
 export const S = {
   info: null, // { version, data, os, arch } from /api/info
-  settings: null, // { theme, motion } from /api/settings
-  view: null, // the view shown: "library", "play", "analyse", "guide" or "settings"
+  settings: null, // { theme, motion, coords, legalDots, autoQueen } from /api/settings
+  view: null, // the view shown: "library", "play", "analyse", "guide", "settings" or "editor"
 };
 
 // the settings' choices, as dropdown options
@@ -19,5 +19,6 @@ export const MOTIONS = [
   { value: "off", text: "Off", note: "nothing moves" },
 ];
 
-// filled in by app.js: go(view), setSettings(patch), cycle(name), revealData(), find()
+// filled in by app.js: go(view, ...args), setArgs(args, { replace }), setSettings(patch), cycle(name), revealData(),
+// find(). A changed setting also fires a "settings" event on document, for views that draw with it (the board).
 export const app = {};

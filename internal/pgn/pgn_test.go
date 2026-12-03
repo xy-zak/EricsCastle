@@ -374,3 +374,68 @@ func TestErrorInsideVariationRecovers(t *testing.T) {
 		t.Fatalf("games %d, errors %v", len(games), errs)
 	}
 }
+
+// Found in review: text around the games that isn't a game, and boundaries
+// that used to cost a game.
+func TestNotAGame(t *testing.T) {
+	cases := []struct {
+		name, text string
+		games      int
+	}{
+		{"a comment before the first tag", "; exported by X\n[Event \"a\"]\n\n1. e4 *\n", 1},
+		{"a comment after a result", "[Event \"a\"]\n\n1. e4 e5 1-0 {White wins}\n\n[Event \"b\"]\n\n1. d4 *\n", 2},
+		{"a byte-order mark in the middle", "\ufeff[Event \"a\"]\r\n\r\n1. e4 *\r\n\ufeff[Event \"b\"]\r\n\r\n1. d4 *\r\n", 2},
+		{"e.p. as a word of its own", "[Event \"a\"]\n\n1. e4 Nf6 2. e5 d5 3. exd6 e.p. *\n", 1},
+	}
+	for _, c := range cases {
+		games := parseOK(t, c.text)
+		if len(games) != c.games {
+			t.Errorf("%s: %d games, want %d", c.name, len(games), c.games)
+		}
+		for i, g := range games {
+			if g.Number != i+1 {
+				t.Errorf("%s: game %d is numbered %d", c.name, i+1, g.Number)
+			}
+		}
+	}
+	// A broken tag starts the next game (which it spoils) and leaves the
+	// game before it, which had no result, alone.
+	games, errs := Parse("[Event \"a\"]\n\n1. e4 e5\n\n[Event \"b]\n[White \"x\"]\n\n1. d4 *\n")
+	if len(games) != 1 || games[0].Tags.Get("Event") != "a" || len(errs) != 1 || errs[0].Game != 2 || errs[0].Line != 5 {
+		t.Errorf("broken tag: games %v, errors %v", games, errs)
+	}
+}
+
+func TestLichessPagesAreNotGameIDs(t *testing.T) {
+	g := &Game{Tags: Tags{{"Site", "https://lichess.org/analysis"}}}
+	if id := g.LichessID(); id != "" {
+		t.Errorf("an analysis-board export got the Lichess id %q", id)
+	}
+}
+
+func TestClockOnlyDigits(t *testing.T) {
+	for _, s := range []string{"Inf:00", "NaN:00", "1e3:00", "0x1p2:00", "-1:00"} {
+		if _, ok := parseClock(s); ok {
+			t.Errorf("parseClock(%q) was accepted", s)
+		}
+	}
+}
+
+// Castling rights the pieces don't allow, and an en-passant square with no
+// pawn that could have passed it, are dropped: the chess library would
+// otherwise castle a missing king or take onto an empty square.
+func TestImpossibleRightsAreDropped(t *testing.T) {
+	if _, err := Replay("4k3/8/8/8/8/8/8/K7 w K - 0 1", []string{"e1g1"}); err == nil {
+		t.Error("castled without a king on e1")
+	}
+	if _, err := Replay("4k3/8/8/8/8/8/8/4K3 w K - 0 1", []string{"e1g1"}); err == nil {
+		t.Error("castled without a rook on h1")
+	}
+	if _, err := Replay("4k3/8/8/8/8/8/3P4/4K3 w - e3 0 1", []string{"d2e3"}); err == nil {
+		t.Error("took en passant onto an empty square")
+	}
+	pos, err := CheckFEN("r3k2r/8/8/8/8/8/8/4K3 w KQkq - 0 1")
+	if err != nil || !strings.Contains(FEN(pos), " w kq ") {
+		t.Errorf("rights not tidied: %v %v", pos, err)
+	}
+}

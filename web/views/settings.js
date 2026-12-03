@@ -28,7 +28,7 @@ export default {
       </div>
       <h2 class="bar">Board</h2>
       <div class="pad set-rows">
-        ${BOARD.map(([name, k, caption, text, note]) => `<div class="set-row"><span class="label faint">${caption}</span><label class="pl-check" data-tip="${esc(withKey(text, k))}"><input type="checkbox" data-set="${name}"> ${text}</label><p class="faint">${note}</p></div>`).join("")}
+        ${BOARD.map(([name, k, caption, text, note]) => `<div class="set-row"><span class="label faint">${caption}</span><label class="check" data-tip="${esc(withKey(text, k))}"><input type="checkbox" data-set="${name}"> ${text}</label><p class="faint">${note}</p></div>`).join("")}
       </div>
       <h2 class="bar">Data</h2>
       <div class="pad set-rows">
@@ -45,7 +45,7 @@ export default {
       <h2 class="bar">About</h2>
       <div class="pad set-rows">
         <div class="set-row"><span class="label faint">Version</span><span class="num">${esc(S.info.version)}</span><p class="faint">${esc(S.info.os)} · ${esc(S.info.arch)}</p></div>
-        <div class="set-row"><span class="label faint">Licence</span><span>MIT</span><p class="faint">Type: Allo, under the SIL Open Font License.</p></div>
+        <div class="set-row"><span class="label faint">Licence</span><span>MIT</span><p class="faint">With Allo (SIL Open Font License), chess.js (BSD 2-Clause) and the Lichess openings list (CC0).</p></div>
       </div>`;
 
     const theme = dropdown(THEMES, S.settings.theme, { name: "Theme" });

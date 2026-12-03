@@ -65,13 +65,13 @@ func (s *Store) UpdateSettings(p SettingsPatch) (Settings, error) {
 	next := s.settings
 	if p.Theme != nil {
 		if !slices.Contains(Themes, *p.Theme) {
-			return s.settings, invalid("the theme must be system, light or dark")
+			return s.settings, invalid("the theme must be system, light or dark.")
 		}
 		next.Theme = *p.Theme
 	}
 	if p.Motion != nil {
 		if !slices.Contains(Motions, *p.Motion) {
-			return s.settings, invalid("motion must be expressive, calm or off")
+			return s.settings, invalid("motion must be expressive, calm or off.")
 		}
 		next.Motion = *p.Motion
 	}

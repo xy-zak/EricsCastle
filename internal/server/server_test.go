@@ -129,7 +129,7 @@ func TestSettingsErrors(t *testing.T) {
 	w := do(s, "PATCH", "/api/settings", `{"theme":"neon"}`, jsonHdr)
 	var e map[string]string
 	json.NewDecoder(w.Body).Decode(&e)
-	if e["error"] != "the theme must be system, light or dark" {
+	if e["error"] != "The theme must be system, light or dark." {
 		t.Errorf("error = %q", e["error"])
 	}
 }

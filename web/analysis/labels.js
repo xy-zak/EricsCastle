@@ -1,7 +1,7 @@
-// The move labels, shared by the move list, the board badges and the analysis (docs/PLAN.md, "Labels").
+// The move labels, shared by the move list, the board badges and (from M4) the analysis: glyph, word, colour and
+// shape, never colour alone (docs/PLAN.md, "Analysis: pass, win %, accuracy, labels").
 import { esc } from "../ui.js";
 
-// The move labels: glyph, word, colour and shape, never colour alone (docs/PLAN.md, "Labels").
 // colour is a palette token's name. shape is the mark's outline: the four Vopus point shapes for the labels that
 // matter most, a disc for the rest; outline: drawn as a ring, not filled (a slip).
 export const LABELS = [
@@ -18,10 +18,6 @@ export const LABELS = [
 ];
 
 export const label = (id) => LABELS.find((l) => l.id === id) || null;
-
-export function labelList() {
-  return `<ul class="labels">${LABELS.map((l) => `<li><span class="lab lab-${l.id}" aria-hidden="true">${esc(l.glyph)}</span><b>${esc(l.word)}</b><span class="faint">${esc(l.note)}</span></li>`).join("")}</ul>`;
-}
 
 // The shapes as SVG paths in a 24×24 box, sampled from polar curves: a soft sunburst (12 rays), a cookie (8 scallops),
 // a soft square (a superellipse), a puffy diamond (the soft square turned 45°) and a disc.

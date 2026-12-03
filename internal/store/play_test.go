@@ -124,6 +124,7 @@ func TestFinishPlay(t *testing.T) {
 func TestFinishPlayChecksTheEnding(t *testing.T) {
 	s, _ := Open(t.TempDir())
 	opening := PlayState{Moves: []string{"e2e4", "e7e5"}}
+	timed := PlayState{Moves: []string{"e2e4", "e7e5"}, TimeControl: &TimeControl{Base: 60000}, Clocks: []int64{60000, 60000}}
 	cases := []struct {
 		ps                  PlayState
 		result, termination string
@@ -137,8 +138,11 @@ func TestFinishPlayChecksTheEnding(t *testing.T) {
 		{opening, "1/2-1/2", "resignation", false},
 		{opening, "1/2-1/2", "agreement", true},
 		{opening, "1-0", "agreement", false},
-		{opening, "0-1", "time", true},
-		{opening, "*", "time", false},
+		{timed, "0-1", "time", true},
+		{timed, "*", "time", false},
+		{opening, "0-1", "time", false},            // no clocks to lose on
+		{foolsMate(), "1-0", "resignation", false}, // the mated side can't win
+		{foolsMate(), "1/2-1/2", "agreement", false},
 		{opening, "1-0", "boredom", false},
 		{PlayState{Start: "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"}, "1/2-1/2", "stalemate", true},
 	}
@@ -152,5 +156,16 @@ func TestFinishPlayChecksTheEnding(t *testing.T) {
 				t.Errorf("a loss on time isn't a Time forfeit:\n%s", b)
 			}
 		}
+	}
+}
+
+func TestTimeControlInWholeSeconds(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	if _, err := s.SavePlay(PlayState{TimeControl: &TimeControl{Base: 1500}}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("1.5 s base: %v", err)
+	}
+	ps, err := s.SavePlay(PlayState{Start: "r3k2r/8/8/8/8/8/8/4K3 w KQkq -"})
+	if err != nil || ps.Start != "r3k2r/8/8/8/8/8/8/4K3 w kq - 0 1" {
+		t.Errorf("the start isn't kept in one form: %q %v", ps.Start, err)
 	}
 }

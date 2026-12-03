@@ -1,9 +1,10 @@
 // The library: the title page, the Lichess players (M5), and every game in one table with filters, sorting and
-// paging. Importing (paste, files, drop) is here too. The filters live in the address (#/library/player=Zak&sort=…),
+// paging. Importing (paste, files, drop) starts here; the work is in import.js. The filters live in the address (#/library/player=Zak&sort=…),
 // so reload, back and forward keep them.
 import { app } from "../state.js";
-import { api, el, esc, motion, toast, dialog, dropdown, menuButton, key, withKey } from "../ui.js";
-import { validateFen } from "../vendor/chess.js";
+import { api, el, esc, motion, toast, dropdown, menuButton, key, withKey } from "../ui.js";
+import { longDate, resultText, tcText } from "../words.js";
+import { importFiles, pastePGN, pasteFEN } from "./import.js";
 
 const TITLE = "Eric's Castle";
 const PAGE = 100;
@@ -457,146 +458,11 @@ function ecoOptions(list, names, cur) {
   return out;
 }
 
-// ── importing: PGN text goes to the server as it is; it splits, checks and dedupes ──
-async function importTexts(lib, items) {  // items: [{ name, text }]
-  const sum = { added: [], duplicates: [], errors: [] };
-  for (const it of items) {
-    if (!it.text.trim()) {
-      sum.errors.push({ file: it.name, game: 0, line: 0, message: "There's nothing in this file." });
-      continue;
-    }
-    try {
-      const r = await api("/api/games/import", { method: "POST", body: { pgn: it.text } });
-      sum.added.push(...r.added);
-      sum.duplicates.push(...r.duplicates);
-      sum.errors.push(...r.errors.map((x) => ({ ...x, file: it.name })));
-    } catch (err) {
-      sum.errors.push({ file: it.name, game: 0, line: 0, message: err.message });
-    }
-  }
-  report(lib, sum, items.length > 1 || !!items[0]?.name);
-}
-
-async function importFiles(lib, files) {
-  if (!files.length) return;
-  toast(files.length === 1 ? `Reading ${files[0].name}…` : `Reading ${files.length} files…`);
-  const items = await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text().catch(() => "") })));
-  importTexts(lib, items);
-}
-
-// "38 added · 2 duplicates"; a single new game opens; problems open a list naming the game and the line
-function report(lib, { added, duplicates, errors }, byFile) {
-  const parts = [];
-  if (added.length) parts.push(`${added.length.toLocaleString("en-GB")} added`);
-  if (duplicates.length) parts.push(`${duplicates.length.toLocaleString("en-GB")} ${duplicates.length === 1 ? "duplicate" : "duplicates"}`);
-  if (errors.length) parts.push(`${errors.length} couldn't be read`);
-  if (!parts.length) parts.push("No games found");
-  if (added.length === 1 && !duplicates.length && !errors.length) {
-    toast("1 game added. Here it is.");
-    app.go("analyse", added[0]);
-    return;
-  }
-  toast(parts.join(" · "));
-  if (lib && added.length) lib.refresh();
-  if (errors.length) showErrors(errors, byFile);
-}
-
-function showErrors(errors, byFile) {
-  const body = el("div", "imp-errors");
-  body.appendChild(el("p", "faint", errors.length === 1 ? "This game was left out; the rest were imported." : "These games were left out; the rest were imported."));
-  const table = el("table"), head = el("tr");
-  const cols = byFile ? ["File", "Game", "Line", "Problem"] : ["Game", "Line", "Problem"];
-  cols.forEach((c) => head.appendChild(el("th", null, c)));
-  table.appendChild(el("thead")).appendChild(head);
-  const tb = table.appendChild(el("tbody"));
-  for (const x of errors) {
-    const tr = el("tr");
-    if (byFile) tr.appendChild(el("td", null, x.file || ""));
-    tr.append(el("td", "num", x.game ? String(x.game) : "—"), el("td", "num", x.line ? String(x.line) : "—"), el("td", null, x.message));
-    tb.appendChild(tr);
-  }
-  body.appendChild(table);
-  dialog({ title: errors.length === 1 ? "1 game couldn't be read" : `${errors.length} games couldn't be read`, body, cls: "imp-dlg" });
-}
-
-// Paste PGN: a dialog with a text area. Ctrl+Enter imports.
-async function pastePGN(lib) {
-  const body = el("div", "imp-paste");
-  const ta = el("textarea", "field imp-ta");
-  ta.placeholder = "[Event \"…\"]\n\n1. e4 e5 2. Nf3 …\n\nOne game or many.";
-  ta.spellcheck = false;
-  ta.setAttribute("aria-label", "PGN");
-  body.append(ta, el("p", "faint imp-hint", "Ctrl+Enter imports."));
-  ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ta.closest("dialog").querySelector(".ask-row .do")?.click(); }
-  });
-  const go = dialog({ title: "Paste PGN", body, picks: [["+ Import", "do add", true]], cls: "imp-dlg" });
-  ta.focus();
-  if (!(await go)) return;
-  if (!ta.value.trim()) return toast("Nothing to import.");
-  importTexts(lib, [{ name: "", text: ta.value }]);
-}
-
-// Paste FEN: a position, checked by chess.js, opens on the analysis board
-async function pasteFEN(text = "", problem = "") {
-  const body = el("div", "imp-fen");
-  const input = el("input", "field num");
-  input.value = text;
-  input.placeholder = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
-  input.setAttribute("aria-label", "FEN");
-  input.spellcheck = false;
-  input.autocomplete = "off";
-  body.appendChild(input);
-  if (problem) body.appendChild(el("p", "imp-bad", problem));
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); input.closest("dialog").querySelector(".ask-row .do")?.click(); }
-  });
-  const go = dialog({ title: "Paste FEN", text: "A position to analyse, as FEN.", body, picks: [["Analyse", "do", true]], cls: "imp-dlg" });
-  input.focus();
-  input.select();
-  if (!(await go)) return;
-  const fen = fullFen(input.value);
-  if (!fen) return;
-  const ok = validateFen(fen);
-  if (!ok.ok) return pasteFEN(input.value, "That isn't a position: " + ok.error.replace(/^Invalid FEN: /, "").replace(/\.?$/, "."));
-  app.go("analyse", "fen", fen);
-}
-// a FEN with its move counters missing gets them, so "… w KQkq -" is fine
-export function fullFen(s) {
-  const t = String(s || "").trim().split(/\s+/).filter(Boolean);
-  if (!t.length) return "";
-  if (t.length === 1) t.push("w");
-  if (t.length === 2) t.push("-");
-  if (t.length === 3) t.push("-");
-  if (t.length === 4) t.push("0");
-  if (t.length === 5) t.push("1");
-  return t.join(" ");
-}
-
-// ── words for values ──
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-// "2026.11.28" → "28 Nov 2026"; "2026.??.??" → "2026"
-export function longDate(d) {
-  const [y, m, day] = String(d || "").split(".");
-  if (!/^\d{4}$/.test(y || "")) return "";
-  if (!/^\d\d$/.test(m || "")) return y;
-  return (/^\d\d$/.test(day || "") ? +day + " " : "") + MONTHS[+m - 1] + " " + y;
-}
+// ── small words ──
 // "2026.11.28" → "2026-11-28", the table's sortable form
 function shortDate(d) {
   if (!d) return "—";
   return d.replace(/\./g, "-").replace(/-\?\?/g, "");
-}
-export function resultText(r) {
-  return r === "1/2-1/2" ? "½–½" : r === "1-0" ? "1–0" : r === "0-1" ? "0–1" : "*";
-}
-// "300+3" → "5+3" (minutes + seconds), as players say it; "-" → ""
-export function tcText(tc) {
-  const m = /^(\d+)\+(\d+)$/.exec(tc || "");
-  if (!m) return "";
-  const base = +m[1];
-  const min = { 15: "¼", 30: "½", 45: "¾" }[base] || (base % 60 ? (base / 60).toFixed(1) : String(base / 60));
-  return `${min}+${m[2]}`;
 }
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 const trim = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
