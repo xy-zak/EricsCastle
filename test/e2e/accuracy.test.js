@@ -106,7 +106,11 @@ function analysisFor(game, s) {
   const wait = (ms) => page.waitForTimeout(ms);
   const shot = (name, opts = {}) => page.screenshot({ path: OUT + name + '.png', ...opts });
   const toast = () => page.locator('.toast').textContent();
-  const lib = async (hash = '#/library') => { await page.goto(BASE + hash); await page.waitForSelector('.lib-table tbody tr'); await wait(500); };
+  // the games in view at once (the title page fills the window above them, and a filter's menu needs room under it)
+  const lib = async (hash = '#/library') => {
+    await page.goto(BASE + hash); await page.waitForSelector('.lib-table tbody tr'); await wait(500);
+    await page.evaluate(() => document.getElementById('games').scrollIntoView({ behavior: 'instant' })); await wait(150);
+  };
   const cell = (id) => page.locator(`.lib-table tbody tr[data-id="${id}"] .c-acc`);
   const pick = async (filter, text) => {
     await page.click(`[data-filter="${filter}"]`);
@@ -119,7 +123,7 @@ function analysisFor(game, s) {
   await lib();
   const s0 = SEED[0], c0 = cell(s0.id);
   ok((await c0.locator('.acc-n').textContent()).replace(/\s/g, '') === '71·64', 'column: both accuracies, White first (71 · 64)');
-  ok((await c0.locator('.acc-n .you').textContent()) === '71', 'column: your side (White) bold, like the names');
+  ok((await c0.locator('.acc-n .you').textContent()) === '71', 'column: your side (White) bold');
   ok(await c0.locator('.acc-mk .lab-mark').count() === 2, 'column: your side\'s notable labels as marks (mistake, blunder)');
   ok(await c0.locator('.acc-mk', { hasText: '2' }).count() === 1, 'column: a count after a label you have twice');
   ok(await c0.locator('.acc-mk .lab-mark[aria-label="Blunder"]').count() === 1, 'column: each mark names its label');

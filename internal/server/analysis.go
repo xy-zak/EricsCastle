@@ -151,6 +151,9 @@ func parseFirst(b []byte) (*pgn.Game, error) {
 // analysisEvent tells every window about one game's analysis (called with the queue's lock held: only the hub).
 func (s *Server) analysisEvent(e analysis.Event) {
 	m := map[string]any{"t": "analysis", "id": e.ID, "state": e.State, "ply": e.Ply, "plies": e.Plies, "preset": e.Preset}
+	if e.State == analysis.StateRunning {
+		m["points"] = e.Points
+	}
 	if e.Err != nil {
 		m["error"] = s.say(e.Err)
 	}

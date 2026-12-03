@@ -44,6 +44,8 @@ export default {
   "analyse.setUp": "Eine aufgestellte Stellung",
 
   // ── die Tabs ──
+  // the section headings: the move list (the tabs, Game analysis and the eval graph have their own words)
+  "analyse.moves": "Züge",
   "analyse.tabs": "Analyse",
   "analyse.tab.engine": "Engine",
   "analyse.tab.engineTip": "Engine: die besten Varianten (noch einmal: Buch)",
@@ -91,7 +93,7 @@ export default {
   "analyse.eng.showProgressTip": "Den Download zeigen",
 
   // ── über die Partie: ihre Angaben ──
-  "analyse.about": "Über diese Partie",
+  "analyse.about": "Partieinformationen",
   "analyse.head.event": "Veranstaltung",
   "analyse.head.round": "Runde {round}",
   "analyse.head.site": "Ort",
@@ -202,6 +204,8 @@ export default {
   "analyse.graph.summaryLabels": "Markiert: {list}.",
   "analyse.graph.count": "{label} {n}",
   "analyse.graph.empty": "Noch keine Analyse",
+  // a live analysis, as a screen reader hears the growing line: {n} of the game's {total} half-moves so far
+  "analyse.graph.live": "Chancen von Weiß bisher: {n} von {total} Halbzügen analysiert.",
   "analyse.graph.legend": "Die Zeichen im Verlauf",
   "analyse.graph.axis": "Achse",
   "analyse.graph.win": "Gewinn %",

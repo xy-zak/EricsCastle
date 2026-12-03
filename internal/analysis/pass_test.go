@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -204,10 +205,10 @@ func TestPassRun(t *testing.T) {
 	// Fool's mate: the last position is mate, so it isn't searched.
 	g := Game{Moves: []string{"f2f3", "e7e5", "g2g4", "d8h4"}}
 	f := &fakeEngine{score: func(k int) int { return 10 * k }}
-	gates, progress := 0, []int{}
+	gates, progress, points := 0, []int{}, []Point{}
 	p := Pass{Engine: f, EngineName: "Fake", Preset: "quick",
 		Gate:     func(context.Context) error { gates++; return nil },
-		Progress: func(ply, plies int) { progress = append(progress, ply) },
+		Progress: func(ply, plies int, pt Point) { progress = append(progress, ply); points = append(points, pt) },
 		Now:      func() time.Time { return time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC) },
 	}
 	a, err := p.Run(context.Background(), g)
@@ -225,6 +226,11 @@ func TestPassRun(t *testing.T) {
 	}
 	if !slices.Equal(progress, []int{0, 1, 2, 3}) {
 		t.Errorf("progress %v", progress)
+	}
+	// each progress point is the searched position's score as the analysis saves it
+	saved := []Point{a.Start, {a.Plies[0].Eval, a.Plies[0].Win}, {a.Plies[1].Eval, a.Plies[1].Win}, {a.Plies[2].Eval, a.Plies[2].Win}}
+	if !reflect.DeepEqual(points, saved) {
+		t.Errorf("progress points %+v, want %+v", points, saved)
 	}
 	if a.Engine != "Fake" || a.Preset != "quick" || a.Nodes != 250_000 || a.Created != "2026-12-03T10:00:00Z" || a.Version != Version {
 		t.Errorf("header %+v", a)

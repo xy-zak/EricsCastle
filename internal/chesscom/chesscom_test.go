@@ -127,12 +127,14 @@ func TestClient(t *testing.T) {
 	var inFlight, most, n429, eventAsks atomic.Int32
 	var uas sync.Map
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// counted until the answer starts, not until the handler returns: once the answer is written the client may
+		// send its next request before a deferred decrement runs, which would look like two at once
 		now := inFlight.Add(1)
-		defer inFlight.Add(-1)
 		for m := most.Load(); now > m && !most.CompareAndSwap(m, now); m = most.Load() {
 		}
 		uas.Store(r.Header.Get("User-Agent"), true)
 		time.Sleep(5 * time.Millisecond)
+		inFlight.Add(-1)
 		switch {
 		case r.URL.Path == "/player/erik/games/archives":
 			if n429.Add(1) == 1 {

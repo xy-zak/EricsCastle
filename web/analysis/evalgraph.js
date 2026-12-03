@@ -16,6 +16,10 @@
 //                              times: [ms | null, one per ply] | null,
 //                              labels: [label ids drawn as marks] }  (default: the notable seven)
 //                            null: no analysis, just the graph's place
+//                            live: an analysis still running: { live: true, total: the game's plies, start, plies:
+//                            the positions searched so far (win, eval; no labels), times }. The line grows to the right
+//                            on the whole game's scale, with an animated … at its leading edge; no phases and no marks
+//                            until the finished analysis is set, when its marks pop in along the line
 //   g.cursor(ply | null)     the current position: 0 = the start, k = after plies[k - 1]; null: none (a variation)
 //   g.mode("win" | "eval")   the y axis; g.mode() says which. The view binds the key (v); the axis dropdown here calls
 //                            onMode after the user picks one, so the view can remember it
@@ -42,6 +46,7 @@ const TIME_Q = 0.9, TIME_OVER = 1.6, TIME_FLOOR = 1000;
 const TIME_TICKS = [1000, 5000, 10000, 30000, 60000, 120000, 300000, 600000, 1800000, 3600000];
 // motion (ms): the draw-in sweep, a mark's pop, the change of axis
 const SWEEP = { expressive: 950, calm: 450 }, POP = { expressive: 460, calm: 220 }, MORPH = { expressive: 520, calm: 280 };
+const GROW = 240;  // a live line's new stretch drawn in (shorter than the server's 250 ms between reports)
 const EASE = [0.2, 0.8, 0.2, 1];  // --ease
 const SPRING = "cubic-bezier(.34, 1.56, .64, 1)";  // --spring
 
@@ -158,7 +163,7 @@ export class EvalGraph {
         <div class="eg-cap-time" aria-hidden="true"><span class="eg-cap-w">${esc(t("analyse.graph.time"))}</span><span class="eg-tax"></span></div>
         <div class="eg-chart" role="img">
           <svg class="eg-back" aria-hidden="true"></svg><svg class="eg-data" aria-hidden="true"></svg><svg class="eg-top" aria-hidden="true"></svg>
-          <div class="eg-acts" aria-hidden="true"><span class="eg-act eg-act-hov"></span><span class="eg-act eg-act-cur"></span></div>
+          <div class="eg-acts" aria-hidden="true"><span class="eg-act eg-act-hov"></span><span class="eg-act eg-act-cur"></span><span class="eg-more"><i></i><i></i><i></i></span></div>
         </div>
         <div class="eg-xax" aria-hidden="true"></div>
         <div class="eg-legend" role="list" aria-label="${esc(t("analyse.graph.legend"))}"></div>
@@ -168,6 +173,7 @@ export class EvalGraph {
     this.chart = $(".eg-chart");
     [this.back, this.data, this.top] = this.chart.querySelectorAll("svg");
     this.acts = $(".eg-acts");
+    this.more = $(".eg-more");
     this.markerAt = { hov: null, cur: null };
     this.phasesEl = $(".eg-phases");
     this.yax = $(".eg-yax");
@@ -245,7 +251,9 @@ export class EvalGraph {
       this.onHover?.(null);
     }
     this.hideCard();
-    if (!data || !Array.isArray(data.plies) || !data.plies.length) {
+    const live = !!data?.live && Array.isArray(data.plies);
+    const was = this.d && this.g ? { live: this.d.live, N: this.d.N, A: this.d.A, x: this.g.xs[this.d.A] } : null;
+    if (!data || !Array.isArray(data.plies) || (!data.plies.length && !live)) {
       this.d = null;
       this.root.classList.add("eg-empty");
       this.chart.setAttribute("aria-label", t("analyse.graph.empty"));
@@ -266,7 +274,8 @@ export class EvalGraph {
         time: times && times[i] != null && times[i] >= 0 ? times[i] : null,
       });
     });
-    const N = plies.length, ph = data.phases || {};
+    // N: the plies the x axis spans (the whole game, also while a live analysis has only reached A of them)
+    const A = plies.length, N = Math.max(A, live ? data.total | 0 : 0), ph = data.phases || {};
     const mid = Number.isInteger(ph.middlegame) ? ph.middlegame : null, end = Number.isInteger(ph.endgame) ? ph.endgame : null;
     // the phases as runs of positions [s, e): a move belongs to the phase of the position it was played from
     const bands = [];
@@ -274,9 +283,10 @@ export class EvalGraph {
     bands.push({ id: "opening", s: 0, e: first.length ? Math.min(...first) : N });
     if (mid != null && (end == null || end > mid)) bands.push({ id: "middlegame", s: mid, e: end ?? N });
     if (end != null) bands.push({ id: "endgame", s: end, e: N });
+    if (live) bands.length = 0;  // the phases are known once the analysis is
     const pa = data.phaseAccuracy || {};
     this.d = {
-      N, pts, times, shown,
+      N, A, live, pts, times, shown,
       bands: bands.filter((b) => b.e > b.s && b.s < N).map((b) => ({ ...b, w: pa.white?.[b.id] ?? null, b: pa.black?.[b.id] ?? null })),
       cap: times ? timeCap(times) : 0,
     };
@@ -284,10 +294,20 @@ export class EvalGraph {
     this.markerAt = { hov: null, cur: null };  // the active marks are drawn again for the new data
     this.root.classList.remove("eg-empty");
     this.root.classList.toggle("eg-notime", !times);
+    this.root.classList.toggle("eg-live", live);
     this.chart.tabIndex = 0;
-    this.chart.setAttribute("aria-label", this.summary(data));
+    this.chart.setAttribute("aria-label", live ? t("analyse.graph.live", { n: Math.max(0, A), total: N }) : this.summary(data));
     this.renderLegend();
+    if (live && !was?.live) this.more.style.transition = "none";  // the … appears at the line's end, not flying there
     this.layout(true);
+    if (this.more.style.transition) {
+      void this.more.offsetWidth;
+      this.more.style.transition = "";
+    }
+    if (!this.g) return;
+    // live: the new stretch of line draws in from where it ended; finished after a live run: the marks pop in
+    if (live && was?.live && was.N === N && A > was.A) this.grow(was.x);
+    else if (!live && was?.live) this.reveal();
   }
 
   // the chart's words for a screen reader: what it shows, both accuracies, and the marks
@@ -376,7 +396,7 @@ export class EvalGraph {
     const g = this.g;
     if (!g || !this.d) return 0;
     const r = this.chart.getBoundingClientRect();
-    return clamp(Math.round(((clientX - r.left - g.padX) / (g.W - 2 * g.padX || 1)) * this.d.N), 0, this.d.N);
+    return clamp(Math.round(((clientX - r.left - g.padX) / (g.W - 2 * g.padX || 1)) * this.d.N), 0, this.d.A);  // only as far as it's drawn
   }
 
   // ── drawing ──
@@ -565,6 +585,8 @@ export class EvalGraph {
     this.data.querySelector(".eg-books").innerHTML = this.runs.map((r) => `<path class="eg-book" d="${curve(xs, ys, m, r.a - 1, r.b)}"/>`).join("");
     for (const [el, k] of this.markEls) el.setAttribute("transform", `translate(${p2(xs[k])} ${p2(ys[k])})`);
     for (const w of ["hov", "cur"]) this.markerPos(w);
+    // live: the … just ahead of the line's leading edge
+    if (this.d.live) this.more.style.transform = `translate(${p2(xs[this.d.A] + 0.5 * g.rem)}px, ${p2(ys[this.d.A])}px)`;
   }
 
   // the hovered and the current ply: a hairline through every band, and on the line the label's mark opened: the very
@@ -572,7 +594,8 @@ export class EvalGraph {
   // transition, so motion off is theirs too). Best, Excellent and Good show only here. No label (the start): an ink dot.
   marker(which) {
     if (!this.g || !this.d) return;
-    const k = which === "hov" ? this.hov : this.cur;
+    let k = which === "hov" ? this.hov : this.cur;
+    if (k != null && k > this.d.A) k = null;  // live: a position the line hasn't reached yet
     const line = this.top.querySelector(".eg-" + which), act = this.acts.querySelector(".eg-act-" + which);
     if (!line) return;
     line.style.display = act.style.display = k == null ? "none" : "";
@@ -622,7 +645,7 @@ export class EvalGraph {
   // ── the card ──
   showCard() {
     const k = this.hov ?? (this.focused ? this.cur : null);
-    if (k == null || !this.d || !this.g) return this.hideCard();
+    if (k == null || !this.d || !this.g || k > this.d.A) return this.hideCard();
     this.card.innerHTML = this.cardHTML(k);
     this.card.classList.add("on");
     // beside the hairline, on whichever side has room, in the half of the plot away from the line there, so the moves
@@ -679,6 +702,30 @@ export class EvalGraph {
     this.fade([this.phasesEl, this.xax, this.legend, this.yax], dur * 0.6);
     for (const el of [this.top, this.acts]) this.anims.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, delay: dur * 0.7, fill: "backwards" }));
     this.anims = this.anims.filter((a) => a.playState !== "finished");
+  }
+  // live: the line's new stretch drawn in, from x0 (where it ended) to its new end; the … follows (its CSS transition)
+  grow(x0) {
+    if (motion() === "off") return;
+    for (const a of this.anims) if (a.id === "grow") a.cancel();
+    const W = this.g.W, x1 = this.g.xs[this.d.A];
+    if (!(x1 > x0)) return;
+    const a = this.data.animate([{ clipPath: `inset(-2px ${p2(Math.max(0, W - x0))}px -2px -2px)` }, { clipPath: `inset(-2px ${p2(Math.max(0, W - x1 - 2))}px -2px -2px)` }],
+      { duration: GROW, easing: "ease-out" });
+    a.id = "grow";
+    this.anims.push(a);
+    this.anims = this.anims.filter((x) => x.playState !== "finished");
+  }
+  // the finished analysis after a live run: the line is already there, so its marks pop in left to right and the
+  // phases, the legend and the move numbers fade in
+  reveal() {
+    const mo = motion();
+    if (mo === "off") return;
+    const span = this.g.W || 1, dur = SWEEP[mo];
+    for (const [el, k] of this.markEls) {
+      const frames = mo === "expressive" ? [{ transform: "scale(0)" }, { transform: "scale(1)" }] : [{ opacity: 0 }, { opacity: 1 }];
+      this.anims.push(el.firstChild.animate(frames, { duration: POP[mo], delay: dur * clamp(this.g.xs[k] / span, 0, 1) * 0.6, easing: mo === "expressive" ? SPRING : "ease-out", fill: "backwards" }));
+    }
+    this.fade([this.phasesEl, this.legend, this.data.querySelector(".eg-books")], dur * 0.6);
   }
   fade(els, dur) {
     if (motion() === "off") return;

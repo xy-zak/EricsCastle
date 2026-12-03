@@ -54,8 +54,9 @@ type Pass struct {
 	// Gate, when set, is called before each position's search and may wait (the bot's move goes first); its
 	// error ends the pass.
 	Gate func(ctx context.Context) error
-	// Progress, when set, is told after each search how many plies are analysed (0..plies).
-	Progress func(ply, plies int)
+	// Progress, when set, is told after each search how many plies are analysed (0..plies), and the searched
+	// position's score (the position after ply moves), so the graph can grow as the pass goes.
+	Progress func(ply, plies int, pt Point)
 	// Now is the clock (tests); nil is time.Now.
 	Now func() time.Time
 }
@@ -95,7 +96,7 @@ func (p *Pass) Run(ctx context.Context, g Game) (*Analysis, error) {
 		}
 		results[k] = res
 		if p.Progress != nil {
-			p.Progress(k, n)
+			p.Progress(k, n, pointOf(positions[k], res))
 		}
 	}
 	now := time.Now
@@ -149,18 +150,8 @@ func Build(g Game, results []Result) (*Analysis, error) {
 	evals := make([]Eval, n+1)
 	wins := make([]float64, n+1) // White's win %
 	for k, pos := range positions {
-		black := pos.Turn() == chess.Black
-		if len(results[k].Lines) > 0 {
-			l := results[k].Lines[0]
-			stm[k] = l.cp()
-			evals[k] = whiteEval(l.CP, l.Mate, black)
-		} else if pos.Status() == chess.Checkmate {
-			stm[k] = -MateCP
-			evals[k] = Eval{CP: ptr(flip(-MateCP, black))}
-		} else {
-			evals[k] = Eval{CP: ptr(0)}
-		}
-		wins[k] = Win(flip(stm[k], black))
+		stm[k], evals[k] = score(pos, results[k])
+		wins[k] = Win(flip(stm[k], pos.Turn() == chess.Black))
 	}
 
 	a := &Analysis{Version: Version, Moves: MovesHash(g), Plies: make([]Ply, n)}
@@ -268,6 +259,26 @@ func Build(g Game, results []Result) (*Analysis, error) {
 	}
 	a.Perf.White, a.Perf.Black = perf(0, a.Accuracy.White), perf(1, a.Accuracy.Black)
 	return a, nil
+}
+
+// score is a position's search as centipawns from the side to move's view (for the maths) and as an Eval from
+// White's. No lines: mated is MateCP against the side to move; stalemate (or nothing searched) is 0.
+func score(pos *chess.Position, res Result) (int, Eval) {
+	black := pos.Turn() == chess.Black
+	if len(res.Lines) > 0 {
+		l := res.Lines[0]
+		return l.cp(), whiteEval(l.CP, l.Mate, black)
+	}
+	if pos.Status() == chess.Checkmate {
+		return -MateCP, Eval{CP: ptr(flip(-MateCP, black))}
+	}
+	return 0, Eval{CP: ptr(0)}
+}
+
+// pointOf is a searched position as the graph draws it: its Eval and White's win %, as Build saves them.
+func pointOf(pos *chess.Position, res Result) Point {
+	cp, e := score(pos, res)
+	return Point{Eval: e, Win: round1(Win(flip(cp, pos.Turn() == chess.Black)))}
 }
 
 func flip(v int, black bool) int {

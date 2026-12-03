@@ -139,10 +139,10 @@ class Analysis {
               <button class="bk" type="button" data-go="flip" data-tip="${esc(withKey(t("analyse.flipTip"), "f"))}">${th("analyse.flip")}</button>
               <button class="bk" type="button" data-go="arrows" aria-pressed="true" data-tip="${esc(withKey(t("analyse.arrowsTip"), "x"))}">${th("analyse.arrows")}</button>
             </p>
-            ${g ? `<div class="an-graph" data-graph></div>` : ""}
           </div>
         </div>
         <div class="an-side">
+          <h2 class="an-h">${th("analyse.moves")}</h2>
           <p class="an-open" data-open aria-live="polite">&nbsp;</p>
           <div class="an-moves" data-moves></div>
           <p class="row an-var-row" data-varrow hidden><span class="faint">${th("analyse.exploring")}</span>
@@ -162,9 +162,13 @@ class Analysis {
             <div data-ep></div>
           </div>
           <div class="an-book" id="an-book" role="tabpanel" aria-labelledby="an-tab-book" data-book hidden></div>
-          ${g ? `<section class="an-review" data-review aria-label="${esc(t("analyse.gameAnalysis"))}" aria-live="polite"></section>` : ""}
-          ${g ? this.headersHTML() : this.freeHTML()}
+          ${g ? "" : this.freeHTML()}
         </div>
+        ${g ? `<div class="an-wide">
+          <section class="an-sec" aria-labelledby="an-h-graph"><h2 class="an-h" id="an-h-graph">${th("analyse.graph.name")}</h2><div class="an-graph" data-graph></div></section>
+          <section class="an-sec an-review" data-review aria-labelledby="an-h-review"></section>
+          ${this.headersHTML()}
+        </div>` : ""}
       </section>`;
     this.$ = (s) => this.root.querySelector(s);
     this.boardHost = this.$("[data-board]");
@@ -204,7 +208,7 @@ class Analysis {
   headersHTML() {
     const g = this.game, h = g.headers, v = (k) => (h[k] && h[k] !== "?" && h[k] !== "-" ? h[k] : "");
     const rows = [];
-    const add = (label, html) => html && rows.push(`<dt class="label faint">${label}</dt><dd>${html}</dd>`);
+    const add = (label, html) => html && rows.push(`<div class="an-prop"><dt class="label faint">${label}</dt><dd>${html}</dd></div>`);
     add(th("analyse.head.event"), esc(v("Event")) + (v("Round") ? ` <span class="faint">${th("analyse.head.round", { round: v("Round") })}</span>` : ""));
     const link = (text) => (/^https?:\/\//i.test(text) ? `<a class="an-link" href="${esc(text)}" target="_blank" rel="noopener noreferrer">${esc(text.replace(/^https?:\/\/(www\.)?/i, ""))}</a>` : esc(text));
     // Chess.com's PGN says Site "Chess.com" and keeps the game's address in Link
@@ -221,7 +225,8 @@ class Analysis {
     add(th("analyse.head.timeControl"), tc ? `<span class="num">${esc(tc)}</span> <span class="faint">${esc(speedWord(g.row?.speed))}</span>` : esc(g.row?.speed === "correspondence" ? speedWord("correspondence") : ""));
     if (g.opening) add(th("analyse.head.opening"), `${esc(g.opening.name)} <span class="faint num">${esc(g.opening.eco)}</span>`);
     return `
-      <section class="an-info" aria-label="${esc(t("analyse.about"))}">
+      <section class="an-sec an-info" aria-labelledby="an-h-info">
+        <h2 class="an-h" id="an-h-info">${th("analyse.about")}</h2>
         <dl class="an-props">${rows.join("")}</dl>
         ${g.comment ? `<p class="an-comment">${esc(g.comment)}</p>` : ""}
         <p class="row an-end"><button class="bk" type="button" data-go="edit" data-tip="${esc(withKey(t("analyse.editTip"), "o"))}">${th("analyse.edit")}</button><button class="do del" type="button" data-go="delete" data-tip="${esc(withKey(t("analyse.deleteTip"), "Delete"))}">${th("analyse.delete")}</button></p>
@@ -780,7 +785,7 @@ class Analysis {
     this.stale = !!stale;
     if (!this.b) return;
     this.renderMoves();
-    this.graph?.set(this.graphData());
+    this.drawGraph();
     this.graph?.cursor(this.vi ? null : this.ply);
     this.renderReview();
     this.renderSlip();
@@ -788,6 +793,27 @@ class Analysis {
     const lab = this.vi ? null : this.labelAt(this.ply);
     this.b.badge(lab ? this.here.to : null, lab);
     this.arrowsHere();
+  }
+
+  // the graph: the analysis of this game running now as far as it has got (it grows, with no labels until it's done),
+  // else the saved analysis (or nothing)
+  drawGraph() {
+    if (!this.graph) return;
+    const live = this.liveData();
+    this.graphLive = !!live;
+    this.graph.set(live || this.graphData());
+  }
+  liveData() {
+    const j = this.job, pts = j?.state === "running" && Array.isArray(j.points) ? j.points : null;
+    if (!pts?.length) return null;
+    const n = Math.min(pts.length - 1, this.main.length);
+    return {
+      live: true, total: this.main.length, start: pts[0], times: this.times()?.slice(0, n) || null,
+      plies: pts.slice(1, n + 1).map((p, i) => {
+        const abs = this.startPly + i + 1;
+        return { ply: i + 1, san: this.main[i].san, moveNo: Math.ceil(abs / 2), side: abs % 2 ? "w" : "b", win: p.win, eval: p.eval };
+      }),
+    };
   }
 
   graphData() {
@@ -867,10 +893,10 @@ class Analysis {
     }
     if (this.dead || this.game.id !== id) return;
     const r = q.running, i = (q.queued || []).indexOf(id);
-    if (r?.id === id) return this.setJob({ state: "running", ply: r.ply, plies: r.plies, preset: r.preset });
+    if (r?.id === id) return this.setJob({ state: "running", ply: r.ply, plies: r.plies, preset: r.preset, points: r.points });
     if (i >= 0) return this.setJob({ state: "queued", position: i + (r ? 1 : 0), preset: this.job?.preset });
     if (this.job && this.job.state !== "error") {  // it ended while we weren't listening
-      this.setJob(null);
+      this.setJob(null, true);
       this.reload();
     }
   }
@@ -879,9 +905,9 @@ class Analysis {
     if (m.state === "queued") {
       this.setJob({ state: "queued", position: this.job?.position ?? 0, preset: m.preset });
       this.syncQueue();  // how many are ahead
-    } else if (m.state === "running") this.setJob({ state: "running", ply: m.ply, plies: m.plies, preset: m.preset });
+    } else if (m.state === "running") this.setJob({ state: "running", ply: m.ply, plies: m.plies, preset: m.preset, points: m.points });
     else if (m.state === "done") {
-      this.setJob(null);
+      this.setJob(null, true);
       this.reload(true);
     } else if (m.state === "error") this.setJob({ state: "error", error: m.error || "", preset: m.preset });
     else if (m.state === "cancelled") this.setJob(null);
@@ -892,9 +918,12 @@ class Analysis {
     this.qseen = shape;
     if (this.job?.state !== "running") this.syncQueue();
   }
-  setJob(job) {
+  // done: the live graph stays until the finished analysis is loaded (reload), so it never blinks back to the old one
+  setJob(job, done = false) {
     const was = this.job?.state;
     this.job = job;
+    if (job?.state === "running" && job.points?.length) this.drawGraph();
+    else if (this.graphLive && !done) this.drawGraph();
     if (job?.state === "running" && was === "running" && this.updateProgress()) return;
     this.renderReview();
   }
@@ -907,6 +936,7 @@ class Analysis {
     try {
       g = await api("/api/games/" + encodeURIComponent(id));
     } catch {
+      if (!this.dead && this.graphLive && !this.job) this.drawGraph();  // a live graph doesn't outlast its job
       return;
     }
     if (this.dead || this.game.id !== id) return;
@@ -933,7 +963,7 @@ class Analysis {
     const box = this.$("[data-review]");
     if (!box) return;
     const j = this.job, a = this.an;
-    let h = `<h2 class="label faint an-r-h">${th("analyse.gameAnalysis")}</h2>`;
+    let h = `<h2 class="an-h" id="an-h-review">${th("analyse.gameAnalysis")}</h2>`;
     if (j?.state === "error") {
       h += `<p class="an-r-err">${esc(j.error)}</p><p class="row"><button class="do" type="button" data-go="analyse" data-tip="${esc(withKey(t("analyse.review.tryAgainTip"), "a"))}">${th("analyse.review.tryAgain")}</button></p>`;
     } else if (j) h += this.progressHTML(j);
@@ -976,9 +1006,9 @@ class Analysis {
     const sides = [["w", "white", h.White || colourName("w")], ["b", "black", h.Black || colourName("b")]];
     const row = (cls, head, tip, cells) => `<tr class="${cls}"><th scope="row"${tip ? ` data-tip="${esc(tip)}"` : ""}>${head}</th>${cells.map((c) => `<td class="num">${c}</td>`).join("")}</tr>`;
     const dash = `<span class="faint">–</span>`;
-    const rows = [
+    const rows = [  // the numbers, then the label counts (rows2): two tables side by side when there's room
       row("an-sum-acc", th("analyse.review.accuracy"), t("analyse.review.accuracyTip"), sides.map(([, s]) => (a.accuracy?.[s] == null ? dash : esc(num(a.accuracy[s], 1))))),
-    ];
+    ], rows2 = [];
     for (const [ph, word] of Object.entries(PHASE_WORDS)) {
       const v = sides.map(([, s]) => a.phaseAccuracy?.[s]?.[ph]);
       if (v.every((x) => x == null)) continue;
@@ -988,14 +1018,15 @@ class Analysis {
     for (const l of LABELS) {
       const n = sides.map(([, s]) => a.counts?.[s]?.[l.id] || 0);
       if (!n[0] && !n[1]) continue;
-      rows.push(row("an-sum-lab", `${labelMark(l.id)}<span>${esc(l.word)}</span>`, `${l.word}: ${l.note}`, n.map((c, i) => (c
+      rows2.push(row("an-sum-lab", `${labelMark(l.id)}<span>${esc(l.word)}</span>`, `${l.word}: ${l.note}`, n.map((c, i) => (c
         ? `<button class="an-cnt" type="button" data-lab="${l.id}" data-side="${sides[i][0]}" data-tip="${esc(t("analyse.review.jumpTip", { name: sides[i][2], label: l.word }))}">${c}</button>`
         : `<span class="faint">0</span>`))));
     }
     const made = /^(\d{4})-(\d\d)-(\d\d)/.exec(a.created || "");
     const by = t("analyse.review.by", { engine: a.engine || "Stockfish", preset: presetWord(a.preset), date: made ? longDate(`${made[1]}.${made[2]}.${made[3]}`) : "" }).replace(/ · $/, "");
-    return `<table class="an-sum"><thead><tr><td></td>${sides.map(([c, , name]) => `<th scope="col"><span class="an-sum-who">${pieceSVG(c + "K", "an-king")}<span class="an-sum-name">${esc(name)}</span></span></th>`).join("")}</tr></thead>` +
-      `<tbody>${rows.join("")}</tbody></table>` +
+    const head = `<thead><tr><td></td>${sides.map(([c, , name]) => `<th scope="col"><span class="an-sum-who">${pieceSVG(c + "K", "an-king")}<span class="an-sum-name">${esc(name)}</span></span></th>`).join("")}</tr></thead>`;
+    return `<div class="an-sums"><table class="an-sum">${head}<tbody>${rows.join("")}</tbody></table>` +
+      (rows2.length ? `<table class="an-sum an-sum-labs">${head}<tbody>${rows2.join("")}</tbody></table>` : "") + `</div>` +
       `<p class="an-r-by faint">${esc(by)}</p>` +
       `<p class="row an-r-act"><button class="bk" type="button" data-again data-tip="${esc(withKey(t("analyse.review.againTip"), "a"))}">${th("analyse.review.again")}<span class="an-dd-c" aria-hidden="true">⌄</span></button>` +
       `<button class="bk" type="button" data-go="download" data-tip="${esc(withKey(t("analyse.review.downloadTip"), "d"))}">${th("analyse.review.download")}</button>` +

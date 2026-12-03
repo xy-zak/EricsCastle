@@ -48,6 +48,8 @@ export default {
   "analyse.setUp": "A set-up position",
 
   // ── the tabs ──
+  // the section headings: the move list (the tabs, Game analysis and the eval graph have their own words)
+  "analyse.moves": "Moves",
   "analyse.tabs": "Analysis",
   "analyse.tab.engine": "Engine",
   "analyse.tab.engineTip": "Engine: the best lines (Book again)",
@@ -95,7 +97,7 @@ export default {
   "analyse.eng.showProgressTip": "Show the download",
 
   // ── about the game: its headers ──
-  "analyse.about": "About this game",
+  "analyse.about": "Game information",
   "analyse.head.event": "Event",
   "analyse.head.round": "round {round}",
   "analyse.head.site": "Site",
@@ -211,6 +213,8 @@ export default {
   "analyse.graph.summaryLabels": "Marked: {list}.",
   "analyse.graph.count": "{label} {n}",
   "analyse.graph.empty": "No analysis yet",
+  // a live analysis, as a screen reader hears the growing line: {n} of the game's {total} half-moves so far
+  "analyse.graph.live": "White's chances so far: {n} of {total} half-moves analysed.",
   "analyse.graph.legend": "The marks on the graph",
   // the y axis: a dropdown with these two choices
   "analyse.graph.axis": "Axis",

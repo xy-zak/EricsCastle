@@ -101,6 +101,16 @@
 .eg-act .lab-box { outline: .1em solid var(--bg); }  /* a paper rim lifts it off the line */
 .eg-act-hov { z-index: 1; }
 .eg-act-dot { width: 0.4375rem; height: 0.4375rem; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--bg); }
+/* live (an analysis still running): an animated … just ahead of the line's leading edge, gliding along as it grows */
+.eg-more { position: absolute; left: 0; top: 0; display: none; gap: 0.1875rem; translate: 0 -50%; transition: transform .24s ease-out; }
+.eg-live .eg-more { display: flex; }
+.eg-more i { width: 0.25rem; height: 0.25rem; border-radius: 50%; background: var(--ink); animation: eg-more 1.2s ease-in-out infinite both; }
+.eg-more i:nth-child(2) { animation-delay: .2s; }
+.eg-more i:nth-child(3) { animation-delay: .4s; }
+@keyframes eg-more { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
+:root[data-motion="off"] .eg-more { transition: none; }
+:root[data-motion="off"] .eg-more i { animation: none; opacity: .6; }
+@media (prefers-reduced-motion: reduce) { .eg-more { transition: none; } .eg-more i { animation: none; opacity: .6; } }
 
 /* ── under the chart: move numbers, then the legend ── */
 .eg-xax { grid-area: xax; position: relative; }

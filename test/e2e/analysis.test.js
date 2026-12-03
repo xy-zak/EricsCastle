@@ -1,6 +1,6 @@
 // Game analysis in Analyse (M4), against a real Stockfish at the quick preset. Run by run.js (which gives the server
 // the dev Stockfish as its engine, 1 thread, 32 MB); or: node analysis.test.js <baseURL> (the suite does the same setup
-// itself first, from ERICSCASTLE_STOCKFISH or the dev path). Covers: Analyse game (a) and its progress, live in a
+// itself first, from ERICSCASTLE_STOCKFISH or the dev path). Covers: Analyse game (a) and its progress (the graph growing live), live in a
 // second window too (whose place and variation survive the reload), the labels in the move list and the badge, the
 // summary per side (accuracy, phases, ≈ perf, counts that jump), the eval graph (hover previews and lets go, a click
 // jumps, the cursor follows, v and its memory), n / p and their ends, the better move on a slip (arrow in the label's
@@ -119,10 +119,16 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   const sawProgress = await page.waitForFunction(() => /Analysing… \d+ of 15 moves · Quick/.test(document.querySelector('[data-prog-t]')?.textContent || ''), null, { timeout: 30000 }).then(() => true, () => false);
   ok(sawProgress, 'a: "Analysing… n of 15 moves · Quick": ' + (await page.textContent('.an-review')).replace(/\s+/g, ' ').trim().slice(0, 80));
   ok(/· A$/.test(await page.getAttribute('[data-go="stop"]', 'data-tip').catch(() => '')), 'with [ Stop ] (a)');
+  // the graph grows as it goes: live, with the … at its tip and no label marks, until the analysis is done
+  const live = await page.waitForFunction(() => document.querySelector('.eg-live') && getComputedStyle(document.querySelector('.eg-more')).display !== 'none', null, { timeout: 30000 }).then(() => true, () => false);
+  const liveMarks = await page.evaluate(() => document.querySelectorAll('.an-graph .eg-m').length);
+  ok(live && liveMarks === 0, `the graph grows live with an animated … and no labels yet (${liveMarks} marks)`);
   await shot('analysis-progress');
   ok(await pageB.waitForSelector('.an-prog', { timeout: 10000 }).then(() => true, () => false), 'window B shows the progress too');
   const done = await page.waitForSelector('.an-sum', { timeout: 120000 }).then(() => true, () => false);
   ok(done, 'the analysis finishes and the summary shows');
+  ok(await page.waitForFunction(() => !document.querySelector('.eg-live') && document.querySelectorAll('.an-graph .eg-m').length > 0, null, { timeout: 10000 }).then(() => true, () => false),
+    'done: the graph is no longer live and its label marks are on the line');
   ok(await pageB.waitForSelector('.an-sum', { timeout: 10000 }).then(() => true, () => false), 'window B loads it too');
   ok(await pageB.isVisible('[data-varrow]') && /d6/.test(await pageB.textContent('.ml-var')) && (await pageB.evaluate(() => +document.querySelector('.ml-m.from')?.dataset.ply)) === 3,
     'window B keeps its place and its variation');
@@ -265,10 +271,13 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   await shot('analysis-light');
   const place = await page.evaluate(() => {
     const r = (q) => document.querySelector(q).getBoundingClientRect();
-    const g = r('.an-graph'), b = r('.an-board'), c = r('.an-ctl'), side = r('.an-side'), bar = r('.an-eval');
-    return { under: g.top >= c.bottom - 1, right: Math.abs(g.right - b.right) < 2, left: Math.abs(g.left - bar.left) < 2, beside: g.right < side.left, w: Math.round(g.width) };
+    const g = r('.an-graph'), c = r('.an-ctl'), side = r('.an-side'), bar = r('.an-eval'), rev = r('.an-review'), info = r('.an-info');
+    const heads = [...document.querySelectorAll('.an-h')].map((h) => h.textContent.trim());
+    return { under: g.top >= Math.max(c.bottom, side.bottom) - 1, left: Math.abs(g.left - bar.left) < 2, right: Math.abs(g.right - side.right) < 2,
+      order: g.top < rev.top && rev.top < info.top, wide: Math.abs(rev.width - info.width) < 2 && rev.width > side.width, heads };
   });
-  ok(place.under && place.right && place.left && place.beside, `the graph sits in the board column under its controls, beside the side column (${JSON.stringify(place)})`);
+  ok(place.under && place.left && place.right && place.order && place.wide, `the graph, Game analysis and Game information go across the page under the board and the side, in that order (${JSON.stringify(place)})`);
+  ok(['Moves', 'Eval graph', 'Game analysis', 'Game information'].every((h) => place.heads.includes(h)), `every section has its heading: ${place.heads.join(' · ')}`);
   // the engine on: its green arrows join the better move's
   await page.keyboard.press('e');
   await page.waitForFunction(() => document.querySelectorAll('.b-arrows .ar.c-green:not(.ar-out)').length > 0, null, { timeout: 15000 }).catch(() => {});
@@ -306,14 +315,14 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   await shot('analysis-dark-full', page, true);
   await page.setViewportSize({ width: 900, height: 900 }); await wait(500);
   await shot('analysis-900-dark', page, true);
-  ok(await page.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect().top; return y('.an-ctl') < y('.an-graph') && y('.an-graph') < y('.an-moves'); }), '900 px: the graph after the board, before the moves');
+  ok(await page.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect().top; return y('.an-ctl') < y('.an-moves') && y('.an-moves') < y('.an-graph') && y('.an-graph') < y('.an-review'); }), '900 px: the board, the moves, then the graph and the review');
   await page.setViewportSize({ width: 390, height: 844 }); await wait(500);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390), '390 px: no sideways scroll');
   const order = await page.evaluate(() => {
     const y = (s) => document.querySelector(s).getBoundingClientRect().top;
-    return y('.an-board') < y('.an-ctl') && y('.an-ctl') < y('.an-graph') && y('.an-graph') < y('.an-moves') && y('.an-graph') < y('.an-review');
+    return y('.an-board') < y('.an-ctl') && y('.an-ctl') < y('.an-moves') && y('.an-moves') < y('.an-graph') && y('.an-graph') < y('.an-review') && y('.an-review') < y('.an-info');
   });
-  ok(order, '390 px: the graph right after the board and its controls, before the moves');
+  ok(order, '390 px: the board, the moves, the graph, the review, the game information');
   await shot('analysis-390-dark', page, true);
   await page.emulateMedia({ colorScheme: 'light' }); await wait(300);
   await shot('analysis-390-light', page, true);

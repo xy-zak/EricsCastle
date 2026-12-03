@@ -47,15 +47,17 @@ type Event struct {
 	Ply    int    // plies analysed so far
 	Plies  int    // the game's plies
 	Preset string
-	Err    error // why, for StateError (a sentence)
+	Err    error   // why, for StateError (a sentence)
+	Points []Point // StateRunning: the positions searched so far, from the start (a copy), for the growing graph
 }
 
 // Running is the job being analysed now.
 type Running struct {
-	ID     string `json:"id"`
-	Ply    int    `json:"ply"`
-	Plies  int    `json:"plies"`
-	Preset string `json:"preset"`
+	ID     string  `json:"id"`
+	Ply    int     `json:"ply"`
+	Plies  int     `json:"plies"`
+	Preset string  `json:"preset"`
+	Points []Point `json:"points"` // the positions searched so far, from the start
 }
 
 // State is the queue: the running job, the waiting games in order, and whether the running job is an auto job.
@@ -96,6 +98,7 @@ type current struct {
 	cancel   context.CancelCauseFunc
 	ply      int
 	plies    int
+	points   []Point // the positions searched so far in this pass: points[k] is the one after k moves
 	lastSent time.Time
 }
 
@@ -291,7 +294,7 @@ func (q *Queue) stateLocked() State {
 		s.Queued = append(s.Queued, j.id)
 	}
 	if c := q.cur; c != nil {
-		s.Running = &Running{ID: c.id, Ply: c.ply, Plies: c.plies, Preset: c.preset}
+		s.Running = &Running{ID: c.id, Ply: c.ply, Plies: c.plies, Preset: c.preset, Points: slices.Clone(c.points)}
 		s.Auto = c.auto
 	}
 	return s
@@ -404,10 +407,10 @@ func (q *Queue) run(ctx context.Context, j job) error {
 			end(StateError, err)
 			return nil
 		}
-		q.progress(j, 0, len(g.Moves), true)
+		q.progress(j, 0, len(g.Moves), nil, true)
 		pass := Pass{
 			Engine: q.opts.Engine, EngineName: name, Preset: j.preset, Gate: q.opts.Gate, Now: q.opts.Now,
-			Progress: func(ply, plies int) { q.progress(j, ply, plies, false) },
+			Progress: func(ply, plies int, pt Point) { q.progress(j, ply, plies, &pt, false) },
 		}
 		cancelled := func() error {
 			if !errors.Is(context.Cause(ctx), errReplaced) && q.ctx.Err() == nil {
@@ -461,8 +464,10 @@ func (q *Queue) run(ctx context.Context, j job) error {
 	}
 }
 
-// progress records the running job's ply and reports it, at most every Throttle (and always when first).
-func (q *Queue) progress(j job, ply, plies int, first bool) {
+// progress records the running job's ply and the position just searched (pt, none when first: a pass starts again
+// from nothing) and reports them, at most every Throttle (and always when first). Every event carries all the points
+// so far, so a throttled one loses nothing and a window that comes in late sees the graph as far as it has grown.
+func (q *Queue) progress(j job, ply, plies int, pt *Point, first bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	c := q.cur
@@ -470,10 +475,16 @@ func (q *Queue) progress(j job, ply, plies int, first bool) {
 		return
 	}
 	c.ply, c.plies = ply, plies
+	if first {
+		c.points = nil
+	}
+	if pt != nil && ply == len(c.points) {
+		c.points = append(c.points, *pt)
+	}
 	if !first && time.Since(c.lastSent) < q.opts.Throttle && ply < plies {
 		return
 	}
 	c.lastSent = time.Now()
-	q.event(Event{ID: j.id, State: StateRunning, Ply: ply, Plies: plies, Preset: j.preset})
+	q.event(Event{ID: j.id, State: StateRunning, Ply: ply, Plies: plies, Preset: j.preset, Points: slices.Clone(c.points)})
 	q.changed()
 }

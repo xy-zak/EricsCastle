@@ -23,6 +23,12 @@ import { Arrows } from "./arrows.js";
 import { t } from "../i18n/i18n.js";
 
 const SPRITE = new URL("pieces.svg", import.meta.url).href;
+// Scrolling fast (a held arrow key repeats every 30–50 ms, a scrubbed graph faster): a position that comes less than
+// RAPID ms after the last one is drawn in paced steps of STEP ms. A step that is still gliding isn't interrupted: the
+// newest position waits for it and is then drawn as one diff from where the pieces are (several plies at once if
+// need be), with no lift, pops, shards or wipes, so nothing restarts half way and the board never jitters. The last
+// position is on the board at most one step after the key is let go.
+const RAPID = 150, STEP = 90;
 // a piece's name ("knight"), and with its colour ("white knight"), for the screen reader and the promotion menu
 const pieceType = (type) => t("board.name." + type.toLowerCase());  // type: "K" … "P"
 const pieceName = (code) => t("board.piece." + code);                 // code: "wK" … "bP"
@@ -65,6 +71,8 @@ export class Board {
     this.badgeEl = null;
     this.leaving = new Set();      // elements animating away (captured pieces, old highlights, shards)
     this.lastSetAt = -1e9;
+    this.rapid = false;            // the last set() came while scrolling fast
+    this.paced = null;             // scrolling fast: { until, timer, next } — the step in flight, the position waiting
     this.drag = null; this.rdrag = null; this.rarm = null; this.promo = null; this.raf = 0;
     this.dead = false;
 
@@ -229,10 +237,15 @@ export class Board {
     const next = parseFen(placement);
     const changed = placement !== this.truth.placement;
     const p = animate ? preset(motion()) : null;
-    // stepping faster than the animation: each move gets 90% of the time between new positions (90–260 ms)
     const now = performance.now(), gap = now - this.lastSetAt;
-    if (changed) this.lastSetAt = now;
-    const d = p ? (gap < p.move ? clamp(gap * 0.9, 90, p.move) : p.move) : 0;
+    if (changed) {
+      this.lastSetAt = now;
+      this.rapid = !!p && gap < RAPID;
+    }
+    // stepping a little faster than the animation: each move gets 90% of the time between new positions (90–260 ms);
+    // scrolling fast: paced steps (RAPID, STEP)
+    const rapid = changed ? this.rapid : false;
+    const d = !p ? 0 : rapid ? STEP : gap < p.move ? clamp(gap * 0.9, 90, p.move) : p.move;
     const quick = !!p && d < p.move * 0.8;
     if (changed) {
       if (this.drag) this.endDrag(true);  // the same position again (a view redrawing) leaves a drag alone
@@ -248,12 +261,49 @@ export class Board {
     }
     const first = !this.pos.size && !this.truth.placement;  // the first position just appears (the board wipes in)
     this.truth = { placement, last: lastMove, check };
-    this.apply(next, lastMove, first ? null : p, d, quick);
-    this.setLast(lastMove, first ? null : p, d);
-    this.setCheck(check, first ? null : p, d);
+    if (!rapid) {
+      this.unpace();
+      this.apply(next, lastMove, first ? null : p, d, quick);
+      this.setLast(lastMove, first ? null : p, d);
+      this.setCheck(check, first ? null : p, d);
+      return;
+    }
+    if (this.paced && now < this.paced.until) {  // a step is still gliding: this position waits for it
+      this.paced.next = { next, lastMove, check };
+      return;
+    }
+    this.step({ next, lastMove, check }, p);
   }
 
-  apply(next, hint, p, d, quick) {
+  // one paced step while scrolling fast: a short glide from wherever the pieces are, everything else at once; then
+  // whatever position came in meanwhile, as the next step
+  step({ next, lastMove, check }, p) {
+    clearTimeout(this.paced?.timer);
+    this.apply(next, lastMove, { ...p, spring: p.ease, lift: false }, STEP, true, true);  // eased: no overshoot to restart from
+    this.setLast(lastMove, null, 0);
+    this.setCheck(check, null, 0);
+    const paced = (this.paced = { until: performance.now() + STEP, next: null, timer: 0 });
+    paced.timer = setTimeout(() => {
+      if (this.dead || this.paced !== paced) return;
+      if (paced.next) this.step(paced.next, preset(motion()) || p);
+      else this.paced = null;
+    }, STEP);
+  }
+  // the board is about to be used (a press, a key, a move, a flip, an ordinary set()): a position still waiting for
+  // its step is put on the board at once
+  unpace() {
+    const pd = this.paced;
+    if (!pd) return;
+    this.paced = null;
+    clearTimeout(pd.timer);
+    if (!pd.next) return;
+    this.apply(pd.next.next, pd.next.lastMove, null, 0, true);
+    this.setLast(pd.next.lastMove, null, 0);
+    this.setCheck(pd.next.check, null, 0);
+  }
+
+  // rapid (a paced step): only the glides animate; a captured piece goes and an arriving one is there at once
+  apply(next, hint, p, d, quick, rapid = false) {
     const cur = new Map([...this.pos].map(([sq, pc]) => [sq, pc.code]));
     const df = diff(cur, next, hint);
     const old = this.pos, pos = new Map();
@@ -275,13 +325,13 @@ export class Board {
       pos.set(m.to, pc);
       this.glide(pc, m.to, p, d, delayOf.get(m.to), !quick && !jump);
     }
-    for (const sq of df.captures) this.capture(old.get(sq), p, land(sq), quick);
+    for (const sq of df.captures) this.capture(old.get(sq), rapid ? null : p, land(sq), quick);
     for (const m of df.morphs) {  // the pawn glides, then turns into the new piece (or back again)
       const pawn = old.get(m.from);
       this.glide(pawn, m.to, p, d, 0, !quick);
       const np = this.make(m.code, m.to);
       pos.set(m.to, np);
-      if (!p) { pawn.el.remove(); continue; }
+      if (!p || rapid) { this.takeOver(pawn); pawn.el.remove(); continue; }
       pawn.el.classList.add("out");
       const t = d * p.land + 30;
       this.gone(pawn.el, pawn.svg.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.6 }], { duration: 200, delay: t, easing: "ease-in", fill: "forwards" }));
@@ -290,7 +340,7 @@ export class Board {
     for (const sq of df.arrivals) {
       const pc = this.make(next.get(sq), sq);
       pos.set(sq, pc);
-      this.arrive(pc, p, d, p ? d * 0.25 : 0);
+      if (!rapid) this.arrive(pc, p, d, p ? d * 0.25 : 0);
     }
     this.pos = pos;
     this.ar.refresh();  // an arrow's outline follows the piece on its first square
@@ -409,6 +459,7 @@ export class Board {
   // answers with set() (a capture, castling, en passant or the promotion then animates from here), or returns false
   // (or a promise of false) to refuse, which puts everything back as the last set() had it.
   async tryMove(from, to, dropAt = null) {
+    this.unpace();
     const pc = this.pos.get(from);
     if (!pc) return;
     const p = preset(motion());
@@ -444,6 +495,7 @@ export class Board {
   }
 
   revert() {
+    this.unpace();
     const p = preset(motion());
     this.apply(parseFen(this.truth.placement), null, p, p ? p.move : 0, false);
     this.setLast(this.truth.last, p, p ? p.move : 0);
@@ -510,6 +562,7 @@ export class Board {
   flip(orientation) {
     const next = orientation || (this.o.orientation === "white" ? "black" : "white");
     if (next === this.o.orientation || this.dead) return;
+    this.unpace();
     const p = preset(motion());
     if (this.drag) this.endDrag(false);
     this.closePromo(null);
@@ -635,7 +688,8 @@ export class Board {
 
   // ── badge: the current move's label on the corner of its square, a dot that opens into a square with the glyph ──
   badge(square, labelId) {
-    const p = preset(motion());
+    // scrolling fast, a badge comes and goes without its pop (it would restart at every step)
+    const p = this.rapid && performance.now() - this.lastSetAt < RAPID ? null : preset(motion());
     const old = this.badgeEl;
     this.badgeEl = null;
     if (old) {  // closes back into a dot and goes
@@ -677,6 +731,7 @@ export class Board {
       return;
     }
     if (e.button !== 0 || !e.isPrimary) return;
+    this.unpace();
     // a left click clears what the right button drew
     this.disarm();
     if (this.userArrows.length || this.userMarks.length) {
@@ -868,6 +923,7 @@ export class Board {
   }
   key(e) {
     if (e.target !== this.root || !this.o.interactive || e.altKey || e.ctrlKey || e.metaKey) return;
+    this.unpace();
     const steps = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
     const k = e.key;
     if (steps[k]) {
@@ -912,6 +968,8 @@ export class Board {
     this.closePromo(null);
     this.disarm();
     if (this.pin) clearTimeout(this.pin.timer);
+    clearTimeout(this.paced?.timer);
+    this.paced = null;
     this.dead = true;
     cancelAnimationFrame(this.raf);
     for (const [ev, fn] of Object.entries(this.on)) this.root.removeEventListener(ev, fn);

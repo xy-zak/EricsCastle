@@ -3,6 +3,7 @@ package analysis
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -359,6 +360,20 @@ func TestQueueThrottle(t *testing.T) {
 	}
 	if running[0].Ply != 0 || running[0].Plies != 80 || running[len(running)-1].Ply != 80 {
 		t.Errorf("first %+v last %+v", running[0], running[len(running)-1])
+	}
+	// every event carries all the points so far (none before the first search), however many were throttled away;
+	// the last has every position, as saved
+	for _, e := range running[1:] {
+		if len(e.Points) != e.Ply+1 {
+			t.Errorf("ply %d with %d points", e.Ply, len(e.Points))
+		}
+	}
+	if len(running[0].Points) != 0 {
+		t.Errorf("first event's points: %v", running[0].Points)
+	}
+	a, last := h.saved["long"], running[len(running)-1].Points
+	if len(last) != 81 || !reflect.DeepEqual(last[0], a.Start) || !reflect.DeepEqual(last[80], Point{a.Plies[79].Eval, a.Plies[79].Win}) {
+		t.Errorf("last points %d: %+v … vs saved %+v", len(last), last[0], a.Start)
 	}
 	done := h.snapshot()[len(h.snapshot())-1]
 	if done.State != StateDone || done.Ply != 80 || done.Plies != 80 || done.Preset != "quick" {
