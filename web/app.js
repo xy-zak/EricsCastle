@@ -8,8 +8,9 @@ import play from "./views/play.js";
 import analyse from "./views/analyse.js";
 import guide from "./views/guide.js";
 import settings from "./views/settings.js";
+import editor from "./views/editor.js";
 
-const VIEWS = { library, play, analyse, guide, settings };
+const VIEWS = { library, play, analyse, guide, settings, editor };  // editor: no tab (not in ORDER)
 const ORDER = ["library", "play", "analyse", "guide", "settings"];
 const root = document.documentElement;
 const main = document.getElementById("view");
@@ -57,10 +58,23 @@ app.revealData = async () => {
 // ── views: #/library, #/play, #/analyse, #/guide, #/settings, each with optional arguments: #/analyse/<game id> ──
 let cleanup = null, first = true, shown = null;
 
-// app.go("analyse", id) opens #/analyse/<id>. Arguments are URL-encoded, so any string is safe.
+// app.go("analyse", id) opens #/analyse/<id>. Arguments are URL-encoded, so any string is safe; = & + , : stay as
+// they are (they are fine in an address and keep a query string like the library's filters readable).
+const hashOf = (id, args) =>
+  "#/" + [id, ...args.map((a) => encodeURIComponent(a).replace(/%(3D|26|2B|2C|3A)/g, (m) => decodeURIComponent(m)))].join("/");
 app.go = (id, ...args) => {
-  const h = "#/" + [id, ...args.map((a) => encodeURIComponent(a))].join("/");
+  const h = hashOf(id, args);
   if (location.hash !== h) location.hash = h;
+};
+
+// app.setArgs(args, { replace }): the view shown keeps some of its state in the address (the library's filters), so
+// reload, back and forward keep it. It changes the address without drawing the view again; back and forward still
+// draw it with the arguments they come back to. replace: no new history entry (typing in a field).
+app.setArgs = (args, { replace = false } = {}) => {
+  const h = hashOf(S.view, args);
+  if (location.hash === h) return;
+  history[replace ? "replaceState" : "pushState"](null, "", h);
+  shown = S.view + "/" + args.join("/");
 };
 
 function wanted() {

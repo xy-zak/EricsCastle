@@ -1,1 +1,162 @@
-/* The library and the game viewer (views/library.js, views/analyse.js). */
+/* The Library and Analyse views (web/views/library.js, analyse.js). Shared components are in theme.css, the board and
+   the move list in board/board.css. */
+
+/* ── the filter row: six dropdowns, a date pair and the filter field, wrapping as it must ── */
+.lib-filters { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.75rem 1.5rem; margin: 0.25rem 0 1.5rem; }
+.lib-dd { min-width: 6.5rem; max-width: 15rem; color: var(--ink-2); }
+.lib-dd.on { color: var(--ink); font-weight: 650; border-bottom-color: var(--ink); }  /* a filter in use: ink and bold, not colour alone */
+.lib-dd:disabled { color: var(--line-2); border-bottom-style: dotted; cursor: default; }
+.lib-dd:disabled .dd-c { color: var(--line-2); }
+.lib-dates { display: inline-flex; gap: 1rem; }
+.lib-date { display: inline-flex; align-items: baseline; gap: 0.5rem; }
+.lib-date .field { width: 6.75rem; font-size: 0.875rem; }
+.lib-q { flex: 1 1 14rem; width: auto; min-width: 10rem; font-size: 0.9375rem; }
+.do[aria-expanded="true"] { --rond: 100; }
+.do.add[aria-expanded="true"] { background: var(--add); color: var(--bg); }
+
+/* ── the games table: Vopus's (theme.css), with sortable headers and a row cursor ── */
+.lib-scroll { overflow-x: auto; }
+.lib-table { min-width: 44rem; }
+.lib-table th { white-space: nowrap; }
+.th-sort { display: inline-flex; align-items: baseline; gap: 0.25em; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer;
+  transition: color .2s, --rond .3s var(--ease); }
+.th-sort:hover, .th-sort.on { color: var(--ink); --rond: 100; }
+.th-dir { display: inline-block; min-width: 0.75em; }
+.lib-table tbody tr { cursor: pointer; transition: background .15s; }
+.lib-table tbody tr:hover { background: var(--fill); }
+.lib-table tbody tr.cur { background: var(--fill); box-shadow: inset 0.1875rem 0 0 var(--ink); }  /* the cursor: a paper fill and an ink edge */
+.lib-table td:first-child { padding-left: 0.5rem; white-space: nowrap; }
+.lib-table th:first-child { padding-left: 0.5rem; }
+.lib-table td a { display: block; }
+.c-player { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-res, .lib-table .nw { white-space: nowrap; }
+.c-open { min-width: 12rem; }
+.c-speed, .c-moves, .c-acc { white-space: nowrap; }
+.lib-more { margin-top: 1.25rem; }
+.lib-none { padding: 0.5rem 0 1rem; }
+.lib-none .empty-big { margin-top: 0.5rem; }
+
+/* ── dropping files: a dashed teal outline over the page (Vopus's .step.drop) ── */
+.lib-drop { position: fixed; inset: 0.625rem; z-index: var(--z-toast); display: grid; place-items: center; border: 0.125rem dashed var(--add); background: color-mix(in srgb, var(--bg) 82%, transparent);
+  pointer-events: none; opacity: 0; transform: scale(1.01); transition: opacity .2s var(--ease), transform .3s var(--spring); }
+.lib-drop.on { opacity: 1; transform: none; }
+.lib-drop p { display: grid; gap: 0.25rem; justify-items: center; margin: 0; padding: 1rem 1.5rem; background: var(--bg); }
+.lib-drop .label { color: var(--add); font-size: 1.1875rem; font-weight: 650; }
+
+/* ── the import dialogs ── */
+.ask.imp-dlg { width: min(40rem, calc(100vw - 2 * var(--gutter))); max-height: calc(100svh - 2rem); overflow-y: auto; }
+.imp-ta { display: block; min-height: 14rem; resize: vertical; font-size: 0.875rem; line-height: 1.45; border: 0.0625rem solid var(--line-2); padding: 0.5rem 0.625rem; }
+.imp-ta:focus { border-color: var(--ink); }
+.imp-hint { margin-top: 0.375rem !important; font-size: 0.8125rem !important; }
+.imp-fen { margin-top: 0.75rem; }
+.imp-fen .field { font-size: 0.875rem; }
+.imp-bad { margin-top: 0.5rem !important; color: var(--del) !important; }
+.imp-bad::before { content: "× "; font-weight: 650; }  /* the mark as well as the colour */
+.imp-errors > p { margin-bottom: 0.75rem; }
+.imp-errors td { font-size: 0.875rem; vertical-align: top; }
+.imp-errors td:first-child { font-weight: 600; }
+
+/* ── Analyse: the board on the left (eval bar slot, players, board, controls), the game on the right ── */
+.an { --bw: min(46rem, calc(100svh - var(--top-h, 3.5rem) - 8.5rem), calc(100vw - 2 * var(--gutter) - 25rem));
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 1.5rem 2.5rem; padding: 1.25rem var(--gutter) 1rem; }
+.an-wait { min-height: 40svh; }
+.an-left { display: flex; gap: 0.625rem; }
+.an-eval { flex: none; width: 0.625rem; margin: 2.5rem 0 3.75rem; border: 0.0625rem dashed var(--line-2); }  /* the eval bar's place, until the engine (M3) */
+.an-col { width: max(var(--bw), 16rem); }
+.an-board { width: 100%; }
+.an-board.no-arrows .b-arrows { visibility: hidden; }
+.an-strip { display: flex; align-items: center; gap: 0.5rem 0.75rem; min-height: 2.5rem; padding: 0.25rem 0; font-size: 0.9375rem; }
+.an-who { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.an-king { flex: none; width: 1.25rem; height: 1.25rem; }
+.an-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.an-caps { display: inline-flex; align-items: center; flex-wrap: wrap; min-width: 0; }
+.an-cap { width: 1rem; height: 1rem; margin-right: -0.3rem; }
+/* small black pieces on the dark page: a paper outline, so they don't sink into it (the board's own halo is too faint
+   at this size) */
+.an-strip .pc-b { stroke: light-dark(#171717, #a8a59e); }
+.an-caps .num { margin-left: 0.5rem; font-size: 0.8125rem; }
+.an-clock { margin-left: auto; padding: 0.0625rem 0.5rem; border: 0.0625rem solid transparent; color: var(--faint); font-size: 1.25rem; font-weight: 450; }
+.an-clock.turn { border-color: var(--ink); color: var(--ink); font-weight: 600; }  /* the side to move: framed and bold */
+.an-turn { margin-left: auto; }
+.an-ctl { gap: 0.5rem 1.25rem; margin-top: 0.25rem; }
+.an-ctl .bk { font-size: 0.875rem; }
+
+.an-side { min-width: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+.an-open { min-height: 1.5em; margin: 0.375rem 0 0; font-size: 1.125rem; letter-spacing: -.01em; line-height: 1.3; }
+.an-moves { height: clamp(9rem, calc(var(--bw) * .42), 22rem); }
+/* in a variation the mainline keeps a hairline frame on the move it leaves from; the variation's move is inked */
+.an-moves.in-var .ml-m.cur { background: none; color: inherit; box-shadow: inset 0 0 0 0.0625rem var(--line-2); }
+.ml-var { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.125rem; padding: 0.25rem 0.5rem 0.375rem 1.75rem; border-top: 0.0625rem solid var(--line);
+  color: var(--faint); font-size: 0.875rem; }
+.ml-vn { padding: 0 0.125rem 0 0.25rem; font-feature-settings: "tnum"; }
+.ml-vm { padding: 0 0.3rem; border: 0; background: none; font: inherit; color: var(--ink-2); cursor: pointer; transition: background .2s, color .2s, --rond .3s var(--ease); }
+.ml-vm:hover { background: var(--fill); color: var(--ink); --rond: 100; }
+.ml-vm.cur { background: var(--ink); color: var(--bg); --rond: 100; }
+.an-var-row { gap: 0.5rem 1rem; font-size: 0.875rem; }
+.an-note { margin: 0; padding: 0.5rem 0.75rem; background: var(--fill); color: var(--ink-2); font-size: 0.9375rem; white-space: pre-line; }
+
+.an-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; margin-top: 0.5rem; border-bottom: 0.0625rem solid var(--line); }
+.an-tabs { display: flex; gap: 1.5rem; }
+.an-tab { position: relative; padding: 0.375rem 0; border: 0; background: none; font: inherit; font-size: 1.0625rem; color: var(--faint); cursor: pointer; transition: color .25s, --rond .35s var(--ease); }
+.an-tab::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 0.0625rem; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform .5s var(--ease); }
+.an-tab[aria-selected="true"] { color: var(--ink); --rond: 100; }
+.an-tab[aria-selected="true"]::after { transform: none; }
+.an-tab[aria-disabled="true"] { color: var(--line-2); cursor: default; text-decoration: underline dashed var(--line-2); text-underline-offset: 0.3em; }
+.an-tools .do { margin-bottom: 0.375rem; }
+.an-book { min-height: 5.5rem; font-size: 0.9375rem; }
+.an-book p { margin: 0 0 0.5rem; }
+.an-bk-name { font-weight: 600; }
+.an-eco { margin-right: 0.35em; padding: 0 0.3em; background: var(--fill); font-weight: 600; }
+.an-info { padding-top: 0.75rem; border-top: 0.0625rem solid var(--line); font-size: 0.9375rem; }
+.an-props { display: grid; grid-template-columns: max-content minmax(0, 1fr); margin: 0; }
+.an-props dt, .an-props dd { margin: 0; padding: 0.375rem 1.25rem 0.375rem 0; border-top: 0.0625rem solid var(--line); }
+.an-props dt:first-of-type, .an-props dt:first-of-type + dd { border-top: 0; }
+.an-props dd { overflow-wrap: anywhere; }
+.an-link { border-bottom: 0.0625rem solid var(--line-2); transition: border-color .2s; }
+.an-link:hover { border-bottom-color: var(--ink); }
+.an-comment { margin: 0.75rem 0 0; padding-left: 0.75rem; border-left: 0.125rem solid var(--line-2); color: var(--ink-2); white-space: pre-line; }
+.an-hint { margin: 0 0 0.75rem; color: var(--ink-2); }
+.an-end { margin-top: 1.25rem; }
+
+/* ── the guide's keys card (views/guide.js) ── */
+.guide-keys-h { margin: 1rem 0 0.25rem; }
+.guide-keys { margin-bottom: 0.5rem; }
+.guide-keys dt kbd + kbd { margin-left: 0.25em; }
+
+@media (max-width: 900px) {
+  .lib-table .c-acc { display: none; }
+  .an { --bw: min(100%, calc(100svh - var(--top-h, 3.5rem) - 9rem), 40rem); grid-template-columns: minmax(0, 1fr); }
+  .an-left { justify-content: center; }
+  .an-col { width: var(--bw); max-width: calc(100vw - 2 * var(--gutter) - 1.25rem); }
+  .an-moves { height: 14rem; }
+}
+@media (max-width: 560px) {
+  .lib-filters { gap: 0.625rem 1rem; }
+  .lib-dd { min-width: 0; }
+  .lib-dates { flex: 1 1 100%; }
+  .lib-q { flex-basis: 100%; }
+  /* narrow: each game is a small card (players and result, then the date, then the opening); the headers stay as a
+     row of sort buttons */
+  .lib-table { min-width: 0; }
+  .lib-table, .lib-table thead, .lib-table tbody { display: block; }
+  .lib-table thead tr { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding-bottom: 0.5rem; }
+  .lib-table th { padding: 0; }
+  .lib-table th:first-child { padding-left: 0; }
+  .lib-table .c-speed, .lib-table .c-moves, .lib-table .c-acc { display: none; }
+  .lib-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "white res" "black date" "open open";
+    gap: 0 1rem; padding: 0.5rem 0.5rem 0.625rem; border-top: 0.0625rem solid var(--line); }
+  .lib-table td { padding: 0; border: 0; font-size: 0.9375rem; }
+  .lib-table td:first-child { grid-area: date; justify-self: end; padding: 0; font-weight: 450; font-size: 0.8125rem; color: var(--faint); }
+  .lib-table td:nth-child(2) { grid-area: white; font-weight: 600; }
+  .lib-table td:nth-child(3) { grid-area: black; font-weight: 600; }
+  .lib-table td:nth-child(4) { grid-area: res; justify-self: end; font-weight: 600; }
+  .lib-table td:nth-child(5) { grid-area: open; margin-top: 0.25rem; color: var(--ink-2); font-size: 0.875rem; }
+  .c-player { max-width: none; }
+  .lib-table td .faint { font-weight: 450; }
+  .c-open { min-width: 0; }
+  .an { --bw: calc(100vw - 2 * var(--gutter) - 1.25rem); padding-top: 0.5rem; }
+  .an-eval { margin: 2.5rem 0 3.25rem; width: 0.5rem; }
+  .an-ctl { gap: 0.5rem 0.875rem; }
+  .an-ctl [data-go="arrows"] { display: none; }  /* arrows are drawn with the right button: not on a phone */
+  .an-clock { font-size: 1.0625rem; }
+}

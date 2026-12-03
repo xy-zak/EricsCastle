@@ -271,6 +271,20 @@ document.addEventListener("pointerdown", (e) => { if (menuFor && !menuEl.contain
 addEventListener("resize", menuClose);
 addEventListener("scroll", (e) => { if (e.target !== menuEl) menuClose(); }, { passive: true, capture: true });
 
+// menuButton(button, opts, pick): an action button that opens the shared menu (+ Import ⌄). It has no value of its
+// own: pick(value) runs the chosen action. The button's text stays as it is.
+export function menuButton(b, opts, pick) {
+  b.setAttribute("aria-haspopup", "listbox");
+  b.setAttribute("aria-expanded", "false");
+  b.addEventListener("click", () => (menuFor === b ? menuClose() : menuOpen(b, opts, pick)));
+  b.addEventListener("keydown", (e) => {
+    if (menuKey(e, b)) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); menuOpen(b, opts, pick); }
+  });
+  b.addEventListener("blur", menuClose);
+  return b;
+}
+
 // dropdown(opts, value, { name, cls }): stands in for a <select>. It has .value, and fires "change" when one is picked.
 export function dropdown(opts, value, { name = "", cls = "" } = {}) {
   const b = el("button", ("dd " + cls).trim());
