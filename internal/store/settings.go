@@ -4,14 +4,20 @@ import "slices"
 
 // Settings are the app's settings, kept in config.json.
 type Settings struct {
-	Theme  string `json:"theme"`  // system, light or dark
-	Motion string `json:"motion"` // expressive, calm or off
+	Theme     string `json:"theme"`     // system, light or dark
+	Motion    string `json:"motion"`    // expressive, calm or off
+	Coords    bool   `json:"coords"`    // file and rank letters on the board
+	LegalDots bool   `json:"legalDots"` // dots on the squares a picked-up piece can go to
+	AutoQueen bool   `json:"autoQueen"` // promote to a queen without asking
 }
 
 // SettingsPatch changes some settings: nil fields stay as they are.
 type SettingsPatch struct {
-	Theme  *string `json:"theme"`
-	Motion *string `json:"motion"`
+	Theme     *string `json:"theme"`
+	Motion    *string `json:"motion"`
+	Coords    *bool   `json:"coords"`
+	LegalDots *bool   `json:"legalDots"`
+	AutoQueen *bool   `json:"autoQueen"`
 }
 
 var (
@@ -19,9 +25,10 @@ var (
 	Motions = []string{"expressive", "calm", "off"}
 )
 
-// DefaultSettings are used for anything config.json doesn't set.
+// DefaultSettings are used for anything config.json doesn't set, so a
+// config.json from an older version gains the new settings' defaults.
 func DefaultSettings() Settings {
-	return Settings{Theme: "system", Motion: "expressive"}
+	return Settings{Theme: "system", Motion: "expressive", Coords: true, LegalDots: true, AutoQueen: false}
 }
 
 const configFile = "config.json"
@@ -68,9 +75,18 @@ func (s *Store) UpdateSettings(p SettingsPatch) (Settings, error) {
 		}
 		next.Motion = *p.Motion
 	}
+	setBool(&next.Coords, p.Coords)
+	setBool(&next.LegalDots, p.LegalDots)
+	setBool(&next.AutoQueen, p.AutoQueen)
 	if err := writeJSON(s.path(configFile), next); err != nil {
 		return s.settings, err
 	}
 	s.settings = next
 	return next, nil
+}
+
+func setBool(dst *bool, v *bool) {
+	if v != nil {
+		*dst = *v
+	}
 }

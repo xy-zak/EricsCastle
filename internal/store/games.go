@@ -1,0 +1,128 @@
+package store
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const (
+	gamesDir = "games"
+	trashDir = "trash"
+)
+
+// GameFile is a game on disk, as the index sees it.
+type GameFile struct {
+	ID      string
+	Size    int64
+	ModTime time.Time
+}
+
+func (s *Store) gamePath(id string) string {
+	return filepath.Join(s.root, gamesDir, id+".pgn")
+}
+
+// ListGames lists games/*.pgn with their sizes and times. Files whose
+// names aren't valid ids, and hidden or temporary files, are left out.
+func (s *Store) ListGames() ([]GameFile, error) {
+	entries, err := os.ReadDir(filepath.Join(s.root, gamesDir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GameFile, 0, len(entries))
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), ".pgn")
+		if !ok || !e.Type().IsRegular() || !ValidID(id) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue // removed since ReadDir
+		}
+		out = append(out, GameFile{ID: id, Size: info.Size(), ModTime: info.ModTime()})
+	}
+	return out, nil
+}
+
+// StatGame is ListGames for one game.
+func (s *Store) StatGame(id string) (GameFile, error) {
+	if err := checkID(id); err != nil {
+		return GameFile{}, err
+	}
+	info, err := os.Stat(s.gamePath(id))
+	if errors.Is(err, fs.ErrNotExist) {
+		return GameFile{}, notFoundGame(id)
+	}
+	if err != nil {
+		return GameFile{}, err
+	}
+	return GameFile{ID: id, Size: info.Size(), ModTime: info.ModTime()}, nil
+}
+
+// ReadGame returns the PGN text of game id.
+func (s *Store) ReadGame(id string) ([]byte, error) {
+	if err := checkID(id); err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(s.gamePath(id))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, notFoundGame(id)
+	}
+	return b, err
+}
+
+// AddGame writes a new game. It wraps ErrExists if a game with that id is
+// already there, which is how a second import of the same game is found.
+func (s *Store) AddGame(id string, pgn []byte) error {
+	if err := checkID(id); err != nil {
+		return err
+	}
+	s.gamesMu.Lock()
+	defer s.gamesMu.Unlock()
+	if _, err := os.Stat(s.gamePath(id)); err == nil {
+		return fmt.Errorf("%w: Game %s is already in the library.", ErrExists, id)
+	}
+	return writeAtomic(s.gamePath(id), pgn)
+}
+
+// DeleteGame moves game id to trash/<stamp>-<id>/, where it can be found
+// again by hand (the app's restore comes later).
+func (s *Store) DeleteGame(id string) error {
+	if err := checkID(id); err != nil {
+		return err
+	}
+	s.gamesMu.Lock()
+	defer s.gamesMu.Unlock()
+	src := s.gamePath(id)
+	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
+		return notFoundGame(id)
+	}
+	stamp := time.Now().UTC().Format("20060102-150405")
+	dir := filepath.Join(s.root, trashDir, stamp+"-"+id)
+	for n := 2; ; n++ {
+		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		dir = filepath.Join(s.root, trashDir, fmt.Sprintf("%s-%s-%d", stamp, id, n))
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(src, filepath.Join(dir, id+".pgn")); err != nil {
+		return err
+	}
+	syncDir(filepath.Dir(src))
+	syncDir(dir)
+	return nil
+}
+
+func notFoundGame(id string) error {
+	return fmt.Errorf("%w: There's no game %s in the library.", ErrNotFound, id)
+}

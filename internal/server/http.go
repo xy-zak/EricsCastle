@@ -65,22 +65,36 @@ func storeError(w http.ResponseWriter, err error) {
 
 var errNotJSON = errors.New("expected Content-Type: application/json")
 
-// decodeBody reads a JSON request body. Requiring the JSON content type is a
-// second line of defence against cross-site requests: browsers can only send
-// it from another site after a CORS preflight, which this server never grants.
+// maxBody is the largest JSON body most routes accept. Importing PGN allows
+// more (maxImport).
+const maxBody = 1 << 20
+
+// decodeBody reads a JSON request body of at most maxBody bytes. Requiring
+// the JSON content type is a second line of defence against cross-site
+// requests: browsers can only send it from another site after a CORS
+// preflight, which this server never grants. Unknown fields are refused.
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) error {
+	return decodeBodyLimit(w, r, v, maxBody)
+}
+
+// decodeBodyLimit is decodeBody with its own size limit.
+func decodeBodyLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) error {
 	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
 		return errNotJSON
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	return dec.Decode(v)
 }
 
 func bodyError(w http.ResponseWriter, err error, want string) {
-	if errors.Is(err, errNotJSON) {
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.Is(err, errNotJSON):
 		jsonError(w, http.StatusUnsupportedMediaType, err.Error())
-		return
+	case errors.As(err, &tooBig):
+		jsonError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("That's too much to send at once: the limit is %d MiB.", tooBig.Limit>>20))
+	default:
+		jsonError(w, http.StatusBadRequest, "expected "+want)
 	}
-	jsonError(w, http.StatusBadRequest, "expected "+want)
 }

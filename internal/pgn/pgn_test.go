@@ -1,0 +1,376 @@
+package pgn
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func readFixture(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func parseOK(t *testing.T, text string) []*Game {
+	t.Helper()
+	games, errs := Parse(text)
+	for _, e := range errs {
+		t.Errorf("unexpected error: %v", e)
+	}
+	return games
+}
+
+func sans(g *Game) []string {
+	var out []string
+	for _, p := range g.Plies {
+		out = append(out, p.SAN)
+	}
+	return out
+}
+
+func TestParseLichessExport(t *testing.T) {
+	games := parseOK(t, readFixture(t, "lichess.pgn"))
+	if len(games) != 3 {
+		t.Fatalf("got %d games, want 3", len(games))
+	}
+	g := games[0]
+	if g.Number != 1 || g.Line != 1 || g.Result != "1-0" || len(g.Plies) != 25 {
+		t.Fatalf("game 1: number %d line %d result %s plies %d", g.Number, g.Line, g.Result, len(g.Plies))
+	}
+	if g.Tags[0] != (Tag{"Event", "Rated Blitz game"}) || g.Tags[len(g.Tags)-1].Name != "Annotator" || len(g.Tags) != 18 {
+		t.Errorf("tags not in file order: %v", g.Tags)
+	}
+	if g.ID() != "li-abcdEFGH" {
+		t.Errorf("id = %s", g.ID())
+	}
+	first := g.Plies[0]
+	if first.SAN != "e4" || first.UCI != "e2e4" || *first.Clock != 180000 || first.Eval != "0.18" || first.Comment != "" {
+		t.Errorf("ply 1 = %+v", first)
+	}
+	if first.FEN != "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1" {
+		t.Errorf("ply 1 FEN = %s", first.FEN)
+	}
+	if p := g.Plies[9]; p.SAN != "Nxd5" || p.Comment != "(0.00 → 0.85) Inaccuracy. Na5 was best." || p.Eval != "0.85" || *p.Clock != 171000 {
+		t.Errorf("ply 10 = %+v", p)
+	}
+	if p := g.Plies[19]; p.Eval != "#3" {
+		t.Errorf("ply 20 eval = %q, want #3", p.Eval)
+	}
+	if p := g.Plies[24]; p.SAN != "Qxc7+" || p.Eval != "" || *p.Clock != 117000 {
+		t.Errorf("last ply = %+v", p)
+	}
+	if p := games[1].Plies[18]; *p.Clock != 1400 {
+		t.Errorf("game 2 ply 19 clock = %d, want 1400 (0:00:01.4)", *p.Clock)
+	}
+	if games[1].Line != 22 || games[2].Line != 40 {
+		t.Errorf("start lines = %d, %d", games[1].Line, games[2].Line)
+	}
+	if p := games[2].Plies[0]; p.Clock != nil || p.Eval != "" {
+		t.Errorf("game 3 has no clocks or evals, got %+v", p)
+	}
+}
+
+func TestParseVariationsCommentsAndLineEndings(t *testing.T) {
+	text := readFixture(t, "rav.pgn") // BOM, CRLF, an escape line, nested RAVs, NAGs, ;comment
+	games := parseOK(t, text)
+	if len(games) != 2 {
+		t.Fatalf("got %d games, want 2", len(games))
+	}
+	g := games[0]
+	want := "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3 e5 Nb3 Be6 f3"
+	if got := g.Movetext(); got != want {
+		t.Errorf("mainline = %s", got)
+	}
+	if g.Line != 2 || g.Comment != "Annotated by hand." {
+		t.Errorf("line %d, comment %q", g.Line, g.Comment)
+	}
+	if g.Plies[9].Comment != "The Najdorf." || g.Plies[11].Comment != "English Attack" {
+		t.Errorf("comments: %q, %q", g.Plies[9].Comment, g.Plies[11].Comment)
+	}
+	if g.Tags.Get("Annotator") != `Eric "the red" Castle` {
+		t.Errorf("escaped tag = %q", g.Tags.Get("Annotator"))
+	}
+	if !strings.Contains(g.Raw, "(2. c3 {Alapin} d5 (2... Nf6 3. e5\nNd5) 3. exd5)") || strings.ContainsAny(g.Raw, "\r\ufeff") {
+		t.Errorf("raw text lost the variations or kept CRs:\n%s", g.Raw)
+	}
+	if !strings.HasPrefix(g.Raw, `[Event "Club championship"]`) || !strings.HasSuffix(g.Raw, "8. f3 1/2-1/2") {
+		t.Errorf("raw text boundaries:\n%s", g.Raw)
+	}
+	if h := games[1]; h.Result != "*" || h.Movetext() != "e4 e5 Nf3" || h.Number != 2 {
+		t.Errorf("game 2: %+v", h)
+	}
+}
+
+func TestMalformedGameIsSkipped(t *testing.T) {
+	games, errs := Parse(readFixture(t, "malformed.pgn"))
+	if len(games) != 2 || games[0].Number != 1 || games[1].Number != 3 {
+		t.Fatalf("games = %d", len(games))
+	}
+	if len(errs) != 1 {
+		t.Fatalf("errors = %v", errs)
+	}
+	e := errs[0]
+	if e.Game != 2 || e.Line != 14 || e.Message != "4. Qxh7 isn't a legal move here" {
+		t.Errorf("error = %+v", e)
+	}
+}
+
+func TestParseErrors(t *testing.T) {
+	cases := []struct {
+		name, text string
+		line       int
+		want       string
+	}{
+		{"unclosed comment", "[White \"A\"]\n\n1. e4 {oops\ne5 *", 3, "never closed"},
+		{"unclosed variation", "1. e4 (1. d4 d5\n2. c4", 2, "variation opened with ( is never closed"},
+		{"stray close", "1. e4 e5 ) 2. Nf3 *", 1, "without a matching ("},
+		{"variation first", "( 1. d4 ) 1. e4 *", 1, "before the first move"},
+		{"unquoted tag", "[Event \"x\"]\n[White Bob]\n\n1. e4 *", 2, "double quotes"},
+		{"unclosed tag", "[White \"Bob\"\n1. e4 *", 1, "closing ]"},
+		{"illegal", "1. e4 e5\n2. Ke3 *", 2, "2. Ke3 isn't a legal move here"},
+		{"black illegal", "1. e4 e5 2. Nf3 Ke6 *", 1, "2... Ke6 isn't a legal move here"},
+		{"not a move", "1. e4 hello *", 1, `1... "hello" isn't a move`},
+		{"ambiguous", "1. d4 d5 2. Nf3 Nf6 3. Nd2 *", 1, "ambiguous"},
+		{"no promotion piece", "[FEN \"8/P7/8/8/8/8/8/k6K w - - 0 1\"]\n\n1. a8 *", 3, "needs a promotion piece"},
+		{"null move", "1. e4 -- *", 1, "null moves"},
+		{"variant", "[Variant \"Crazyhouse\"]\n\n1. e4 *", 1, "isn't supported"},
+		{"bad fen", "[SetUp \"1\"]\n[FEN \"nonsense\"]\n\n1. e4 *", 2, "FEN tag"},
+		{"bad nag", "1. e4 $ e5 *", 1, "NAG"},
+	}
+	for _, c := range cases {
+		games, errs := Parse(c.text)
+		if len(errs) != 1 || len(games) != 0 {
+			t.Errorf("%s: games %d, errors %v", c.name, len(games), errs)
+			continue
+		}
+		if e := errs[0]; e.Game != 1 || e.Line != c.line || !strings.Contains(e.Message, c.want) {
+			t.Errorf("%s: got %q at line %d, want %q at line %d", c.name, e.Message, e.Line, c.want, c.line)
+		}
+	}
+}
+
+func TestLenientMoves(t *testing.T) {
+	g := parseOK(t, "1.e2e4 e7e5 2.Ng1-f3 Nb8c6 3. Bc4! Bc5?! 4. 0-0 Nf6 5. d4 exd4 6. e5 d5 7. exd6e.p. Qxd6 $2 8. Re1+ Kf8 *")[0]
+	want := "e4 e5 Nf3 Nc6 Bc4 Bc5 O-O Nf6 d4 exd4 e5 d5 exd6 Qxd6 Re1+ Kf8"
+	if got := g.Movetext(); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	p := parseOK(t, "[FEN \"8/P7/8/8/8/8/8/k6K w - - 0 1\"]\n\n1. a8Q+ *")[0].Plies[0]
+	if p.SAN != "a8=Q+" || p.UCI != "a7a8q" {
+		t.Errorf("promotion = %+v", p)
+	}
+}
+
+func TestSetUpStart(t *testing.T) {
+	fen := "4k3/8/8/8/8/8/4P3/4K3 b - - 0 12"
+	g := parseOK(t, "[SetUp \"1\"]\n[FEN \""+fen+"\"]\n\n12... Kd7 13. e4 *")[0]
+	if g.Start != fen || g.Movetext() != "Kd7 e4" {
+		t.Errorf("start %q, moves %q", g.Start, g.Movetext())
+	}
+	if g.Plies[1].FEN != "8/3k4/8/8/4P3/8/8/4K3 b - - 0 13" {
+		t.Errorf("FEN after 13. e4 = %s (no en-passant square: nothing can take)", g.Plies[1].FEN)
+	}
+}
+
+func TestGameBoundaries(t *testing.T) {
+	// No results, no blank lines: a tag after moves starts the next game.
+	text := "[White \"A\"]\n1. e4 e5\n[White \"B\"]\n1. d4\n\n\n\n[White \"C\"]\n[Result \"1-0\"]\n"
+	games := parseOK(t, text)
+	if len(games) != 3 {
+		t.Fatalf("got %d games", len(games))
+	}
+	if games[0].Result != "*" || games[2].Result != "1-0" || len(games[2].Plies) != 0 {
+		t.Errorf("results %s %s, plies %d", games[0].Result, games[2].Result, len(games[2].Plies))
+	}
+	if games[1].Raw != "[White \"B\"]\n1. d4" {
+		t.Errorf("raw = %q", games[1].Raw)
+	}
+	if g, e := Parse("  \n\n"); len(g) != 0 || len(e) != 0 {
+		t.Error("blank text should have no games and no errors")
+	}
+}
+
+func TestParseHeadersSkipsReplay(t *testing.T) {
+	full := parseOK(t, readFixture(t, "lichess.pgn"))
+	fast, errs := ParseHeaders(readFixture(t, "lichess.pgn"))
+	if len(errs) != 0 || len(fast) != len(full) {
+		t.Fatalf("games %d, errors %v", len(fast), errs)
+	}
+	for i := range fast {
+		if len(fast[i].Plies) != len(full[i].Plies) || fast[i].Result != full[i].Result {
+			t.Errorf("game %d: %d plies, want %d", i+1, len(fast[i].Plies), len(full[i].Plies))
+		}
+	}
+	if p := fast[0].Plies[24]; p.SAN != "Qxc7+" || p.UCI != "" || p.FEN != "" || *p.Clock != 117000 {
+		t.Errorf("headers-only ply = %+v", p)
+	}
+}
+
+func TestImportIDIgnoresFormatting(t *testing.T) {
+	a := parseOK(t, "[White \"A\"]\n[Black \"B\"]\n[Date \"2026.01.02\"]\n\n1. e4 {hi} e5 (1... c5) 2. Nf3 $1 *")[0]
+	b := parseOK(t, "[Date \"2026.01.02\"]\n[Black \"B\"]\n[White \"A\"]\n[Event \"x\"]\n1.e2e4 e7e5 2.Ng1f3 1-0")[0]
+	c := parseOK(t, "[White \"A\"]\n[Black \"B\"]\n[Date \"2026.01.03\"]\n\n1. e4 e5 2. Nf3 *")[0]
+	if a.ID() != b.ID() || a.ID() == c.ID() || !strings.HasPrefix(a.ID(), "im-") || len(a.ID()) != 15 {
+		t.Errorf("ids: %s %s %s", a.ID(), b.ID(), c.ID())
+	}
+}
+
+func TestLichessID(t *testing.T) {
+	for site, want := range map[string]string{
+		"https://lichess.org/abcdEFGH":       "abcdEFGH",
+		"https://lichess.org/abcdEFGH/black": "abcdEFGH",
+		"http://lichess.org/abcd1234":        "abcd1234",
+		"https://lichess.org/study/abcdEFGH": "",
+		"https://lichess.org/abcdEFG":        "",
+		"https://example.org/abcdEFGH":       "",
+	} {
+		g := &Game{Tags: Tags{{"Site", site}}}
+		if got := g.LichessID(); got != want {
+			t.Errorf("%s: %q, want %q", site, got, want)
+		}
+	}
+}
+
+func TestWriteLocalRoundTrip(t *testing.T) {
+	moves := []string{"e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "f3g5", "d7d5", "e4d5", "f6d5", "g5f7", "e8f7", "d1f3", "f7e6", "b1c3", "c6b4", "a2a3", "b4c2"}
+	clocks := make([]int64, len(moves))
+	for i := range clocks {
+		clocks[i] = 300000 - int64(i)*4000
+	}
+	clocks[len(clocks)-1] = 9400
+	started := time.Date(2026, 12, 3, 15, 4, 5, 0, time.UTC)
+	b, err := WriteLocal(Local{
+		White: `Eric "the red"`, Black: "Zak", Moves: moves, Clocks: clocks,
+		Timed: true, Base: 300000, Inc: 3000, Result: "1-0", Termination: "Normal",
+		Started: started, Takebacks: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	for _, line := range strings.Split(text, "\n") {
+		if len(line) > 80 {
+			t.Errorf("line longer than 80: %q", line)
+		}
+	}
+	if !strings.Contains(text, "1. e4 {[%clk 0:05:00]} 1... e5 {[%clk 0:04:56]}") || !strings.Contains(text, "{[%clk 0:00:09.4]} 1-0") {
+		t.Errorf("movetext:\n%s", text)
+	}
+	g := parseOK(t, text)[0]
+	var names []string
+	for _, tag := range g.Tags {
+		names = append(names, tag.Name)
+	}
+	wantTags := []string{"Event", "Site", "Date", "Round", "White", "Black", "Result", "UTCDate", "UTCTime", "TimeControl", "Termination", "EricsCastleSource", "Takebacks"}
+	if !slices.Equal(names, wantTags) {
+		t.Errorf("tags = %v", names)
+	}
+	if g.Tags.Get("White") != `Eric "the red"` || g.Tags.Get("TimeControl") != "300+3" || g.Tags.Get("Date") != "2026.12.03" || g.Tags.Get("UTCTime") != "15:04:05" {
+		t.Errorf("tags = %v", g.Tags)
+	}
+	for i, p := range g.Plies {
+		if p.UCI != moves[i] || *p.Clock != clocks[i] {
+			t.Errorf("ply %d = %s %d, want %s %d", i+1, p.UCI, *p.Clock, moves[i], clocks[i])
+		}
+	}
+}
+
+func TestWriteLocalFromPositionUntimed(t *testing.T) {
+	fen := "4k3/8/8/8/8/8/4P3/4K3 b - - 0 12"
+	b, err := WriteLocal(Local{White: "A", Black: "B", Start: fen, Moves: []string{"e8d7", "e2e4"}, Result: "*", Termination: "Normal", Started: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	if !strings.Contains(text, "[SetUp \"1\"]\n[FEN \""+fen+"\"]") || !strings.Contains(text, "[TimeControl \"-\"]") || !strings.Contains(text, "\n12... Kd7 13. e4 *\n") {
+		t.Errorf("got:\n%s", text)
+	}
+	if _, err := WriteLocal(Local{Moves: []string{"e2e5"}, Result: "*"}); err == nil {
+		t.Error("an illegal move was written")
+	}
+	if _, err := WriteLocal(Local{Result: "2-0"}); err == nil {
+		t.Error("a bad result was written")
+	}
+}
+
+func TestFormatAndParseClock(t *testing.T) {
+	for ms, want := range map[int64]string{0: "0:00:00", 298000: "0:04:58", 3723000: "1:02:03", 9400: "0:00:09.4", 19400: "0:00:19", -5: "0:00:00"} {
+		if got := FormatClock(ms); got != want {
+			t.Errorf("FormatClock(%d) = %s, want %s", ms, got, want)
+		}
+	}
+	for s, want := range map[string]int64{"0:04:58": 298000, "1:02:03": 3723000, "0:00:01.4": 1400, "04:58": 298000} {
+		if got, ok := parseClock(s); !ok || got != want {
+			t.Errorf("parseClock(%s) = %d %v", s, got, ok)
+		}
+	}
+	for _, s := range []string{"", "5", "a:b:c", "1:2:3:4", "-1:00"} {
+		if _, ok := parseClock(s); ok {
+			t.Errorf("parseClock(%q) should fail", s)
+		}
+	}
+}
+
+func TestCheckFEN(t *testing.T) {
+	cases := map[string]bool{
+		StartFEN:                             true,
+		"4k3/8/8/8/8/8/8/4K3 w - - 0 1":      true,
+		"4k3/8/8/8/8/8/8/4K3 w - -":          true, // EPD
+		"8/8/8/8/8/8/8/4K3 w - - 0 1":        false,
+		"4k3/8/8/8/8/8/8/3KK3 w - - 0 1":     false,
+		"P3k3/8/8/8/8/8/8/4K3 w - - 0 1":     false,
+		"4k3/4Q3/8/8/8/8/8/4K3 w - - 0 1":    false, // black, not to move, is in check
+		"4k3/8/8/8/8/8/8/4K3 x - - 0 1":      false,
+		"rubbish":                            false,
+		"4k3/8/8/8/8/8/8/4K3  w  -  -  0  1": true,
+	}
+	for fen, ok := range cases {
+		if _, err := CheckFEN(fen); (err == nil) != ok {
+			t.Errorf("CheckFEN(%q) = %v, want ok=%v", fen, err, ok)
+		}
+	}
+}
+
+func TestReplayAndKey(t *testing.T) {
+	pos, err := Replay("", []string{"e2e4", "e7e5", "e1e2"})
+	if err != nil || len(pos) != 3 {
+		t.Fatalf("replay: %v", err)
+	}
+	if _, err := Replay("", []string{"e2e4", "e2e4"}); err == nil || !strings.Contains(err.Error(), "move 2") {
+		t.Errorf("err = %v", err)
+	}
+	// Castling as chess.js writes it.
+	if _, err := Replay("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", []string{"e1g1", "e8c8"}); err != nil {
+		t.Errorf("castling: %v", err)
+	}
+	// The en-passant square only counts when the capture is possible.
+	a, _ := KeyFromFEN("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1")
+	b, _ := KeyFromFEN("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+	if a != b || a != "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -" {
+		t.Errorf("keys %q %q", a, b)
+	}
+	c, _ := KeyFromFEN("rnbqkbnr/ppp1pppp/8/8/3pP3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1")
+	if !strings.HasSuffix(c, " e3") {
+		t.Errorf("a possible en-passant capture was dropped: %q", c)
+	}
+}
+
+func TestErrorInsideVariationRecovers(t *testing.T) {
+	games, errs := Parse("1. e4 (1. d4 Kxh8) e5 1-0\n1. d4 d5 *")
+	// The illegal move inside a variation isn't checked (variations aren't
+	// replayed), so both games are read.
+	if len(games) != 2 || len(errs) != 0 {
+		t.Fatalf("games %d, errors %v", len(games), errs)
+	}
+	// An unclosed variation is found where the next game's tags begin.
+	games, errs = Parse("1. e4 e5 (1... c5 2. Nf3 ( 2. Kxh8 1-0\n\n[White \"B\"]\n1. d4 d5 *")
+	if len(errs) != 1 || errs[0].Line != 3 || len(games) != 1 || games[0].Movetext() != "d4 d5" {
+		t.Fatalf("games %d, errors %v", len(games), errs)
+	}
+}

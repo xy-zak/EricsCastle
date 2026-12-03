@@ -90,3 +90,30 @@ func TestWriteAtomicLeavesNoTempFiles(t *testing.T) {
 		t.Fatalf("folder has %d entries, want 1", len(entries))
 	}
 }
+
+func TestOldConfigGetsNewDefaults(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, configFile), []byte(`{"theme":"dark","motion":"calm"}`), 0o644)
+	s, _ := Open(dir)
+	got := s.Settings()
+	if got.Theme != "dark" || !got.Coords || !got.LegalDots || got.AutoQueen {
+		t.Fatalf("settings = %+v", got)
+	}
+}
+
+func TestBoardSettingsPatch(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	no, yes := false, true
+	got, err := s.UpdateSettings(SettingsPatch{Coords: &no, AutoQueen: &yes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Coords || !got.LegalDots || !got.AutoQueen || got.Theme != "system" {
+		t.Fatalf("after patch: %+v", got)
+	}
+	again, _ := Open(dir)
+	if again.Settings() != got {
+		t.Fatalf("reloaded = %+v, want %+v", again.Settings(), got)
+	}
+}

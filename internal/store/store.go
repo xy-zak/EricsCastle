@@ -1,8 +1,10 @@
 // Package store owns the data folder: everything Eric's Castle keeps on disk
 // goes through it. The server never opens a file in the data folder itself.
 //
-// So far it holds config.json (the settings). Games, analysis and the
-// library's own metadata join it in later milestones (docs/PLAN.md).
+// It holds config.json (the settings), games/<id>.pgn (one game per file),
+// trash/ (deleted games), play/current.json (the game in progress) and
+// cache/ (files the app can rebuild, such as the library index). Analysis
+// and the library's own metadata join it in later milestones (docs/PLAN.md).
 package store
 
 import (
@@ -27,6 +29,9 @@ type Store struct {
 
 	mu       sync.Mutex // guards settings and config.json
 	settings Settings
+
+	gamesMu sync.Mutex // serialises adding and deleting games
+	playMu  sync.Mutex // guards play/current.json
 }
 
 // Open uses dir as the data folder, creating it if needed, and reads the

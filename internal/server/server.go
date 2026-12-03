@@ -6,19 +6,23 @@ import (
 	"net/http"
 	"runtime"
 
+	"ericscastle/internal/index"
 	"ericscastle/internal/store"
 )
 
-// Server serves the app. It asks the store for anything on disk.
+// Server serves the app. It asks the store for anything on disk, and the
+// index for the library list.
 type Server struct {
 	store   *store.Store
+	index   *index.Index
 	version string
 	handler http.Handler
 }
 
-// New makes the server for st. version is shown in the app and the banner.
-func New(st *store.Store, version string) *Server {
-	s := &Server{store: st, version: version}
+// New makes the server for st and its index idx. version is shown in the
+// app and the banner.
+func New(st *store.Store, idx *index.Index, version string) *Server {
+	s := &Server{store: st, index: idx, version: version}
 	s.handler = s.guard(s.routes())
 	return s
 }
@@ -34,6 +38,17 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("GET /api/settings", s.apiGetSettings)
 	m.HandleFunc("PATCH /api/settings", s.apiPatchSettings)
 	m.HandleFunc("POST /api/data/reveal", s.apiRevealData)
+
+	m.HandleFunc("GET /api/library", s.apiLibrary)
+	m.HandleFunc("POST /api/games/import", s.apiImport)
+	m.HandleFunc("GET /api/games/{id}", s.apiGetGame)
+	m.HandleFunc("DELETE /api/games/{id}", s.apiDeleteGame)
+	m.HandleFunc("GET /api/openings", s.apiOpenings)
+
+	m.HandleFunc("GET /api/play/current", s.apiGetPlay)
+	m.HandleFunc("PUT /api/play/current", s.apiPutPlay)
+	m.HandleFunc("DELETE /api/play/current", s.apiDeletePlay)
+	m.HandleFunc("POST /api/play/finish", s.apiFinishPlay)
 
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { notFound(w, r) })
 	return m

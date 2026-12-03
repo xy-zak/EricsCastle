@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"time"
 
+	"ericscastle/internal/index"
+	"ericscastle/internal/openings"
 	"ericscastle/internal/server"
 	"ericscastle/internal/store"
 )
@@ -80,20 +82,40 @@ func run(port int, dataDir string, openBrowser bool) error {
 	if err != nil {
 		return fmt.Errorf("opening data folder: %w", err)
 	}
+	go openings.Warm() // ~0.2 s on a Raspberry Pi; the first game opened shouldn't wait for it
+	idx := index.New(st)
+	if err := idx.Load(); err != nil {
+		return fmt.Errorf("reading the games folder: %w", err)
+	}
 	ln, port, err := listen(port)
 	if err != nil {
 		return err
 	}
-	srv := server.New(st, version)
+	srv := server.New(st, idx, version)
 	httpSrv := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// The index watches games/ until the server has stopped, then saves.
+	idxCtx, stopIndex := context.WithCancel(context.Background())
+	idxDone := make(chan struct{})
+	go func() {
+		defer close(idxDone)
+		idx.Run(idxCtx, 2*time.Second, func(format string, a ...any) {
+			fmt.Fprintf(os.Stderr, "  "+format+"\n", a...)
+		})
+	}()
+	defer func() {
+		stopIndex()
+		<-idxDone
+	}()
+
 	url := fmt.Sprintf("http://localhost:%d/", port)
 	fmt.Printf("\n  ERIC'S CASTLE %s\n\n", version)
 	fmt.Printf("  Open           %s\n", url)
-	fmt.Printf("  Data folder    %s\n\n", st.Root())
+	fmt.Printf("  Data folder    %s\n", st.Root())
+	fmt.Printf("  Games          %d\n\n", idx.Len())
 	fmt.Printf("  Press Ctrl+C or close this window to stop.\n\n")
 
 	errc := make(chan error, 1)

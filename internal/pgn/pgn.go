@@ -1,0 +1,98 @@
+// Package pgn reads and writes PGN, the plain-text format every chess
+// program understands. It wraps github.com/corentings/chess/v2, using it
+// only for what it is good at (legal moves, SAN, FEN), and does its own
+// tokenizing so it can be lenient with pasted text and say exactly where a
+// broken game went wrong:
+//
+//   - many games in one text, with a byte-order mark, CRLF or CR line endings
+//     and any number of blank lines between them;
+//   - {comments} and ;comments, NAGs ($1) and !? marks, (variations) to any
+//     depth, %escape lines, and Lichess's [%clk] and [%eval] commands;
+//   - errors that name the game (1-based) and the line.
+//
+// Only the mainline is replayed. Variations and comments stay in Game.Raw,
+// the game's own text, which is what the store keeps on disk.
+package pgn
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Tag is one PGN tag pair, e.g. [White "Magnus"].
+type Tag struct {
+	Name, Value string
+}
+
+// Tags are a game's tag pairs in file order.
+type Tags []Tag
+
+// Get returns the value of the first tag called name, or "".
+func (t Tags) Get(name string) string {
+	for _, tag := range t {
+		if tag.Name == name {
+			return tag.Value
+		}
+	}
+	return ""
+}
+
+// Has reports whether a tag called name is present.
+func (t Tags) Has(name string) bool {
+	for _, tag := range t {
+		if tag.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// Ply is one half-move of the mainline.
+type Ply struct {
+	SAN     string // as the library writes it, e.g. "Nxe5+"; the text as written when parsed with ParseHeaders
+	UCI     string // e.g. "e7e8q"; empty with ParseHeaders
+	FEN     string // the position after the move; empty with ParseHeaders
+	Key     string // the position after the move as an EPD key (see Key); empty with ParseHeaders
+	Clock   *int64 // milliseconds left for the mover, from [%clk]
+	Eval    string // from [%eval]: "0.32", "-1.5", "#-3"; "" when absent
+	Comment string // the comment after the move, without [%…] commands
+}
+
+// Game is one parsed game.
+type Game struct {
+	Number  int    // 1-based position in the text it came from
+	Line    int    // the line it starts on
+	Tags    Tags   // in file order
+	Start   string // the start position's FEN (StartFEN unless SetUp/FEN say otherwise)
+	Comment string // a comment before the first move
+	Plies   []Ply  // the mainline
+	Result  string // "1-0", "0-1", "1/2-1/2" or "*"
+	Raw     string // the game's own text with LF line endings: tags, movetext, variations, comments
+}
+
+// Error is a game that couldn't be read.
+type Error struct {
+	Game    int    // 1-based
+	Line    int    // 1-based, in the text as given
+	Message string // a sentence a person can read
+}
+
+func (e *Error) Error() string {
+	return fmt.Sprintf("game %d, line %d: %s", e.Game, e.Line, e.Message)
+}
+
+// StartFEN is the standard starting position.
+const StartFEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+
+// Results are the four PGN game results.
+var Results = []string{"1-0", "0-1", "1/2-1/2", "*"}
+
+// normalise removes a byte-order mark and turns CRLF and CR into LF.
+func normalise(s string) string {
+	s = strings.TrimPrefix(s, "\ufeff")
+	if strings.ContainsRune(s, '\r') {
+		s = strings.ReplaceAll(s, "\r\n", "\n")
+		s = strings.ReplaceAll(s, "\r", "\n")
+	}
+	return s
+}

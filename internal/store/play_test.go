@@ -1,0 +1,156 @@
+package store
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+)
+
+func foolsMate() PlayState {
+	return PlayState{
+		White: "Eric", Black: "Zak", Opponent: "friend",
+		TimeControl: &TimeControl{Base: 300000, Inc: 3000},
+		Moves:       []string{"f2f3", "e7e5", "g2g4", "d8h4"},
+		Clocks:      []int64{299000, 298000, 297000, 296000},
+		Started:     "2026-12-03T15:04:05Z",
+	}
+}
+
+func TestPlaySaveLoadClear(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	if _, err := s.Play(); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "No game in progress.") {
+		t.Fatalf("no game: %v", err)
+	}
+	saved, err := s.SavePlay(PlayState{Moves: []string{"e2e4"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.White != "White" || saved.Black != "Black" || saved.Opponent != "friend" || saved.Started == "" || saved.Clocks == nil {
+		t.Errorf("defaults not filled in: %+v", saved)
+	}
+	got, err := s.Play()
+	if err != nil || got.Moves[0] != "e2e4" || got.Started != saved.Started {
+		t.Fatalf("play = %+v, %v", got, err)
+	}
+	if err := s.ClearPlay(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClearPlay(); err != nil {
+		t.Fatalf("clearing twice: %v", err)
+	}
+	if _, err := s.Play(); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("after clear: %v", err)
+	}
+}
+
+func TestPlayValidation(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	cases := []struct {
+		name   string
+		change func(*PlayState)
+		want   string
+	}{
+		{"illegal move", func(p *PlayState) { p.Moves[1] = "e7e4" }, "move 2"},
+		{"not uci", func(p *PlayState) { p.Moves[0] = "f3" }, "UCI"},
+		{"moves after mate", func(p *PlayState) { p.Moves = append(p.Moves, "e1f2"); p.Clocks = append(p.Clocks, 1) }, "move 5"},
+		{"clock count", func(p *PlayState) { p.Clocks = p.Clocks[:3] }, "one clock reading per move"},
+		{"clocks untimed", func(p *PlayState) { p.TimeControl = nil }, "untimed game can't have clocks"},
+		{"negative clock", func(p *PlayState) { p.Clocks[0] = -1 }, "clock reading"},
+		{"zero time control", func(p *PlayState) { p.TimeControl = &TimeControl{} }, "time control"},
+		{"opponent", func(p *PlayState) { p.Opponent = "ghost" }, "opponent"},
+		{"long name", func(p *PlayState) { p.White = strings.Repeat("é", 101) }, "100 characters"},
+		{"bad start", func(p *PlayState) { p.Start = "8/8/8/8/8/8/8/8 w - - 0 1"; p.Moves, p.Clocks = nil, nil }, "start position"},
+		{"bad time", func(p *PlayState) { p.Started = "yesterday" }, "started"},
+	}
+	for _, c := range cases {
+		ps := foolsMate()
+		c.change(&ps)
+		_, err := s.SavePlay(ps)
+		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want ErrInvalid with %q", c.name, err, c.want)
+		}
+	}
+	if _, err := s.SavePlay(foolsMate()); err != nil {
+		t.Errorf("a good game was refused: %v", err)
+	}
+	ps := PlayState{Start: "4k3/8/8/8/8/8/4P3/4K3 b - - 0 12", Moves: []string{"e8d7", "e2e4"}}
+	if _, err := s.SavePlay(ps); err != nil {
+		t.Errorf("a game from a position was refused: %v", err)
+	}
+}
+
+func TestBrokenPlayFileIsSetAside(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	os.MkdirAll(s.path("play"), 0o755)
+	os.WriteFile(s.path(playFile), []byte(`{"moves":["e2e5"]}`), 0o644)
+	if _, err := s.Play(); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unplayable file: %v", err)
+	}
+	if _, err := os.Stat(s.path(playFile)); !os.IsNotExist(err) {
+		t.Error("the unplayable file is still there")
+	}
+}
+
+func TestFinishPlay(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	s.SavePlay(foolsMate())
+	id, err := s.FinishPlay(foolsMate(), "0-1", "checkmate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(id, "pl-20261203-") {
+		t.Errorf("id = %s", id)
+	}
+	b, err := s.ReadGame(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	for _, want := range []string{
+		`[Event "Casual game"]`, `[Site "Eric's Castle"]`, `[White "Eric"]`, `[Result "0-1"]`,
+		`[TimeControl "300+3"]`, `[Termination "Normal"]`, `[EricsCastleSource "local"]`,
+		"1. f3 {[%clk 0:04:59]} 1... e5 {[%clk 0:04:58]} 2. g4 {[%clk 0:04:57]} 2... Qh4# {[%clk 0:04:56]} 0-1",
+	} {
+		if !strings.Contains(strings.ReplaceAll(text, "\n", " "), want) {
+			t.Errorf("PGN lacks %s:\n%s", want, text)
+		}
+	}
+	if _, err := s.Play(); !errors.Is(err, ErrNotFound) {
+		t.Error("finishing didn't clear the game in progress")
+	}
+}
+
+func TestFinishPlayChecksTheEnding(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	opening := PlayState{Moves: []string{"e2e4", "e7e5"}}
+	cases := []struct {
+		ps                  PlayState
+		result, termination string
+		ok                  bool
+	}{
+		{foolsMate(), "1-0", "checkmate", false}, // wrong winner
+		{foolsMate(), "0-1", "checkmate", true},
+		{opening, "1-0", "checkmate", false}, // no mate on the board
+		{opening, "1/2-1/2", "stalemate", false},
+		{opening, "1-0", "resignation", true},
+		{opening, "1/2-1/2", "resignation", false},
+		{opening, "1/2-1/2", "agreement", true},
+		{opening, "1-0", "agreement", false},
+		{opening, "0-1", "time", true},
+		{opening, "*", "time", false},
+		{opening, "1-0", "boredom", false},
+		{PlayState{Start: "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"}, "1/2-1/2", "stalemate", true},
+	}
+	for i, c := range cases {
+		id, err := s.FinishPlay(c.ps, c.result, c.termination)
+		if (err == nil) != c.ok {
+			t.Errorf("case %d (%s %s): %v", i, c.result, c.termination, err)
+		}
+		if err == nil && c.termination == "time" {
+			if b, _ := s.ReadGame(id); !strings.Contains(string(b), `[Termination "Time forfeit"]`) {
+				t.Errorf("a loss on time isn't a Time forfeit:\n%s", b)
+			}
+		}
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"ericscastle/internal/index"
 	"ericscastle/internal/store"
 )
 
@@ -17,7 +18,7 @@ func newTestServer(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(st, "test")
+	return New(st, index.New(st), "test")
 }
 
 func do(s *Server, method, url, body string, hdr map[string]string) *httptest.ResponseRecorder {
