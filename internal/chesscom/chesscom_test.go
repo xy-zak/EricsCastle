@@ -16,6 +16,7 @@ import (
 
 	"ericscastle/internal/index"
 	"ericscastle/internal/pgn"
+	"ericscastle/internal/useragent"
 )
 
 // testdata/games.json is four real games from the API's monthly archives (cut to the fields Game reads): a daily
@@ -50,6 +51,9 @@ func TestSyncedGames(t *testing.T) {
 	for i, g := range fixture(t) {
 		w := wants[i]
 		r, pg := row(t, PGN(g, "Erik", ""))
+		if ID(g) != w.id {
+			t.Errorf("game %d: ID %q, the PGN's %q", i, ID(g), w.id)
+		}
 		if r.ID != w.id || r.Source != "chesscom" || r.Speed != w.speed || r.Rated == nil || *r.Rated != g.Rated || r.Variant != "standard" || r.Ending != w.ending || r.Tournament != w.tournament {
 			t.Errorf("game %d: id %s source %s speed %s rated %v variant %q ending %q tournament %q", i, r.ID, r.Source, r.Speed, r.Rated, r.Variant, r.Ending, r.Tournament)
 		}
@@ -156,7 +160,7 @@ func TestClient(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := &Client{UserAgent: UserAgent("test"), Base: srv.URL, Wait: time.Millisecond, Retries: 2}
+	c := &Client{UserAgent: useragent.String("test", ""), Base: srv.URL, Wait: time.Millisecond, Retries: 2}
 	ctx := context.Background()
 
 	months, err := c.Archives(ctx, "Erik")
@@ -177,7 +181,7 @@ func TestClient(t *testing.T) {
 		t.Errorf("%d requests at once, want 1", most.Load())
 	}
 	uas.Range(func(k, _ any) bool {
-		if k != "EricsCastle/test (personal chess library)" {
+		if k != "EricsCastle/test (+https://github.com/xy-zak/EricsCastle)" {
 			t.Errorf("User-Agent %q", k)
 		}
 		return true
@@ -204,7 +208,62 @@ func TestClient(t *testing.T) {
 	if _, err := (&Client{Base: srv.URL}).Archives(ctx, "erik"); err == nil {
 		t.Error("no User-Agent: no error")
 	}
-	if ua := UserAgent("2026.12.03"); ua != "EricsCastle/2026.12.03 (personal chess library)" {
-		t.Errorf("UserAgent = %q: the app and its version, nothing about the person", ua)
+}
+
+// Profile: the name as the player spells it (the profile's username is lower case), the speeds with a record, and
+// a closed account.
+func TestProfile(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/player/hikaru":
+			w.Write([]byte(`{"player_id":15448422,"title":"GM","url":"https://www.chess.com/member/Hikaru","username":"hikaru","status":"premium"}`))
+		case "/player/hikaru/stats":
+			w.Write([]byte(`{"chess_daily":{"last":{"rating":2200,"date":1,"rd":200},"record":{"win":20,"loss":1,"draw":2,"time_per_move":100}},
+				"chess_rapid":{"last":{"rating":2850,"date":1,"rd":80},"best":{"rating":2900},"record":{"win":300,"loss":40,"draw":60}},
+				"chess_bullet":{"last":{"rating":3300,"date":1,"rd":30},"record":{"win":9000,"loss":2000,"draw":1000}},
+				"chess960_daily":{"last":{"rating":1900},"record":{"win":1,"loss":0,"draw":0}},
+				"fide":3200,"tactics":{"highest":{"rating":3000}},"puzzle_rush":{"best":{"score":80}}}`))
+		case "/player/gone":
+			w.Write([]byte(`{"url":"https://www.chess.com/member/Gone","username":"gone","status":"closed:fair_play_violations"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := &Client{UserAgent: useragent.String("test", ""), Base: srv.URL}
+	ctx := context.Background()
+	p, err := c.Profile(ctx, "Hikaru")
+	want := map[string]Rating{"bullet": {3300, 12000}, "rapid": {2850, 400}, "daily": {2200, 23}}
+	if err != nil || p.Name != "Hikaru" || p.Title != "GM" || p.URL != "https://www.chess.com/member/Hikaru" || p.Closed || len(p.Ratings) != 3 {
+		t.Fatalf("Profile: %+v %v", p, err)
 	}
+	for k, r := range want {
+		if p.Ratings[k] != r {
+			t.Errorf("%s: %+v, want %+v", k, p.Ratings[k], r)
+		}
+	}
+	// no stats at all: still the player, without ratings
+	if p, err := c.Profile(ctx, "gone"); err != nil || p.Name != "Gone" || !p.Closed || p.Ratings != nil {
+		t.Errorf("a closed account: %+v %v", p, err)
+	}
+	if _, err := c.Profile(ctx, "nobody"); !errors.Is(err, ErrNoPlayer) {
+		t.Errorf("a missing player: %v", err)
+	}
+	if ID(Game{URL: "https://www.chess.com/live/game/42"}) != "cc-live-42" || ID(Game{URL: "https://www.chess.com/analysis"}) != "" {
+		t.Error("ID: an older address, or one that isn't a game")
+	}
+}
+
+// The real Chess.com, once, when asked for: ERICSCASTLE_LIVE=1 go test -run Live ./internal/chesscom/
+func TestLive(t *testing.T) {
+	if os.Getenv("ERICSCASTLE_LIVE") != "1" {
+		t.Skip("ERICSCASTLE_LIVE=1 asks the real api.chess.com")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	p, err := (&Client{UserAgent: useragent.String("dev", "")}).Profile(ctx, "hikaru")
+	if err != nil || p.Name == "" || p.URL == "" || len(p.Ratings) == 0 {
+		t.Fatalf("Profile: %+v %v", p, err)
+	}
+	t.Logf("Profile: %+v", p)
 }
