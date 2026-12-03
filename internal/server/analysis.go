@@ -431,19 +431,36 @@ func (s *Server) autoAnalyse(ids []string) {
 
 // AutoAnalyseAll queues every game without a (fresh) analysis that can be analysed (Analysed "no" leaves out the
 // unanalysable), newest first, when auto-analyse is on and the engine
-// is ready: at start-up, when the engine becomes ready and when auto-analyse is turned on.
+// is ready: at start-up, when the engine becomes ready and when auto-analyse is turned on. Synced games are left
+// out: a synced account can bring 10k+ games, days of work for the engine. A sync queues its own newest few, and
+// Analyse all (with the Source filter) does the rest when asked.
 func (s *Server) AutoAnalyseAll() {
 	preset, ok := s.autoReady()
 	if !ok {
 		return
 	}
-	rows := s.index.Match(index.Query{Analysed: "no", Sort: "-date"})
-	ids := make([]string, len(rows))
-	for i, r := range rows {
-		ids[i] = r.ID
+	var ids []string
+	for _, r := range s.index.Match(index.Query{Analysed: "no", Sort: "-date"}) {
+		if !synced(r.Source) {
+			ids = append(ids, r.ID)
+		}
 	}
 	s.queue.AddMany(ids, preset, true)
 }
+
+// autoAnalyseFound is autoAnalyse for the games the index watcher finds: those dropped in by hand. A synced game it
+// catches between being saved and indexed is the sync's to queue (or not).
+func (s *Server) autoAnalyseFound(ids []string) {
+	var mine []string
+	for _, id := range ids {
+		if row, ok := s.index.Get(id); ok && !synced(row.Source) {
+			mine = append(mine, id)
+		}
+	}
+	s.autoAnalyse(mine)
+}
+
+func synced(source string) bool { return source == "lichess" || source == "chesscom" }
 
 // gameAnalysis is the game payload's analysis: the saved one when it is of this mainline, else null (stale when
 // there is one of another mainline).

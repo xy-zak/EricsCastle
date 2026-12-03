@@ -48,7 +48,7 @@ func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string)
 	s.hub = newHub(eng, s.words)
 	s.queue = s.newQueue()
 	s.sync = s.newSyncer()
-	idx.OnAdded(s.autoAnalyse) // games the watcher finds
+	idx.OnAdded(s.autoAnalyseFound) // games the watcher finds
 	s.handler = s.guard(s.routes())
 	return s
 }
