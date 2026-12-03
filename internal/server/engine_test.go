@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"ericscastle/internal/engine/enginetest"
 	"ericscastle/internal/pgn"
@@ -301,6 +302,21 @@ func TestFinishBotGame(t *testing.T) {
 		}
 		if row, _ := s.index.Get(id); row.BlackElo != 1800 {
 			t.Errorf("row = %+v", row)
+		}
+	}
+}
+
+func TestBotClockTime(t *testing.T) {
+	s := time.Second
+	for _, c := range []struct{ left, inc, want time.Duration }{
+		{180 * s, 2 * s, 3600*time.Millisecond + 1500*time.Millisecond}, // 3+2 at the start: about 5 s
+		{1800 * s, 0, 15 * s},                   // 30+0: capped
+		{4 * s, 0, 80 * time.Millisecond},       // short of time: a 50th
+		{1 * s, 10 * s, 250 * time.Millisecond}, // never more than a quarter of what's left
+		{0, 0, 50 * time.Millisecond},
+	} {
+		if got := botClockTime(c.left, c.inc); got != c.want {
+			t.Errorf("botClockTime(%v, %v) = %v, want %v", c.left, c.inc, got, c.want)
 		}
 	}
 }

@@ -9,7 +9,10 @@ const os = require("os");
 const path = require("path");
 
 const ROOT = path.resolve(__dirname, "../..");
-const GROUPS = [["board"], ["play"], ["library", "tour"]];
+const GROUPS = [["board"], ["play"], ["library", "tour"], ["engine"], ["bot"]];
+// groups that need a real engine: their server gets the dev Stockfish as its engine (1 thread, 32 MB) before they run
+const NEEDS_ENGINE = new Set(["engine", "bot"]);
+const STOCKFISH = process.env.ERICSCASTLE_STOCKFISH || path.join(os.homedir(), ".cache/ericscastle-dev/stockfish/stockfish-linux-arm64-universal");
 const PORT = 8700; // the server moves to the next free port if it's taken, and says where it is
 
 const wanted = process.argv.slice(2);
@@ -47,6 +50,17 @@ function start(name) {
   });
 }
 
+// useEngine(url): the settings and the custom engine a suite that needs Stockfish runs with
+async function useEngine(url) {
+  if (!fs.existsSync(STOCKFISH)) throw new Error(`No Stockfish at ${STOCKFISH}: set ERICSCASTLE_STOCKFISH to an engine's path.`);
+  const call = async (method, route, body) => {
+    const res = await fetch(url + route, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(`${method} ${route}: ${res.status} ${await res.text()}`);
+  };
+  await call("PATCH", "api/settings", { engineThreads: 1, engineHash: 32 });
+  await call("POST", "api/engine/custom", { path: STOCKFISH });
+}
+
 function run(suite, url) {
   return new Promise((resolve) => {
     const p = spawn(process.execPath, [path.join(__dirname, suite + ".test.js"), url], { stdio: "inherit" });
@@ -63,7 +77,12 @@ function run(suite, url) {
     if (!suites.length) continue;
     // the tour needs the library suite's games: run it with its group
     if (suites[0] !== group[0] && group[0] === "library") suites.unshift("library");
+    if (suites.some((s) => !fs.existsSync(path.join(__dirname, s + ".test.js")))) {
+      console.log(`\n── ${suites.join(", ")}: no suite file yet, skipped ──`);
+      continue;
+    }
     const srv = await start(group[0]);
+    if (NEEDS_ENGINE.has(group[0])) await useEngine(srv.url);
     for (const s of suites) {
       console.log(`\n── ${s} (${srv.url}) ──`);
       results.push([s, await run(s, srv.url)]);

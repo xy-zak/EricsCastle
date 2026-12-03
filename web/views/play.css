@@ -1,4 +1,4 @@
-/* Play and the board editor (views/play.js, views/playsetup.js, views/editor.js).
+/* Play and the board editor (views/play.js, views/playsetup.js, views/editor.js), and Settings' engine section.
    Shared components are in theme.css; the board and the move list in board/board.css. */
 
 /* ── the layout: the board as big as fits, beside a column on the right. The board fills its host's width, so the
@@ -37,6 +37,40 @@
 .pl-glyph { flex: none; font-weight: 700; color: var(--add); }
 .bad > .pl-glyph { color: var(--del); }
 
+/* ── the bot's strength: the Elo in big tabular Allo with its words, a slider in the app's look (a ruled bar that fills
+   with ink, a square thumb that rounds and inks when held or focused), ticks at the named stops, and the stops as
+   inline actions under it (the one at the slider's value bold) ── */
+.pl-elo { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.pl-elo > * { margin: 0; }
+.pl-elo-v { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.625rem; }
+.pl-elo-v output { font-size: 1.875rem; font-weight: 500; line-height: 1.1; font-feature-settings: "tnum"; --rond: 100; }
+.pl-elo-w { color: var(--ink-2); font-size: 0.9375rem; }
+.pl-range { --thumb: 1.125rem; --track: 0.375rem; position: relative; height: 1.75rem; }
+.pl-range input { -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: transparent; cursor: pointer; outline: none; }
+.pl-range input::-webkit-slider-runnable-track {
+  height: var(--track); border: 0.0625rem solid var(--ink);
+  background: linear-gradient(var(--ink), var(--ink)) 0 0 / calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--f, 0)) 100% no-repeat, var(--bg);
+}
+.pl-range input::-moz-range-track { height: var(--track); border: 0.0625rem solid var(--ink); background: var(--bg); }
+.pl-range input::-moz-range-progress { height: var(--track); background: var(--ink); }
+.pl-range input::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: var(--thumb); height: var(--thumb); margin-top: calc((var(--track) - 0.125rem - var(--thumb)) / 2);
+  border: 0.0625rem solid var(--ink); border-radius: 0; background: var(--bg); transition: border-radius .3s var(--spring), background .2s;
+}
+.pl-range input::-moz-range-thumb { box-sizing: border-box; width: var(--thumb); height: var(--thumb); border: 0.0625rem solid var(--ink); border-radius: 0; background: var(--bg); transition: border-radius .3s var(--spring), background .2s; }
+.pl-range input:hover::-webkit-slider-thumb, .pl-range input:active::-webkit-slider-thumb, .pl-range input:focus-visible::-webkit-slider-thumb { border-radius: 50%; background: var(--ink); }
+.pl-range input:hover::-moz-range-thumb, .pl-range input:active::-moz-range-thumb, .pl-range input:focus-visible::-moz-range-thumb { border-radius: 50%; background: var(--ink); }
+.pl-range input:focus-visible::-webkit-slider-thumb { outline: 0.0938rem solid var(--ink); outline-offset: 0.1875rem; }
+.pl-range input:focus-visible::-moz-range-thumb { outline: 0.0938rem solid var(--ink); outline-offset: 0.1875rem; }
+.pl-ticks { position: absolute; inset: 0; pointer-events: none; }
+.pl-ticks i { position: absolute; top: calc(50% + var(--track) / 2 + 0.1875rem); width: 0.0625rem; height: 0.3125rem; background: var(--line-2);
+  left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--f)); }
+.pl-stops { display: flex; flex-wrap: wrap; gap: 0.125rem 0.875rem; font-size: 0.8125rem; }
+.pl-stop { white-space: nowrap; }
+.pl-stop .num { color: var(--faint); }
+.pl-stop.on { color: var(--ink); font-weight: 650; --rond: 100; }
+.pl-stop.on .num { color: var(--ink-2); }
+
 /* ── in a game: the player strips above and below the board ── */
 .pl-strip { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 3.25rem; padding: 0.375rem 0; }
 .pl-strip[data-pos="top"] { order: -1; }
@@ -60,6 +94,11 @@
 .pl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
 .pl-status { flex: 1; margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; min-height: 1.75rem; font-size: 0.9375rem; color: var(--ink-2); }
 .pl-status .label:not(.faint) { color: var(--ink); }
+.pl-status.bad { color: var(--ink); }
+.pl-think { color: var(--faint); }
+.pl-think::before { content: "· "; }
+.pl-hint { padding: 0 0.35em; border: 0.0625rem solid var(--blue); color: var(--blue); font-size: 0.6875rem; }  /* the word as well as the arrow's colour */
+.pl-hint + .num { font-weight: 600; color: var(--ink); }
 .pl-moves { height: clamp(8rem, calc(100svh - var(--top-h, 3.5rem) - 13rem), 34rem); }
 .pl-ctrl { gap: 0.75rem 1.25rem; }
 .pl-result:not([hidden]) ~ .pl-moves { height: auto; max-height: clamp(8rem, calc(100svh - var(--top-h, 3.5rem) - 24rem), 34rem); }  /* the card takes the room */
@@ -109,3 +148,19 @@
   .pl-row-wide { grid-template-columns: minmax(0, 1fr); }
   .pl-result { padding: 1rem; }
 }
+
+/* ── Settings: the engine section (views/settings.js). The rows are app.css's .set-row. ── */
+.set-eng-state { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; min-width: 0; }
+.set-eng-state > p, .set-eng-note > p { margin: 0; }
+.set-eng-name { font-weight: 600; --rond: 100; }
+.set-eng-note { display: flex; flex-direction: column; gap: 0.375rem; font-size: 0.875rem; }
+.set-bar { align-self: stretch; margin-top: 0.25rem; }
+.set-words { font-size: 0.8125rem; }
+.set-acts { margin-top: 0.125rem !important; }
+.set-bad { color: var(--del); }
+.set-bad::before { content: "× "; font-weight: 650; }  /* the mark as well as the colour */
+.set-path { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.625rem 1rem; min-width: 0; }
+.set-path .field { flex: 1 0 100%; min-width: 0; font-size: 0.875rem; }
+.set-check { margin-top: 0.375rem !important; }
+.set-eng-links { display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
+.set-link { white-space: nowrap; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 0.2em; }

@@ -170,12 +170,20 @@ func playPosition(w http.ResponseWriter, start string, moves []string) (string, 
 	return start, pos, true
 }
 
-// The bot's thinking time. Untimed it grows with its strength, from 1 s at the bottom to 2 s at the top; with
-// clocks the engine manages its own time, but never thinks longer than maxBotTime.
+// The bot's thinking time. Untimed it grows with its strength, from 1 s at the bottom to 2 s at the top. With
+// clocks it is a share of the bot's own time: a 50th of what's left plus most of the increment, never more than a
+// quarter of what's left, and never longer than maxBotTime. It's sent as movetime only: UCI's movetime overrides
+// wtime/btime, so sending both would make every move take the cap.
 const maxBotTime = 15 * time.Second
 
 func botMoveTime(elo int) time.Duration {
 	return time.Duration(1000+(elo-store.MinElo)*1000/(store.MaxElo-store.MinElo)) * time.Millisecond
+}
+
+func botClockTime(left, inc time.Duration) time.Duration {
+	t := left/50 + inc*3/4
+	t = min(t, left/4, maxBotTime)
+	return max(t, 50*time.Millisecond)
 }
 
 type botMoveBody struct {
@@ -208,8 +216,11 @@ func (s *Server) apiBotMove(w http.ResponseWriter, r *http.Request) {
 	}
 	limits := engine.Limits{MoveTime: botMoveTime(body.Elo)}
 	if body.WTime+body.BTime+body.WInc+body.BInc > 0 {
-		ms := func(v int64) time.Duration { return time.Duration(v) * time.Millisecond }
-		limits = engine.Limits{MoveTime: maxBotTime, WTime: ms(body.WTime), BTime: ms(body.BTime), WInc: ms(body.WInc), BInc: ms(body.BInc)}
+		left, inc := body.WTime, body.WInc
+		if pos.Turn() == chess.Black {
+			left, inc = body.BTime, body.BInc
+		}
+		limits = engine.Limits{MoveTime: botClockTime(time.Duration(left)*time.Millisecond, time.Duration(inc)*time.Millisecond)}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), maxBotTime+15*time.Second) // a stuck engine doesn't hold the request
 	defer cancel()

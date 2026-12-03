@@ -1,11 +1,13 @@
-// Play (#/play): a friend on this screen. A setup sheet, then the game: the board, clocks, the move list and the
-// controls; when it ends, a result card. The game in progress lives on the server (play/current.json), saved after
-// every move, so a reload or a crash picks it up again. The bot and hints need the engine (M3).
+// Play (#/play): a friend on this screen, or the bot (Stockfish at a chosen Elo). A setup sheet, then the game: the
+// board, clocks, the move list and the controls; when it ends, a result card. The game in progress lives on the
+// server (play/current.json), saved after every move, so a reload or a crash picks it up again. Against the bot, its
+// moves come from POST /api/play/bot-move and go through the same path as yours; hints from POST /api/play/hint.
 //
 // #/play               resumes the game in progress, or shows the setup sheet
 // #/play/fen/<FEN>     the setup sheet with that start position chosen (the editor and Analyse link here)
 import { S, app } from "../state.js";
 import { api, esc, el, toast, ask, key, withKey } from "../ui.js";
+import { ensureEngine } from "../engine.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
@@ -14,6 +16,7 @@ import { clockText, colourName } from "../words.js";
 import { setupScreen } from "./playsetup.js";
 
 const LOW = 20000;  // under 20 s a clock turns red and pulses
+const BOT_WAIT = [600, 1200];  // the bot's move shows no sooner than this after yours (a random time in between)
 
 // ── small chess helpers ──
 const other = (c) => (c === "w" ? "b" : "w");
@@ -60,12 +63,23 @@ function resultWords(st, { result, termination }) {
 let live = null;  // { screen: "setup" | "game", … the screen's actions }
 const P = { group: "Play", view: "play" };
 const inGame = () => live?.screen === "game";
-key({ ...P, keys: ["s"], label: "Start the game", when: () => live?.screen === "setup", run: () => live.start() });
-key({ ...P, keys: ["k"], label: "Pick the time (the clocks)", when: () => live?.screen === "setup", run: () => live.pick("time") });
-key({ ...P, keys: ["p"], label: "Pick the start position", when: () => live?.screen === "setup", run: () => live.pick("start") });
+const inSetup = () => live?.screen === "setup";
+const vsBot = () => inSetup() && live.bot();
+key({ ...P, keys: ["s"], label: "Start the game", when: inSetup, run: () => live.start() });
+key({ ...P, keys: ["o"], label: "Pick the opponent: a friend or the bot", when: inSetup, run: () => live.pick("opponent") });
+key({ ...P, keys: ["e"], label: "The bot's strength: the slider (← → by 10)", when: vsBot, run: () => live.focusElo() });
+key({ ...P, keys: ["["], label: "The bot: the named strength below", when: vsBot, run: () => live.stepStop(-1) });
+key({ ...P, keys: ["]"], label: "The bot: the named strength above", when: vsBot, run: () => live.stepStop(1) });
+key({ ...P, keys: ["y"], label: "Pick your colour against the bot", when: vsBot, run: () => live.pick("colour") });
+key({ ...P, keys: ["k"], label: "Pick the time (the clocks)", when: inSetup, run: () => live.pick("time") });
+key({ ...P, keys: ["p"], label: "Pick the start position", when: inSetup, run: () => live.pick("start") });
+key({ ...P, keys: ["u"], label: "Setup: takebacks on or off", when: inSetup, run: () => live.toggle("#pl-takebacks") });
+key({ ...P, keys: ["h"], label: "Setup: hints on or off (against the bot)", when: vsBot, run: () => live.toggle("#pl-hints") });
+key({ ...P, keys: ["f"], label: "Setup: auto-flip on or off (against a friend)", when: () => inSetup() && !live.bot(), run: () => live.toggle("#pl-autoflip") });
 key({ ...P, keys: ["c"], label: "Continue the game in progress", when: () => !!live?.resume, run: () => live.resume() });
-key({ ...P, keys: ["u"], label: "Take back the last move", when: () => inGame() && live.canTakeback(), run: () => live.takeback() });
-key({ ...P, keys: ["h"], label: "Hint (coming with the engine)", when: inGame, run: () => live.root.querySelector('[data-act="hint"]')?.click() });
+key({ ...P, keys: ["u"], label: "Take back the last move (against the bot: back to your move)", when: () => inGame() && live.canTakeback(), run: () => live.takeback() });
+key({ ...P, keys: ["h"], label: "Hint: the engine's best move, as a blue arrow", when: () => inGame() && live.canHint(), run: () => live.hint() });
+key({ ...P, keys: ["b"], label: "Ask the bot again after an error", when: () => inGame() && !!live.botError, run: () => live.askBot() });
 key({ ...P, keys: ["d"], label: "Offer a draw", when: () => inGame() && live.playing(), run: () => live.offerDraw() });
 key({ ...P, keys: ["r"], label: "Resign", when: () => inGame() && live.playing(), run: () => live.resign() });
 key({ ...P, keys: ["f"], label: "Flip the board", when: inGame, run: () => live.flip() });
@@ -85,15 +99,21 @@ class Game {
     this.root = ctx.root;
     this.screen = "game";
     this.st = state;
+    this.bot = state.opponent === "bot" ? state.bot : null;  // { elo, side } against the bot
+    this.you = this.bot ? (this.bot.side === "white" ? "b" : "w") : null;  // your colour against the bot
     this.viewing = null;    // a ply number while looking back; null: the live position
     this.finishing = false; // a finish request is on its way
     this.over = null;       // { result, termination } once the game has ended
     this.savedId = null;    // the library id once the server has it
     this.saving = Promise.resolve();
+    this.botReq = null;     // the bot's move on its way: { ac, timer }
+    this.botError = "";     // why the bot couldn't move (with a Retry)
+    this.hintReq = null;    // a hint on its way: { ac }
+    this.shownHint = null;  // { ply, from, to, san }: the hint on the board for that position
     this.replay();
     this.draw();
     this.board = new Board(this.root.querySelector(".pl-board"), {
-      orientation: this.st.options.autoFlip ? side(this.chess.turn()) : "white",
+      orientation: this.bot ? side(this.you) : this.st.options.autoFlip ? side(this.chess.turn()) : "white",
       dests: (sq) => [...new Set(this.chess.moves({ square: sq, verbose: true }).map((m) => m.to))],
       onMove: (from, to, promotion) => this.move(from, to, promotion),
       ...this.boardPrefs(),
@@ -107,6 +127,7 @@ class Game {
     // a game saved after its last move but before the server took the result (a reload, a failed finish): end it now
     const end = ending(this.chess);
     if (end) this.finish(end);
+    else if (this.botTurn()) this.askBot();  // resumed on the bot's move: ask it again
   }
 
   boardPrefs() {
@@ -130,6 +151,7 @@ class Game {
   }
   // who made move i (0-based)
   moverOf(i) { return i % 2 === 0 ? this.startTurn : other(this.startTurn); }
+  nameOf(c) { return c === "w" ? this.st.white : this.st.black; }
 
   draw() {
     const strip = (pos) => `
@@ -137,6 +159,7 @@ class Game {
         <span class="pl-who"><span class="pl-king"></span><span class="pl-name"></span><span class="pl-turn label">To move</span></span>
         <span class="pl-clock num" role="timer" aria-live="off"></span>
       </div>`;
+    const o = this.st.options;
     this.root.innerHTML = `
       <section class="pl pl-game">
         <div class="pl-main">${strip("top")}<div class="pl-board"></div>${strip("bottom")}</div>
@@ -147,9 +170,9 @@ class Game {
           </div>
           <div class="pl-result" hidden></div>
           <p class="row pl-ctrl">
-            ${this.st.options.takebacks ? `<button class="bk" type="button" data-act="takeback" data-tip="${esc(withKey("Take back the last move", "u"))}">Takeback</button>` : ""}
-            <button class="bk" type="button" data-act="hint" aria-disabled="true" data-soon="Hints" data-tip="${esc(withKey("Hints need the engine: coming soon", "h"))}">Hint</button>
-            <button class="bk" type="button" data-act="draw" data-tip="${esc(withKey("Offer a draw", "d"))}">Draw</button>
+            ${o.takebacks ? `<button class="bk" type="button" data-act="takeback" data-tip="${esc(withKey(this.bot ? "Take back your last move (and the bot's reply)" : "Take back the last move", "u"))}">Takeback</button>` : ""}
+            ${this.bot && o.hints ? `<button class="bk" type="button" data-act="hint" data-tip="${esc(withKey("Hint: the engine's best move, as a blue arrow", "h"))}">Hint</button>` : ""}
+            <button class="bk" type="button" data-act="draw" data-tip="${esc(withKey(this.bot ? "Offer the bot a draw" : "Offer a draw", "d"))}">Draw</button>
             <button class="bk" type="button" data-act="resign" data-tip="${esc(withKey("Resign", "r"))}">Resign</button>
           </p>
           <div class="pl-moves"></div>
@@ -164,9 +187,9 @@ class Game {
       const b = e.target.closest("[data-act]");
       if (!b || b.getAttribute("aria-disabled") === "true") return;
       ({
-        takeback: () => this.takeback(), draw: () => this.offerDraw(), resign: () => this.resign(), flip: () => this.flip(),
-        live: () => this.look(null), analyse: () => this.analyse(), rematch: () => this.rematch(), setup: () => this.newGame(),
-        library: () => app.go("library"), retry: () => this.finish(this.over),
+        takeback: () => this.takeback(), hint: () => this.hint(), draw: () => this.offerDraw(), resign: () => this.resign(),
+        flip: () => this.flip(), live: () => this.look(null), analyse: () => this.analyse(), rematch: () => this.rematch(),
+        setup: () => this.newGame(), library: () => app.go("library"), retry: () => this.finish(this.over), bot: () => this.askBot(),
       })[b.dataset.act]?.();
     };
     this.root.addEventListener("click", this.onClick);
@@ -214,18 +237,19 @@ class Game {
   render(animate = true) {
     const turn = this.chess.turn(), n = this.sans.length;
     const ply = this.viewing ?? n;
-    // the board: the live position (movable by the side to move) or a look back (still)
-    const playable = this.viewing === null && this.playing();
+    // the board: the live position (movable by the side to move; against the bot only on your move) or a look back
+    const playable = this.viewing === null && this.playing() && (!this.bot || turn === this.you);
     this.board.setOptions({ interactive: playable, movable: playable ? side(turn) : null });
     const fen = this.fens[ply];
     this.board.set(fen, { lastMove: this.lasts[ply], check: checkSquare(ply === n ? this.chess : new Chess(fen)), animate });
+    this.renderHint();
     // strips: the side at the bottom of the board is the bottom strip
     const bottom = this.board.orientation === "white" ? "w" : "b";
     for (const [pos, c] of [["bottom", bottom], ["top", other(bottom)]]) {
       const s = this.strips[pos];
       s.dataset.c = c;
       s.querySelector(".pl-king").innerHTML = pieceSVG(c + "K");
-      s.querySelector(".pl-name").textContent = c === "w" ? this.st.white : this.st.black;
+      s.querySelector(".pl-name").textContent = this.nameOf(c);
       const toMove = !this.over && turn === c;
       s.classList.toggle("on", toMove);
       s.classList.toggle("ticking", toMove && this.running());
@@ -235,42 +259,80 @@ class Game {
     this.list.set(this.sans.map((san) => ({ san })), this.startPly);
     this.list.current(ply);
     this.renderStatus();
+    this.renderControls();
+  }
+  renderControls() {
     const tb = this.root.querySelector('[data-act="takeback"]');
     if (tb) tb.disabled = !this.canTakeback();
+    const hint = this.root.querySelector('[data-act="hint"]');
+    if (hint) hint.disabled = !this.canHint();
     for (const a of ["draw", "resign"]) this.root.querySelector(`[data-act="${a}"]`).disabled = !this.playing();
   }
 
   renderStatus() {
     const s = this.root.querySelector(".pl-status");
     s.replaceChildren();
+    s.classList.remove("bad");
+    const btn = (text, act, tip) => {
+      const b = el("button", "bk", text);
+      b.type = "button";
+      b.dataset.act = act;
+      b.dataset.tip = tip;
+      return b;
+    };
     if (this.viewing !== null) {
       const v = this.viewing;
       const where = v === 0 ? "the start position" : `${Math.ceil((this.startPly + v) / 2)}${(this.startPly + v) % 2 ? "." : "…"} ${this.sans[v - 1]}`;
-      s.append(el("span", "label faint", "Looking back"), ` at ${where} `);
-      const back = el("button", "bk", "Back to the game");
-      back.type = "button";
-      back.dataset.act = "live";
-      back.dataset.tip = withKey("Back to the game", "End");
-      s.appendChild(back);
+      s.append(el("span", "label faint", "Looking back"), ` at ${where} `, btn("Back to the game", "live", withKey("Back to the game", "End")));
       return;
     }
     if (this.over) { s.append(el("span", "label faint", "Final position")); return; }
     const turn = this.chess.turn();
-    s.append(el("span", "label", `${colourName(turn)} to move`), ` · ${turn === "w" ? this.st.white : this.st.black}${this.chess.inCheck() ? ", in check" : ""}`);
+    if (this.botError) {
+      // the bot couldn't move: say why, and offer to ask again (the game is never stuck)
+      s.classList.add("bad");
+      s.append(el("span", "pl-glyph", "×"), `${this.nameOf(turn)} couldn't move: ${this.botError} `, btn("Retry", "bot", withKey("Ask the bot again", "b")));
+      return;
+    }
+    s.append(el("span", "label", `${colourName(turn)} to move`), ` · ${this.nameOf(turn)}${this.chess.inCheck() ? ", in check" : ""}`);
+    if (this.botReq) s.append(el("span", "pl-think", "thinking…"));
+    if (this.hintReq) s.append(el("span", "pl-think", "finding a hint…"));
+    if (this.shownHint?.ply === this.sans.length) s.append(el("span", "pl-hint label", "Hint"), el("span", "num", this.shownHint.san));
   }
 
   // ── moves ──
   playing() { return !this.over && !this.finishing; }
-  canTakeback() { return this.st.options.takebacks && this.playing() && this.st.moves.length > 0; }
+  // against the bot: it's the bot's move in a game still going
+  botTurn() { return !!this.bot && this.playing() && this.chess.turn() !== this.you; }
+  // how many plies a takeback undoes: one against a friend; against the bot, back to your move (your move and the
+  // bot's reply, or only yours while it thinks). 0: nothing of yours to take back.
+  takebackPlies() {
+    const n = this.st.moves.length;
+    if (!this.bot) return n > 0 ? 1 : 0;
+    const k = this.chess.turn() === this.you ? 2 : 1;
+    return n >= k ? k : 0;
+  }
+  canTakeback() { return this.st.options.takebacks && this.playing() && this.takebackPlies() > 0; }
+  canHint() {
+    return !!this.bot && this.st.options.hints && this.playing() && this.viewing === null && this.chess.turn() === this.you &&
+      !this.hintReq && this.shownHint?.ply !== this.sans.length;
+  }
 
+  // a move made on the board
   move(from, to, promotion) {
     if (!this.playing() || this.viewing !== null) return false;
+    if (this.bot && this.chess.turn() !== this.you) return false;
     let m;
     try {
       m = this.chess.move({ from, to, promotion });
     } catch {
       return false;  // not legal: the board puts the piece back
     }
+    this.played(m);
+  }
+
+  // after any move, yours or the bot's: the clocks, the lists, the save, the end; then the bot's turn
+  played(m) {
     const mover = m.color, now = performance.now();
     const tc = this.st.timeControl;
     if (tc) {
@@ -283,27 +345,134 @@ class Game {
     this.fens.push(this.chess.fen());
     this.lasts.push([m.from, m.to]);
     this.sans.push(m.san);
+    this.cancelHint();
     if (this.st.options.autoFlip) this.board.flip(side(this.chess.turn()));
     this.render();
     this.save();
     const end = ending(this.chess);
     if (end) this.finish(end);
+    else if (this.botTurn()) this.askBot();
+  }
+
+  // ── the bot: asked after your move (and on a resume at its move). Its clock runs while it thinks; its move shows
+  //    no sooner than BOT_WAIT after yours. A takeback, a resignation, the end or leaving aborts the request. ──
+  async askBot(retried = false) {
+    this.cancelBot();
+    this.botError = "";
+    if (!this.botTurn()) return this.render(false);
+    const req = { ac: new AbortController(), timer: 0 };
+    this.botReq = req;
+    this.renderStatus();
+    const t0 = performance.now(), wait = BOT_WAIT[0] + Math.random() * (BOT_WAIT[1] - BOT_WAIT[0]);
+    const body = { start: this.st.start, moves: [...this.st.moves], elo: this.bot.elo };
+    const tc = this.st.timeControl;
+    if (tc) Object.assign(body, { wtime: Math.round(Math.max(0, this.timeLeft("w"))), btime: Math.round(Math.max(0, this.timeLeft("b"))), winc: tc.inc, binc: tc.inc });
+    let res;
+    try {
+      res = await api("/api/play/bot-move", { method: "POST", body, signal: req.ac.signal });
+      const rest = wait - (performance.now() - t0);
+      if (rest > 0) await new Promise((done) => { req.timer = setTimeout(done, rest); });
+    } catch (err) {
+      if (this.botReq !== req || this.dead) return;  // taken back, resigned, over or left: nobody wants the answer
+      this.botReq = null;
+      if (err.status === 409 && !retried) {
+        // no engine to ask (not installed, installing, broken): offer it, then ask again
+        this.renderStatus();
+        const ok = await ensureEngine("to play the bot");
+        if (this.dead || this.botReq || !this.botTurn()) return;
+        if (ok) return this.askBot(true);
+      }
+      this.botError = err.message;
+      toast(err.message);
+      this.render(false);
+      return;
+    }
+    if (this.botReq !== req || this.dead) return;
+    this.botReq = null;
+    if (!this.botTurn()) return this.renderStatus();
+    let m;
+    try {
+      m = this.chess.move({ from: res.uci.slice(0, 2), to: res.uci.slice(2, 4), promotion: res.uci[4] });
+    } catch {
+      this.botError = `the engine answered ${res.uci}, which isn't legal here.`;
+      return this.render(false);
+    }
+    this.played(m);
+  }
+  cancelBot() {
+    if (!this.botReq) return;
+    this.botReq.ac.abort();
+    clearTimeout(this.botReq.timer);
+    this.botReq = null;
+  }
+
+  // ── a hint: the engine's best move for you, as a blue arrow until the next move; counted in hints ──
+  async hint() {
+    if (!this.canHint()) return;
+    const req = { ac: new AbortController() }, ply = this.sans.length;
+    this.hintReq = req;
+    this.renderStatus();
+    this.renderControls();
+    let res;
+    try {
+      res = await api("/api/play/hint", { method: "POST", body: { start: this.st.start, moves: [...this.st.moves] }, signal: req.ac.signal });
+    } catch (err) {
+      if (this.hintReq !== req || this.dead) return;
+      this.hintReq = null;
+      this.renderStatus();
+      this.renderControls();
+      // no engine: offer it (a 409 can also be a newer analysis taking the engine: then the sentence says so)
+      if (err.status === 409 && !/another window/i.test(err.message)) {
+        if (await ensureEngine("for hints") && !this.dead) this.hint();
+        return;
+      }
+      toast(err.message);
+      return;
+    }
+    if (this.hintReq !== req || this.dead) return;
+    this.hintReq = null;
+    if (ply !== this.sans.length || !this.playing()) return this.render(false);
+    this.shownHint = { ply, from: res.uci.slice(0, 2), to: res.uci.slice(2, 4), san: res.san };
+    this.st.hints = (this.st.hints || 0) + 1;
+    this.save();
+    this.renderHint();
+    this.renderStatus();
+    this.renderControls();
+  }
+  cancelHint() {
+    if (this.hintReq) { this.hintReq.ac.abort(); this.hintReq = null; }
+  }
+  // the hint's arrow shows on the live position it was for, and nowhere else
+  renderHint() {
+    const h = this.shownHint;
+    const on = h && h.ply === this.sans.length && this.viewing === null && this.playing();
+    const key = on ? h.from + h.to : "";
+    if (key === this.arrowKey) return;
+    this.arrowKey = key;
+    this.board.arrows(on ? [{ from: h.from, to: h.to, colour: "blue" }] : []);
   }
 
   takeback() {
     if (!this.canTakeback()) return;
-    this.st.moves.pop();
-    if (this.st.timeControl) this.st.clocks.pop();
-    this.st.takebacks++;
-    this.chess.undo();
-    this.fens.pop();
-    this.lasts.pop();
-    this.sans.pop();
+    const k = this.takebackPlies();
+    this.cancelBot();
+    this.cancelHint();
+    for (let i = 0; i < k; i++) {
+      this.st.moves.pop();
+      if (this.st.timeControl) this.st.clocks.pop();
+      this.chess.undo();
+      this.fens.pop();
+      this.lasts.pop();
+      this.sans.pop();
+    }
+    this.st.takebacks++;  // one takeback, however many plies it undid
+    this.botError = "";
     this.resetClocks();  // the side to move again has the time it had before that move
     this.viewing = null;
     if (this.st.options.autoFlip) this.board.flip(side(this.chess.turn()));
     this.render();
     this.save();
+    if (this.botTurn()) this.askBot();
   }
 
   // saves one at a time, in order, so a finish never races an older save (which would bring the game back)
@@ -332,13 +501,16 @@ class Game {
 
   async offerDraw() {
     if (!this.playing()) return;
+    // the bot doesn't take draws: it plays every game out (a mate, a stalemate or a draw on the board still ends it)
+    if (this.bot) return toast(`${this.nameOf(other(this.you))} declines the draw and plays on.`);
     if (await ask("Agree a draw?", "Both players agree to end the game as a draw. It goes into the library as ½–½.", "Draw")) {
       if (this.playing()) this.finish({ result: "1/2-1/2", termination: "agreement" });
     }
   }
   async resign() {
     if (!this.playing()) return;
-    const c = this.chess.turn(), name = c === "w" ? this.st.white : this.st.black, winner = c === "w" ? this.st.black : this.st.white;
+    // against a friend the side to move resigns; against the bot, you do, whoever's move it is
+    const c = this.you || this.chess.turn(), name = this.nameOf(c), winner = this.nameOf(other(c));
     if (await ask("Resign?", `${name} resigns with ${colourName(c)}, and ${winner} wins.`, "Resign")) {
       if (this.playing()) this.finish({ result: c === "w" ? "0-1" : "1-0", termination: "resignation" });
     }
@@ -347,6 +519,9 @@ class Game {
   // ── the end ──
   async finish(end) {
     if (this.finishing || this.savedId) return;
+    this.cancelBot();
+    this.cancelHint();
+    this.botError = "";
     // the clocks stop where they are
     const turn = this.chess.turn();
     if (this.running()) this.left[turn] = Math.max(0, this.timeLeft(turn));
@@ -369,6 +544,7 @@ class Game {
       this.since = performance.now();
       if (end.termination === "resignation" || end.termination === "agreement") {
         this.render();  // the game goes on
+        if (this.botTurn()) this.askBot();
         return;
       }
       // the board says it's over, but the library doesn't have it yet: say so and offer to try again
@@ -401,16 +577,20 @@ class Game {
 
   analyse() { if (this.savedId) app.go("analyse", this.savedId); }
   newGame() { this.ctx.setup(); }
+  // the same setup with the colours swapped: against the bot, the same bot on the other side
   rematch() {
     const s = this.st;
     this.ctx.begin({
       white: s.black, black: s.white, opponent: s.opponent, start: s.start, timeControl: s.timeControl,
-      options: { ...s.options }, moves: [], clocks: [], takebacks: 0, started: "",
+      bot: s.bot ? { elo: s.bot.elo, side: s.bot.side === "white" ? "black" : "white" } : null,
+      options: { ...s.options }, moves: [], clocks: [], takebacks: 0, hints: 0, started: "",
     });
   }
 
   destroy() {
     this.dead = true;
+    this.cancelBot();
+    this.cancelHint();
     cancelAnimationFrame(this.raf);
     this.root.removeEventListener("click", this.onClick);
     this.boardHost.removeEventListener("pointerdown", this.onBoardDown, true);
