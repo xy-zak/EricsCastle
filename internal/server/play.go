@@ -67,5 +67,6 @@ func (s *Server) apiFinishPlay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.index.Refresh(id)
+	s.autoAnalyse([]string{id})
 	writeJSON(w, http.StatusOK, map[string]string{"id": id})
 }

@@ -18,27 +18,36 @@ import (
 	"sync/atomic"
 	"time"
 
+	"ericscastle/internal/analysis"
 	"ericscastle/internal/pgn"
 	"ericscastle/internal/store"
 )
 
 const (
 	cacheName    = "index"
-	cacheVersion = 3 // bump when Row or its meaning changes, to rebuild old caches
+	cacheVersion = 4 // bump when Row or its meaning changes, to rebuild old caches
 )
 
-// entry is a game's row plus what's needed to tell whether its file changed.
+// entry is a game's row plus what's needed to tell whether its file (or its analysis file) changed.
 type entry struct {
 	Row    Row    `json:"row"`
 	Time   string `json:"time,omitempty"` // UTCTime, to order games on the same day
 	Size   int64  `json:"size"`
 	MTime  int64  `json:"mtime"`            // nanoseconds
 	Broken bool   `json:"broken,omitempty"` // the file can't be read as PGN: not listed
-	text   string // lowercase search text (not cached)
+	// The analysis file as last read (both 0: none), and its phase accuracy (for the accuracy chart) when it
+	// was fresh.
+	ASize    int64                                  `json:"asize,omitempty"`
+	AMTime   int64                                  `json:"amtime,omitempty"`
+	PhaseAcc *analysis.Sides[analysis.PhaseNumbers] `json:"phaseAcc,omitempty"`
+	text     string                                 // lowercase search text (not cached)
 }
 
-func (e *entry) fresh(f store.GameFile) bool {
-	return e.Size == f.Size && e.MTime == f.ModTime.UnixNano()
+func (e *entry) fresh(f store.GameFile, a *store.GameFile) bool {
+	if a == nil {
+		return e.Size == f.Size && e.MTime == f.ModTime.UnixNano() && e.ASize == 0 && e.AMTime == 0
+	}
+	return e.Size == f.Size && e.MTime == f.ModTime.UnixNano() && e.ASize == a.Size && e.AMTime == a.ModTime.UnixNano()
 }
 
 type cacheFile struct {
@@ -56,6 +65,7 @@ type Index struct {
 	entries map[string]*entry
 	gen     int // bumped on every change
 	saved   int // the gen last written to the cache
+	onAdd   func(ids []string)
 }
 
 // New makes an empty index of st's games; call Load to fill it.
@@ -94,13 +104,28 @@ func (x *Index) Scan() (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	analysed := map[string]store.GameFile{}
+	if afiles, err := x.st.ListAnalyses(); err == nil {
+		for _, a := range afiles {
+			analysed[a.ID] = a
+		}
+	}
 	onDisk := make(map[string]bool, len(files))
-	var stale []store.GameFile
+	var stale []gameFiles
+	var added []string
 	x.mu.RLock()
 	for _, f := range files {
 		onDisk[f.ID] = true
-		if e, ok := x.entries[f.ID]; !ok || !e.fresh(f) {
-			stale = append(stale, f)
+		var af *store.GameFile
+		if a, ok := analysed[f.ID]; ok {
+			af = &a
+		}
+		e, ok := x.entries[f.ID]
+		if !ok || !e.fresh(f, af) {
+			stale = append(stale, gameFiles{f, af})
+		}
+		if !ok {
+			added = append(added, f.ID)
 		}
 	}
 	var gone []string
@@ -118,6 +143,7 @@ func (x *Index) Scan() (bool, error) {
 	x.mu.Lock()
 	for _, e := range read {
 		if e != nil {
+			e.keepMarks(x.entries[e.Row.ID])
 			x.entries[e.Row.ID] = e
 		}
 	}
@@ -125,20 +151,38 @@ func (x *Index) Scan() (bool, error) {
 		delete(x.entries, id)
 	}
 	x.gen++
+	onAdd := x.onAdd
 	x.mu.Unlock()
+	if onAdd != nil && len(added) > 0 {
+		onAdd(added)
+	}
 	return true, nil
+}
+
+// gameFiles are a game's file and its analysis file (nil: none).
+type gameFiles struct {
+	game     store.GameFile
+	analysis *store.GameFile
+}
+
+// OnAdded sets fn to be told the ids of games a Scan finds that weren't in the index (added by hand, or by
+// another program); the server queues them for auto-analyse. Set it after Load.
+func (x *Index) OnAdded(fn func(ids []string)) {
+	x.mu.Lock()
+	x.onAdd = fn
+	x.mu.Unlock()
 }
 
 // readAll reads files on a few goroutines (a first start may have thousands
 // to read). A file that vanished in the meantime gives nil.
-func (x *Index) readAll(files []store.GameFile) []*entry {
+func (x *Index) readAll(files []gameFiles) []*entry {
 	out := make([]*entry, len(files))
 	var next atomic.Int64
 	var wg sync.WaitGroup
 	for range min(runtime.NumCPU(), 4) {
 		wg.Go(func() {
 			for i := int(next.Add(1)) - 1; i < len(files); i = int(next.Add(1)) - 1 {
-				out[i], _ = x.read(files[i])
+				out[i], _ = x.read(files[i].game, files[i].analysis)
 			}
 		})
 	}
@@ -146,14 +190,18 @@ func (x *Index) readAll(files []store.GameFile) []*entry {
 	return out
 }
 
-// read parses one game file into an entry. A file that isn't PGN gives a
-// Broken entry, so it isn't read again until it changes.
-func (x *Index) read(f store.GameFile) (*entry, error) {
+// read parses one game file into an entry, with its analysis file when it has one (af). A file that isn't PGN
+// gives a Broken entry, so it isn't read again until it changes. The moves are replayed only for a game with an
+// analysis, to tell whether the analysis is of the game as it is now (not stale).
+func (x *Index) read(f store.GameFile, af *store.GameFile) (*entry, error) {
 	b, err := x.st.ReadGame(f.ID)
 	if err != nil {
 		return nil, err // gone since the listing
 	}
 	e := &entry{Size: f.Size, MTime: f.ModTime.UnixNano()}
+	if af != nil {
+		e.ASize, e.AMTime = af.Size, af.ModTime.UnixNano()
+	}
 	games, _ := pgn.ParseHeaders(string(b))
 	if len(games) == 0 {
 		e.Broken, e.Row = true, Row{ID: f.ID}
@@ -162,10 +210,19 @@ func (x *Index) read(f store.GameFile) (*entry, error) {
 	e.Row = BuildRow(f.ID, games[0]) // a hand-made file with several games shows its first
 	e.Time = games[0].Tags.Get("UTCTime")
 	e.text = searchText(e.Row)
+	if af != nil {
+		if a, err := x.st.ReadAnalysis(f.ID); err == nil {
+			if full, _ := pgn.Parse(string(b)); len(full) > 0 && a.Fresh(analysis.FromPGN(full[0])) {
+				e.Row.WithAnalysis(a)
+				pa := a.PhaseAccuracy
+				e.PhaseAcc = &pa
+			}
+		}
+	}
 	return e, nil
 }
 
-// Refresh re-reads game id now, after the server has written it.
+// Refresh re-reads game id (and its analysis) now, after the server has written either.
 func (x *Index) Refresh(id string) error {
 	x.scanMu.Lock()
 	defer x.scanMu.Unlock()
@@ -173,15 +230,44 @@ func (x *Index) Refresh(id string) error {
 	if err != nil {
 		return err
 	}
-	e, err := x.read(f)
+	var af *store.GameFile
+	if a, err := x.st.StatAnalysis(id); err == nil {
+		af = &a
+	}
+	e, err := x.read(f, af)
 	if err != nil {
 		return err
 	}
 	x.mu.Lock()
+	e.keepMarks(x.entries[id])
 	x.entries[id] = e
 	x.gen++
 	x.mu.Unlock()
 	return nil
+}
+
+// keepMarks carries what was learnt about the game's file over from its old entry (nil: none) while the file is the
+// same: that it can't be analysed.
+func (e *entry) keepMarks(old *entry) {
+	if old != nil && old.Row.Unanalysable && old.Size == e.Size && old.MTime == e.MTime {
+		e.Row.Unanalysable = true
+	}
+}
+
+// MarkUnanalysable records that game id can't be analysed while its file is f (as StatGame gave it before the file
+// was read): the full PGN reader refuses its moves, or its start. The mark is kept in the cache, and goes when the
+// file changes (an entry for another size or time is left alone, and the next Scan reads the file again).
+func (x *Index) MarkUnanalysable(id string, f store.GameFile) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	e, ok := x.entries[id]
+	if !ok || e.Broken || e.Row.Unanalysable || e.Size != f.Size || e.MTime != f.ModTime.UnixNano() {
+		return
+	}
+	cp := *e
+	cp.Row.Unanalysable = true
+	x.entries[id] = &cp
+	x.gen++
 }
 
 // Forget drops game id now, after the server has deleted it.

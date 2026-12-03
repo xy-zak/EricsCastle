@@ -5,7 +5,9 @@ package server
 import (
 	"net/http"
 	"runtime"
+	"sync"
 
+	"ericscastle/internal/analysis"
 	"ericscastle/internal/engine"
 	"ericscastle/internal/index"
 	"ericscastle/internal/msg"
@@ -14,23 +16,30 @@ import (
 )
 
 // Server serves the app. It asks the store for anything on disk, the index
-// for the library list and the engine manager for anything Stockfish does.
+// for the library list and the engine manager for anything Stockfish does;
+// game analysis runs in its queue (analysis.Queue) on the engine's work process.
 type Server struct {
-	store   *store.Store
-	index   *index.Index
-	engine  *engine.Manager
-	hub     *hub
-	version string
-	handler http.Handler
-	allowed map[string]bool // extra Host names guard accepts (AllowHosts), normalised by hostName
+	store       *store.Store
+	index       *index.Index
+	engine      *engine.Manager
+	queue       *analysis.Queue // game analysis on the work engine
+	bot         gate            // a bot move being searched: the queue waits
+	hub         *hub
+	engineMu    sync.Mutex
+	engineState string // the engine's last state seen by EngineStatus
+	version     string
+	handler     http.Handler
+	allowed     map[string]bool // extra Host names guard accepts (AllowHosts), normalised by hostName
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
 // shown in the app and the banner. The engine's status changes should be
 // passed to EngineStatus, which tells every open window.
 func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string) *Server {
-	s := &Server{store: st, index: idx, engine: eng, version: version}
+	s := &Server{store: st, index: idx, engine: eng, version: version, engineState: eng.Status().State}
 	s.hub = newHub(eng, s.words)
+	s.queue = s.newQueue()
+	idx.OnAdded(s.autoAnalyse) // games the watcher finds
 	s.handler = s.guard(s.routes())
 	return s
 }
@@ -51,12 +60,25 @@ func (s *Server) AllowHosts(names ...string) {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
 
-// EngineStatus tells every open window the engine's new status (engine.Options.OnStatus).
-func (s *Server) EngineStatus(st engine.Status) { s.hub.broadcast(st) }
+// EngineStatus tells every open window the engine's new status (engine.Options.OnStatus). An engine that has just
+// become ready starts auto-analyse.
+func (s *Server) EngineStatus(st engine.Status) {
+	s.hub.broadcast(st)
+	s.engineMu.Lock()
+	became := st.State == "ready" && s.engineState != "ready"
+	s.engineState = st.State
+	s.engineMu.Unlock()
+	if became {
+		go s.AutoAnalyseAll()
+	}
+}
 
-// Close ends the WebSocket connections and their live analyses. http.Server.Shutdown doesn't know about them
-// (they've left HTTP behind), so the program calls this when it stops.
-func (s *Server) Close() { s.hub.close() }
+// Close ends the analysis queue and the WebSocket connections and their live analyses. http.Server.Shutdown doesn't
+// know about them (they've left HTTP behind), so the program calls this when it stops, before closing the engine.
+func (s *Server) Close() {
+	s.queue.Close()
+	s.hub.close()
+}
 
 func (s *Server) routes() *http.ServeMux {
 	m := http.NewServeMux()
@@ -73,6 +95,13 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("POST /api/games/import", s.apiImport)
 	m.HandleFunc("GET /api/games/{id}", s.apiGetGame)
 	m.HandleFunc("DELETE /api/games/{id}", s.apiDeleteGame)
+	m.HandleFunc("GET /api/games/{id}/pgn", s.apiGamePGN)
+	m.HandleFunc("POST /api/games/{id}/analyse", s.apiAnalyse)
+	m.HandleFunc("DELETE /api/games/{id}/analyse", s.apiCancelAnalyse)
+	m.HandleFunc("POST /api/analyse-all", s.apiAnalyseAll)
+	m.HandleFunc("GET /api/analysis/queue", s.apiQueue)
+	m.HandleFunc("DELETE /api/analysis/queue", s.apiCancelQueue)
+	m.HandleFunc("GET /api/stats/accuracy", s.apiAccuracyStats)
 	m.HandleFunc("GET /api/openings", s.apiOpenings)
 
 	m.HandleFunc("GET /api/play/current", s.apiGetPlay)
@@ -145,6 +174,16 @@ func (s *Server) apiPatchSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.EngineThreads != nil || p.EngineHash != nil {
 		s.engine.Configure(set.EngineThreads, set.EngineHash) // its OnStatus tells every window the threads and hash in use
+	}
+	if p.AnalysisPreset != nil {
+		s.queue.SetAutoPreset(set.AnalysisPreset) // auto jobs waiting take the new depth; games asked for keep theirs
+	}
+	if p.AutoAnalyse != nil {
+		if set.AutoAnalyse {
+			s.AutoAnalyseAll()
+		} else {
+			s.queue.DropAuto()
+		}
 	}
 	writeJSON(w, http.StatusOK, s.settings())
 }

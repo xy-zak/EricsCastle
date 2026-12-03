@@ -1,6 +1,6 @@
 // The live engine in Analyse, against a real Stockfish. Run by run.js (which gives the server the dev Stockfish as
 // its engine, 1 thread, 32 MB); or: node engine.test.js <baseURL> (the suite does the same setup itself first, from
-// ERICSCASTLE_STOCKFISH or the dev path). Covers: off the first time (no socket), the toggle remembered, lines + eval
+// ERICSCASTLE_STOCKFISH or the dev path). Covers: off the first time (no live.start), the toggle remembered, lines + eval
 // bar + arrows that follow the cursor (debounced), move numbers for either side, a mate in one (M1) and a mate on the
 // board, scores from White's view with Black to move, the free board, a variation, x keeping the engine's arrows,
 // previewing a line (click, ← →, Esc, the current move, a move made from it), turning it off (live.stop, no more
@@ -31,7 +31,8 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
 
 (async () => {
   // ── setup: the engine (idempotent), and a game to look at ──
-  await call('PATCH', 'api/settings', { engineThreads: 1, engineHash: 32, motion: 'expressive', theme: 'system' });
+  // auto-analyse off: a game analysed in the background would add its labels and the better move's arrow mid-suite
+  await call('PATCH', 'api/settings', { engineThreads: 1, engineHash: 32, motion: 'expressive', theme: 'system', autoAnalyse: false });
   await call('POST', 'api/engine/custom', { path: STOCKFISH });
   const imp = await call('POST', 'api/games/import', { pgn: fs.readFileSync(__dirname + '/fixtures/lichess-one.pgn', 'utf8') });
   const GAME = [...imp.added, ...imp.duplicates].find((id) => id === 'li-abcdEFGH');
@@ -129,7 +130,8 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   ok(!(await page.isChecked('[data-eng-toggle]')), 'the engine is off the first time');
   ok((await bar()).off, 'off: the eval bar is an empty slot');
   ok(/Off/.test(await state()), 'off: the panel says so');
-  ok(sockets.length === 0, 'off: no WebSocket is opened');
+  // a game's view listens on the socket for its game analysis (M4), but asks the live engine nothing while it's off
+  ok(sockets.length <= 1 && sent('live.start').length === 0, 'off: no live.start (at most the one socket, for game analysis)');
   ok((await page.getAttribute('[data-tab="engine"]', 'aria-selected')) === 'true' && !(await page.isVisible('[data-book]')), 'the Engine tab is on show');
   await shot('engine-off');
 

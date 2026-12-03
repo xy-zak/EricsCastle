@@ -9,9 +9,9 @@ const os = require("os");
 const path = require("path");
 
 const ROOT = path.resolve(__dirname, "../..");
-const GROUPS = [["board"], ["play"], ["library", "tour"], ["lang"], ["engine"], ["bot"]];
+const GROUPS = [["board"], ["graph"], ["play"], ["library", "tour"], ["lang"], ["engine"], ["bot"], ["accuracy"], ["analysis"]];
 // groups that need a real engine: their server gets the dev Stockfish as its engine (1 thread, 32 MB) before they run
-const NEEDS_ENGINE = new Set(["engine", "bot"]);
+const NEEDS_ENGINE = new Set(["engine", "bot", "accuracy", "analysis"]);
 const STOCKFISH = process.env.ERICSCASTLE_STOCKFISH || path.join(os.homedir(), ".cache/ericscastle-dev/stockfish/stockfish-linux-arm64-universal");
 const PORT = 8700; // the server moves to the next free port if it's taken, and says where it is
 

@@ -64,7 +64,7 @@ The Design Changelog page (`VopusGameDesign/Changelog/assets/changelog.css`) is 
 7. **Keyboard first.** Every action has a key, named in its tooltip. `?` lists them all, `/` searches, `Esc` closes the top-most thing, and `← →` step through moves.
 8. **Scaling.** Root font size grows on big screens (Vopus's `html { font-size: max(16px, …) }`). Breakpoints are MotherGoose's 560 / 900 px plus `pointer: coarse`.
 
-Vopus's M3-Expressive **point shapes** (sunburst, cookie, soft square, puffy diamond) also come across. They become the move-label marks on the eval graph (the move list and the board use plain dots and squares), so the tree's visual language carries into the analysis.
+**Label marks are dots, everywhere** (the owner's rule, M4; it replaces the plan to use Vopus's point shapes on the eval graph). Every move-label mark (the eval graph's line and legend, the move list, the board, the library, charts, hover cards, counts) is a round dot in its label's colour; Inaccuracy is a ring. The active mark (the current move, the hovered ply) grows into a rounded square with the glyph centred on it, the same square everywhere (`labelMark`). One shape everywhere matters more than shape variety: the label is told by its colour and, when active, its glyph, and wherever it's named, its word.
 
 ## Milestones
 
@@ -76,11 +76,11 @@ Each milestone ends with something usable.
 | M1 ✓ | **Board + local play** (done) | Animated board with drag and click to move, the motion settings, arrows, hotseat play with clocks, takebacks, auto-flip and the position editor. Finished games are saved as PGN. |
 | M2 ✓ | **Library + import** (done) | Paste/drop/file import, a dedupe-aware store, the library table with search and filters, a game viewer without engine, opening names and Book labels. |
 | M3 ✓ | **Engine** (done) | First-run download with a progress bar, the UCI process manager, the live engine panel (eval bar, top 3 lines, arrows), the bot at any Elo, hints. |
-| M4 | **Game analysis** | Analyse game / Analyse all, move labels, accuracy, the eval graph, labels on the board and in the move list, saved analysis. |
+| M4 ✓ | **Game analysis** (done) | Analyse game / Analyse all, move labels, accuracy, the eval graph, labels on the board and in the move list, saved analysis. |
 | M5 | **Lichess + Chess.com** | OAuth sign-in, the username list, incremental streaming sync with progress, the explorer panel. Chess.com usernames beside the Lichess ones, synced a month at a time (`internal/chesscom`: the client and the mapping are built). |
 | M6 | **Polish + release** | Keys list, global search, the Guide tab, empty and error states, trash/undo, README and licences, a cross-platform smoke test, a GitHub release. |
 
-**As built (M1–M3), where this plan and the code differ.** [ARCHITECTURE.md](ARCHITECTURE.md) describes what exists.
+**As built (M1–M4), where this plan and the code differ.** [ARCHITECTURE.md](ARCHITECTURE.md) describes what exists.
 - Go: there is no `internal/play` package; the game in progress lives in `store` (`play/current.json`). The dependency direction is `cmd → server → index → store → pgn`, with `openings → pgn`.
 - Web: the game viewer is `views/analyse.js` (not `game.js`), with `views/import.js` and `views/playsetup.js` as helper modules; shared chess and wording helpers are `web/position.js` and `web/words.js`. The move list carries one in-memory variation; saving it is still M6.
 - Game ids may be any `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` (minus Windows device names), so a PGN dropped into `games/` by hand under its own name shows up. The app still writes only `pl-`, `im-` and `li-` ids.
@@ -95,6 +95,8 @@ Each milestone ends with something usable.
 - M3, the bot: its thinking time is always `movetime` (UCI's movetime overrides wtime/btime): 1–2 s untimed, and with clocks a 50th of its time left plus ¾ of the increment, capped at a quarter of what's left and at three times its untimed time (3–6 s). Its first move of a game sends `ucinewgame`. It declines draw offers (draws on the board still end the game), resigning against it is always yours, a takeback goes back to your move and counts once, and a hint is allowed once per position. The Bot tag reads `[Bot "Stockfish 19, Elo 1800"]`, with the bot side's Elo tag.
 - M3, Analyse: the engine is off the first time and remembered per browser. Keys: `e` the engine, `l` previews the best line (a click previews any move of a line; a move made from a preview explores from there), `b` switches Book and Engine, `r` takes the engine back from another window, `i` installs it; `a` and `n`/`p` wait for M4's labels. The live engine is one for every window: the newest window to ask has it.
 - Chess.com (decided after M3): `internal/chesscom` reads the public API, which has no stream and no "games since". A sync lists a player's months (`Archives`), fetches the ones after the last month it finished plus that month again (`ToFetch`), and dedupes by id; answers are cached on Chess.com's side ("at most once every 24 hours", its docs say), so a new game can show up to a day late. Requests go one at a time (parallel ones get 429), a 429 is waited out (Retry-After, else 2 s doubling, 3 tries), and every request names the app (`UserAgent`: the app and its version). Chess.com doesn't require a contact in it (one only means it tries to get in touch before blocking an app), and for now no personal information leaves the app: no username, email or other contact in any request. To be decided again in M5. The PGN has clocks, no evals. A game is mapped to the same tags as a Lichess one (`Variant`, `EricsCastleRated`, `EricsCastleEnding`, `EricsCastleTournament`: the tournament's name from its address, or a team match's, asked for once). Chess960 and other variants are refused, like every PGN.
+- M4, analysis: `internal/analysis` (pass, Lichess win %/accuracy with its +1 uncertainty bonus, scalachess's Divider for the phases, labels, a performance estimate, annotated PGN, the queue). Accuracy is also given per phase (opening, middlegame, endgame) and a ≈ performance rating per side. Classify differs from the table below: Brilliant needs winBefore ≤ 90 (not 97) and counts a piece left en prise; Great needs a gap of 20 (not 10), winAfter ≤ 90, and is never a way out of check or an immediate recapture. A bot move stops the analysis search in flight (the position is searched again after), rather than waiting between plies. Auto-analyse is on by default. Games that can't be analysed (variants, broken files) are marked and left out of the counts.
+- M4, UI: every label mark is a dot everywhere (no Vopus shapes), opening into the glyph square when active. The eval graph sits in the board column under its controls, with phase bands (and their accuracy), a move-time chart and a Win % / Eval axis (`v`); there is no per-move accuracy strip. Edit position moved from `p` to `o` (`n`/`p` are the slips). The library has your accuracy over time, spaced by game rather than by date.
 
 ## Risks to settle early
 
@@ -403,7 +405,7 @@ Plain ES modules and HTML-string views. Every data value goes through `esc()`. E
   - the **move list**: two columns, the label glyph after each move, the current move rounded and inked, variations indented and faint;
   - a tab pair **Engine | Book**. Engine shows the top 3 lines with eval/depth, and clicking a line previews it. Book shows the explorer.
   - Below: the label counts per side and accuracy, with `[ Analyse game ]` (an action box) or a progress line while it runs.
-- **Under the board, full width**: the **eval graph**. It is a win % area chart that draws in left to right. Mistakes and blunders get Vopus shapes in their colours. Hovering previews a position, and clicking jumps to it.
+- **Under the board**, in the board column below its controls (beside the right column; stacked, straight after the board): the **eval graph**. It is a win % area chart that draws in left to right. The notable labels sit on the line as dots in their colours; the hovered and current move's dot opens into the glyph square. The phases are quiet bands with each side's accuracy; under it, a small move-time graph shares its moves and hover. Hovering previews a position, and clicking jumps to it.
 - **Keys**: `← →` step, `↑ ↓` or `Home`/`End` go to the start or end, `f` flips, `e` toggles the engine, `a` analyses, `b` opens Book, `n`/`p` jump to the next/previous labelled mistake, `x` turns arrows on/off.
 - **Exploring.** Moves made on the board from any position create a variation in memory. `[ Save variation ]` writes it into the PGN as a RAV.
 
@@ -461,7 +463,7 @@ Castling and en passant come out of this naturally.
 | Capture | captured piece pops (scale 1.15 → 0, opacity → 0, slight rotate) as the mover lands; a small 4-shard burst in faint ink | fade 150 ms | instant |
 | From/to squares | the highlight **wipes** in along the move's direction (clip-path inset), the old pair wipes out | crossfade | instant |
 | Check | the king's square fills with `--del` under the king, flooding out from the centre (a growing circle clip) | fill fades in | fill |
-| Label marks | every labelled move is a small dot in its label's colour (move list); the current move's dot grows into a rounded square with the glyph centred on it, in the move list and on the corner of its board square, and closes back into a dot as you move on | fades | static |
+| Label marks | every labelled move is a small dot in its label's colour (move list, eval graph, everywhere; Inaccuracy a ring); the active move's dot (current, or hovered on the graph) grows into a rounded square with the glyph centred on it, in the move list, on the corner of its board square and on the graph's line, and closes back into a dot as you move on | fades | static |
 | Arrows | drawn like a pen: the source piece's outline sweeps round behind a soft gradient front, from where the line leaves and back, then the line grows out to the head and the target ring pops; going, the ring goes, the line un-grows and the outline unwinds; a changed set takes the old arrows off first, then draws the new | shorter sweep, grow and shrink | static |
 | Legal-move dots | pop up in a chain out from the picked-up piece (34 ms a square, on the spring) | fade in, 16 ms a square | static |
 | Multi-ply jumps | all moves run together, staggered 25 ms by distance | together, no stagger | instant |
@@ -498,7 +500,7 @@ Drawing them is a design task inside M1: sketch, test at sizes, then iterate in 
 
 **Eval bar and graph.**
 - The bar is ink vs paper. Its height follows win % on the spring, and the number sits at the leading edge in tabular Allo.
-- The graph is SVG. The area is split at 50% in two ink tones. The current ply has a vertical hairline. Labelled moves sit on the line as the four Vopus shapes: Brilliant = sunburst, Great = cookie, Mistake/Miss = soft square, Blunder = puffy diamond.
+- The graph is SVG. The area is split at 50% in two ink tones. The current ply has a vertical hairline. Labelled moves sit on the line as dots in their label's colours (Inaccuracy a ring), and the hovered and current move's dot opens into the glyph square, as in the move list. Under it, a small graph of each side's time per move (square-root time axis) shares its x axis, hairlines and phase dividers.
 
 ## Tokens: dark theme
 

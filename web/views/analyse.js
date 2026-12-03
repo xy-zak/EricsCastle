@@ -2,27 +2,42 @@
 // steps through the mainline; a move made on it starts a variation in memory, shown faint under the move it replaces.
 // The live engine (e, remembered) analyses whatever is on the board: the eval bar beside it, the top three lines in
 // the Engine tab (a move in a line previews that position), the best move as a green arrow and the second as a faint
-// one. Game analysis and labels other than Book (M4) and the Lichess explorer (M5) are dashed placeholders until then.
+// one. The Lichess explorer (M5) is a dashed placeholder until then.
+//
+// Game analysis (M4, a game only): [ Analyse game ] (a) queues the game on the server's analysis queue; its progress
+// comes over the socket, also when another window or the library started it, and a finished analysis is loaded in
+// place (the cursor, the variation and a preview stay). Analysed, every move has its label (the move list's marks and
+// the board's badge), the section under the tabs sums each side up (label counts, accuracy, accuracy per phase, an
+// estimated performance), the eval graph sits under the board (hovering previews a position, a click jumps), and on
+// a slip (an inaccuracy, mistake, miss or blunder) the better move is an arrow in the label's colour, wavy like every
+// engine arrow, with "Best was Nf3 (+1.20)." and its line under the move list (h, or a click, previews it). n / p go
+// to the next and previous slip, v changes the graph's axis, d downloads and c copies the annotated PGN.
 import { S, app } from "../state.js";
-import { api, esc, motion, toast, ask, key, withKey } from "../ui.js";
+import { api, esc, motion, toast, ask, key, withKey, menuButton, openDropdown } from "../ui.js";
 import { Chess, validateFen } from "../vendor/chess.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { EvalBar, winPct } from "../analysis/evalbar.js";
-import { EnginePanel } from "../analysis/enginepanel.js";
+import { EnginePanel, numbered, scoreText } from "../analysis/enginepanel.js";
+import { EvalGraph } from "../analysis/evalgraph.js";
+import { LABELS, label as labelOf, labelMark } from "../analysis/labels.js";
 import { socket } from "../socket.js";
 import { engine, onEngine, ensureEngine } from "../engine.js";
 import { START, fullFen, startPly, checkSquare, pinned } from "../position.js";
 import { longDate, resultText, tcText, clockText, colourName } from "../words.js";
-import { t, th, has } from "../i18n/i18n.js";
+import { t, th, has, num } from "../i18n/i18n.js";
 
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const NAMED_PLIES = 40;  // the openings list's longest line is 36 plies: past this nothing has a name
 const DEBOUNCE = 120;    // ms on a position before the live engine is asked about it, so stepping fast asks once
 const REPLACED = t("analyse.eng.replaced");
 
-// what this browser remembers for Analyse: the engine on or off (off the very first time) and the tab on show
-const ENGINE_ON = "ericscastle.analyse.engine", TAB = "ericscastle.analyse.tab";
+const SLIPS = ["inaccuracy", "mistake", "miss", "blunder"];  // what n / p visit, and what gets the better move
+const PRESETS = ["quick", "standard", "deep"];
+
+// what this browser remembers for Analyse: the engine on or off (off the very first time), the tab on show and the
+// eval graph's axis
+const ENGINE_ON = "ericscastle.analyse.engine", TAB = "ericscastle.analyse.tab", AXIS = "ericscastle.analyse.axis";
 const remembered = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const remember = (k, v) => { try { localStorage.setItem(k, v); } catch { /* not remembered; nothing depends on it */ } };
 
@@ -62,6 +77,14 @@ class Analysis {
     // the live engine: at = the position the panel describes, sent = the one the server is analysing for us (null:
     // none), state = "" (thinking or about to) | "wait" | "missing" | "installing" | "replaced" | "error" | "over"
     this.eng = { at: null, sent: null, state: "", info: null, offs: [], timer: 0, paused: false, asked: false };
+    // game analysis: an = the payload's analysis (null: none, or stale), job = this game on the server's queue:
+    // null | { state: "queued" | "running" | "error", ply, plies, preset, position, error }
+    this.an = null;
+    this.stale = false;
+    this.job = null;
+    this.offs = [];       // the socket's analysis and queue handlers (game mode)
+    this.peeking = false; // the graph's hovered move is on the board (the cursor stays)
+    this.qseen = "";      // the last queue message's shape, so the queue is asked again only when it changes
   }
 
   // ── arriving ──
@@ -78,7 +101,10 @@ class Analysis {
     this.game = g;
     this.start = g.start || START;
     this.main = g.plies.map((p) => ({ ...p, from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) }));
+    this.an = fits(g.analysis, this.main.length);
+    this.stale = !!g.analysisStale;
     this.build();
+    this.watch();
   }
 
   free(fen) {
@@ -113,6 +139,7 @@ class Analysis {
               <button class="bk" type="button" data-go="flip" data-tip="${esc(withKey(t("analyse.flipTip"), "f"))}">${th("analyse.flip")}</button>
               <button class="bk" type="button" data-go="arrows" aria-pressed="true" data-tip="${esc(withKey(t("analyse.arrowsTip"), "x"))}">${th("analyse.arrows")}</button>
             </p>
+            ${g ? `<div class="an-graph" data-graph></div>` : ""}
           </div>
         </div>
         <div class="an-side">
@@ -123,18 +150,19 @@ class Analysis {
           <p class="row an-var-row" data-pvrow hidden><span class="faint" data-pvtext></span>
             <button class="bk" type="button" data-go="pvback" data-tip="${esc(withKey(t("analyse.pvBackTip"), "Escape"))}">${th("analyse.pvBack")}</button></p>
           <p class="an-note" data-note hidden></p>
+          ${g ? `<div class="an-slip" data-slip hidden></div>` : ""}
           <div class="an-tools">
             <div class="an-tabs" role="tablist" aria-label="${esc(t("analyse.tabs"))}">
               <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-engine" id="an-tab-engine" data-tab="engine" data-tip="${esc(withKey(t("analyse.tab.engineTip"), "b"))}">${th("analyse.tab.engine")}</button>
               <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-book" id="an-tab-book" data-tab="book" data-tip="${esc(withKey(t("analyse.tab.bookTip"), "b"))}">${th("analyse.tab.book")}</button>
             </div>
-            ${g ? `<button class="do" type="button" aria-disabled="true" data-soon="${esc(t("analyse.gameAnalysis"))}" data-tip="${esc(t("app.comingSoon"))}">${th("analyse.analyseGame")}</button>` : ""}
           </div>
           <div class="an-engine" id="an-engine" role="tabpanel" aria-labelledby="an-tab-engine" data-engine>
             <label class="check an-eng-on" data-tip="${esc(withKey(t("analyse.eng.toggle"), "e"))}"><input type="checkbox" data-eng-toggle${this.engOn ? " checked" : ""}> <span data-eng-name>Stockfish</span></label>
             <div data-ep></div>
           </div>
           <div class="an-book" id="an-book" role="tabpanel" aria-labelledby="an-tab-book" data-book hidden></div>
+          ${g ? `<section class="an-review" data-review aria-label="${esc(t("analyse.gameAnalysis"))}" aria-live="polite"></section>` : ""}
           ${g ? this.headersHTML() : this.freeHTML()}
         </div>
       </section>`;
@@ -155,6 +183,16 @@ class Analysis {
     this.bar = new EvalBar(this.$("[data-evalbar]"), { orientation });
     this.panel = new EnginePanel(this.$("[data-ep]"), { onPreview: (i, ply, line) => this.preview(i, ply, line) });
     this.startPly = startPly(this.start);
+    if (g) {
+      this.graph = new EvalGraph(this.$("[data-graph]"), {
+        mode: remembered(AXIS, "win"),
+        onHover: (k) => this.peek(k),
+        onPick: (k) => this.jump(k),
+        onMode: (m) => remember(AXIS, m),
+      });
+      this.graph.set(this.graphData());
+      this.renderReview();
+    }
     this.renderMoves();
     this.bind();
     this.tab(remembered(TAB, "engine"), false);
@@ -186,7 +224,7 @@ class Analysis {
       <section class="an-info" aria-label="${esc(t("analyse.about"))}">
         <dl class="an-props">${rows.join("")}</dl>
         ${g.comment ? `<p class="an-comment">${esc(g.comment)}</p>` : ""}
-        <p class="row an-end"><button class="bk" type="button" data-go="edit" data-tip="${esc(withKey(t("analyse.editTip"), "p"))}">${th("analyse.edit")}</button><button class="do del" type="button" data-go="delete" data-tip="${esc(withKey(t("analyse.deleteTip"), "Delete"))}">${th("analyse.delete")}</button></p>
+        <p class="row an-end"><button class="bk" type="button" data-go="edit" data-tip="${esc(withKey(t("analyse.editTip"), "o"))}">${th("analyse.edit")}</button><button class="do del" type="button" data-go="delete" data-tip="${esc(withKey(t("analyse.deleteTip"), "Delete"))}">${th("analyse.delete")}</button></p>
       </section>`;
   }
 
@@ -196,7 +234,7 @@ class Analysis {
         <p class="an-hint">${th("analyse.freeHint")}</p>
         <p class="row"><a class="bk" href="#/library" data-tip="${esc(withKey(t("app.view.library"), "1"))}">${th("app.view.library")}</a>
           <button class="bk" type="button" data-go="play" data-tip="${esc(withKey(t("analyse.playTip"), "g"))}">${th("analyse.play")}</button>
-          <button class="bk" type="button" data-go="edit" data-tip="${esc(withKey(t("analyse.editTip"), "p"))}">${th("analyse.edit")}</button></p>
+          <button class="bk" type="button" data-go="edit" data-tip="${esc(withKey(t("analyse.editTip"), "o"))}">${th("analyse.edit")}</button></p>
       </section>`;
   }
 
@@ -206,6 +244,7 @@ class Analysis {
     return this.ply ? this.main[this.ply - 1] : null;
   }
   get fen() { return this.here?.fen || this.start; }
+  fenAt(k) { return k ? this.main[k - 1].fen : this.start; }
 
   // the position on the board: the cursor's, or the engine line's move being previewed
   get boardFen() { return this.pv ? this.pv.moves[this.pv.ply - 1].fen : this.fen; }
@@ -214,18 +253,51 @@ class Analysis {
   // preview of an engine line, so every way of moving the cursor (or clicking the current move) leaves it.
   draw(animate = true) {
     if (this.pv) this.endPreviewQuietly();
-    const m = this.here, fen = this.fen;
-    this.pos = new Chess(fen);
-    this.b.set(fen, { lastMove: m ? [m.from, m.to] : null, check: checkSquare(this.pos), animate });
-    if (!this.vi && m?.book) this.b.badge(m.to, "book");
+    this.peeking = false;
+    this.pos = new Chess(this.fen);
+    this.boardHere(animate);
     this.b.setOptions({ movable: this.pos.turn() === "w" ? "white" : "black" });
     this.ml.current(this.vi ? this.vr.at : this.ply, this.vi);
+    this.graph?.cursor(this.vi ? null : this.ply);
     this.$("[data-varrow]").hidden = !this.vi;
     this.strips();
     this.note();
+    this.renderSlip();
     this.opening();
     this.book();
     if (this.engOn) this.engineHere();
+  }
+  // the cursor's position on the board, with its move's label as the badge and the program's arrows
+  boardHere(animate = true) {
+    const m = this.here;
+    this.b.set(this.fen, { lastMove: m ? [m.from, m.to] : null, check: checkSquare(this.pos), animate });
+    const lab = this.vi ? null : this.labelAt(this.ply);
+    this.b.badge(lab ? m.to : null, lab);
+    this.arrowsHere();
+  }
+  // a mainline move's label: the analysis's, else Book from the openings list (0: the start has none)
+  labelAt(k) {
+    if (!k) return null;
+    return this.an ? this.an.plies[k - 1]?.label || null : this.main[k - 1]?.book ? "book" : null;
+  }
+
+  // ── the graph's hovered move: on the board for as long as the pointer is on it; the cursor stays ──
+  peek(k) {
+    if (!this.b || this.dead) return;
+    if (k == null) {
+      if (!this.peeking) return;
+      this.peeking = false;
+      if (this.pv) this.drawPreview();
+      else this.boardHere();
+      return;
+    }
+    if (k > this.main.length) return;
+    this.peeking = true;
+    const m = k ? this.main[k - 1] : null, fen = m ? m.fen : this.start;
+    this.b.set(fen, { lastMove: m ? [m.from, m.to] : null, check: checkSquare(new Chess(fen)), animate: true });
+    const lab = this.labelAt(k);
+    this.b.badge(lab ? m.to : null, lab);
+    this.b.arrows([]);
   }
 
   // ── stepping ──
@@ -290,6 +362,10 @@ class Analysis {
       return false;  // not legal: the board puts the piece back
     }
     const before = this.pv ? this.pv.moves.slice(0, this.pv.ply) : [];
+    if (this.pv?.src === "best") {  // the better line leaves the game before the slip
+      this.vi = 0;
+      this.ply = this.pv.at;
+    }
     let changed = false;
     for (const p of before) changed = this.addMove(p) || changed;
     changed = this.addMove({ san: mv.san, uci: from + to + (mv.promotion || ""), fen: this.pos.fen(), from, to }) || changed;
@@ -321,26 +397,33 @@ class Analysis {
   // ── previewing an engine line: the board shows the line's position after move `ply`; the cursor stays ──
   preview(i, ply, line) {
     if (this.eng.at !== this.fen) return;  // the lines on show are for another position
-    const c = new Chess(this.fen), moves = [];
-    for (const u of line.uci.slice(0, this.panel.plies)) {  // as far as the panel shows the line
-      let m;
-      try { m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch { break; }
-      moves.push({ san: m.san, uci: u, fen: c.fen(), from: m.from, to: m.to });
-    }
+    const moves = lineMoves(this.fen, line.uci.slice(0, this.panel.plies));  // as far as the panel shows the line
     if (!moves.length) return;
-    this.pv = { line: i, ply: Math.max(1, Math.min(ply, moves.length)), moves };
+    this.pv = { src: "engine", fen: this.fen, line: i, ply: Math.max(1, Math.min(ply, moves.length)), moves };
+    this.drawPreview();
+  }
+  // previewing the better move's line on a slip: from the position before the slip (at: its mainline ply), so a move
+  // made from it explores from there
+  previewBest(ply) {
+    const s = this.slipAt();
+    if (!s) return;
+    const fen = this.fenAt(s.ply - 1), moves = lineMoves(fen, s.best.uci);
+    if (!moves.length) return;
+    this.pv = { src: "best", fen, at: s.ply - 1, line: 0, ply: Math.max(1, Math.min(ply, moves.length)), moves };
     this.drawPreview();
   }
   drawPreview() {
-    const { line, ply, moves } = this.pv, m = moves[ply - 1];
+    const { src, line, ply, moves } = this.pv, m = moves[ply - 1];
+    this.peeking = false;
     this.pos = new Chess(m.fen);
     this.b.set(m.fen, { lastMove: [m.from, m.to], check: checkSquare(this.pos), animate: true });
     this.b.arrows([]);  // the engine's arrows are about the position, not the preview
     this.b.setOptions({ movable: this.pos.turn() === "w" ? "white" : "black" });
-    this.panel.preview(line, ply);
-    const fen = this.fen.split(" "), first = fen[1] === "b", n = (+fen[5] || 1) + Math.floor((ply - 1 + (first ? 1 : 0)) / 2);
-    const white = (ply % 2 === 1) !== first;
-    this.$("[data-pvtext]").textContent = t("analyse.previewing", { line: line + 1, move: `${n}${white ? "." : "…"} ${m.san}` });
+    this.panel.preview(src === "engine" ? line : null, ply);
+    this.root.querySelectorAll("[data-bp]").forEach((b) => b.classList.toggle("cur", src === "best" && +b.dataset.bp === ply));
+    const fen = this.pv.fen.split(" "), first = fen[1] === "b", n = (+fen[5] || 1) + Math.floor((ply - 1 + (first ? 1 : 0)) / 2);
+    const white = (ply % 2 === 1) !== first, move = `${n}${white ? "." : "…"} ${m.san}`;
+    this.$("[data-pvtext]").textContent = src === "engine" ? t("analyse.previewing", { line: line + 1, move }) : t("analyse.previewingBest", { move });
     this.$("[data-pvrow]").hidden = false;
     this.strips();
   }
@@ -357,12 +440,13 @@ class Analysis {
   endPreviewQuietly() {
     this.pv = null;
     this.panel.preview(null);
+    this.root.querySelectorAll("[data-bp].cur").forEach((b) => b.classList.remove("cur"));
     this.$("[data-pvrow]").hidden = true;
   }
 
   // ── the move list, and the variation under the move it replaces ──
   renderMoves() {
-    this.ml.set(this.main.map((p) => ({ san: p.san, label: p.book ? "book" : null })), this.startPly);
+    this.ml.set(this.main.map((p, i) => ({ san: p.san, label: this.labelAt(i + 1) })), this.startPly);
     this.ml.variation(this.vr && { at: this.vr.at, plies: this.vr.moves });
   }
 
@@ -482,7 +566,7 @@ class Analysis {
   engineOff() {
     this.panel.state(t("analyse.eng.off"), { idle: true });
     this.bar.set(null);
-    this.b?.arrows([]);
+    this.arrowsHere();
   }
   // ask: turned on just now, so a missing engine opens the install dialog (once); remembered on, it only offers it
   engineStart(ask = false) {
@@ -512,11 +596,11 @@ class Analysis {
   // engineHere(): the cursor is on a position (maybe the same one again, after a preview or a redraw)
   engineHere() {
     const e = this.eng, fen = this.fen;
-    if (e.at === fen) { this.engineArrows(); return; }
+    if (e.at === fen) { this.arrowsHere(); return; }
     e.at = fen;
     e.info = null;
     this.panel.clear();
-    this.b.arrows([]);
+    this.arrowsHere();
     clearTimeout(e.timer);
     // a game that's over has nothing to analyse
     const over = this.pos.isCheckmate() ? "mate" : this.pos.isStalemate() ? "stalemate" : "";
@@ -575,29 +659,40 @@ class Analysis {
     this.panel.set(m);
     const best = [...(m.lines || [])].sort((a, b) => a.multipv - b.multipv)[0];
     if (best) this.bar.set(best.mate != null ? { mate: best.mate } : { cp: best.cp || 0 }, m.fen.split(" ")[1]);
-    if (!this.pv) this.engineArrows();
+    if (!this.pv) this.arrowsHere();
   }
-  // each line's first move as a wavy green arrow (the engine's arrows wiggle; only the user's are straight), graded
-  // by how good it is for the side to move: the best opaque, the others more transparent by how much they give away
-  // (in win chance) and never as strong as the one above. Drawn weakest first, so the best is on top.
-  engineArrows() {
-    const info = this.eng.info;
-    if (!info || this.pv || !this.engOn) return this.b.arrows([]);
-    const lines = [...(info.lines || [])].sort((a, b) => a.multipv - b.multipv).filter((l) => l.uci?.[0]);
-    const pov = info.fen.split(" ")[1] === "b" ? -1 : 1;
-    const win = (l) => winPct(pov * (l.mate != null ? (l.mate > 0 ? 1 : -1) * (100000 - Math.abs(l.mate) * 100) : l.cp || 0));
-    const list = [], seen = new Set();
-    let top = null, strength = 1;
-    for (const l of lines) {
-      const mv = l.uci[0].slice(0, 4);
-      if (seen.has(mv)) continue;
-      seen.add(mv);
-      const w = win(l);
-      if (top == null) top = w;
-      else strength = Math.max(0, Math.min(strength - 0.2, 0.7 * (1 - (top - w) / 25)));
-      list.push({ from: mv.slice(0, 2), to: mv.slice(2, 4), colour: "green", wave: true, strength });
+  // The program's arrows for the cursor's position. On a slip, the better move (from the position before it) as a wavy
+  // arrow in the label's colour, at the bottom. With the engine (engine: false leaves its arrows out), each line's
+  // first move as a wavy green arrow (the engine's arrows wiggle; only the user's are straight), graded by how good it
+  // is for the side to move: the best opaque, the others more transparent by how much they give away (in win chance)
+  // and never as strong as the one above. Drawn weakest first, so the best is on top. None during a preview or a peek.
+  arrowsHere({ engine = true } = {}) {
+    if (!this.b) return;
+    if (this.pv || this.peeking) return this.b.arrows([]);
+    const list = [], s = this.slipAt();
+    if (s) {
+      const u = s.best.uci[0];
+      list.push({ from: u.slice(0, 2), to: u.slice(2, 4), colour: labelOf(s.label).colour, wave: true });
     }
-    this.b.arrows(list.reverse());
+    const info = this.eng.info;
+    if (engine && info && this.engOn && info.fen === this.fen) {
+      const lines = [...(info.lines || [])].sort((a, b) => a.multipv - b.multipv).filter((l) => l.uci?.[0]);
+      const pov = info.fen.split(" ")[1] === "b" ? -1 : 1;
+      const win = (l) => winPct(pov * (l.mate != null ? (l.mate > 0 ? 1 : -1) * (100000 - Math.abs(l.mate) * 100) : l.cp || 0));
+      const eng = [], seen = new Set();
+      let top = null, strength = 1;
+      for (const l of lines) {
+        const mv = l.uci[0].slice(0, 4);
+        if (seen.has(mv)) continue;
+        seen.add(mv);
+        const w = win(l);
+        if (top == null) top = w;
+        else strength = Math.max(0, Math.min(strength - 0.2, 0.7 * (1 - (top - w) / 25)));
+        eng.push({ from: mv.slice(0, 2), to: mv.slice(2, 4), colour: "green", wave: true, strength });
+      }
+      list.push(...eng.reverse());
+    }
+    this.b.arrows(list);
   }
 
   onStopped(m) {
@@ -611,12 +706,12 @@ class Analysis {
       e.state = "missing";
       this.panel.state(m.error || t("analyse.eng.missing"), { button: this.installButton() });
       this.bar.set(null);
-      this.b.arrows([]);
+      this.arrowsHere({ engine: false });
     } else {
       e.state = "error";
       this.panel.state(m.error || t("analyse.eng.stopped"), { button: { label: t("analyse.eng.tryAgain"), tip: withKey(t("analyse.eng.tryAgainTip"), "r"), run: () => this.takeBack() } });
       this.bar.set(null);
-      this.b.arrows([]);
+      this.arrowsHere({ engine: false });
     }
   }
   // another window (or a hint in Play) has the live engine: what this window last had stays on show, faint
@@ -659,7 +754,7 @@ class Analysis {
     e.sent = null;
     clearTimeout(e.timer);
     this.bar.set(null);
-    this.b.arrows([]);
+    this.arrowsHere({ engine: false });
     if (st.state === "installing") {
       e.state = "installing";
       const p = st.progress, mb = (n) => Math.round(n / 1048576);
@@ -675,6 +770,350 @@ class Analysis {
       e.asked = true;
       this.install();
     }
+  }
+
+  // ── game analysis: the analysis loaded, its graph's data, the move times, the slip at the cursor ──
+  // useAnalysis(): a new analysis (or none) for the game on screen, drawn in place: the cursor, the variation and a
+  // preview stay
+  useAnalysis(an, stale) {
+    this.an = fits(an, this.main.length);
+    this.stale = !!stale;
+    if (!this.b) return;
+    this.renderMoves();
+    this.graph?.set(this.graphData());
+    this.graph?.cursor(this.vi ? null : this.ply);
+    this.renderReview();
+    this.renderSlip();
+    if (this.pv || this.peeking) return;  // the cursor's badge and arrows come back when the preview ends
+    const lab = this.vi ? null : this.labelAt(this.ply);
+    this.b.badge(lab ? this.here.to : null, lab);
+    this.arrowsHere();
+  }
+
+  graphData() {
+    const a = this.an;
+    if (!a) return null;
+    return {
+      start: a.start, accuracy: a.accuracy, phases: a.phases, phaseAccuracy: a.phaseAccuracy, times: this.times(),
+      plies: a.plies.map((p, i) => {
+        const abs = this.startPly + i + 1;
+        return { ply: i + 1, san: this.main[i].san, moveNo: Math.ceil(abs / 2), side: abs % 2 ? "w" : "b", win: p.win, eval: p.eval,
+          label: p.label, acc: p.acc, loss: p.loss, best: p.best ? { san: p.best.san, eval: p.best.eval } : null };
+      }),
+    };
+  }
+
+  // the time each move took, from the clocks after each move and the TimeControl: what the mover had after their
+  // previous move (or the base, for their first), minus what they have now, plus the increment. null where a clock is
+  // missing; null altogether without clocks or a TimeControl like "300+3" (the increment unknown, no time is right)
+  times() {
+    if (!this.main.some((p) => p.clock != null)) return null;
+    const tc = /^(\d+)(?:\+(\d+))?$/.exec(this.game?.headers?.TimeControl || "");
+    if (!tc) return null;
+    const base = +tc[1] * 1000, inc = +(tc[2] || 0) * 1000, last = { w: base, b: base };
+    return this.main.map((p, i) => {
+      const side = (this.startPly + i + 1) % 2 ? "w" : "b", before = last[side];
+      last[side] = p.clock;
+      if (p.clock == null || before == null) return null;
+      const spent = before - p.clock + inc;
+      return spent >= 0 ? spent : null;
+    });
+  }
+
+  // the slip the cursor is on (a mainline move labelled inaccuracy, mistake, miss or blunder, with a better move
+  // than the one played): { ply, label, best: { uci, san, eval } } | null
+  slipAt() {
+    if (!this.an || this.vi || !this.ply) return null;
+    const p = this.an.plies[this.ply - 1], m = this.main[this.ply - 1];
+    if (!p || !SLIPS.includes(p.label) || !p.best?.uci?.length || !p.best.san?.length || p.best.uci[0] === m.uci) return null;
+    return { ply: this.ply, label: p.label, best: p.best };
+  }
+
+  // under the move list on a slip: the label, "Best was Nf3 (+1.20)." and the better line, each move a button that
+  // previews it (h previews its first). Drawn again only when the slip changes, so a click is never lost.
+  renderSlip() {
+    const box = this.$("[data-slip]");
+    if (!box) return;
+    const s = this.slipAt(), k = s ? s.ply + " " + s.best.uci.join(" ") : "";
+    if (box.dataset.k === k) return;
+    box.dataset.k = k;
+    box.hidden = !s;
+    if (!s) return box.replaceChildren();
+    const l = labelOf(s.label), items = numbered(this.fenAt(s.ply - 1), s.best.san);
+    box.innerHTML = `<p class="an-slip-h">${labelMark(l.id, "open")}<b class="an-slip-w">${esc(l.word)}</b> <span>${th("analyse.slip.best", { move: { html: `<b>${esc(s.best.san[0])}</b>` }, eval: evalWords(s.best.eval) })}</span></p>` +
+      `<p class="an-slip-line" role="group" aria-label="${esc(t("analyse.slip.line"))}" data-tip="${esc(withKey(t("analyse.slip.line"), "h"))}">` +
+      items.map((x, i) => `<button class="ep-mv" type="button" tabindex="-1" data-bp="${i + 1}">${x.no ? `<span class="ep-no">${esc(x.no)}</span>` : ""}${esc(x.san)}</button>`).join("") + `</p>`;
+  }
+
+  // ── game analysis: this game on the server's queue. The socket says how a job goes (also one another window or
+  //    the library started); the queue is asked over HTTP on arrival, on a reconnect and when its shape changes (a
+  //    game queued in bulk has no events of its own until it runs) ──
+  watch() {
+    if (this.mode !== "game" || this.dead) return;
+    this.offs = [
+      socket.on("analysis", (m) => this.onAnalysis(m)),
+      socket.on("queue", (m) => this.onQueue(m)),
+      socket.on("open", () => this.syncQueue()),
+    ];
+    this.syncQueue();
+  }
+  async syncQueue() {
+    const id = this.game.id;
+    let q;
+    try {
+      q = await api("/api/analysis/queue");
+    } catch {
+      return;
+    }
+    if (this.dead || this.game.id !== id) return;
+    const r = q.running, i = (q.queued || []).indexOf(id);
+    if (r?.id === id) return this.setJob({ state: "running", ply: r.ply, plies: r.plies, preset: r.preset });
+    if (i >= 0) return this.setJob({ state: "queued", position: i + (r ? 1 : 0), preset: this.job?.preset });
+    if (this.job && this.job.state !== "error") {  // it ended while we weren't listening
+      this.setJob(null);
+      this.reload();
+    }
+  }
+  onAnalysis(m) {
+    if (this.dead || !m || m.id !== this.game.id) return;
+    if (m.state === "queued") {
+      this.setJob({ state: "queued", position: this.job?.position ?? 0, preset: m.preset });
+      this.syncQueue();  // how many are ahead
+    } else if (m.state === "running") this.setJob({ state: "running", ply: m.ply, plies: m.plies, preset: m.preset });
+    else if (m.state === "done") {
+      this.setJob(null);
+      this.reload(true);
+    } else if (m.state === "error") this.setJob({ state: "error", error: m.error || "", preset: m.preset });
+    else if (m.state === "cancelled") this.setJob(null);
+  }
+  onQueue(m) {
+    const shape = (m?.running?.id || "") + " " + (m?.queued ?? "");
+    if (this.dead || shape === this.qseen) return;
+    this.qseen = shape;
+    if (this.job?.state !== "running") this.syncQueue();
+  }
+  setJob(job) {
+    const was = this.job?.state;
+    this.job = job;
+    if (job?.state === "running" && was === "running" && this.updateProgress()) return;
+    this.renderReview();
+  }
+
+  // the analysis again from the server (a job finished): the same game drawn in place; a game whose moves changed
+  // (edited by hand meanwhile) starts again from its new moves, at the same ply
+  async reload(announce = false) {
+    const id = this.game.id;
+    let g;
+    try {
+      g = await api("/api/games/" + encodeURIComponent(id));
+    } catch {
+      return;
+    }
+    if (this.dead || this.game.id !== id) return;
+    const start = g.start || START;
+    const same = start === this.start && g.plies.length === this.main.length && g.plies.every((p, i) => p.uci === this.main[i].uci);
+    this.game = g;
+    if (!same) {
+      if (this.pv) this.endPreviewQuietly();
+      this.start = start;
+      this.startPly = startPly(start);
+      this.main = g.plies.map((p) => ({ ...p, from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) }));
+      this.vr = null;
+      this.vi = 0;
+      this.ply = Math.min(this.ply, this.main.length);
+      this.an = fits(g.analysis, this.main.length);
+      this.useAnalysis(g.analysis, g.analysisStale);
+      this.draw(false);
+    } else this.useAnalysis(g.analysis, g.analysisStale);
+    if (announce && this.an) toast(t("analyse.review.ready"));
+  }
+
+  // ── game analysis: the section under the tabs ──
+  renderReview() {
+    const box = this.$("[data-review]");
+    if (!box) return;
+    const j = this.job, a = this.an;
+    let h = `<h2 class="label faint an-r-h">${th("analyse.gameAnalysis")}</h2>`;
+    if (j?.state === "error") {
+      h += `<p class="an-r-err">${esc(j.error)}</p><p class="row"><button class="do" type="button" data-go="analyse" data-tip="${esc(withKey(t("analyse.review.tryAgainTip"), "a"))}">${th("analyse.review.tryAgain")}</button></p>`;
+    } else if (j) h += this.progressHTML(j);
+    if (a) h += this.summaryHTML();
+    else if (!j) {
+      h += `<p class="an-r-text">${this.stale ? th("analyse.review.stale") : th("analyse.review.none", { preset: presetWord(S.settings?.analysisPreset || "standard") })}</p>` +
+        `<p class="row"><button class="do" type="button" data-go="analyse" data-tip="${esc(withKey(t("analyse.review.analyseTip"), "a"))}">${th(this.stale ? "analyse.review.again" : "analyse.analyseGame")}</button></p>`;
+    }
+    box.innerHTML = h;
+    const again = box.querySelector("[data-again]");
+    if (again) {
+      menuButton(again, PRESETS.map((p) => ({ value: p, text: presetWord(p), note: p === a.preset ? t("analyse.review.thisDepth") : presetNote(p) })), (p) => this.analyse(p));
+    }
+  }
+  progressHTML(j) {
+    const run = j.state === "running", p = run && j.plies ? Math.min(1, j.ply / j.plies) : 0;
+    const text = run ? this.runningText() : j.position > 0 ? t("analyse.review.queued", { n: j.position }) : t("analyse.review.starting");
+    return `<div class="an-prog${run ? "" : " wait"}">` +
+      `<p class="an-prog-row"><span class="an-prog-t num" data-prog-t>${esc(text)}</span><button class="bk" type="button" data-go="stop" data-tip="${esc(withKey(t("analyse.review.stopTip"), "a"))}">${th("analyse.review.stop")}</button></p>` +
+      `<div class="an-pbar" role="progressbar" aria-label="${esc(t("analyse.gameAnalysis"))}" aria-valuemin="0" aria-valuemax="100"${run ? ` aria-valuenow="${Math.round(p * 100)}"` : ""}><i data-prog-b style="--p: ${p.toFixed(4)}"></i></div></div>`;
+  }
+  runningText() {
+    const j = this.job;
+    return t("analyse.review.running", { ply: num(j.ply || 0), plies: num(j.plies || 0), preset: presetWord(j.preset) });
+  }
+  // a running job's new ply, without drawing the section again (it comes up to 4 times a second)
+  updateProgress() {
+    const text = this.$("[data-prog-t]"), bar = this.$("[data-prog-b]");
+    if (!text || !bar) return false;
+    const j = this.job, p = j.plies ? Math.min(1, j.ply / j.plies) : 0;
+    text.textContent = this.runningText();
+    bar.style.setProperty("--p", p.toFixed(4));
+    bar.parentElement.setAttribute("aria-valuenow", String(Math.round(p * 100)));
+    return true;
+  }
+  // per side: accuracy, accuracy per phase, the estimated performance and the label counts (a count is a button to
+  // that side's next move with the label); then who analysed it, Analyse again ⌄ and the export
+  summaryHTML() {
+    const a = this.an, h = this.game.headers;
+    const sides = [["w", "white", h.White || colourName("w")], ["b", "black", h.Black || colourName("b")]];
+    const row = (cls, head, tip, cells) => `<tr class="${cls}"><th scope="row"${tip ? ` data-tip="${esc(tip)}"` : ""}>${head}</th>${cells.map((c) => `<td class="num">${c}</td>`).join("")}</tr>`;
+    const dash = `<span class="faint">–</span>`;
+    const rows = [
+      row("an-sum-acc", th("analyse.review.accuracy"), t("analyse.review.accuracyTip"), sides.map(([, s]) => (a.accuracy?.[s] == null ? dash : esc(num(a.accuracy[s], 1))))),
+    ];
+    for (const [ph, word] of Object.entries(PHASE_WORDS)) {
+      const v = sides.map(([, s]) => a.phaseAccuracy?.[s]?.[ph]);
+      if (v.every((x) => x == null)) continue;
+      rows.push(row("an-sum-ph", esc(word), t("analyse.review.phaseTip", { phase: word }), v.map((x) => (x == null ? dash : esc(num(Math.round(x)))))));
+    }
+    rows.push(row("an-sum-perf", th("analyse.review.perf"), t("analyse.review.perfTip"), sides.map(([, s]) => (a.perf?.[s] == null ? dash : esc(t("analyse.review.perfValue", { n: a.perf[s] }))))));
+    for (const l of LABELS) {
+      const n = sides.map(([, s]) => a.counts?.[s]?.[l.id] || 0);
+      if (!n[0] && !n[1]) continue;
+      rows.push(row("an-sum-lab", `${labelMark(l.id)}<span>${esc(l.word)}</span>`, `${l.word}: ${l.note}`, n.map((c, i) => (c
+        ? `<button class="an-cnt" type="button" data-lab="${l.id}" data-side="${sides[i][0]}" data-tip="${esc(t("analyse.review.jumpTip", { name: sides[i][2], label: l.word }))}">${c}</button>`
+        : `<span class="faint">0</span>`))));
+    }
+    const made = /^(\d{4})-(\d\d)-(\d\d)/.exec(a.created || "");
+    const by = t("analyse.review.by", { engine: a.engine || "Stockfish", preset: presetWord(a.preset), date: made ? longDate(`${made[1]}.${made[2]}.${made[3]}`) : "" }).replace(/ · $/, "");
+    return `<table class="an-sum"><thead><tr><td></td>${sides.map(([c, , name]) => `<th scope="col"><span class="an-sum-who">${pieceSVG(c + "K", "an-king")}<span class="an-sum-name">${esc(name)}</span></span></th>`).join("")}</tr></thead>` +
+      `<tbody>${rows.join("")}</tbody></table>` +
+      `<p class="an-r-by faint">${esc(by)}</p>` +
+      `<p class="row an-r-act"><button class="bk" type="button" data-again data-tip="${esc(withKey(t("analyse.review.againTip"), "a"))}">${th("analyse.review.again")}<span class="an-dd-c" aria-hidden="true">⌄</span></button>` +
+      `<button class="bk" type="button" data-go="download" data-tip="${esc(withKey(t("analyse.review.downloadTip"), "d"))}">${th("analyse.review.download")}</button>` +
+      `<button class="bk" type="button" data-go="copy" data-tip="${esc(withKey(t("analyse.review.copyTip"), "c"))}">${th("analyse.review.copy")}</button></p>`;
+  }
+
+  // ── game analysis: asking for one, stopping it, a ──
+  // A 409 (no engine to use) opens the install dialog and asks again once it's ready (as Play does).
+  async analyse(preset, retried = false) {
+    if (this.mode !== "game" || this.asking || this.dead) return;
+    this.asking = true;
+    const id = this.game.id;
+    let r;
+    try {
+      r = await api(`/api/games/${encodeURIComponent(id)}/analyse`, { method: "POST", body: preset ? { preset } : {} });
+    } catch (err) {
+      this.asking = false;
+      if (this.dead) return;
+      if (err.status === 409 && !retried) {
+        const ok = await ensureEngine("analyse");
+        if (this.dead) return;
+        if (ok) return this.analyse(preset, true);
+      }
+      this.setJob({ state: "error", error: err.message, preset });
+      return;
+    }
+    this.asking = false;
+    if (this.dead || this.game.id !== id) return;
+    if (this.job?.state !== "running") this.setJob({ state: "queued", position: r?.position ?? 0, preset: preset || S.settings?.analysisPreset });
+  }
+  async stopAnalysis() {
+    try {
+      await api(`/api/games/${encodeURIComponent(this.game.id)}/analyse`, { method: "DELETE" });
+    } catch (err) {
+      toast(err.message);
+      return;
+    }
+    if (this.dead) return;
+    this.setJob(null);
+    toast(t("analyse.review.stopped"));
+  }
+  // a: analyse; analysed, choose the depth to analyse it again at; queued or running, stop it
+  keyAnalyse() {
+    if (this.job && this.job.state !== "error") return this.stopAnalysis();
+    const again = this.$("[data-again]");
+    if (this.an && again) return openDropdown(again);
+    this.analyse();
+  }
+
+  // ── game analysis: n / p, the counts, v ──
+  nextSlip(dir) {
+    if (!this.an) return toast(t(this.stale ? "analyse.review.stale" : "analyse.slip.notYet"));
+    if (!this.an.plies.some((p) => SLIPS.includes(p.label))) return toast(t("analyse.slip.noneAtAll"));
+    const from = this.vi ? this.vr.at : this.ply;
+    for (let k = from + dir; k >= 1 && k <= this.main.length; k += dir) if (SLIPS.includes(this.an.plies[k - 1]?.label)) return this.jump(k);
+    toast(t(dir > 0 ? "analyse.slip.noMore" : "analyse.slip.noEarlier"));
+  }
+  // a side's next move with a label, after the cursor (round to the start again)
+  jumpLabel(id, side) {
+    const n = this.main.length, from = this.vi ? this.vr.at : this.ply;
+    for (let i = 1; i <= n; i++) {
+      const k = ((from + i - 1) % n) + 1;
+      if (((this.startPly + k) % 2 ? "w" : "b") === side && this.an?.plies[k - 1]?.label === id) return this.jump(k);
+    }
+  }
+  toggleAxis() {
+    const m = this.graph.mode() === "win" ? "eval" : "win";
+    this.graph.mode(m);
+    remember(AXIS, m);
+  }
+
+  // ── game analysis: the annotated PGN, downloaded (d) or copied (c) ──
+  async pgnText() {
+    let res;
+    try {
+      res = await fetch(`/api/games/${encodeURIComponent(this.game.id)}/pgn?annotated=1`);
+    } catch {
+      throw new Error(t("app.offline"));
+    }
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
+    return res.text();
+  }
+  async download() {
+    if (!this.an) return toast(t(this.stale ? "analyse.review.stale" : "analyse.slip.notYet"));
+    let text;
+    try {
+      text = await this.pgnText();
+    } catch (err) {
+      return toast(err.message);
+    }
+    if (this.dead) return;
+    const file = this.game.id + ".pgn";
+    if (this.blobUrl) URL.revokeObjectURL(this.blobUrl);
+    this.blobUrl = URL.createObjectURL(new Blob([text], { type: "application/x-chess-pgn" }));
+    const a = document.createElement("a");
+    a.href = this.blobUrl;
+    a.download = file;
+    a.hidden = true;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    toast(t("analyse.review.downloaded", { file }));
+  }
+  async copy() {
+    if (!this.an) return toast(t(this.stale ? "analyse.review.stale" : "analyse.slip.notYet"));
+    let text;
+    try {
+      text = await this.pgnText();
+    } catch (err) {
+      return toast(err.message);
+    }
+    if (this.dead) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      return toast(t("analyse.review.cantCopy"));
+    }
+    toast(t("analyse.review.copied"));
   }
 
   // ── delete: asks first, then the file goes to the data folder's trash ──
@@ -706,8 +1145,12 @@ class Analysis {
       const go = e.target.closest("[data-go]")?.dataset.go;
       const acts = { start: () => this.first(), prev: () => this.prev(), next: () => this.next(), end: () => this.last(), flip: () => this.flip(),
         arrows: () => this.toggleArrows(), back: () => this.backToGame(), delete: () => this.remove(), play: () => this.playFromHere(), edit: () => this.editHere(),
-        pvback: () => this.endPreview() };
+        pvback: () => this.endPreview(), analyse: () => this.analyse(), stop: () => this.stopAnalysis(), download: () => this.download(), copy: () => this.copy() };
       if (go && acts[go]) return acts[go]();
+      const bp = e.target.closest("[data-bp]");
+      if (bp) return this.previewBest(+bp.dataset.bp);
+      const cnt = e.target.closest("[data-lab]");
+      if (cnt) return this.jumpLabel(cnt.dataset.lab, cnt.dataset.side);
       const t = e.target.closest("[data-tab]");
       if (t) this.tab(t.dataset.tab);
     };
@@ -732,7 +1175,10 @@ class Analysis {
     // move, give the keys back to the view so ← → step again; a board reached with Tab keeps them.
     this.onUp = () => setTimeout(() => { if (this.boardHost.contains(document.activeElement)) document.activeElement.blur(); });
     this.boardHost.addEventListener("pointerup", this.onUp);
-    this.onSettings = () => this.b.setOptions({ coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined });
+    this.onSettings = () => {
+      this.b.setOptions({ coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined });
+      if (this.mode === "game" && !this.an && !this.job) this.renderReview();  // the depth it would use
+    };
     document.addEventListener("settings", this.onSettings);
   }
 
@@ -750,6 +1196,10 @@ class Analysis {
     this.ml.destroy();
     this.bar.destroy();
     this.panel.destroy();
+    for (const off of this.offs) off();  // the analysis and queue handlers
+    this.offs = [];
+    this.graph?.destroy();
+    if (this.blobUrl) URL.revokeObjectURL(this.blobUrl);
   }
 }
 
@@ -759,6 +1209,35 @@ const speedWord = (sp) => (sp && has("analyse.speed." + sp) ? t("analyse.speed."
 function terminationWord(term) {
   const low = term.toLowerCase(), k = "analyse.termination." + low.replace(/ (\w)/g, (_, c) => c.toUpperCase());
   return has(k) ? t(k) : low;
+}
+
+// ── game analysis's words and checks ──
+const PHASE_WORDS = { opening: t("analyse.graph.opening"), middlegame: t("analyse.graph.middlegame"), endgame: t("analyse.graph.endgame") };
+const PRESET_WORDS = { quick: t("analyse.preset.quick"), standard: t("analyse.preset.standard"), deep: t("analyse.preset.deep") };
+const PRESET_NOTES = { quick: t("analyse.presetNote.quick"), standard: t("analyse.presetNote.standard"), deep: t("analyse.presetNote.deep") };
+const presetWord = (p) => PRESET_WORDS[p] || p || "";
+const presetNote = (p) => PRESET_NOTES[p] || "";
+// an analysis that fits the game's mainline (one ply each), else none
+const fits = (an, n) => (an && Array.isArray(an.plies) && an.plies.length === n ? an : null);
+// a saved eval from White's side in words: "+1.20", "−M3"; a mate written as cp (10000 − 10 × n) as a mate, the
+// final mate "#"
+function evalWords(e) {
+  if (!e) return "–";
+  if (e.mate != null) return scoreText(e);
+  const cp = e.cp || 0, a = Math.abs(cp);
+  if (a >= 9999) return "#";
+  if (a >= 9000) return scoreText({ mate: Math.sign(cp) * Math.round((10000 - a) / 10) });
+  return scoreText(e);
+}
+// a line of UCI moves from fen, as far as it's legal: [{ san, uci, fen, from, to }]
+function lineMoves(fen, ucis) {
+  const c = new Chess(fen), moves = [];
+  for (const u of ucis || []) {
+    let m;
+    try { m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch { break; }
+    moves.push({ san: m.san, uci: u, fen: c.fen(), from: m.from, to: m.to });
+  }
+  return moves;
 }
 
 // ── material ──
@@ -797,5 +1276,14 @@ key({ keys: ["i"], label: t("analyse.eng.install"), group: G, view: "analyse", w
 key({ keys: ["b"], label: t("analyse.key.tab"), group: G, view: "analyse", run: on((a) => { a.tab(a.tabName === "book" ? "engine" : "book"); a.$(".an-tools").scrollIntoView({ block: "nearest", behavior: motion() === "off" ? "instant" : "smooth" }); }) });
 key({ keys: ["Backspace"], label: t("analyse.key.back"), group: G, view: "analyse", when: () => !!view?.vi, run: on((a) => a.backToGame()) });
 key({ keys: ["Delete"], label: t("analyse.deleteTip"), group: G, view: "analyse", when: () => view?.mode === "game", run: on((a) => a.remove()) });
-key({ keys: ["p"], label: t("analyse.key.edit"), group: G, view: "analyse", run: on((a) => a.editHere()) });
+key({ keys: ["o"], label: t("analyse.key.edit"), group: G, view: "analyse", run: on((a) => a.editHere()) });
+// game analysis
+const inGame = () => view?.mode === "game";
+key({ keys: ["a"], label: t("analyse.key.analyse"), group: G, view: "analyse", when: inGame, run: on((a) => a.keyAnalyse()) });
+key({ keys: ["n"], label: t("analyse.key.nextSlip"), group: G, view: "analyse", when: inGame, run: on((a) => a.nextSlip(1)) });
+key({ keys: ["p"], label: t("analyse.key.prevSlip"), group: G, view: "analyse", when: inGame, run: on((a) => a.nextSlip(-1)) });
+key({ keys: ["h"], label: t("analyse.key.bestLine"), group: G, view: "analyse", when: () => !!view?.b && !!view.slipAt(), run: on((a) => (a.pv?.src === "best" ? a.endPreview() : a.previewBest(1))) });
+key({ keys: ["v"], label: t("analyse.key.axis"), group: G, view: "analyse", when: () => !!view?.graph, run: on((a) => a.toggleAxis()) });
+key({ keys: ["d"], label: t("analyse.key.download"), group: G, view: "analyse", when: inGame, run: on((a) => a.download()) });
+key({ keys: ["c"], label: t("analyse.key.copy"), group: G, view: "analyse", when: inGame, run: on((a) => a.copy()) });
 key({ keys: ["g"], label: t("analyse.key.play"), group: G, view: "analyse", when: () => view?.mode === "free", run: on((a) => a.playFromHere()) });

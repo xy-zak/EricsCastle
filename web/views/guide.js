@@ -25,7 +25,12 @@ const KEYS = {
     [["b"], "analyseBook"],
     [["x"], "analyseArrows"],
     [["⌫"], "analyseBack"],
-    [["p"], "analyseEditor"],
+    [["a"], "analyseAnalyse"],
+    [["n", "p"], "analyseSlips"],
+    [["h"], "analyseBest"],
+    [["v"], "analyseAxis"],
+    [["d", "c"], "analyseExport"],
+    [["o"], "analyseEditor"],
   ],
 };
 

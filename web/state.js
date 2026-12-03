@@ -4,7 +4,7 @@ import { t } from "./i18n/i18n.js";
 
 export const S = {
   info: null, // { version, data, os, arch, languages: [{ code, name }] } from /api/info
-  settings: null, // { theme, motion, lang, coords, legalDots, autoQueen, engineThreads, engineHash } from /api/settings
+  settings: null, // { theme, motion, lang, coords, legalDots, autoQueen, engineThreads, engineHash, names, autoAnalyse, analysisPreset } from /api/settings
   view: null, // the view shown: "library", "play", "analyse", "guide", "settings" or "editor"
 };
 
@@ -18,6 +18,12 @@ export const MOTIONS = [
   { value: "expressive", text: t("app.motion.expressive"), note: t("app.motion.expressiveNote") },
   { value: "calm", text: t("app.motion.calm"), note: t("app.motion.calmNote") },
   { value: "off", text: t("app.motion.off"), note: t("app.motion.offNote") },
+];
+// how deeply games are analysed (analysisPreset): the engine's nodes per position, 250k, 1M, 4M
+export const PRESETS = [
+  { value: "quick", text: t("app.preset.quick"), note: t("app.preset.quickNote") },
+  { value: "standard", text: t("app.preset.standard"), note: t("app.preset.standardNote") },
+  { value: "deep", text: t("app.preset.deep"), note: t("app.preset.deepNote") },
 ];
 // the languages, each in its own words (S.info.languages, from the folders in i18n/), once the info is in
 export const languages = () => (S.info?.languages || []).map((l) => ({ value: l.code, text: l.name }));

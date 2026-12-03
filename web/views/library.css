@@ -77,6 +77,46 @@
 .lib-none { padding: 0.5rem 0 1rem; }
 .lib-none .empty-big { margin-top: 0.5rem; }
 
+/* ── analysis: the Accuracy cell, the queue's line with Analyse all, the accuracy chart ── */
+/* the cell: both accuracies (the side it speaks for inked and bold, like the names), then the notable labels as dots
+   (labels.js labelMark), a count after any but one. The row hovered or under the cursor opens them into their
+   rounded squares with the glyph (board.css .lab-mark.open), so a dot is never colour alone for long; the cell's
+   tooltip names them too. */
+.acc { display: inline-flex; align-items: center; gap: 0.5rem; }
+.acc-n { color: var(--ink-2); }
+.acc-n .you { color: var(--ink); }
+.acc-sep { margin: 0 0.3em; color: var(--faint); }
+.acc-mks { display: inline-flex; align-items: center; gap: 0.1875rem; }
+.acc-mk { display: inline-flex; align-items: center; }
+.acc-mk .lab-mark { font-size: 0.75rem; }
+.lib-table tbody tr:is(:hover, .cur) .acc-mk .lab-box { scale: 1; border-radius: 16%; }
+.lib-table tbody tr:is(:hover, .cur) .acc-mk .lab-outline .lab-box { box-shadow: inset 0 0 0 .12em var(--c); }
+.lib-table tbody tr:is(:hover, .cur) .acc-mk .lab-mark b { opacity: 1; scale: 1; transition: opacity .2s .1s, scale .35s .06s var(--spring); }
+.acc-mk .num { margin-left: 0.0625rem; color: var(--ink-2); font-size: 0.75rem; font-weight: 450; }
+.acc-run { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--ink-2); font-size: 0.8125rem; }
+.acc-bar, .lib-q-bar { flex: none; display: inline-block; width: 2.5rem; height: 0.375rem; border: 0.0625rem solid var(--ink); }
+.acc-bar i, .lib-q-bar i { display: block; height: 100%; width: 0; background: var(--ink); transition: width .25s var(--ease); }
+.acc-q { font-size: 0.8125rem; }
+/* under the filters: the queue's line (what's analysed now, how far, how many wait) and Analyse all */
+.lib-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; padding: 0 0 0.875rem; }
+.lib-queue { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.875rem; min-height: 1.5rem; margin: 0; font-size: 0.875rem; }
+.lib-queue .inl { font-size: 0.875rem; }
+.lib-q-game { font-weight: 600; border-bottom: 0.0625rem solid var(--line-2); transition: border-color .2s; }
+.lib-q-game:hover { border-bottom-color: var(--ink); }
+.lib-q-bar { width: 5rem; }
+/* the Label filter's choices: each label's dot before its word (the colours as labels.js gives them) */
+.mi.mi-lab > span:first-child::before { content: ""; display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: 0.5rem; border-radius: 50%; background: var(--c); vertical-align: 0.05em; }
+.mi.act.mi-lab > span:first-child::before { box-shadow: 0 0 0 0.0625rem var(--bg); }
+.mi-lab-brilliant { --c: var(--cyan); } .mi-lab-great { --c: var(--blue); } .mi-lab-mistake { --c: var(--orange); }
+.mi-lab-miss { --c: var(--pink); } .mi-lab-blunder { --c: var(--del); }
+.mi.mi-lab-inaccuracy > span:first-child::before { background: var(--bg); box-shadow: inset 0 0 0 0.125rem var(--orange); }
+/* the accuracy chart (analysis/accuracychart.js) for your games or a player's: a caption and its numbers over it */
+.lib-chart { margin-bottom: 1.25rem; padding-top: 0.75rem; border-top: 0.0625rem solid var(--line); }
+.lib-chart-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; margin-bottom: 0.5rem; }
+.lib-chart-head h3 { margin: 0; }
+.lib-chart-head .num { font-size: 0.875rem; }
+.lib-chart-empty { margin: 0; font-size: 0.875rem; }
+
 /* ── dropping files: a dashed teal outline over the page (Vopus's .step.drop) ── */
 .lib-drop { position: fixed; inset: 0.625rem; z-index: var(--z-toast); display: grid; place-items: center; border: 0.125rem dashed var(--add); background: color-mix(in srgb, var(--bg) 82%, transparent);
   pointer-events: none; opacity: 0; transform: scale(1.01); transition: opacity .2s var(--ease), transform .3s var(--spring); }
@@ -180,7 +220,7 @@
 .guide-keys dt kbd + kbd { margin-left: 0.25em; }
 
 @media (max-width: 900px) {
-  .lib-table .c-acc { display: none; }
+  .lib-table .c-moves { display: none; }  /* the accuracy matters more here than the number of moves */
   .an { --bw: min(100%, calc(100svh - var(--top-h, 3.5rem) - 9rem), 40rem); grid-template-columns: minmax(0, 1fr); }
   .an-left { justify-content: center; }
   .an-col { width: var(--bw); max-width: calc(100vw - 2 * var(--gutter) - var(--ebw) - var(--ebg)); }
@@ -207,9 +247,9 @@
   .lib-table thead tr { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding-bottom: 0.5rem; }
   .lib-table th { padding: 0; }
   .lib-table th:first-child { padding-left: 0; }
-  .lib-table .c-speed, .lib-table .c-moves, .lib-table .c-acc { display: none; }
+  .lib-table .c-speed, .lib-table .c-moves { display: none; }
   .lib-table th.c-elo { display: none; }  /* the ratings sit by the names; sort by them on a wider screen */
-  .lib-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "white welo res" "black belo date" "open open open";
+  .lib-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "white welo res" "black belo date" "open open acc";
     gap: 0 0.75rem; padding: 0.5rem 0.5rem 0.625rem; border-top: 0.0625rem solid var(--line); }
   .lib-table td { padding: 0; border: 0; font-size: 0.9375rem; }
   .lib-table td:first-child { grid-area: date; justify-self: end; padding: 0; font-weight: 450; font-size: 0.8125rem; color: var(--faint); }
@@ -220,6 +260,7 @@
   .lib-table td:nth-child(5) { grid-area: belo; justify-self: end; font-size: 0.875rem; }
   .lib-table td:nth-child(6) { grid-area: res; justify-self: end; font-weight: 600; }
   .lib-table td:nth-child(7) { grid-area: open; margin-top: 0.25rem; color: var(--ink-2); font-size: 0.875rem; }
+  .lib-table td.c-acc { grid-area: acc; justify-self: end; margin-top: 0.25rem; font-size: 0.875rem; }
   .c-player { max-width: none; }
   .lib-table td .faint { font-weight: 450; }
   .c-open { min-width: 0; }

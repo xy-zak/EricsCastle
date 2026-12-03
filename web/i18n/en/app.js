@@ -135,6 +135,11 @@ export default {
   "app.guide.key.analyseBook": "the Book tab, or back to the Engine tab",
   "app.guide.key.analyseArrows": "your arrows on or off (right-drag, or right-click two squares, draws one); the engine's stay",
   "app.guide.key.analyseBack": "back to the game from a variation",
+  "app.guide.key.analyseAnalyse": "analyse the game with Stockfish (analysed: again, at a depth you choose; running: stop)",
+  "app.guide.key.analyseSlips": "the next and the previous slip: an inaccuracy, mistake, miss or blunder",
+  "app.guide.key.analyseBest": "on a slip, preview the better move's line; ← → walk it, Esc comes back",
+  "app.guide.key.analyseAxis": "the eval graph as win % or as the engine's eval",
+  "app.guide.key.analyseExport": "download or copy the annotated PGN",
   "app.guide.key.analyseEditor": "set this position up in the board editor",
 
   // ── Settings ──
@@ -223,6 +228,21 @@ export default {
   "app.set.againTextSize": "It downloads {version} again (about {mb} MB) and checks it. The engine you have keeps working until the new one is ready.",
   "app.set.againButton": "Download",
   // Settings' keys
+  // Settings → Analysis: auto-analyse and the depth (state.js PRESETS)
+  "app.set.analysis": "Analysis",
+  "app.set.autoAnalyse": "Auto-analyse",
+  "app.set.autoAnalyseBox": "Analyse new games by themselves",
+  "app.set.autoAnalyseNote": "Games you import, play here or put in the data folder are analysed in the background, one at a time, once the engine is installed (it is never downloaded for this); any game left unanalysed is queued when the app starts. The bot never waits for it. Turning it off stops the games it queued.",
+  "app.set.depth": "Depth",
+  "app.set.depthNote": "How hard the engine looks at each position, for Analyse game, Analyse all and auto-analyse. Deeper is more exact, and slower.",
+  "app.set.depthTip": "How deeply games are analysed",
+  "app.set.key.depth": "Pick the analysis depth",
+  "app.preset.quick": "Quick",
+  "app.preset.quickNote": "fastest",
+  "app.preset.standard": "Standard",
+  "app.preset.standardNote": "the usual",
+  "app.preset.deep": "Deep",
+  "app.preset.deepNote": "slowest, most exact",
   "app.set.key.data": "Open the data folder",
   "app.set.key.install": "Engine: download Stockfish (or download it again)",
   "app.set.key.threads": "Engine: pick the threads",

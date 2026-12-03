@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ericscastle/internal/analysis"
 	"ericscastle/internal/openings"
 	"ericscastle/internal/pgn"
 )
@@ -31,15 +32,83 @@ type Row struct {
 	Plies       int    `json:"plies"`
 	Termination string `json:"termination"`
 	// Played here or synced from Lichess or Chess.com (blank for a PGN import, whose file can't be trusted to say):
-	Rated      *bool    `json:"rated"`      // rated or casual; synced games only (null otherwise)
-	Variant    string   `json:"variant"`    // one of Variants, or Lichess's own word for one it adds later
-	Ending     string   `json:"ending"`     // how the game ended: one of Endings
-	Tournament string   `json:"tournament"` // its tournament's (or team match's) name or address; "Eric's Castle" for a game played here
-	Event      string   `json:"event"`
-	Site       string   `json:"site"`
-	Analysed   bool     `json:"analysed"` // from M4
-	Accuracy   *float64 `json:"accuracy"` // from M4
-	Mine       bool     `json:"mine"`     // played here, or one of your names (the settings) plays in it: set by Query, not kept
+	Rated      *bool  `json:"rated"`      // rated or casual; synced games only (null otherwise)
+	Variant    string `json:"variant"`    // one of Variants, or Lichess's own word for one it adds later
+	Ending     string `json:"ending"`     // how the game ended: one of Endings
+	Tournament string `json:"tournament"` // its tournament's (or team match's) name or address; "Eric's Castle" for a game played here
+	Event      string `json:"event"`
+	Site       string `json:"site"`
+	// From the game's analysis (analysis/<id>.json), when it has one that isn't stale; null otherwise.
+	Analysed bool                     `json:"analysed"`
+	Accuracy *analysis.Sides[float64] `json:"accuracy"` // each side's game accuracy
+	Perf     *analysis.Sides[int]     `json:"perf"`     // each side's performance estimate (null under 10 moves)
+	Counts   *Counts                  `json:"counts"`   // each side's notable labels
+	Mine     bool                     `json:"mine"`     // played here, or one of your names (the settings) plays in it: set by Query, not kept
+	// Unanalysable: the game can't be analysed as its file is now: a variant other than standard chess, or moves
+	// (or a start) the full PGN reader refuses, found when the queue tried (Index.MarkUnanalysable). Such a game
+	// counts as neither analysed nor not analysed (the analysed filter and facet leave it out), and auto-analyse
+	// and Analyse all skip it, until its file changes.
+	Unanalysable bool `json:"unanalysable"`
+}
+
+// Counts are a game's notable labels per side, for the library's dots and filters.
+type Counts struct {
+	White Notable `json:"white"`
+	Black Notable `json:"black"`
+}
+
+// Notable is how many moves of one side got each notable label (and book).
+type Notable struct {
+	Brilliant  int `json:"brilliant"`
+	Great      int `json:"great"`
+	Miss       int `json:"miss"`
+	Inaccuracy int `json:"inaccuracy"`
+	Mistake    int `json:"mistake"`
+	Blunder    int `json:"blunder"`
+	Book       int `json:"book"`
+}
+
+// Get is the count for a label.
+func (n Notable) Get(label string) int {
+	switch label {
+	case analysis.Brilliant:
+		return n.Brilliant
+	case analysis.Great:
+		return n.Great
+	case analysis.Miss:
+		return n.Miss
+	case analysis.Inaccuracy:
+		return n.Inaccuracy
+	case analysis.Mistake:
+		return n.Mistake
+	case analysis.Blunder:
+		return n.Blunder
+	case analysis.Book:
+		return n.Book
+	}
+	return 0
+}
+
+func notable(c analysis.Counts) Notable {
+	return Notable{Brilliant: c.Brilliant, Great: c.Great, Miss: c.Miss, Inaccuracy: c.Inaccuracy, Mistake: c.Mistake,
+		Blunder: c.Blunder, Book: c.Book}
+}
+
+// WithAnalysis fills r's analysis fields from a (nil: not analysed).
+func (r *Row) WithAnalysis(a *analysis.Analysis) {
+	if a == nil {
+		r.Analysed, r.Accuracy, r.Perf, r.Counts = false, nil, nil, nil
+		return
+	}
+	acc, perf := a.Accuracy, a.Perf
+	r.Analysed, r.Accuracy, r.Perf = true, &acc, &perf
+	r.Counts = &Counts{White: notable(a.Counts.White), Black: notable(a.Counts.Black)}
+}
+
+// Analysable reports whether games of variant (a Row.Variant) can be analysed: standard chess, from the start or
+// from another position ("" is a PGN that doesn't say, which pgn reads as standard chess).
+func Analysable(variant string) bool {
+	return variant == "" || variant == "standard" || variant == "fromPosition"
 }
 
 // Speeds, fastest first. This is also their sort order.
@@ -84,6 +153,7 @@ func BuildRow(id string, g *pgn.Game) Row {
 	}
 	r.bots(t)
 	r.details(t, g)
+	r.Unanalysable = !Analysable(r.Variant)
 	if r.TimeControl == "" || r.TimeControl == "?" {
 		r.TimeControl = "-"
 	}

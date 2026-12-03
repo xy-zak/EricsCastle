@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"ericscastle/internal/analysis"
 	"ericscastle/internal/index"
 	"ericscastle/internal/msg"
 	"ericscastle/internal/openings"
@@ -67,6 +68,9 @@ type game struct {
 	Plies   []ply             `json:"plies"`
 	Opening *openings.Opening `json:"opening"` // the deepest named position reached
 	Row     index.Row         `json:"row"`
+	// The game's analysis (analysis/<id>.json) when it is of this mainline; stale when there is one of another.
+	Analysis      *analysis.Analysis `json:"analysis"`
+	AnalysisStale bool               `json:"analysisStale"`
 }
 
 type ply struct {
@@ -129,6 +133,7 @@ func (s *Server) apiGetGame(w http.ResponseWriter, r *http.Request) {
 			out.Plies[i].Eval = &p.Eval
 		}
 	}
+	out.Analysis, out.AnalysisStale = s.gameAnalysis(id, g)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -138,6 +143,7 @@ func (s *Server) apiDeleteGame(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
+	s.queue.Cancel(id) // a pass that ends anyway can't save: the store refuses an analysis without its game
 	s.index.Forget(id)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -196,6 +202,7 @@ func (s *Server) apiImport(w http.ResponseWriter, r *http.Request) {
 		res.Errors = append(res.Errors, importError{e.Game, e.Line, msg.Say(why, words)})
 	}
 	slices.SortStableFunc(res.Errors, func(a, b importError) int { return cmp.Compare(a.Game, b.Game) })
+	s.autoAnalyse(res.Added)
 	writeJSON(w, http.StatusOK, res)
 }
 
