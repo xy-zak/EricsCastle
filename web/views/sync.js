@@ -104,7 +104,10 @@ async function explore(root, search, site, fen, signal) {
   const mine = (n) => (S.settings.names || []).some((m) => m.toLowerCase() === n.toLowerCase());
   const here = list.filter((p) => p.site === site), who = here.find((p) => mine(p.name)) || here[0];
   const fine = search.only(site, fen, who?.name || "");
-  root.querySelector("#sy-find-h").scrollIntoView({ block: "start", behavior: "instant" });
+  // after the view's entrance (view-in slides it up 0.625rem): scrolled during it, the heading ends under the top bar
+  const head = root.querySelector("#sy-find-h");
+  const enter = document.getAnimations().filter((a) => a.animationName === "view-in").map((a) => a.finished);
+  Promise.allSettled(enter).then(() => { if (!signal.aborted) head.scrollIntoView({ block: "start", behavior: "instant" }); });
   if (!fine) return;
   if (who) return search.go();
   search.focusUser();

@@ -106,6 +106,15 @@ function parseFilters(qs) {
   for (const k of FILTERS) f[k] = (p.get(k) || "").trim();
   if (!f.opening && p.get("eco")) f.opening = p.get("eco").trim();  // an address from before the Opening field
   if (!OWNERS.includes(f.owner)) f.owner = "";
+  if (!SPEEDS.includes(f.speed)) f.speed = "";
+  if (!Object.hasOwn(SOURCES, f.source)) f.source = "";
+  // the result's words depend on the player filter: won/lost against one, a score without
+  if (!(f.player ? ["win", "loss", "draw"] : ["1-0", "0-1", "draw"]).includes(f.result)) f.result = "";
+  // a date as the date fields write it; an old partial or broken one is dropped
+  for (const k of ["from", "to"]) {
+    const d = typedDate(f[k], k === "to");
+    f[k] = d === null ? "" : d;
+  }
   if (!["", "yes", "no"].includes(f.analysed)) f.analysed = "";
   if (f.label && !MARKS.includes(f.label)) f.label = "";
   if (f.favourite !== "yes") f.favourite = "";
@@ -302,6 +311,7 @@ class Library {
     this.$("[data-lib]").hidden = empty;
     this.total = page.total;
     this.rows = append ? this.rows.concat(page.rows) : page.rows;
+    if (!append) this.anchor = -1;  // a new order: a shift-click starts from the row clicked, not an old index
     for (const r of page.rows) {
       this.games.set(r.id, t("library.queue.game", { white: r.white || "?", black: r.black || "?" }));
       this.known.set(r.id, r);

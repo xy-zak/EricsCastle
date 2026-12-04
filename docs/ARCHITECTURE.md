@@ -432,8 +432,8 @@ data/
                           eval and win are White's view of the position after the move ({"cp": n} or {"mate": n}; a
                           final mate is {"cp": ±10000}); loss and acc the mover's; best and second ({uci, san, eval},
                           up to 8 plies) the engine's lines from the position before it (second null when there was
-                          one legal move). One that won't parse is set aside (.broken-<time>); another version is
-                          left alone and counts as none.
+                          one legal move). One that won't parse is set aside (.broken-<time>); another version, or
+                          one with another number of plies than the game, is left alone and counts as none.
   trash/<stamp>-<id>/     deleted games (<id>.pgn, with <id>.json, its analysis), stamp yyyymmdd-hhmmss UTC; restoring
                           them is M7
   play/current.json       the local game in progress (PlayState)

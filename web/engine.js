@@ -94,6 +94,7 @@ function installDialog(why) {
   body.append(intro, offer, bar, words, bad, row);
 
   let ok = false, polling = 0;
+  const poll = () => { if (!polling) polling = setInterval(() => refresh().catch(() => {}), 1000); };
   const shown = dialog({ title: t("app.engine.title"), body, cls: "eng-ask", closeLabel: t("app.cancel") });
   const reason = (fallback) => t(WHY.includes(why) ? "app.engine.why." + why : fallback);
   const d = body.closest("dialog");
@@ -126,7 +127,7 @@ function installDialog(why) {
     if (go.hidden && document.activeElement === go) d?.querySelector(".ask-head button")?.focus();
     go.textContent = t(st.error || st.state === "broken" ? "app.engine.tryAgain" : "app.engine.download");
     // without the socket, ask for progress every second
-    if (installing && !socket.connected && !polling) polling = setInterval(() => refresh().catch(() => {}), 1000);
+    if (installing && !socket.connected) poll();
     if ((!installing || socket.connected) && polling) { clearInterval(polling); polling = 0; }
     if (st.state === "ready") { ok = true; d?.close(); }
   }
@@ -145,9 +146,12 @@ function installDialog(why) {
   }
 
   const off = onEngine(draw);
+  // a socket that drops mid-install runs no draw: poll from here instead
+  const offClose = socket.on("close", () => { if (status?.state === "installing") poll(); });
   if (!go.hidden) go.focus();
   return shown.then(() => {
     off();
+    offClose();
     clearInterval(polling);
     if (!ok && status?.state === "installing") toast(t("app.engine.carriesOn"));
     if (ok) toast(t("app.engine.ready", { name: status?.name || "Stockfish" }));

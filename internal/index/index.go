@@ -351,7 +351,8 @@ func (x *Index) entryOf(f store.GameFile, af *store.GameFile, h *pgn.Game, repla
 	var fresh *analysis.Analysis
 	if af != nil {
 		if a, err := x.st.ReadAnalysis(f.ID); err == nil {
-			if g := replayFull(); g != nil && a.Fresh(analysis.FromPGN(g)) {
+			// one ply per mainline move: a truncated or edited file is untrusted input, not an analysis
+			if g := replayFull(); g != nil && a.Fresh(analysis.FromPGN(g)) && len(a.Plies) == len(g.Plies) {
 				e.Row.WithAnalysis(a)
 				pa := a.PhaseAccuracy
 				e.PhaseAcc = &pa

@@ -507,6 +507,23 @@ func dayNum(t time.Time) int {
 
 func dayTime(d int) time.Time { return time.Unix(int64(d)*86400, 0).UTC() }
 
+// dayOf turns an asked date (YYYY-MM-DD) into a day number, -1 when it's empty or not a date.
+func dayOf(date string) int {
+	t, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return -1
+	}
+	return dayNum(t)
+}
+
+// inDays reports whether day (a day in the browser's zone, -1 unknown) is within the asked range.
+func inDays(day, from, to int) bool {
+	if from < 0 && to < 0 {
+		return true
+	}
+	return day >= 0 && (from < 0 || day >= from) && (to < 0 || day <= to)
+}
+
 func monthOf(d int) int {
 	t := dayTime(d)
 	return t.Year()*12 + int(t.Month()) - 1
@@ -552,7 +569,7 @@ func (x *Index) Progress(q ProgressQuery) *Progress {
 		q.Now = time.Now()
 	}
 	m := newMatcher(Query{Names: q.Names})
-	from, to := strings.ReplaceAll(q.From, "-", "."), strings.ReplaceAll(q.To, "-", ".")
+	from, to := dayOf(q.From), dayOf(q.To)
 	p := &Progress{Today: dayNum(q.Now.In(q.Loc)), First: -1, Last: -1}
 
 	var games []*pgame
@@ -571,11 +588,14 @@ func (x *Index) Progress(q ProgressQuery) *Progress {
 		switch {
 		case q.Speed != "" && r.Speed != q.Speed,
 			q.Rated == "yes" && !rated, q.Rated == "no" && rated,
-			q.Colour == "white" && !white, q.Colour == "black" && white,
-			from != "" && (r.Date == "" || r.Date < from), to != "" && (r.Date == "" || r.Date > to):
+			q.Colour == "white" && !white, q.Colour == "black" && white:
 			continue
 		}
-		games = append(games, x.pgameOf(e, r, white, q.Loc))
+		g := x.pgameOf(e, r, white, q.Loc)
+		if !inDays(g.day, from, to) { // the same local day the charts show
+			continue
+		}
+		games = append(games, g)
 	}
 	slices.SortFunc(games, func(a, b *pgame) int {
 		return cmp.Or(cmp.Compare(a.day, b.day), a.at.Compare(b.at), cmp.Compare(a.time, b.time), cmp.Compare(a.r.ID, b.r.ID))

@@ -121,12 +121,25 @@ func (s *Store) DeleteGame(id string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	syncDir(filepath.Dir(dir)) // the new folder in trash/ is durable too
+	// its analysis goes first, so a failure leaves the game and its analysis together: one left behind would be
+	// orphaned (no route deletes an analysis alone), and a game moved before an error would still be in the index
+	a, aside := s.analysisPath(id), filepath.Join(dir, id+".json")
+	moved := false
+	switch err := os.Rename(a, aside); {
+	case err == nil:
+		moved = true
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
 	if err := os.Rename(src, filepath.Join(dir, id+".pgn")); err != nil {
+		if moved {
+			os.Rename(aside, a)
+		}
 		return err
 	}
 	syncDir(filepath.Dir(src))
-	// its analysis goes with it
-	if a := s.analysisPath(id); os.Rename(a, filepath.Join(dir, id+".json")) == nil {
+	if moved {
 		syncDir(filepath.Dir(a))
 	}
 	syncDir(dir)

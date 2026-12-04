@@ -1,16 +1,23 @@
 # Fixes and deferred findings
 
-The first round of fixes for this review landed on branch `code-improve` in commit 2d6657d (2026-12-04). It covered every medium finding except the four listed below, all 12 "Do first" items, and the cheap safety fixes near them. Low findings and nits that weren't next to a fix are left for later.
+Fixes for this review landed on branch `code-improve` in two rounds (2026-12-04):
+
+- **Round 1** (commit 2d6657d): every medium finding except the four listed under Deferred, all 12 "Do first" items, and the cheap safety fixes near them.
+- **Round 2:** 19 small bugs that were still open, mostly low findings. See [Round 2](#round-2-small-bugs).
+
+The other low findings and nits are left for later.
 
 **Who did what:**
 - Claude did the architectural changes and the docs.
-- OpenCode SubQ Savant 1.4 (`high`) agents did the rest, as seven groups with at most two running at once. Claude checked every change.
+- OpenCode SubQ Savant 1.4 (`high`) agents did the rest: seven groups in round 1 and two in round 2, with at most two running at once. Claude checked every change.
 
-**Testing:** after the fixes, `go vet ./...` was clean, `go test -p 1 ./...` passed, and all 13 e2e suites passed.
+**Testing:**
+- Round 1: `go vet ./...` was clean, `go test -p 1 ./...` passed, and all 13 e2e suites passed.
+- Round 2: `go vet ./...` was clean, `go test -p 1 ./...` passed, and the affected e2e suites passed: library, progress, engine, search, sync, play and analysis.
 
 ---
 
-## Fixed
+## Fixed in round 1
 
 ### Architecture (Claude)
 
@@ -71,6 +78,7 @@ The index cache version rose to 7, so an existing cache is rebuilt once.
 | R8-07, R5-17, R6-19 | `evalScore` is the only place mate scores are decoded; evalgraph and Analyse use it. |
 | R5-04 | A drag measures the board once. |
 | R5-08 | `tryMove` carries a sequence number. |
+| R5-06 | The phase bands start at the move's own position, not half a ply late. |
 | R5-07 | `parseFen` is strict. |
 | R5-34 | The engine licence link must be https. |
 | R5-02 | The comment now says the stricter rule is deliberate. |
@@ -114,11 +122,66 @@ The index cache version rose to 7, so an existing cache is rebuilt once.
 
 ---
 
-## Changed after review
+## Changed after review (round 1)
 
 - **R4-11 was reverted.** G3 moved the throttle's broadcast out of its lock, which let a sync's "paused" message overtake a search's. The original send under the lock is back, with a comment that message order depends on it.
 - **`TestSearchPausesSync` was fixed.** It had a race of its own, expecting one message order, and now accepts either.
 - **Behaviour change:** reinstalling Stockfish during Analyse all ends the rest of the queue with an error (the existing "engine gone" path), instead of running on replaced files.
+
+---
+
+## Round 2: small bugs
+
+### Go (G8)
+
+| Findings | Change |
+|---|---|
+| R1-08 | Finishing a game remembers the last 32 finished games, not one. Finishing A, then B, then A again returns A's id instead of saving A twice. |
+| R1-06 | `DeleteGame` moves the analysis first. If the game can't be moved, the analysis is put back, so a failure never leaves an orphaned analysis or a game missing from disk but still in the index. |
+| R1-07 | A broken `play/current.json` is set aside under a unique name. A failed rename is returned instead of ignored. |
+| R1-16 | Clearing the current game and deleting a game sync their folders. |
+| R1-11 | Local ids use `crypto/rand.Text` (unbiased, never fails). The id comment now lists Chess.com ids. |
+| R3-11 | A broken `engine.json` that can't be set aside is reported as an engine error, instead of silently counting as no engine. |
+| R3-13 | The idle check waits for the slot instead of giving up, so a timer that fires during a search or install still stops the idle process afterwards. |
+| R3-17 | `startProc` closes stdin when the stdout pipe fails. |
+| R4-04 | `/api/search` results are marked with `index.Mark`, so `mine` and `you` are set. |
+| R4-20 | Chess.com's Retry-After wait uses a timer that is stopped when the context ends. |
+| R2-10 | The Progress date filter uses the browser-zone day the charts show, not the UTC tag date. The Library's date filter keeps the tag date, because that is the date its table shows. |
+| R2-11 | An analysis counts only when it has one ply per mainline move. The win % loop uses the same check. |
+| R2-28 | `matePiece` reads the promoted piece (`d8=Q#` counts as a queen mate) and a castling mate's rook. |
+
+New and extended tests:
+- store: `TestFinishPlayOnce` (A, B, A), `TestBrokenPlayFileIsSetAside` (two in one second).
+- engine: `TestBrokenConfThatCantBeSetAside`, `TestIdleStopAfterBusyTimer`.
+- index: `TestAnalysisPlyCountIsChecked`, `TestMatePiece`, and local-day date filters in `TestProgress`.
+- server: `TestSearchRoutes` checks `mine` and `you`.
+
+### Browser (G9)
+
+| Findings | Change |
+|---|---|
+| R7-18 | The Progress calendar takes "today" from the server (`p.today`, the browser-zone day), not from a UTC day. |
+| R5-33 | The install dialog starts polling again when the socket closes mid-install. |
+| R5-36 | Empty trailing route parts are dropped, so `#/analyse/` is the free board, not game `""`. |
+| R7-25 | "Then and now" in the Progress header is a button that scrolls to the section and opens its menu, as `n` does, instead of an `#anchor` that replaced the route. |
+| R7-23 | Library filters from the address are checked: speed, source, result (against the words the current player filter offers) and dates (through `typedDate`). Bad values are dropped. |
+| R7-20 | The shift-click anchor is reset whenever the rows are replaced (sort, reverse, reload). |
+
+### Changed after review (round 2)
+
+- **R1-06:** G8 moved the game first and returned an error if the analysis couldn't follow. That left the game in the trash but still in the index. Claude changed the order (analysis first, put back on failure).
+- **R2-10:** Progress built each game's chart data before the cheap filters. Claude moved it after them.
+- **R1-07:** the set-aside stamp uses local time, matching the other `.broken-<time>` names.
+- **Docs:** ARCHITECTURE's analysis line now says an analysis with another number of plies than its game counts as none.
+- **Explorer scroll (found by the e2e run):** the search suite's "Other games scrolled to" check failed after round 1, every time. Three causes overlapped:
+  - Round 1 made `/api/players` answer sooner, so Explore other games scrolled before anything was drawn under the form, and the page was too short for the heading to reach the top.
+  - The scroll ran during the view's entrance, which slides the page up 0.625rem, so the heading ended up 10 px under the bar. This bug was already in the code before round 1.
+  - The test added an account to Live sync just before it navigated, and that sync's line changed height after the scroll.
+
+  The fixes:
+  - `.sy-find` is at least a screen tall, so its heading can always reach the top.
+  - `explore()` scrolls after the entrance animation ends.
+  - The test waits for the account's first sync to end before it navigates.
 
 ---
 
@@ -128,7 +191,7 @@ The index cache version rose to 7, so an existing cache is rebuilt once.
 - R6-09: split `analyse.js` (live-engine module, review module, view).
 - R2-05, R2-22: one pass over the games in Progress, and `progress.go` split by section.
 - R5-18: geometry out of `evalgraph.js`.
-- R3-15, R1-24, R3-11: an `internal/fsutil` package for atomic writes and broken-file set-aside.
+- R3-15, R1-24: an `internal/fsutil` package for atomic writes and broken-file set-aside.
 - R8-27 (rest), R8-30: replace the ~200 fixed e2e sleeps, give each suite its own port, and add a shared `test/e2e/lib.js`.
 
 **Contracts between server and browser**
@@ -137,14 +200,12 @@ The index cache version rose to 7, so an existing cache is rebuilt once.
 - R8-13, R8-14: bot Elo range and timing.
 - R8-20: `queued` is a number on the socket and an array over HTTP.
 
-**Not changed in this round**
+**Not changed yet**
 - R1-01 was rejected (see README).
-- R4-04: `Row.mine` in `/api/search`; `index.Mark` now makes it a one-line fix.
 - R3-07: `analysis.Pass` relies on the server's `CheckFEN`.
-- R4-20: a `time.After` timer leak.
 
 **Low findings and nits**
 - The shared-helper merges in README §3 (month and speed names, `shortDate`, `f1`/`clamp`, localStorage guard, presets, UCI replay and others).
 - The dead code in §2.
 - The Rule 13, 14 and 20 polish.
-- The remaining low items in §5.
+- The low items in §5 that neither round covered (for example R1-09, R1-10, R1-25, R3-18, R5-11, R5-12, R7-28, R8-23).

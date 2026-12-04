@@ -118,10 +118,7 @@ func buildFacts(g *pgn.Game, full *pgn.Game, a *analysis.Analysis) *Facts {
 		}
 	}
 	if n := len(g.Plies); n > 0 && strings.HasSuffix(strings.TrimRight(g.Plies[n-1].SAN, "!?"), "#") {
-		f.Mate = "P"
-		if c := g.Plies[n-1].SAN[0]; strings.IndexByte("KQRBN", c) >= 0 {
-			f.Mate = string(c)
-		}
+		f.Mate = matePiece(g.Plies[n-1].SAN)
 	}
 	for _, sd := range []struct {
 		tag string
@@ -204,7 +201,7 @@ func buildFacts(g *pgn.Game, full *pgn.Game, a *analysis.Analysis) *Facts {
 				return 100 - w
 			}
 			loss := mine(wins[i]) - mine(wins[i+1])
-			if a != nil && i < len(a.Plies) {
+			if a != nil && len(a.Plies) == n {
 				loss = a.Plies[i].Loss
 			}
 			if loss > 0 && (s.Turn == nil || loss > s.Turn.Loss) {
@@ -249,6 +246,22 @@ func buildFacts(g *pgn.Game, full *pgn.Game, a *analysis.Analysis) *Facts {
 		}
 	}
 	return f
+}
+
+// matePiece is the piece that gave mate on the last move, from its SAN: the promoted piece ("d8=Q#"), the rook of a
+// castling mate ("O-O#"), else the piece letter, or P for a pawn.
+func matePiece(san string) string {
+	san = strings.TrimRight(san, "!?+#")
+	if i := strings.IndexByte(san, '='); i >= 0 && i+1 < len(san) {
+		return san[i+1 : i+2]
+	}
+	if strings.HasPrefix(san, "O-O") {
+		return "R"
+	}
+	if c := san[0]; strings.IndexByte("KQRBN", c) >= 0 {
+		return string(c)
+	}
+	return "P"
 }
 
 // winsOf is White's win % at the start and after every move (len = moves + 1), the game's phases, and where they came

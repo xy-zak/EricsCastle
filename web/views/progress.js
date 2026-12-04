@@ -73,7 +73,7 @@ class Progress {
         <p class="label faint">${th("app.view.progress")}</p>
         <h1 class="page-h">${th("progress.title")}</h1>
         <p class="lede">${th("progress.lede")}</p>
-        <p class="row pg-acts"><span data-yir-host></span><a class="bk" href="#pg-cmp-h" data-tip="${esc(withKey(t("progress.cmp.tip"), "n"))}">${th("progress.cmp.h")}</a></p>
+        <p class="row pg-acts"><span data-yir-host></span><button class="bk" type="button" data-cmp-jump data-tip="${esc(withKey(t("progress.cmp.tip"), "n"))}">${th("progress.cmp.h")}</button></p>
       </section>
       <div class="pad pg-head lib">
         <div class="lib-scope pg-scope" data-scope hidden><div class="lib-owner" data-accounts role="group" aria-label="${esc(t("progress.accounts"))}"></div></div>
@@ -87,6 +87,11 @@ class Progress {
     this.buildFilters();
     this.yearButton();
     this.hover();
+    // the head's Then and now: scroll to it (and open its menu), as the key does; a link's #anchor would leave the route
+    this.$("[data-cmp-jump]").addEventListener("click", () => {
+      this.$("#pg-cmp-h")?.scrollIntoView({ block: "start", behavior: "instant" });
+      if (this.cmpDD) openDropdown(this.cmpDD);
+    }, { signal: this.signal });
     // a change of theme redraws the canvas (its colours are read once); the window's width is the panels' own
     document.addEventListener("settings", () => this.redraw(true), { signal: this.signal });
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => this.redraw(true), { signal: this.signal });
@@ -391,7 +396,7 @@ class Progress {
     const series = (key) => p.ratings.find((s) => s.key === key);
     R("career", () => career(p, p.ratings, p.today));
     R("rating", (w, C) => ratingJourney(p.ratings, this.sel, p.milestones, w, C));
-    R("calendar", (w, C) => calendar(p.days, this.year, this.calMode, w, C));
+    R("calendar", (w, C) => calendar(p.days, this.year, this.calMode, p.today, w, C));
     R("punch", (w, C) => punchcard(p.punch, w, C));
     R("fatigue", (w, C) => fatigue(p.sessions.fatigue, p.games ? (p.wins + p.draws / 2) / p.games : 0.5, w, C) || this.quiet("fatigue"));
     R("tilt", () => tilt(p.sessions.after, p.games ? (p.wins + p.draws / 2) / p.games : 0.5));

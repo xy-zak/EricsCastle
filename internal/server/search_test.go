@@ -172,6 +172,16 @@ func TestSearchRoutes(t *testing.T) {
 	if got := decode[searchBody](t, do(s, "GET", "/api/search?offset=2", "", nil).Body); !slices.Equal(resultIDs(got.Results), []string{"li-game0000"}) {
 		t.Errorf("offset 2: %+v", got.Results)
 	}
+	// your games say so, as the library's rows do: mine, and your side
+	if w := do(s, "PATCH", "/api/settings", `{"names":["Z_sl"]}`, jsonHdr); w.Code != http.StatusOK {
+		t.Fatalf("names: %d %s", w.Code, w.Body)
+	}
+	got = decode[searchBody](t, do(s, "GET", "/api/search", "", nil).Body)
+	for _, r := range got.Results {
+		if r["mine"] != true || r["you"] != "white" {
+			t.Errorf("your game %v not marked: mine %v, you %v", r["id"], r["mine"], r["you"])
+		}
+	}
 	if w := do(s, "GET", "/api/search?offset=-1", "", nil); w.Code != http.StatusBadRequest {
 		t.Errorf("offset -1: %d", w.Code)
 	}

@@ -100,6 +100,7 @@ function wanted() {
   const m = location.hash.match(/^#\/([a-z]+)((?:\/[^/]*)*)$/);
   if (!m || !VIEWS[m[1]]) return { id: "home", args: [] };
   const args = m[2].split("/").slice(1).map((a) => { try { return decodeURIComponent(a); } catch { return a; } });
+  while (args.length && args[args.length - 1] === "") args.pop();  // #/analyse/ is #/analyse, not game ""
   return { id: m[1], args };
 }
 

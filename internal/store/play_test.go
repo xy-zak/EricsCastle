@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -91,6 +92,14 @@ func TestBrokenPlayFileIsSetAside(t *testing.T) {
 	if _, err := os.Stat(s.path(playFile)); !os.IsNotExist(err) {
 		t.Error("the unplayable file is still there")
 	}
+	// A second one in the same second gets its own name instead of overwriting the first.
+	os.WriteFile(s.path(playFile), []byte(`{"moves":["e2e5"]}`), 0o644)
+	if _, err := s.Play(); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("second unplayable file: %v", err)
+	}
+	if aside, _ := filepath.Glob(s.path(playFile) + ".broken-*"); len(aside) != 2 {
+		t.Errorf("set aside files: %v", aside)
+	}
 }
 
 func TestFinishPlay(t *testing.T) {
@@ -150,6 +159,13 @@ func TestFinishPlayOnce(t *testing.T) {
 	other.Started = "2026-12-03T16:00:00Z"
 	if id, _ := s.FinishPlay(other, "0-1", "checkmate"); id == ids[0] || id == "" {
 		t.Errorf("a second game got id %q", id)
+	}
+	// Finishing the first game again, after another one, still gets its id back.
+	if id, err := s.FinishPlay(foolsMate(), "0-1", "checkmate"); err != nil || id != ids[0] {
+		t.Errorf("the first game again: %q, %v, want %q", id, err, ids[0])
+	}
+	if games, _ := s.ListGames(); len(games) != 2 {
+		t.Errorf("%d games saved, want 2", len(games))
 	}
 }
 

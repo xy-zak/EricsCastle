@@ -92,6 +92,17 @@ func parsed(t *testing.T, text string) (*pgn.Game, *pgn.Game) {
 
 func near(a, b float64) bool { return math.Abs(a-b) < 0.05 }
 
+// The mate's piece comes from the move, not its first letter.
+func TestMatePiece(t *testing.T) {
+	for san, want := range map[string]string{
+		"Qxf7#": "Q", "exd8=Q#": "Q", "d8=N#": "N", "O-O#": "R", "O-O-O#": "R", "e4#": "P", "Rxe8#": "R",
+	} {
+		if got := matePiece(san); got != want {
+			t.Errorf("matePiece(%q) = %q, want %q", san, got, want)
+		}
+	}
+}
+
 func TestFactsFromLichess(t *testing.T) {
 	g := tg{id: "li-scholar1", white: "me", black: "you", result: "1-0", date: "2026.03.01", utc: "10:00:00", tc: "60+0",
 		wElo: 1500, bElo: 1480, wDiff: 6, bDiff: -6, ending: "checkmate", account: "lichess:me", rated: "true",
@@ -317,6 +328,11 @@ func TestProgress(t *testing.T) {
 		{ProgressQuery{Names: []string{"me"}, Rated: "no"}, 2}, // the casual one and the game here
 		{ProgressQuery{Names: []string{"me"}, Colour: "black"}, 2},
 		{ProgressQuery{Names: []string{"me"}, From: "2026-03-10", To: "2026-03-11"}, 2},
+		// dates are the browser's days, as the charts show them: g3 is 1 March 23:05 UTC, 2 March in Amsterdam
+		{ProgressQuery{Names: []string{"me"}, Loc: ams, From: "2026-03-01", To: "2026-03-01"}, 2},
+		{ProgressQuery{Names: []string{"me"}, Loc: ams, From: "2026-03-02", To: "2026-03-02"}, 1},
+		{ProgressQuery{Names: []string{"me"}, Loc: ams, To: "2026-03-01"}, 2},
+		{ProgressQuery{Names: []string{"me"}, Loc: ams, From: "2026-03-02"}, 4},
 		{ProgressQuery{}, 1}, // no names: only the game played here is yours
 	} {
 		if got := x.Progress(c.q).Games; got != c.want {

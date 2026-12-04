@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"ericscastle/internal/index"
 	"ericscastle/internal/msg"
 	"ericscastle/internal/search"
 	"ericscastle/internal/store"
@@ -90,6 +91,11 @@ func (s *Server) apiGetSearch(w http.ResponseWriter, r *http.Request) {
 		offset = n
 	}
 	st, results, ok := s.search.Get(offset)
+	// a result's row is marked as the library's rows are: whose game it is, and your side
+	names := s.store.Settings().Names
+	for i := range results {
+		index.Mark(&results[i].Row, names)
+	}
 	var view *searchView
 	if ok {
 		view = s.searchView(st)

@@ -358,17 +358,17 @@ func TestCacheValidation(t *testing.T) {
 func TestRefreshGame(t *testing.T) {
 	st, x := library(t)
 	const id = "li-abcdEFGH"
-	b, err := st.ReadGame(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	games, _ := pgn.Parse(string(b))
-	a := &analysis.Analysis{Version: analysis.Version, Moves: analysis.MovesHash(analysis.FromPGN(games[0]))}
+	a := freshAnalysis(t, st, id)
 	w, bl := 80.0, 60.0
 	a.Accuracy.White, a.Accuracy.Black = &w, &bl
 	if err := st.WriteAnalysis(id, a); err != nil {
 		t.Fatal(err)
 	}
+	b, err := st.ReadGame(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	games, _ := pgn.Parse(string(b))
 	if err := x.RefreshGame(id, games[0]); err != nil {
 		t.Fatal(err)
 	}
@@ -704,8 +704,8 @@ func TestDetails(t *testing.T) {
 	}
 }
 
-// analyse saves a made-up analysis of game id: of its mainline (fresh) unless stale.
-func analyse(t *testing.T, st *store.Store, x *Index, id string, white, black float64, counts func(w, b *analysis.Counts), stale bool) {
+// freshAnalysis is an empty analysis of game id's mainline, with one ply per move, as a real one has.
+func freshAnalysis(t *testing.T, st *store.Store, id string) *analysis.Analysis {
 	t.Helper()
 	b, err := st.ReadGame(id)
 	if err != nil {
@@ -713,6 +713,16 @@ func analyse(t *testing.T, st *store.Store, x *Index, id string, white, black fl
 	}
 	games, _ := pgn.Parse(string(b))
 	a := &analysis.Analysis{Version: analysis.Version, Moves: analysis.MovesHash(analysis.FromPGN(games[0]))}
+	for range games[0].Plies {
+		a.Plies = append(a.Plies, analysis.Ply{})
+	}
+	return a
+}
+
+// analyse saves a made-up analysis of game id: of its mainline (fresh) unless stale.
+func analyse(t *testing.T, st *store.Store, x *Index, id string, white, black float64, counts func(w, b *analysis.Counts), stale bool) {
+	t.Helper()
+	a := freshAnalysis(t, st, id)
 	if stale {
 		a.Moves = "another mainline"
 	}
@@ -804,6 +814,24 @@ func TestAnalysedRows(t *testing.T) {
 	}
 }
 
+// An analysis with fewer plies than the game is not an analysis of it, however fresh its moves hash.
+func TestAnalysisPlyCountIsChecked(t *testing.T) {
+	st, x := library(t)
+	a := freshAnalysis(t, st, "li-abcdEFGH")
+	a.Plies = a.Plies[:len(a.Plies)-1] // one short
+	acc := 90.0
+	a.Accuracy.White = &acc
+	if err := st.WriteAnalysis("li-abcdEFGH", a); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.Refresh("li-abcdEFGH"); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := x.Get("li-abcdEFGH"); r.Analysed || r.Accuracy != nil {
+		t.Errorf("a short analysis was used: analysed %v, accuracy %v", r.Analysed, r.Accuracy)
+	}
+}
+
 func TestAccuracyPoints(t *testing.T) {
 	st, x := library(t)
 	analyse(t, st, x, "li-QwErTy12", 60, 95, nil, false)
@@ -843,9 +871,7 @@ func TestAnalysisWatched(t *testing.T) {
 	if r, _ := x.Get("li-abcdEFGH"); r.Analysed {
 		t.Error("removed analysis still shown")
 	}
-	b, _ := st.ReadGame("li-abcdEFGH")
-	games, _ := pgn.Parse(string(b))
-	a := &analysis.Analysis{Version: analysis.Version, Moves: analysis.MovesHash(analysis.FromPGN(games[0]))}
+	a := freshAnalysis(t, st, "li-abcdEFGH")
 	st.WriteAnalysis("li-abcdEFGH", a)
 	if changed, _ := x.Scan(); !changed {
 		t.Error("added analysis not seen")

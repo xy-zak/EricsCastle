@@ -363,6 +363,8 @@ const FINAL = ['done', 'error', 'cancelled'];
   ok((await api('/api/players', { method: 'POST', body: { site: 'lichess', name: 'Tactician', auto: false } })).status === 201, 'Tactician in Live sync, after SlowStream');
   const names = (await api('/api/settings')).body.names || [];
   await api('/api/settings', { method: 'PATCH', body: { names: ['Tactician'] } });
+  // its first sync ended first: its line above Other games changes height while it runs, which would move the heading
+  await until(async () => ['done', 'error', 'cancelled'].includes((await api('/api/players')).body.players.find((p) => p.name === 'Tactician')?.sync?.state), 30000);
   await page.goto(BASE + '#/library');
   await page.reload();  // the settings, as the page has them
   await page.waitForSelector('.view-library');

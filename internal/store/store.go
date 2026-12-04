@@ -35,12 +35,14 @@ type Store struct {
 
 	libMu   sync.Mutex // guards library.json (updateLibrary)
 	gamesMu sync.Mutex // serialises adding and deleting games
-	playMu  sync.Mutex // guards play/current.json and lastFinish
+	playMu  sync.Mutex // guards play/current.json and finished
 
-	// lastFinish is the game FinishPlay saved last, so a second request to
-	// finish the same game (a double click, two tabs) gets the same id back
-	// instead of saving the game twice.
-	lastFinish struct{ key, id string }
+	// finished remembers the ids of the games FinishPlay saved, by key, so a
+	// second request to finish the same game (a double click, two tabs, or a
+	// retry after another game was finished) gets the same id back instead of
+	// saving the game twice. It keeps the last finishedKept keys.
+	finished      map[string]string
+	finishedOrder []string
 }
 
 // Open uses dir as the data folder, creating it if needed, and reads the

@@ -648,11 +648,13 @@ func (m *Manager) release(s *slot) {
 	<-s.sem
 }
 
+// idleCheck quits a process that has been idle for idle. It waits for the slot rather than giving up: the timer may
+// fire while another holder (a search, an install, retireIdle) has it, and nobody would re-arm the timer afterwards.
 func (m *Manager) idleCheck(s *slot, idle time.Duration) {
 	select {
 	case s.sem <- struct{}{}:
-	default:
-		return // in use; it is re-armed when released
+	case <-m.ctx.Done():
+		return
 	}
 	if s.p != nil && time.Since(s.lastUsed) >= idle {
 		s.p.quit()

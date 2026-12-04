@@ -536,6 +536,45 @@ func TestIdleStop(t *testing.T) {
 	}
 }
 
+// A timer that fires while the slot is held still stops the process once the holder lets go.
+func TestIdleStopAfterBusyTimer(t *testing.T) {
+	m := fakeManager(t, Options{IdleStop: 100 * time.Millisecond})
+	if _, err := m.Search(ctxT(t), Request{Limits: Limits{Nodes: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	m.work.sem <- struct{}{}
+	p := m.work.p
+	if p == nil {
+		t.Fatal("no process after a search")
+	}
+	time.Sleep(250 * time.Millisecond) // the timer fires while we hold the slot
+	<-m.work.sem                       // let go without release re-arming it
+	select {
+	case <-p.exited:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the idle process didn't stop after the timer fired while busy")
+	}
+}
+
+// A broken engine.json that can't be set aside is an error (the engine is not silently missing), and the broken
+// file stays where it is.
+func TestBrokenConfThatCantBeSetAside(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can rename in a folder it can't write")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, confFile)
+	os.WriteFile(path, []byte("{broken"), 0o644)
+	os.Chmod(dir, 0o555)
+	defer os.Chmod(dir, 0o755)
+	if _, err := readConf(dir); err == nil {
+		t.Fatal("the rename failure was ignored")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("broken engine.json lost: %v", err)
+	}
+}
+
 func TestClose(t *testing.T) {
 	t.Setenv(enginetest.EnvDelay, "50ms")
 	log := enginetest.LogTo(t)

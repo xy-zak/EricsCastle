@@ -52,7 +52,9 @@ func readConf(dir string) (*conf, error) {
 	var c conf
 	if err := json.Unmarshal(b, &c); err != nil || c.Path == "" {
 		aside := fmt.Sprintf("%s.broken-%s", path, time.Now().Format("20060102-150405"))
-		os.Rename(path, aside)
+		if err := os.Rename(path, aside); err != nil {
+			return nil, fmt.Errorf("%s is broken and couldn't be set aside: %w", confFile, err)
+		}
 		return nil, nil
 	}
 	return &c, nil

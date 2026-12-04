@@ -214,10 +214,13 @@ func (c *Client) get(ctx context.Context, path string, v any) error {
 			if s, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil && s >= 0 {
 				d = time.Duration(s) * time.Second
 			}
+			// a timer, not time.After, so the wait is released when the context ends first
+			t := time.NewTimer(d)
 			select {
 			case <-ctx.Done():
+				t.Stop()
 				return ctx.Err()
-			case <-time.After(d):
+			case <-t.C:
 			}
 		case res.StatusCode == http.StatusTooManyRequests:
 			res.Body.Close()

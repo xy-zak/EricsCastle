@@ -238,7 +238,7 @@ export function ratingFacts(s, today) {
 
 // ── 3. the calendar: a year of days, a square each, Monday on top; ink for how many games, or (net) green for more
 //    wins than losses and red for more losses, graded, grey for even ──
-export function calendar(days, year, mode, W, C) {
+export function calendar(days, year, mode, today, W, C) {
   const byDay = new Map(days.map((d) => [d[0], d]));
   const start = dayOf(year, 0, 1), end = dayOf(year, 11, 31);
   const padL = 26, padT = 16, gap = 2, blockGap = 14;
@@ -248,7 +248,6 @@ export function calendar(days, year, mode, W, C) {
   const cut = [q(0.25), q(0.5), q(0.8)];
   const lvl = (g) => (g <= cut[0] ? 1 : g <= cut[1] ? 2 : g <= cut[2] ? 3 : 4);
   const big = Math.max(3, Math.round(q(0.8) / 3));
-  const today = Math.round(Date.now() / 86400000);
   // the year in one strip of weeks, or on a narrow screen in two, three or four (half-years, thirds, quarters),
   // whichever first gives squares big enough to point at
   const blocksOf = (parts) => Array.from({ length: parts }, (_, i) => {

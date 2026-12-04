@@ -78,6 +78,7 @@ func startProc(ctx context.Context, path string) (*proc, error) {
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		stdin.Close() // the parent's end, or it leaks
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
