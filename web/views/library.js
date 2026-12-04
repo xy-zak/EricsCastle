@@ -1,4 +1,5 @@
-// The library: the title page, the Lichess players (M5), and every game in one table with filters, sorting and
+// The library: the title page, the Lichess and Chess.com players (M5, players.js: their syncs' progress, and the
+// table following the games they bring), and every game in one table with filters, sorting and
 // paging. Importing (paste, files, drop) starts here; the work is in import.js. The filters live in the address (#/library/player=Zak&sort=…),
 // so reload, back and forward keep them.
 //
@@ -20,6 +21,7 @@ import { ensureEngine } from "../engine.js";
 import { label as labelOf, labelMark } from "../analysis/labels.js";
 import { AccuracyChart, PHASES } from "../analysis/accuracychart.js";
 import { importFiles, pastePGN, pasteFEN } from "./import.js";
+import { Players } from "./players.js";
 import { castle, thinRun } from "./castle.js";
 import { t, th, num, has } from "../i18n/i18n.js";
 
@@ -33,6 +35,7 @@ const SOURCES = { local: t("library.source.local"), import: t("library.source.im
 // the notable labels: the Label filter's choices and the Accuracy column's marks, best to worst
 const MARKS = ["brilliant", "great", "inaccuracy", "mistake", "miss", "blunder"];
 const CHART_MIN = 3;  // games the accuracy chart needs before it's drawn (fewer: a quiet line says so)
+const SYNC_MS = 2000;  // while a sync brings games, the table follows at most this often
 const PHASES_KEY = "ericscastle.chartPhases";  // the chart's phase lines, remembered per browser
 // the sortable columns, the way each one sorts first (dates newest first, the rest A to Z), and their sort tooltip
 const COLUMNS = [
@@ -75,13 +78,7 @@ export default {
           <p class="sub">${th("library.sub")}</p>
           <p class="intro" data-summary>&nbsp;</p>
         </div>
-        <aside class="players" aria-labelledby="h-players">
-          <h2 class="label faint" id="h-players">${th("library.players")}</h2>
-          <ol class="ruled">
-            <li class="faint">${th("library.playersNone")}</li>
-          </ol>
-          <p class="row"><button class="do add" type="button" aria-disabled="true" data-soon="${esc(t("library.syncing"))}" data-tip="${esc(t("app.comingSoon"))}">${th("library.addPlayer")}</button></p>
-        </aside>
+        <aside class="players" aria-labelledby="h-players"></aside>
       </section><div class="hero-run" aria-hidden="true"></div></div>
       <section class="db" id="games" aria-labelledby="h-games">
       <div class="bar cur lib-bar"><h2 class="sr" id="h-games">${th("library.games")} <span data-count></span></h2><span class="lib-qhost" data-qhost></span>
@@ -169,12 +166,15 @@ class Library {
     this.games = new Map();  // id → "White – Black", for the queue's line
     this.timers = {};        // the debounced reloads: rows, queue, chart
     this.facets = {};
+    this.syncTimer = 0;      // a sync brought games: the table again, at most every SYNC_MS
+    this.syncAt = 0;
     this.search();
     this.buildFilters();
     this.bind();
     this.dropZone();
     this.makeChart();
     this.listen();
+    this.players = new Players(root.querySelector("aside.players"), this, this.ac.signal);
     this.refresh();
   }
 
@@ -259,12 +259,43 @@ class Library {
     this.$("[data-body]").replaceChildren(el("p", "lede", err.message));
   }
 
-  summary(all) {
+  // the line under the title: "4,212 games · newest from 28 Nov 2026 · 3 players · last sync 2 h ago" (all: the
+  // library's first row and its total; without it, the last one again, as the players change)
+  summary(all = this.lastAll) {
+    if (!all || this.ac.signal.aborted) return;
+    this.lastAll = all;
     const n = all.total, newest = all.rows[0]?.date;
     const parts = [t("library.gameCount", { n, count: num(n) })];
     if (newest) parts.push(t("library.newest", { date: longDate(newest) }));
-    parts.push(t("library.noPlayers"));
-    this.$("[data-summary]").textContent = parts.join(" · ");
+    parts.push(...this.players.summaryParts());
+    const text = parts.join(" · "), p = this.$("[data-summary]");
+    if (p.textContent !== text) p.textContent = text;
+  }
+
+  // a sync brought games (players.js): the summary and the rows shown again, at most every SYNC_MS while it runs,
+  // and once at the end (final)
+  gamesChanged(final) {
+    if (this.ac.signal.aborted) return;
+    const go = () => { this.syncTimer = 0; this.syncAt = Date.now(); this.fresh(); };
+    if (final) {
+      clearTimeout(this.syncTimer);
+      return go();
+    }
+    if (!this.syncTimer) this.syncTimer = setTimeout(go, Math.max(0, this.syncAt + SYNC_MS - Date.now()));
+  }
+  // the summary and the same rows, fresh (again(): the cursor and the scroll kept); an empty library: everything
+  async fresh() {
+    if (!this.all) return this.refresh();
+    let all;
+    try {
+      all = await api("/api/library?limit=1");
+    } catch {
+      return;  // the next change tries again
+    }
+    if (this.ac.signal.aborted) return;
+    this.all = all.total;
+    this.summary(all);
+    this.again();
   }
 
   // ── drawing ──
@@ -848,6 +879,7 @@ class Library {
 
   destroy() {
     clearTimeout(this.qTimer);
+    clearTimeout(this.syncTimer);
     for (const k in this.timers) clearTimeout(this.timers[k]);
     this.seq++;
     this.chartSeq++;
@@ -977,6 +1009,8 @@ key({ keys: ["i"], label: t("library.key.import"), group: LIB, view: "library", 
 key({ keys: ["a"], label: t("library.key.analyseAll"), group: LIB, view: "library", run: on((l) => l.analyseAll()) });
 key({ keys: ["x"], label: t("library.queue.cancelTip"), group: LIB, view: "library", when: () => !!(lib && (lib.queue.running || lib.queue.queued)), run: on((l) => l.cancelQueue()) });
 key({ keys: ["g"], label: t("library.key.phases"), group: LIB, view: "library", when: () => !!lib && !lib.$("[data-chart]").hidden, run: on((l) => l.togglePhases()) });
+key({ keys: ["+"], label: t("library.key.addPlayer"), group: LIB, view: "library", run: on((l) => { l.steps.go("top"); l.players.open(); }) });
+key({ keys: ["u"], label: t("library.key.syncAll"), group: LIB, view: "library", when: () => !!lib?.players.list?.length, run: on((l) => l.players.syncAll()) });
 
 // The title page and the games in steps (a wide screen): the title page fills the window, pinned while the castling
 // plays over its run, and the games fill it after. Between the two, one turn of the wheel goes all the way: down, the

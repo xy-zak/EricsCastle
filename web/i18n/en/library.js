@@ -9,22 +9,85 @@
 export default {
   // ── the title page ──
   "library.sub": "A chess library and analysis room.",
-  "library.players": "Lichess players",
-  "library.playersNone": "None yet. Add any Lichess username and its games are synced into the library.",
+  "library.players": "Players",
+  "library.playersNone": "None yet. Add a Lichess or Chess.com username, and its games are synced into the library.",
   "library.addPlayer": "+ Player",
-  "library.syncing": "Syncing from Lichess",
-  // the summary under the title, its parts joined by " · ": "1,234 games · newest from 28 Nov 2026 · no Lichess players yet"
+  // the summary under the title, its parts joined by " · ": "1,234 games · newest from 28 Nov 2026 · 3 players · last
+  // sync 2 h ago" (with none: "… · no players yet")
   "library.gameCount.one": "{count} game",
   "library.gameCount.other": "{count} games",
   "library.newest": "newest from {date}",
-  "library.noPlayers": "no Lichess players yet",
+  "library.noPlayers": "no players yet",
+  "library.playerCount.one": "{count} player",
+  "library.playerCount.other": "{count} players",
+  // {when} is one of library.ago below: "last sync 2 h ago"
+  "library.lastSync": "last sync {when}",
+
+  // ── the players (views/players.js): Lichess and Chess.com side by side, each player's row and its sync ──
+  "library.pl.none": "None yet.",
+  "library.pl.addTip": "Add a Lichess or Chess.com player",
+  "library.pl.syncAll": "Sync all",
+  "library.pl.syncAllTip": "Fetch every player's new games, one after another",
+  "library.pl.sync": "Sync",
+  "library.pl.syncTip": "Fetch {name}'s new games",
+  "library.pl.stop": "Stop",
+  "library.pl.stopTip": "Stop syncing {name}: what's synced stays, and the next sync goes on from there",
+  "library.pl.removeTip": "Remove {name} from the list (their games stay)",
+  "library.pl.removeTitle": "Remove {name}?",
+  "library.pl.removeText": "Their games stay in the library.",
+  "library.pl.remove": "− Remove",
+  "library.pl.removed": "{name} removed. Their games stay.",
+  // the name's tooltip: "Z_sl on Lichess"
+  "library.pl.onSite": "{name} on {site}",
+  // under the ratings: "1,204 games · synced 2 h ago"
+  "library.pl.games.one": "{count} game",
+  "library.pl.games.other": "{count} games",
+  "library.pl.synced": "synced {when}",
+  "library.pl.never": "not synced yet",
+  // Chess.com's correspondence games (Lichess's are library.speed.correspondence)
+  "library.pl.daily": "Daily",
+  // how long ago: "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago", then "on 4 Mar 2023"
+  "library.ago.now": "just now",
+  "library.ago.min": "{n} min ago",
+  "library.ago.h": "{n} h ago",
+  "library.ago.d.one": "yesterday",
+  "library.ago.d.other": "{count} days ago",
+  "library.ago.on": "on {date}",
+  // the line under a player while it syncs: "1,204 new · up to 4 Mar 2023"; Chess.com: "March 2023 · 14 of 40
+  // months · 12 new"; a site's wait: "Lichess asked us to slow down: going on in 0:42"
+  "library.sync.label": "Syncing {name}",
+  "library.sync.queued": "Waiting its turn",
+  "library.sync.start": "Asking {site}…",
+  "library.sync.new.one": "{count} new",
+  "library.sync.new.other": "{count} new",
+  "library.sync.upTo": "up to {date}",
+  "library.sync.month.one": "{month} · {done} of {count} month",
+  "library.sync.month.other": "{month} · {done} of {count} months",
+  "library.sync.slow": "{site} asked us to slow down: going on in {time}",
+  "library.sync.failed": "The sync stopped.",
+  // the toast when a sync ends
+  "library.sync.done.one": "{name}: {count} new game.",
+  "library.sync.done.other": "{name}: {count} new games.",
+  "library.sync.nothing": "{name}: nothing new.",
+  // + Player's form
+  "library.add.site": "Site",
+  "library.add.siteTip": "Lichess or Chess.com",
+  "library.add.name": "Username",
+  "library.add.nameTip": "Their username on the site, in any case",
+  "library.add.me": "It's me",
+  "library.add.meTip": "Also add the name to your names (Settings), so its games are yours",
+  "library.add.add": "+ Add",
+  "library.add.addTip": "Check the name with the site, then sync its games",
+  "library.add.checking": "Asking {site}…",
+  "library.add.typeName": "Type a username first.",
+  "library.add.added": "{name} added. Syncing their games…",
 
   // ── the games' bar and the empty library ──
   "library.games": "Games",
   "library.importButton": "+ Import ⌄",
   "library.importTip": "Import games or a position",
   "library.empty": "The library is empty.",
-  "library.emptyText": "Import games as PGN (paste them, choose files, or drop <code>.pgn</code> files anywhere on this page), play a game here, or sync from Lichess. Every game is listed by player, opening, result and date, with each player's accuracy once it's analysed.",
+  "library.emptyText": "Import games as PGN (paste them, choose files, or drop <code>.pgn</code> files anywhere on this page), play a game here, or sync from Lichess and Chess.com. Every game is listed by player, opening, result and date, with each player's accuracy once it's analysed.",
   "library.pasteButton": "+ Paste PGN",
   "library.pasteTip": "Paste PGN; the Import menu",
   "library.chooseTip": "Choose .pgn files; the Import menu",
@@ -38,7 +101,7 @@ export default {
   "library.owner.others": "Other games",
   "library.owner.allTip": "Every game in the library",
   "library.owner.mineTip": "Games played here, and games with one of your names",
-  "library.owner.othersTip": "Everyone else's games: imported, or synced from other Lichess players",
+  "library.owner.othersTip": "Everyone else's games: imported, or synced from other players",
   // beside the tabs: "You play as ericthered, Eric · Change"
   "library.names": "You play as {names}.",
   "library.namesChange": "Change",
@@ -48,7 +111,7 @@ export default {
   "library.none.mine": "None of your games yet.",
   "library.none.mineText": "Games you play here are yours, and so is any game with one of your names on either side. Add the names you play under in Settings: your Lichess username, the name on your imported games.",
   "library.none.others": "No one else's games yet.",
-  "library.none.othersText": "Every game in the library has you in it. Import someone else's games, or sync another Lichess player.",
+  "library.none.othersText": "Every game in the library has you in it. Import someone else's games, or sync another player.",
 
   // ── the Import menu, and dropping files ──
   "library.pastePGN": "Paste PGN",
@@ -201,6 +264,8 @@ export default {
   "library.queue.nothing": "Nothing to analyse here: every game is analysed or queued.",
   "library.key.analyseAll": "Analyse every game in the table that isn't analysed yet",
   "library.key.phases": "The accuracy chart's phase lines: all or none",
+  "library.key.addPlayer": "Add a Lichess or Chess.com player",
+  "library.key.syncAll": "Sync every player",
 
   // ── the accuracy chart: your games (the tab), or a player's (the filter) ──
   "library.chart.title": "Your accuracy over time",

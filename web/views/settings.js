@@ -1,5 +1,6 @@
 // Settings: appearance (with the language), the board, the library (your names), analysis (auto-analyse and the
-// depth), the data folder, the engine, Lichess (later), and about.
+// depth), the data folder, the engine, Lichess and Chess.com (the contact email the requests carry; signing in to
+// Lichess later), and about.
 // The engine section follows the engine's status live (onEngine): its state (with the install dialog via
 // ensureEngine, the download's progress, or why it can't start), threads and hash (PATCH /api/settings), the user's
 // own engine (POST / DELETE /api/engine/custom), and Stockfish's licence and source.
@@ -22,6 +23,7 @@ const flipSetting = (name) => app.setSettings({ [name]: !S.settings[name] });
 for (const [name, k] of BOARD) key({ ...SET, keys: [k], label: t(`app.set.${name}Box`), run: () => flipSetting(name) });
 
 key({ ...SET, keys: ["y"], label: t("app.set.key.names"), run: () => { const f = document.getElementById("set-names"); f?.focus(); f?.select(); } });
+key({ ...SET, keys: ["e"], label: t("app.set.key.contact"), run: () => { const f = document.getElementById("set-contact"); f?.scrollIntoView({ block: "center", behavior: "instant" }); f?.focus(); f?.select(); } });
 key({ ...SET, keys: ["a"], label: t("app.set.autoAnalyseBox"), run: () => flipSetting("autoAnalyse") });
 key({ ...SET, keys: ["p"], label: t("app.set.key.depth"), run: () => depthDD && openDropdown(depthDD) });
 key({ ...SET, keys: ["d"], label: t("app.set.key.install"), when: () => !!live?.canInstall(), run: () => live.install() });
@@ -78,9 +80,13 @@ export default {
           <div><p class="faint">${th("app.set.ownNote")}</p><p class="set-check" id="set-path-check" role="status" hidden></p></div></div>
         <div class="set-row"><span class="label faint">${th("app.set.licence")}</span><span class="set-eng-links">${th("app.set.stockfishLicence")}</span><p class="faint">${th("app.set.stockfishNote")}</p></div>
       </div>
-      <h2 class="bar">Lichess</h2>
+      <h2 class="bar">${th("app.set.sites")}</h2>
       <div class="pad set-rows">
-        <div class="set-row"><span class="label faint">${th("app.set.account")}</span><span class="faint">${th("app.set.signedOut")}</span><p><button class="bk" type="button" aria-disabled="true" data-soon="${esc(t("app.set.signingIn"))}" data-tip="${esc(t("app.comingSoon"))}">${th("app.set.signIn")}</button></p></div>
+        <div class="set-row"><label class="label faint" for="set-contact">${th("app.set.contact")}</label><div class="set-contact">
+          <input class="field" id="set-contact" type="email" maxlength="254" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="set-contact-bad"
+            placeholder="${esc(t("app.set.contactPlaceholder"))}" data-tip="${esc(withKey(t("app.set.contactTip"), "e"))}"><p class="set-bad" id="set-contact-bad" role="alert" hidden></p></div>
+          <p class="faint">${th("app.set.contactNote")}</p></div>
+        <div class="set-row"><span class="label faint">${th("app.set.account")} · Lichess</span><span class="faint">${th("app.set.signedOut")}</span><p><button class="bk" type="button" aria-disabled="true" data-soon="${esc(t("app.set.signingIn"))}" data-tip="${esc(t("app.comingSoon"))}">${th("app.set.signIn")}</button></p></div>
       </div>
       <h2 class="bar">${th("app.set.about")}</h2>
       <div class="pad set-rows">
@@ -126,6 +132,29 @@ export default {
       if (e.key === "Enter") namesEl.blur();
       if (e.key === "Escape") { namesEl.value = namesText(); namesEl.blur(); }
     });
+    // the contact email: saved on leaving the field (or Enter), like the names; the server checks it (it goes into a
+    // header), and a refusal stays under the field, with what was typed, until it's fixed or Esc puts back the saved one
+    const contactEl = $("#set-contact"), contactBad = $("#set-contact-bad");
+    const contactSay = (text) => { contactBad.hidden = !text; contactBad.textContent = text; contactEl.setAttribute("aria-invalid", String(!!text)); };
+    const saveContact = async () => {
+      const v = contactEl.value.trim();
+      if (v === (S.settings.contact || "")) { contactEl.value = v; return contactSay(""); }
+      try {
+        await app.setSettings({ contact: v }, { raise: true });
+      } catch (err) {
+        if (!dead) contactSay(err.message);
+        return;
+      }
+      if (dead) return;
+      contactSay("");
+      sync();
+      toast(t(v ? "app.set.contactSaved" : "app.set.contactCleared"));
+    };
+    contactEl.addEventListener("blur", saveContact);
+    contactEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") contactEl.blur();
+      if (e.key === "Escape") { contactEl.value = S.settings.contact || ""; contactSay(""); contactEl.blur(); }
+    });
     const boxes = root.querySelectorAll("[data-set]");
     boxes.forEach((b) => b.addEventListener("change", () => app.setSettings({ [b.dataset.set]: b.checked }).then(sync)));
 
@@ -163,6 +192,7 @@ export default {
     const sync = () => {
       theme.value = S.settings.theme;
       if (document.activeElement !== namesEl) namesEl.value = namesText();
+      if (document.activeElement !== contactEl && contactBad.hidden) contactEl.value = S.settings.contact || "";
       mot.value = S.settings.motion;
       lang.value = S.settings.lang;
       depth.value = S.settings.analysisPreset || "standard";

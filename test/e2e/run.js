@@ -7,11 +7,14 @@ const { spawn, execFileSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const fakeSites = require("./fakesites.js");
 
 const ROOT = path.resolve(__dirname, "../..");
-const GROUPS = [["board"], ["graph"], ["play"], ["library", "tour"], ["lang"], ["engine"], ["bot"], ["accuracy"], ["analysis"]];
+const GROUPS = [["board"], ["graph"], ["play"], ["library", "tour"], ["lang"], ["sync"], ["engine"], ["bot"], ["accuracy"], ["analysis"]];
 // groups that need a real engine: their server gets the dev Stockfish as its engine (1 thread, 32 MB) before they run
 const NEEDS_ENGINE = new Set(["engine", "bot", "accuracy", "analysis"]);
+// groups that sync: their server asks a fake Lichess and Chess.com (fakesites.js), whose address the suite gets too
+const NEEDS_SITES = new Set(["sync"]);
 const STOCKFISH = process.env.ERICSCASTLE_STOCKFISH || path.join(os.homedir(), ".cache/ericscastle-dev/stockfish/stockfish-linux-arm64-universal");
 const PORT = 8700; // the server moves to the next free port if it's taken, and says where it is
 
@@ -26,10 +29,11 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ericscastle-e2e-"));
 const bin = path.join(tmp, "ericscastle");
 fs.mkdirSync(path.join(__dirname, "shots"), { recursive: true });
 
-// start(): a server on a fresh data folder; resolves to { url, stop() } once it says where it listens
-function start(name) {
+// start(): a server on a fresh data folder (env: added to its environment); resolves to { url, stop() } once it says
+// where it listens
+function start(name, env = {}) {
   const data = path.join(tmp, "data-" + name);
-  const srv = spawn(bin, ["--no-browser", "--port", String(PORT), "--data", data], { stdio: ["ignore", "pipe", "pipe"] });
+  const srv = spawn(bin, ["--no-browser", "--port", String(PORT), "--data", data], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } });
   let out = "";
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { srv.kill(); reject(new Error("The server didn't start:\n" + out)); }, 15000);
@@ -61,9 +65,9 @@ async function useEngine(url) {
   await call("POST", "api/engine/custom", { path: STOCKFISH });
 }
 
-function run(suite, url) {
+function run(suite, url, ...more) {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, [path.join(__dirname, suite + ".test.js"), url], { stdio: "inherit" });
+    const p = spawn(process.execPath, [path.join(__dirname, suite + ".test.js"), url, ...more], { stdio: "inherit" });
     p.once("exit", (code) => resolve(code === 0));
   });
 }
@@ -81,13 +85,15 @@ function run(suite, url) {
       console.log(`\n── ${suites.join(", ")}: no suite file yet, skipped ──`);
       continue;
     }
-    const srv = await start(group[0]);
+    const sites = NEEDS_SITES.has(group[0]) ? await fakeSites.start() : null;
+    const srv = await start(group[0], sites ? sites.env : {});
     if (NEEDS_ENGINE.has(group[0])) await useEngine(srv.url);
     for (const s of suites) {
       console.log(`\n── ${s} (${srv.url}) ──`);
-      results.push([s, await run(s, srv.url)]);
+      results.push([s, await run(s, srv.url, ...(sites ? [sites.url] : []))]);
     }
     await srv.stop();
+    if (sites) await sites.stop();
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log("\n" + results.map(([s, ok]) => `${ok ? "passed" : "FAILED"}  ${s}`).join("\n"));
