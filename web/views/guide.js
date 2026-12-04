@@ -34,11 +34,14 @@ const KEYS = {
     [["x"], "analyseArrows"],
     [["⌫"], "analyseBack"],
     [["a"], "analyseAnalyse"],
+    [["q"], "analyseDepth"],
     [["n", "p"], "analyseSlips"],
     [["h"], "analyseBest"],
     [["v"], "analyseAxis"],
     [["d", "c"], "analyseExport"],
+    [["w"], "analyseExplore"],
     [["o"], "analyseEditor"],
+    [["z"], "analyseNew"],
   ],
 };
 

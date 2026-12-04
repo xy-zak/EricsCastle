@@ -403,6 +403,24 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   await page.waitForSelector('.view-progress');
   await wait(500);
   await shot('progress-dark');
+  // the top bar: one row while the name, the view's middle and the tabs fit; else the tabs on a second row. A button
+  // in the middle stands in for Analyse's New analysis. Nothing overlaps, nothing wider than the window.
+  const bar = () => page.evaluate(() => {
+    const box = (e) => e && e.getBoundingClientRect(), tabs = [...document.querySelectorAll('.tabs .tab')].map(box), b = box(document.querySelector('.brand')), m = box(document.querySelector('#top-mid > *'));
+    const hit = (p, q) => p && q && p.width && q.width && p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5;
+    return { tight: document.getElementById('top').classList.contains('tight'), overlap: tabs.some((t) => hit(t, b) || hit(t, m)) || hit(b, m), over: document.documentElement.scrollWidth - innerWidth, h: document.getElementById('top').offsetHeight };
+  });
+  const fill = (on) => page.evaluate((on) => { const mid = document.getElementById('top-mid'); if (on) mid.innerHTML = '<button class="bk" type="button" style="font-size:0.8125rem">New analysis</button>'; else mid.replaceChildren(); }, on);
+  for (const [w, on, tight] of [[1280, false, false], [1280, true, false], [900, true, false], [720, false, false], [720, true, true], [640, false, true], [600, true, true]]) {
+    await page.setViewportSize({ width: w, height: 820 });
+    await fill(on);
+    await wait(300);
+    const s = await bar();
+    ok(s.tight === tight && !s.overlap && s.over <= 0, `the top bar at ${w} px${on ? ', a button in the middle' : ''}: ${tight ? 'the tabs on a second row' : 'one row'}, nothing overlapping: ${JSON.stringify(s)}`);
+    if (w === 720 && on) await shot('top-bar-720');
+  }
+  await fill(false);
+  await page.setViewportSize({ width: 1280, height: 820 });
   await api('/api/settings', { method: 'PATCH', body: { theme: 'system' } });
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
