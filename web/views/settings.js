@@ -1,5 +1,5 @@
 // Settings: appearance (with the language), the board, the library (your names), analysis (auto-analyse and the
-// depth), the data folder, the engine, a pointer to the Sync tab (Lichess and Chess.com: the accounts, the contact
+// depth), the data folder, the engine, a pointer to the Explorer (Lichess and Chess.com: the accounts, the contact
 // email), and about.
 // The engine section follows the engine's status live (onEngine): its state (with the install dialog via
 // ensureEngine, the download's progress, or why it can't start), threads and hash (PATCH /api/settings), the user's
@@ -81,7 +81,7 @@ export default {
       </div>
       <h2 class="bar">${th("app.set.sites")}</h2>
       <div class="pad set-rows">
-        <div class="set-row"><span class="label faint">${th("app.set.sites")}</span><span><a class="set-link" href="#/sync" data-tip="${esc(withKey(t("app.view.sync"), "4"))}">${th("app.set.sitesHere")}</a></span><p class="faint">${th("app.set.sitesNote")}</p></div>
+        <div class="set-row"><span class="label faint">${th("app.set.sites")}</span><span><a class="set-link" href="#/explorer" data-tip="${esc(withKey(t("app.view.explorer"), "1"))}">${th("app.set.sitesHere")}</a></span><p class="faint">${th("app.set.sitesNote")}</p></div>
       </div>
       <h2 class="bar">${th("app.set.about")}</h2>
       <div class="pad set-rows">

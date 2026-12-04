@@ -123,7 +123,7 @@ input[type="checkbox"]:disabled { border-color: var(--line-2); cursor: default; 
 /* Guide and Settings are how the app works, not the chess: set apart by a rule and a wider gap */
 .tab-set { margin-left: 1.5rem; }
 .tab-set::before { content: ""; position: absolute; left: -1.5rem; top: 30%; bottom: 30%; width: 0.0625rem; background: var(--line-2); }
-/* the middle is the view's own: the library's search (views/library.js); empty elsewhere */
+/* the middle is the view's own: Analyse's New analysis (views/analyse.js); empty elsewhere */
 .top-mid { justify-self: center; display: flex; align-items: center; min-width: 0; }
 .top-q { display: inline-flex; align-items: baseline; gap: .5em; width: min(26rem, 34vw); border-bottom: 0.0625rem solid var(--line-2); color: var(--faint);
   transition: border-color .2s, color .2s; }
@@ -216,7 +216,14 @@ td:first-child { font-weight: 600; }
   .tab-set { margin-left: 1rem; }
   .tab-set::before { left: -1rem; }
 }
-/* narrow: the name and the library's search on one row, the tabs on a second that scrolls sideways if it must, fading out at an
+/* tight (app.js topFit: the name, the middle and the tabs don't fit on one row): the tabs on a second row, as narrow */
+.top.tight { grid-template-columns: 1fr auto; grid-template-rows: var(--bar-h) 2.5rem; height: auto; gap: 0 .75rem; }
+.top.tight .top-mid { justify-self: end; }
+.top.tight .tabs { grid-column: 1 / -1; justify-self: stretch; overflow-x: auto; scrollbar-width: none; }
+.top.tight .tabs.more-end { mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent); }
+.top.tight .tabs.more-start { mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent); }
+.top.tight .tabs.more-start.more-end { mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
+/* narrow: the name and the view's middle on one row, the tabs on a second that scrolls sideways if it must, fading out at an
    edge with more tabs beyond it (app.js sets more-start / more-end; the mask is alpha only, so no colour of its own) */
 @media (max-width: 560px) {
   :root { --bar-h: 2.875rem; }

@@ -5,9 +5,14 @@
 // summary per side (accuracy, phases, ≈ perf, counts that jump), the eval graph (hover previews and lets go, a click
 // jumps, the cursor follows, v and its memory), n / p and their ends, the better move on a slip (arrow in the label's
 // colour, "Best was …", its line previewed by click and h, a move made from it), the export (d downloads, c copies),
-// Analyse again ⌄, the keys in ? and the tooltips, Stop, the engine missing (409 → the install dialog → asked again),
-// a stale analysis after a hand edit, motion off, and screenshots light, dark, 900 and 390 px. ONLY=… is not
-// supported: the steps build on each other. Fails on any console error or unexpected failed request.
+// the one Game analysis section (its head, the graph, the summary, the export, in that order), the depth switch (the
+// setting itself: Settings shows it, q goes round it, the Analyse button asks at it), Analyse remembering its place
+// (another view and back, a reload, the free board's moves and variation, New analysis and z, a game deleted
+// meanwhile), Explore other games from this position (w: app.go's address, in a variation, on the free board, the
+// site), the keys in ? and the tooltips, Stop, the engine missing (409 → the install dialog → asked again), a stale
+// analysis after a hand edit, motion off, and screenshots light, dark, 900 and 390 px. Views are reached by their
+// address, not their tab keys. ONLY=… is not supported: the steps build on each other. Fails on any console error or
+// unexpected failed request.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -46,15 +51,15 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, colorScheme: 'light', permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true });
   const errors = [];
-  let expect409 = false;
+  let expect409 = false, expect404 = false;  // the engine removed on purpose; a game deleted on purpose
   const watch = (page, name) => {
     page.on('console', (m) => {
       if (m.type() !== 'error' && m.type() !== 'warning') return;
-      if (expect409 && /status of 409/.test(m.text())) return;
+      if (expect409 && /status of 409/.test(m.text()) || expect404 && /status of 404/.test(m.text())) return;
       errors.push(`${name} ${m.type()}: ${m.text()}`);
     });
     page.on('pageerror', (e) => errors.push(`${name} pageerror: ${e.message}`));
-    page.on('response', (r) => { if (r.status() >= 400 && !(expect409 && r.status() === 409)) errors.push(`${name} ${r.status()} ${r.url()}`); });
+    page.on('response', (r) => { if (r.status() >= 400 && !(expect409 && r.status() === 409) && !(expect404 && r.status() === 404)) errors.push(`${name} ${r.status()} ${r.url()}`); });
     page.on('requestfailed', (r) => { if (!/\/ws$/.test(r.url()) && !r.url().startsWith('blob:')) errors.push(`${name} failed request ${r.url()} ${r.failure()?.errorText}`); });
     page.on('dialog', (d) => { errors.push(`${name} browser dialog: ${d.message()}`); d.dismiss(); });
   };
@@ -96,9 +101,12 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   // ── not analysed: the sentence and [ Analyse game ], an empty graph slot ──
   await page.goto(BASE + '#/analyse/' + GAME);
   await page.waitForSelector('.an-review .do[data-go="analyse"]');
-  ok(/Not analysed yet.*Quick depth/.test(await page.textContent('.an-review')), 'not analysed: says so, at the settings\' depth (Quick)');
+  const depthOn = (p = page) => p.evaluate(() => [...document.querySelectorAll('.an-depth [aria-checked="true"]')].map((b) => b.textContent).join());
+  ok(/Not analysed yet/.test(await page.textContent('.an-review')) && await depthOn() === 'Quick', 'not analysed: says so; the depth beside the button is the setting\'s (Quick)');
   ok(/· A$/.test(await page.getAttribute('.an-review .do[data-go="analyse"]', 'data-tip')), '[ Analyse game ]\'s tooltip names a');
-  ok(!!(await page.$('.an-graph .eg.eg-empty')), 'the eval graph: an empty slot under the board');
+  ok(!!(await page.$('.an-review .an-graph .eg.eg-empty')), 'the eval graph: a low empty place in the section');
+  ok(!!(await page.$('.an-review [data-go="explore"]')) && /· W$/.test(await page.getAttribute('.an-review [data-go="explore"]', 'data-tip')) && !(await page.$('[data-go="download"]')),
+    'not analysed: Explore other games (w) stands alone in the export\'s place');
   ok(await page.isHidden('[data-slip]'), 'no better move without an analysis');
   await page.keyboard.press('n'); await wait(150);
   ok(/hasn't been analysed/.test(await toastText()), 'n before analysing: "This game hasn\'t been analysed yet."');
@@ -269,15 +277,21 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   for (let i = 0; i < k; i++) await page.keyboard.press('ArrowRight');
   await wait(1200);
   await shot('analysis-light');
+  // the section: one, across the page under the board and the side; its head (the heading, the depth, the button) over
+  // the graph, the summary, then the export; nothing else is called Eval graph any more
   const place = await page.evaluate(() => {
     const r = (q) => document.querySelector(q).getBoundingClientRect();
-    const g = r('.an-graph'), c = r('.an-ctl'), side = r('.an-side'), bar = r('.an-eval'), rev = r('.an-review'), info = r('.an-info');
+    const sec = r('.an-review'), head = r('.an-r-head'), dep = r('.an-depth'), go = r('.an-r-go'), g = r('.an-graph'), sum = r('.an-sums'), out = r('.an-r-foot'), c = r('.an-ctl'), side = r('.an-side'), info = r('.an-info');
     const heads = [...document.querySelectorAll('.an-h')].map((h) => h.textContent.trim());
-    return { under: g.top >= Math.max(c.bottom, side.bottom) - 1, left: Math.abs(g.left - bar.left) < 2, right: Math.abs(g.right - side.right) < 2,
-      order: g.top < rev.top && rev.top < info.top, wide: Math.abs(rev.width - info.width) < 2 && rev.width > side.width, heads };
+    return { under: sec.top >= Math.max(c.bottom, side.bottom) - 1, wide: sec.width > side.width && Math.abs(sec.width - info.width) < 2,
+      head: Math.abs(dep.top - go.top) < 8 && go.left > dep.right && dep.bottom <= g.top, inside: [g, sum, out].every((x) => x.top >= sec.top && x.bottom <= sec.bottom + 1),
+      order: head.bottom <= g.top && g.bottom <= sum.top && sum.bottom <= out.top && sec.bottom < info.top,
+      one: document.querySelectorAll('.an-review').length === 1 && !!document.querySelector('.an-review [data-r-go] [data-go="analyse"]'), heads };
   });
-  ok(place.under && place.left && place.right && place.order && place.wide, `the graph, Game analysis and Game information go across the page under the board and the side, in that order (${JSON.stringify(place)})`);
-  ok(['Moves', 'Eval graph', 'Game analysis', 'Game information'].every((h) => place.heads.includes(h)), `every section has its heading: ${place.heads.join(' · ')}`);
+  ok(place.under && place.wide && place.head && place.inside && place.order && place.one, `one Game analysis section under the board: its head (depth, then the button) over the graph, the summary and the export (${JSON.stringify(place)})`);
+  ok(['Moves', 'Game analysis', 'Game information'].every((h) => place.heads.includes(h)) && !place.heads.includes('Eval graph'), `every section has its heading, the graph none of its own: ${place.heads.join(' · ')}`);
+  const out = await page.$$eval('.an-r-foot .an-out .bk', (bs) => bs.map((b) => b.dataset.go));
+  ok(out.join() === 'download,copy,explore', 'the export and Explore together: ' + out.join(', '));
   // the engine on: its green arrows join the better move's
   await page.keyboard.press('e');
   await page.waitForFunction(() => document.querySelectorAll('.b-arrows .ar.c-green:not(.ar-out)').length > 0, null, { timeout: 15000 }).catch(() => {});
@@ -297,48 +311,190 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   ok(/copied/.test(await toastText()) && clip === pgn, 'c copies the same annotated PGN, and says so');
   ok(/· D$/.test(await page.getAttribute('[data-go="download"]', 'data-tip')) && /· C$/.test(await page.getAttribute('[data-go="copy"]', 'data-tip')), 'the export\'s tooltips name d and c');
 
-  // ── a when analysed: Analyse again ⌄ (the depths); the keys in ? ──
-  await page.keyboard.press('a');
-  await page.waitForSelector('#menu .mi', { timeout: 3000 }).catch(() => {});
-  const opts = await page.$$eval('#menu .mi', (ms) => ms.map((m) => m.textContent));
-  ok(opts.length === 3 && /Quick.*this analysis/.test(opts[0]) && /Deep/.test(opts[2]), 'a: Analyse again ⌄ offers the depths: ' + opts.join(' | '));
-  await page.keyboard.press('Escape'); await wait(200);
+  // ── the depth: the analysisPreset setting itself, shown beside the button ──
+  const preset = async () => (await call('GET', 'api/settings')).analysisPreset;
+  ok(/· Q$/.test(await page.getAttribute('.an-dep[data-preset="deep"]', 'data-tip')) && (await page.textContent('.an-dep[data-preset="deep"]')) === 'Extensive',
+    'the depths are Quick, Standard and Extensive, their tooltips naming q');
+  await page.click('.an-dep[data-preset="standard"]'); await wait(500);
+  ok(await depthOn() === 'Standard' && await preset() === 'standard', 'a click on Standard: shown at once and saved as the setting');
+  ok(/Analyse again/.test(await page.textContent('[data-r-go]')) && !(await page.$('[data-again]')), 'analysed: [ Analyse again ] at the depth beside it, no ⌄ menu');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+  await wait(300);
+
+  // ── leaving Analyse and coming back: the same game at the same move; Settings shows the depth ──
+  await page.goto(BASE + '#/settings');
+  await page.waitForSelector('#set-depth');
+  ok(/Standard/.test(await page.textContent('#set-depth')), 'Settings shows the depth chosen in Analyse (Standard)');
+  await page.goto(BASE + '#/analyse');
+  await page.waitForSelector('.an-sum');
+  await wait(300);
+  ok(await page.evaluate(() => location.hash) === '#/analyse/' + GAME && (await cur()) === 6, `#/analyse comes back to the game at its move, and names it in the address (${await page.evaluate(() => location.hash)}, ply ${await cur()})`);
+  ok(await depthOn() === 'Standard', 'and the depth is still Standard');
+  await page.keyboard.press('q'); await wait(500);
+  ok(await depthOn() === 'Extensive' && await preset() === 'deep' && /Analysis depth: Extensive/.test(await toastText()), 'q: Extensive (saved as deep), and says so');
+  await page.keyboard.press('q'); await wait(500);
+  ok(await depthOn() === 'Quick' && await preset() === 'quick', 'q again: round to Quick');
+  // a variation is kept too (4. d3 instead of 4. Bxf7+), and a reload comes back to it
+  await click('d2'); await click('d3'); await wait(300);
+  await page.goto(BASE + '#/library');
+  await page.waitForSelector('.lib-table, .lib-empty, .empty-big');
+  await page.goto(BASE + '#/analyse');
+  await page.waitForSelector('.an-sum');
+  await wait(300);
+  const varNow = async () => ({ on: await page.isVisible('[data-varrow]'), text: (await page.textContent('.ml-var').catch(() => '')).replace(/\s+/g, ' ').trim(), from: await page.evaluate(() => +document.querySelector('.ml-m.from')?.dataset.ply) });
+  let v = await varNow();
+  ok(v.on && /d3/.test(v.text) && v.from === 6 && await settled() === await after(fenAt(g, 6), ['d2d3']), `back from the library: the variation explored, its move on the board (${v.text})`);
+  await page.reload();
+  await page.waitForSelector('.an-sum');
+  await wait(400);
+  v = await varNow();
+  ok(v.on && /d3/.test(v.text) && v.from === 6, 'a reload comes back to it too');
+  // the library opening a game opens it afresh
+  await page.goto(BASE + '#/library');
+  await page.waitForSelector('.lib-table, .lib-empty, .empty-big');
+  await page.goto(BASE + '#/analyse/' + GAME);
+  await page.waitForSelector('.an-sum');
+  await wait(300);
+  ok((await cur()) === 0 && await page.isHidden('[data-varrow]'), 'the game\'s own address from elsewhere opens it at the start, as before');
+
+  // ── Explore other games from this position: the Explorer's address (what it does there is the Explorer's suite's) ──
+  const spyGo = (p = page) => p.evaluate(async () => {
+    const { app } = await import('/static/state.js');
+    window.__went = [];
+    if (!app.go.spied) { const real = app.go; app.go = (...a) => (a[0] === 'explorer' ? window.__went.push(a) : real(...a)); app.go.spied = true; }
+  });
+  const went = (p = page) => p.evaluate(() => window.__went.slice());
+  await spyGo();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+  await wait(200);
+  await page.keyboard.press('w'); await wait(200);
+  let w = await went();
+  ok(w.length === 1 && w[0].slice(0, 3).join() === 'explorer,position,-' && w[0][3] === fenAt(g, 4), `w: app.go("explorer", "position", "-", the position after 4 plies) for an imported game (${JSON.stringify(w[0])})`);
+  await click('d2'); await click('d3'); await wait(300);  // 3. d3 instead of 3. Bc4: a variation
+  await page.click('.an-review [data-go="explore"]'); await wait(200);
+  w = await went();
+  ok(w.length === 2 && w[1][3].split(' ')[0] === await after(fenAt(g, 4), ['d2d3']) && w[1][3].split(' ')[1] === 'b', 'the button, in a variation: the variation\'s position');
+  // a game synced from Lichess (its source, here put in the game's answer) goes to Lichess's games
+  await page.route('**/api/games/' + SHORT, async (route) => {
+    const res = await route.fetch(), j = await res.json();
+    j.row = { ...j.row, source: 'lichess' };
+    await route.fulfill({ response: res, json: j });
+  });
+  await page.goto(BASE + '#/analyse/' + SHORT);
+  await page.waitForSelector('.an-review [data-go="explore"]');
+  await spyGo();
+  await page.keyboard.press('w'); await wait(200);
+  w = await went();
+  ok(w[0]?.[2] === 'lichess' && w[0][3] === START_FEN, 'a Lichess game: the site is lichess');
+  await page.unroute('**/api/games/' + SHORT);
+
+  // ── New analysis: the free board at the start, nothing kept; its moves and variation kept in their turn ──
+  ok(/· Z$/.test(await page.getAttribute('.an-side .an-new-row .an-new.do', 'data-tip')), '[ New analysis ]: an outlined button above Moves, its tooltip naming z');
+  ok(await page.evaluate(() => { const b = document.querySelector('.an-new').getBoundingClientRect(), h = document.querySelector('.an-h-moves').getBoundingClientRect(); return b.bottom <= h.top + 1 && Math.abs(b.right - h.right) < 2; }), '[ New analysis ]: top right, above the Moves heading');
+  ok(await page.evaluate(() => !document.getElementById('top-mid').children.length), 'the top bar\'s middle stays empty');
+  await page.click('.an-new');
+  await page.waitForSelector('.an-side .an-info [data-go="explore"]');
+  ok(await page.evaluate(() => location.hash) === '#/analyse' && (await page.$$('.an-moves .ml-m')).length === 0 && !(await page.$('.an-review')) && await settled() === START_FEN.split(' ')[0],
+    'New analysis: #/analyse, the free board at the start, no game analysis');
+  await page.goBack();
+  await page.waitForSelector('.an-review');
+  ok(await page.evaluate(() => location.hash) === '#/analyse/' + SHORT, 'Back: the game left');
+  await page.keyboard.press('z');  // (Forward would be #/analyse: the game shown last, as the tab is)
+  await page.waitForSelector('.an-side .an-info [data-go="explore"]');
+  await click('e2'); await click('e4'); await click('e7'); await click('e5'); await click('g1'); await click('f3');
+  await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft'); await wait(200);
+  await click('c7'); await click('c5'); await wait(300);
+  await spyGo();
+  await page.keyboard.press('w'); await wait(200);
+  w = await went();
+  ok(w[0]?.[2] === '-' && w[0][3].split(' ')[0] === await after(START_FEN, ['e2e4', 'c7c5']), 'the free board: Explore from its position, site "-"');
+  await page.goto(BASE + '#/play');
+  await page.waitForSelector('.board');
+  await page.goto(BASE + '#/analyse');
+  await page.waitForSelector('.an-side .an-info');
+  await wait(300);
+  const freeNow = () => page.evaluate(() => ({ main: [...document.querySelectorAll('.an-moves .ml-m')].map((m) => m.textContent.trim()).join(' '), v: document.querySelector('.ml-var')?.textContent.replace(/\s+/g, ' ').trim(), hash: location.hash }));
+  let f = await freeNow();
+  ok(f.main.split(/\s+/).join(' ') === 'e4 e5 Nf3', `back from Play: the free board's moves (${f.main}) and its variation (${f.v})`);
+  ok(/c5/.test(f.v || '') && f.hash === '#/analyse' && await settled() === await after(START_FEN, ['e2e4', 'c7c5']), 'the variation\'s move on the board, the address #/analyse');
+  await page.keyboard.press('z');
+  await wait(400);
+  f = await freeNow();
+  ok(!f.main && !f.v && await settled() === START_FEN.split(' ')[0], 'z: a new analysis, nothing kept');
+  // a game kept, then deleted elsewhere: #/analyse is the free board, not a message
+  const GONE = 'li-abcdEFGH';
+  await page.goto(BASE + '#/analyse/' + GONE);
+  await page.waitForSelector('.an-review');
+  await page.goto(BASE + '#/library');
+  await page.waitForSelector('.lib-table, .lib-empty, .empty-big');
+  await call('DELETE', 'api/games/' + GONE);
+  expect404 = true;
+  await page.goto(BASE + '#/analyse');
+  await page.waitForSelector('.an-side .an-info [data-go="explore"]');
+  ok(await page.evaluate(() => location.hash) === '#/analyse' && !(await page.$('.empty-big')), 'a kept game deleted meanwhile: the free board');
+  expect404 = false;
+
+  // back to the analysed game, on the slip, for the keys and the screenshots
+  await page.goto(BASE + '#/analyse/' + GAME);
+  await page.waitForSelector('.an-sum');
+  for (let i = 0; i < k; i++) await page.keyboard.press('ArrowRight');
+  await wait(1200);
+
+  // ── the keys in ? ──
   await page.keyboard.press('?');
   await page.waitForSelector('dialog[open].keys');
   const keys = await page.textContent('dialog[open].keys');
-  for (const words of ['Analyse the game', 'Next slip', 'Previous slip', 'Win % or Eval', 'Download the annotated PGN', 'Copy the annotated PGN', 'better line', 'board editor']) ok(keys.includes(words), `? lists: ${words}`);
+  for (const words of ['Analyse the game', 'The analysis depth', 'New analysis', 'Explore other games', 'Next slip', 'Previous slip', 'Win % or Eval', 'Download the annotated PGN', 'Copy the annotated PGN', 'better line', 'board editor']) ok(keys.includes(words), `? lists: ${words}`);
   await page.keyboard.press('Escape'); await wait(300);
 
-  // ── screenshots: dark, 900, 390 ──
+  // ── screenshots: the section alone (light, dark, 900, 390), the page dark, 900, 390 ──
+  const secShot = (name) => page.locator('.an-review').screenshot({ path: OUT + name + '.png' });
+  await secShot('analysis-section-light');
   await page.emulateMedia({ colorScheme: 'dark' }); await wait(400);
+  await secShot('analysis-section-dark');
   await shot('analysis-dark');
   await shot('analysis-dark-full', page, true);
   await page.setViewportSize({ width: 900, height: 900 }); await wait(500);
   await shot('analysis-900-dark', page, true);
-  ok(await page.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect().top; return y('.an-ctl') < y('.an-moves') && y('.an-moves') < y('.an-graph') && y('.an-graph') < y('.an-review'); }), '900 px: the board, the moves, then the graph and the review');
+  await secShot('analysis-section-900-dark');
+  ok(await page.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect().top; return y('.an-ctl') < y('.an-moves') && y('.an-moves') < y('.an-review') && y('.an-review') < y('.an-graph') && y('.an-graph') < y('.an-sums'); }), '900 px: the board, the moves, then Game analysis: its head, the graph, the summary');
+  await page.emulateMedia({ colorScheme: 'light' }); await wait(300);
+  await secShot('analysis-section-900-light');
   await page.setViewportSize({ width: 390, height: 844 }); await wait(500);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390), '390 px: no sideways scroll');
   const order = await page.evaluate(() => {
-    const y = (s) => document.querySelector(s).getBoundingClientRect().top;
-    return y('.an-board') < y('.an-ctl') && y('.an-ctl') < y('.an-moves') && y('.an-moves') < y('.an-graph') && y('.an-graph') < y('.an-review') && y('.an-review') < y('.an-info');
+    const r = (s) => document.querySelector(s).getBoundingClientRect(), y = (s) => r(s).top;
+    return y('.an-board') < y('.an-ctl') && y('.an-ctl') < y('.an-moves') && y('.an-moves') < y('.an-review') && y('.an-review') < y('.an-graph') && y('.an-graph') < y('.an-sums') && y('.an-sums') < y('.an-info')
+      && Math.abs(r('.an-depth').top - r('.an-r-go').top) < 8 && r('.an-r-go').right <= r('.an-review').right + 1;
   });
-  ok(order, '390 px: the board, the moves, the graph, the review, the game information');
+  ok(order, '390 px: the board, the moves, Game analysis (the depth and the button on one row), the game information');
+  await secShot('analysis-section-390-light');
+  await shot('analysis-390-light', page, true);
+  await page.emulateMedia({ colorScheme: 'dark' }); await wait(300);
+  await secShot('analysis-section-390-dark');
   await shot('analysis-390-dark', page, true);
   await page.emulateMedia({ colorScheme: 'light' }); await wait(300);
-  await shot('analysis-390-light', page, true);
   await page.setViewportSize({ width: 1360, height: 860 }); await wait(300);
 
-  // ── Stop: a game queued and running, stopped from the view ──
+  // ── Stop: a game queued and running at the depth shown (Standard), stopped from the view ──
   await page.goto(BASE + '#/analyse/' + CANCEL);
   await page.waitForSelector('.an-review .do[data-go="analyse"]');
-  await page.click('.an-review .do[data-go="analyse"]');
+  await page.click('.an-dep[data-preset="standard"]'); await wait(300);
+  const [asked] = await Promise.all([page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/games/' + CANCEL + '/analyse')), page.click('.an-review .do[data-go="analyse"]')]);
+  ok(asked.postDataJSON()?.preset === 'standard', 'Analyse game asks at the depth shown: ' + asked.postData());
   await page.waitForSelector('[data-go="stop"]', { timeout: 10000 });
+  ok(/· A$/.test(await page.getAttribute('[data-r-go] [data-go="stop"]', 'data-tip')) && !(await page.$('[data-r-go] [data-go="analyse"]')), 'meanwhile the head\'s button is [ Stop ] (a)');
+  await page.waitForFunction(() => /· Standard/.test(document.querySelector('[data-prog-t]')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
+  ok(/· Standard/.test(await page.textContent('[data-prog-t]').catch(() => '')), 'its progress says Standard: ' + (await page.textContent('[data-prog-t]').catch(() => '')));
   await page.click('[data-go="stop"]');
   await page.waitForSelector('.an-review .do[data-go="analyse"]', { timeout: 10000 }).catch(() => {});
   await wait(500);
   const q = await call('GET', 'api/analysis/queue');
   ok(/Analysis stopped/.test(await toastText()) && !q.running && !q.queued.length && !(await page.$('.an-prog')), '[ Stop ]: nothing runs, "Analysis stopped.", [ Analyse game ] again');
   ok(!(await call('GET', 'api/games/' + CANCEL)).analysis, 'and nothing was saved');
+  await page.click('.an-dep[data-preset="quick"]'); await wait(400);
+  ok(await preset() === 'quick', 'back to Quick');
 
   // ── the engine missing: a → 409 → the install dialog; the engine back → asked again by itself ──
   await page.goto(BASE + '#/analyse/' + SHORT);

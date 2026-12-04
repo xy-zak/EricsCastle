@@ -1,4 +1,4 @@
-// Other games (the Sync tab's third section): a search of any player's games on Lichess or Chess.com, to pick some
+// Other games (the Explorer's third section): a search of any player's games on Lichess or Chess.com, to pick some
 // and add them to the library. Not a sync: nothing is kept in step, and only the games ticked are saved.
 //
 // The form: the site, the username (needed), the dates, the speeds (chips; none = all), rated or casual, the
@@ -333,10 +333,12 @@ export class Search {
   keep() {
     try { localStorage.setItem(KEEP, JSON.stringify({ ...this.p, pos: { base: this.pos.base, moves: this.pos.moves } })); } catch { /* not kept */ }
   }
-  say(text) {
+  // the line under Search: what's wrong (bad: with its ×), or a plain word on what to do
+  say(text, { bad = true } = {}) {
     const p = this.$("[data-ssay]");
     p.hidden = !text;
     p.textContent = text;
+    p.classList.toggle("plr-bad", bad);
   }
   focusUser() {
     const u = this.form.elements.user;
@@ -347,6 +349,30 @@ export class Search {
   async suggest(q) {
     const res = await api(`/api/openings/suggest?q=${encodeURIComponent(q)}&limit=${SUGGEST}`);
     return (res?.openings || []).map((o) => ({ value: o.name, text: o.name, note: o.eco, cls: o.family ? "mi-fam" : "" }));
+  }
+
+  // only(site, fen, user): this position on this site, every other filter cleared (Analyse's Explore other games,
+  // through the Explorer's address), and the player ("": none, for the field to ask). A FEN that won't do is said
+  // under the board, and false returned.
+  only(site, fen, user) {
+    const f = this.form.elements;
+    this.p = { site, user, from: "", to: "", speeds: [], rated: "", opponent: "", opening: "", rating: { min: 0, max: 0 }, oppRating: { min: 0, max: 0 } };
+    this.site.value = site;
+    this.rated.value = "";
+    for (const n of ["user", "from", "to", "opponent"]) f[n].value = this.p[n];
+    this.opening.set("");
+    for (const r of ["rating", "oppRating"]) f[r + "Min"].value = f[r + "Max"].value = "";
+    this.chips();
+    this.say("");
+    const c = checkPosition(fen);
+    if (!c.ok) {
+      this.posClear();
+      f.fen.value = fen;
+      this.posBad(c.error);
+      return false;
+    }
+    this.posFen(c.fen);
+    return true;
   }
 
   params() {

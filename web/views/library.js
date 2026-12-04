@@ -1,4 +1,4 @@
-// The library: the title page (its summary names the accounts kept in step, a link to the Sync tab; the table follows
+// The library: the title page (its summary names the accounts kept in step, a link to the Explorer; the table follows
 // the games their syncs bring), and every game in one table with filters, sorting and
 // paging. Importing (paste, files, drop) starts here; the work is in import.js. The filters live in the address (#/library/player=Zak&sort=…),
 // so reload, back and forward keep them.
@@ -55,6 +55,9 @@ const speedName = (s) => (s && has("library.speed." + s) ? t("library.speed." + 
 
 let lib = null;  // the library on screen, for the keys (registered once, below)
 let started = false, arrival = null;  // the library shown once already; where the next one should open ("top" | "games")
+// where the games were left (Library.place()), for coming back from another view: the same filters, rows, cursor and
+// scroll. Only while the page lives: a reload starts again from the address.
+let place = null;
 
 // the name in the top bar opens the title page; the Library tab opens the games (on the library already: scrolls there)
 document.addEventListener("click", (e) => {
@@ -106,21 +109,31 @@ export default {
       <section class="pad empty" data-empty hidden>
         <p class="empty-big">${th("library.empty")}</p>
         <p class="lede">${th("library.emptyText")}</p>
-        <p class="row"><button class="do add" type="button" data-paste data-tip="${esc(withKey(t("library.pasteTip"), "i"))}">${th("library.pasteButton")}</button><button class="bk" type="button" data-choose data-tip="${esc(withKey(t("library.chooseTip"), "i"))}">${th("library.choose")}</button><a class="bk" href="#/play" data-tip="${esc(withKey(t("app.view.play"), "2"))}">${th("library.playGame")}</a><a class="bk" href="#/guide" data-tip="${esc(withKey(t("app.view.guide"), "5"))}">${th("library.howItWorks")}</a></p>
+        <p class="row"><button class="do add" type="button" data-paste data-tip="${esc(withKey(t("library.pasteTip"), "i"))}">${th("library.pasteButton")}</button><button class="bk" type="button" data-choose data-tip="${esc(withKey(t("library.chooseTip"), "i"))}">${th("library.choose")}</button><a class="bk" href="#/play" data-tip="${esc(withKey(t("app.view.play"), "4"))}">${th("library.playGame")}</a><a class="bk" href="#/guide" data-tip="${esc(withKey(t("app.view.guide"), "6"))}">${th("library.howItWorks")}</a></p>
       </section>
       </section>`;
     const stopTitle = thinTitle(root.querySelector(".title"), root.querySelector(".hero"), document.getElementById("brand"));
     const stopCastle = castle(root.querySelector(".castle"), root.querySelector(".hero"));
     const steps = titleSteps(root);
-    lib = new Library(root, args[0] || "");
+    // Back from another view: the bare #/library (the tab, its key, a link) is the library as it was left, its
+    // filters put back in the address; the same filters (back from a game) are too. Other filters start afresh.
+    let qs = filterQuery(parseFilters(args[0] || ""));
+    if (place && !args[0] && place.qs) {
+      qs = place.qs;
+      app.setArgs([qs], { replace: true });
+    }
+    const kept = place?.qs === qs && place.rows ? place : null;
+    lib = new Library(root, qs, kept);
     lib.steps = steps;
     // where it opens: the title page when the app starts or the name is clicked, else (the Library tab, back from a
-    // game, the 1 key) the games. After app.js's own scroll to the top, hence the frame
+    // game, its key) the games, or the place in them it was left at. After app.js's own scroll to the top, hence the
+    // frame
     const where = arrival ?? (started ? "games" : "top");
     started = true;
     arrival = null;
-    if (where === "games") requestAnimationFrame(() => steps.go("games", true));
+    if (where === "games") requestAnimationFrame(() => (kept && kept.y > steps.gamesAt() ? scrollTo({ top: kept.y, behavior: "instant" }) : steps.go("games", true)));
     return () => {
+      place = lib.place();
       stopTitle();
       stopCastle();
       steps.stop();
@@ -150,7 +163,8 @@ function filterQuery(f, { withSort = true } = {}) {
 }
 
 class Library {
-  constructor(root, qs) {
+  // kept: the place a library on these filters was left at (place()), to draw again at once
+  constructor(root, qs, kept = null) {
     this.root = root;
     this.f = parseFilters(qs);
     this.rows = [];
@@ -182,7 +196,26 @@ class Library {
     this.accounts = null;    // the accounts in Live sync (GET /api/players), for the summary
     this.syncs = new Map();  // site/name → its sync's last message, to tell when games arrive
     this.followSyncs();
-    this.refresh();
+    if (kept) this.restore(kept);
+    else this.refresh();
+  }
+
+  // where the games are, for coming back to them: the filters, every row loaded with its total and facets, the
+  // summary's answer, the chart's, the cursor's game and the scroll (no rows yet: only the filters)
+  place() {
+    const qs = filterQuery(this.f);
+    if (!this.lastAll) return { qs };
+    return { qs, rows: this.rows, total: this.total, facets: this.facets, all: this.lastAll, chart: this.chartRes, cursor: this.rows[this.at]?.id, y: scrollY };
+  }
+  // back to a place: drawn at once as it was left (so the page can scroll back to it), then fetched fresh with the
+  // cursor and the scroll kept (fresh(): the summary, again(): the rows and the chart)
+  restore(k) {
+    this.all = k.all.total;
+    this.summary(k.all);
+    this.names();
+    this.show({ rows: k.rows, total: k.total, facets: k.facets }, false, { keep: true, cursor: k.cursor });
+    if (k.chart) this.drawChart(k.chart);
+    this.fresh();
   }
 
   // ── loading ──
@@ -267,7 +300,7 @@ class Library {
   }
 
   // the line under the title: "4,212 games · newest from 28 Nov 2026 · 3 accounts · last sync 2 h ago", the accounts'
-  // part a link to the Sync tab (all: the library's first row and its total; without it, the last one again, as the
+  // part a link to the Explorer (all: the library's first row and its total; without it, the last one again, as the
   // accounts change)
   summary(all = this.lastAll) {
     if (!all || this.ac.signal.aborted) return;
@@ -278,7 +311,7 @@ class Library {
     if (this.accounts) {
       const k = this.accounts.length, last = this.accounts.map((p) => p.synced).filter(Boolean).sort().pop();
       const words = !k ? t("library.noAccounts") : [t("library.accountCount", { n: k, count: num(k) }), last ? t("library.lastSync", { when: ago(last) }) : ""].filter(Boolean).join(" · ");
-      parts.push(`<a class="lib-sum-sync" href="#/sync" data-tip="${esc(withKey(t("library.syncTip"), "4"))}">${esc(words)}</a>`);
+      parts.push(`<a class="lib-sum-sync" href="#/explorer" data-tip="${esc(withKey(t("library.syncTip"), "1"))}">${esc(words)}</a>`);
     }
     const html = parts.join(" · "), p = this.$("[data-summary]");
     if (p.dataset.html !== html) {
@@ -370,7 +403,7 @@ class Library {
       // the tab alone: none of yours yet (or nobody else's)
       body.innerHTML = `<div class="lib-none"><p class="empty-big">${th(`library.none.${this.f.owner}`)}</p>
         <p class="lede">${th(`library.none.${this.f.owner}Text`)}</p>
-        <p class="row"><a class="bk" href="#/settings" data-tip="${esc(withKey(t("app.view.settings"), "6"))}">${th("library.namesSet")}</a></p></div>`;
+        <p class="row"><a class="bk" href="#/settings" data-tip="${esc(withKey(t("app.view.settings"), "7"))}">${th("library.namesSet")}</a></p></div>`;
     } else if (!this.total) {
       body.innerHTML = `<div class="lib-none"><p class="empty-big">${th("library.noMatch")}</p>
         <p class="lede">${th("library.noMatchText")}</p>
@@ -878,7 +911,7 @@ class Library {
       p.innerHTML = `<span class="lib-q-what">${th("library.queue.waiting", { n: q.queued, count: num(q.queued) })}</span>${cancel}`;
     } else {
       p.innerHTML = `<span class="faint">${th("library.queue.idle", { n: yes + no, done: num(yes), count: num(yes + no) })}</span>` +
-        (S.settings.autoAnalyse === false ? `<a class="inl" href="#/settings" data-tip="${esc(withKey(t("app.view.settings"), "6"))}">${th("library.queue.autoOff")}</a>` : "");
+        (S.settings.autoAnalyse === false ? `<a class="inl" href="#/settings" data-tip="${esc(withKey(t("app.view.settings"), "7"))}">${th("library.queue.autoOff")}</a>` : "");
     }
   }
   queueProgress(p, run) {
@@ -922,6 +955,7 @@ class Library {
     if (!want) {
       box.hidden = true;
       this.chart.set(null);
+      this.chartRes = null;
       return;
     }
     let res;
@@ -931,6 +965,12 @@ class Library {
       return;
     }
     if (seq !== this.chartSeq || this.ac.signal.aborted) return;
+    this.drawChart(res);
+  }
+  // the chart from its answer, which is kept for place()
+  drawChart(res) {
+    const box = this.$("[data-chart]"), f = this.f;
+    this.chartRes = res;
     const pts = res.points || [], n = pts.length;
     box.hidden = !n && !this.total;  // no games at all here: the table's own words say so
     if (box.hidden) return this.chart.set(null);
@@ -1095,7 +1135,7 @@ class Library {
     if (res?.deleted) words.push(t("library.del.done", { n: res.deleted, count: num(res.deleted) }));
     if (res?.kept) {
       words.push(syncedWords(res.accounts || []));
-      toast(words.join(" "), { action: [t("library.del.openSync"), () => app.go("sync")] });
+      toast(words.join(" "), { action: [t("library.del.openSync"), () => app.go("explorer")] });
     } else toast(words.join(" ") || t("library.del.done", { n: 0, count: num(0) }));
     this.fresh();
   }
@@ -1383,6 +1423,8 @@ function titleSteps(root) {
       const st = stops(), y = where === "games" ? st[1] : 0;
       to(y, Math.min(scrollY, y) < castledAt() - 2 ? STEP_MS.through : STEP_MS.near, instant);
     },
+    // the scroll that puts the games under the top bar
+    gamesAt: () => stops()[1],
     stop() {
       cancelAnimationFrame(raf);
       removeEventListener("wheel", wheel);

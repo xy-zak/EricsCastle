@@ -6,13 +6,15 @@ import { api, toast, initTips, initSoon, initKeys, key, showKeys, withKey, motio
 import library from "./views/library.js";
 import play from "./views/play.js";
 import analyse from "./views/analyse.js";
-import sync from "./views/sync.js";
+import explorer from "./views/sync.js";
+import progress from "./views/progress.js";
 import guide from "./views/guide.js";
 import settings from "./views/settings.js";
 import editor from "./views/editor.js";
 
-const VIEWS = { library, play, analyse, sync, guide, settings, editor };  // editor: no tab (not in ORDER)
-const ORDER = ["library", "play", "analyse", "sync", "guide", "settings"];
+const VIEWS = { explorer, library, analyse, play, progress, guide, settings, editor };  // editor: no tab (not in ORDER)
+// the tabs' order, and so their keys, 1–7 (the app still opens on the Library: an empty address is the library)
+const ORDER = ["explorer", "library", "analyse", "play", "progress", "guide", "settings"];
 const root = document.documentElement;
 const main = document.getElementById("view");
 const top = document.getElementById("top");
@@ -66,7 +68,8 @@ app.revealData = async () => {
   }
 };
 
-// ── views: #/library, #/play, #/analyse, #/sync, #/guide, #/settings, each with optional arguments: #/analyse/<game id> ──
+// ── views: #/explorer, #/library, #/analyse, #/play, #/progress, #/guide, #/settings, each with optional arguments:
+//    #/analyse/<game id> ──
 let cleanup = null, first = true, shown = null;
 
 // app.go("analyse", id) opens #/analyse/<id>. Arguments are URL-encoded, so any string is safe; = & + , : stay as
@@ -97,6 +100,8 @@ function wanted() {
 
 // render(root, args): a view gets the address's arguments, and is drawn again when they change
 function show() {
+  // the Explorer was the Sync tab: an old address (a bookmark, the history) goes on to it, in place
+  if (/^#\/sync(\/|$)/.test(location.hash)) history.replaceState(null, "", "#/explorer" + location.hash.slice("#/sync".length));
   const { id, args } = wanted();
   const key = id + "/" + args.join("/");
   if (key === shown) return;
@@ -139,12 +144,26 @@ key({ keys: ["t"], label: t("app.keys.theme"), group: ANY, run: () => app.cycle(
 key({ keys: ["m"], label: t("app.keys.motion"), group: ANY, run: () => app.cycle("motion") });
 
 // ── the top bar ──
-function topHeight() { root.style.setProperty("--top-h", top.offsetHeight + "px"); }
+// The name, the view's middle (#top-mid) and the tabs share one row while they fit. When they don't (seven tabs in a
+// window under a laptop's width, longer words as in German, Analyse's New analysis in the middle), the tabs go on a
+// second row of their own, as on a phone (.top.tight in theme.css). Measured on the row's own terms, so it doesn't
+// flip back and forth: the name and the middle as they are, the tabs from the first one's left to the last one's right.
+const tabs = top.querySelector(".tabs"), brand = top.querySelector(".brand"), mid = document.getElementById("top-mid");
+function topFit() {
+  const all = tabs.querySelectorAll(".tab"), rem = parseFloat(getComputedStyle(root).fontSize);
+  const row = all[all.length - 1].getBoundingClientRect().right - all[0].getBoundingClientRect().left;
+  const pad = 2 * parseFloat(getComputedStyle(top).paddingLeft), gaps = 2 * rem, grow = 0.5 * rem;  // grow: the current tab's type
+  top.classList.toggle("tight", brand.offsetWidth + mid.scrollWidth + row + gaps + pad + grow > top.clientWidth);
+}
+function topHeight() {
+  topFit();
+  root.style.setProperty("--top-h", top.offsetHeight + "px");
+}
 addEventListener("resize", topHeight);
+new MutationObserver(() => { topHeight(); tabIntoView(true); }).observe(mid, { childList: true, subtree: true, characterData: true });
 
 // On a narrow screen the tabs scroll sideways (longer words, as in German, need it): an edge with more tabs beyond it
 // fades out (more-start, more-end in theme.css), and the current tab is brought into view.
-const tabs = top.querySelector(".tabs");
 function tabFade() {
   const more = tabs.scrollWidth - tabs.clientWidth;
   tabs.classList.toggle("more-start", more > 1 && tabs.scrollLeft > 1);
@@ -163,7 +182,7 @@ tabs.addEventListener("scroll", tabFade, { passive: true });
 // the current tab's type grows as it's chosen (--rond in theme.css): measure again once it has
 tabs.addEventListener("transitionend", (e) => { if (e.target.matches?.('.tab[aria-current="page"]')) tabIntoView(true); });
 addEventListener("resize", () => tabIntoView(true));
-document.fonts?.ready.then(() => tabIntoView(true));
+document.fonts?.ready.then(() => { topHeight(); tabIntoView(true); });
 
 // ── the page's own words (index.html): data-t is an element's text, data-t-label its aria-label ──
 document.querySelectorAll("[data-t]").forEach((e) => (e.textContent = t(e.dataset.t)));
@@ -183,7 +202,7 @@ async function start() {
   }
   apply(S.settings);
   document.querySelectorAll(".tab").forEach((t) => (t.dataset.tip = withKey(VIEWS[t.dataset.view].title, String(ORDER.indexOf(t.dataset.view) + 1))));
-  document.querySelector(".brand").dataset.tip = withKey(t("app.view.library"), "1");
+  document.querySelector(".brand").dataset.tip = withKey(t("app.view.library"), String(ORDER.indexOf("library") + 1));
   document.getElementById("foot-l").textContent = "Eric's Castle " + S.info.version;
   document.getElementById("to-top").addEventListener("click", () => scrollTo({ top: 0, behavior: motion() === "off" ? "instant" : "smooth" }));
   initTips();

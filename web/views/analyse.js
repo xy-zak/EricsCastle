@@ -4,16 +4,23 @@
 // the Engine tab (a move in a line previews that position), the best move as a green arrow and the second as a faint
 // one. The Lichess explorer (M5) is a dashed placeholder until then.
 //
-// Game analysis (M4, a game only): [ Analyse game ] (a) queues the game on the server's analysis queue; its progress
-// comes over the socket, also when another window or the library started it, and a finished analysis is loaded in
-// place (the cursor, the variation and a preview stay). Analysed, every move has its label (the move list's marks and
-// the board's badge), the section under the tabs sums each side up (label counts, accuracy, accuracy per phase, an
-// estimated performance), the eval graph sits under the board (hovering previews a position, a click jumps), and on
-// a slip (an inaccuracy, mistake, miss or blunder) the better move is an arrow in the label's colour, wavy like every
-// engine arrow, with "Best was Nf3 (+1.20)." and its line under the move list (h, or a click, previews it). n / p go
-// to the next and previous slip, v changes the graph's axis, d downloads and c copies the annotated PGN.
+// Analyse remembers what it shows (the game and its ply, or the free board's moves, and the variation explored):
+// leaving it and coming back to #/analyse (its tab, its key) shows the same again, also after a reload. [ New
+// analysis ] (z), in the top bar's middle, forgets it all: the free board at the start position. Explore other games
+// from this position (w) opens the Explorer's Other games on the board's position.
+//
+// Game analysis (M4, a game only) is one section under the board. Its head has the depth (Quick / Standard /
+// Extensive, q: the analysisPreset setting itself) and [ Analyse game ] (a), which queues the game on the server's
+// analysis queue; its progress comes over the socket, also when another window or the library started it, and a
+// finished analysis is loaded in place (the cursor, the variation and a preview stay). Analysed, every move has its
+// label (the move list's marks and the board's badge), the eval graph shows the game (hovering previews a position, a
+// click jumps), the summary under it sums each side up (accuracy, accuracy per phase, an estimated performance, label
+// counts), and on a slip (an inaccuracy, mistake, miss or blunder) the better move is an arrow in the label's colour,
+// wavy like every engine arrow, with "Best was Nf3 (+1.20)." and its line under the move list (h, or a click,
+// previews it). n / p go to the next and previous slip, v changes the graph's axis, d downloads and c copies the
+// annotated PGN.
 import { S, app } from "../state.js";
-import { api, esc, motion, toast, ask, key, withKey, menuButton, openDropdown } from "../ui.js";
+import { api, esc, motion, toast, ask, key, withKey } from "../ui.js";
 import { Chess, validateFen } from "../vendor/chess.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
@@ -34,7 +41,8 @@ const DEBOUNCE = 120;    // ms on a position before the live engine is asked abo
 const REPLACED = t("analyse.eng.replaced");
 
 const SLIPS = ["inaccuracy", "mistake", "miss", "blunder"];  // what n / p visit, and what gets the better move
-const PRESETS = ["quick", "standard", "deep"];
+const PRESETS = ["quick", "standard", "deep"];  // the depth switch, in order (deep is said "Extensive")
+const SITES = ["lichess", "chesscom"];          // a game's source the Explorer can search; any other is "-"
 
 // what this browser remembers for Analyse: the engine on or off (off the very first time), the tab on show and the
 // eval graph's axis
@@ -42,23 +50,70 @@ const ENGINE_ON = "ericscastle.analyse.engine", TAB = "ericscastle.analyse.tab",
 const remembered = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const remember = (k, v) => { try { localStorage.setItem(k, v); } catch { /* not remembered; nothing depends on it */ } };
 
+// ── what Analyse shows, kept while another view is shown (here) and through a reload (this tab's sessionStorage):
+//    { kind: "game", id, ply, vr, vi, orientation } or { kind: "free", start, main: [uci], ply, vr, vi, orientation },
+//    vr = { at, moves: [uci] } | null. Moves are kept as UCI and played again on the way back. ──
+const PLACE = "ericscastle.analyse.place";
+let kept = (() => { try { return JSON.parse(sessionStorage.getItem(PLACE)) || null; } catch { return null; } })();
+function keep(k) {
+  kept = k;
+  try {
+    if (k) sessionStorage.setItem(PLACE, JSON.stringify(k));
+    else sessionStorage.removeItem(PLACE);
+  } catch { /* kept for this page only */ }
+}
+// the address the page was loaded with: only then does an address that names the place kept (its game, its free
+// board's start) come back to it, as a reload. Arriving there from elsewhere (the library) opens it afresh.
+const BOOT = location.hash;
+let booted = false;
+
 let view = null;  // the analysis on screen, for the keys (registered once, below)
 
 export default {
   title: t("app.view.analyse"),
   render(root, args) {
-    root.innerHTML = `<section class="pad an-wait"><p class="lede faint">${th("analyse.opening")}</p></section>`;
-    const a = new Analysis(root);
-    view = a;
-    if (args[0] === "fen") a.free(args.slice(1).join("/"));  // a FEN typed into the address may keep its slashes
-    else if (args[0]) a.loadGame(args[0]);
-    else a.free("");
+    const reloaded = !booted && location.hash === BOOT;
+    booted = true;
+    open(root, args, reloaded);
     return () => {
-      a.destroy();
-      if (view === a) view = null;
+      view?.destroy();
+      view = null;
     };
   },
 };
+
+// open(): the analysis for the address; #/analyse alone is the place kept (else the free board at the start)
+function open(root, args, reloaded) {
+  root.innerHTML = `<section class="pad an-wait"><p class="lede faint">${th("analyse.opening")}</p></section>`;
+  const a = new Analysis(root);
+  view = a;
+  const k = kept;
+  if (!args.length) {
+    if (k?.kind === "game") a.loadGame(k.id, k, true);
+    else a.free(k?.kind === "free" ? k.start : "", k?.kind === "free" ? k : null);
+  } else if (args[0] === "fen") {
+    const fen = args.slice(1).join("/");  // a FEN typed into the address may keep its slashes
+    a.free(fen, reloaded && k?.kind === "free" && fen && k.start === fullFen(fen) ? k : null);
+  } else a.loadGame(args[0], reloaded && k?.kind === "game" && k.id === args[0] ? k : null);
+}
+
+// [ New analysis ] (z): everything kept forgotten, the free board at the start position. Picked, so a new history
+// entry: Back goes to the game left.
+function newAnalysis(root) {
+  keep(null);
+  view?.destroy();
+  app.setArgs([]);
+  open(root, [], false);
+}
+function newButton(root) {
+  const b = document.createElement("button");
+  b.className = "do an-new";  // an outlined box: starting afresh is a thing to do, not a quiet aside
+  b.type = "button";
+  b.textContent = t("analyse.new");
+  b.dataset.tip = withKey(t("analyse.newTip"), "z");
+  b.addEventListener("click", () => newAnalysis(root));
+  return b;
+}
 
 class Analysis {
   constructor(root) {
@@ -89,12 +144,19 @@ class Analysis {
   }
 
   // ── arriving ──
-  async loadGame(id) {
+  // k: the place kept to come back to (its ply, variation and side), or none. fromKept: the address didn't name the
+  // game, so one gone meanwhile (deleted) leaves the free board instead of a message.
+  async loadGame(id, k = null, fromKept = false) {
     let g;
     try {
       g = await api("/api/games/" + encodeURIComponent(id));
     } catch (err) {
-      if (!this.dead) this.missing(err.message);
+      if (this.dead) return;
+      if (fromKept && err.status === 404) {
+        keep(null);
+        return this.free("");
+      }
+      this.missing(err.message);
       return;
     }
     if (this.dead) return;
@@ -104,22 +166,49 @@ class Analysis {
     this.main = g.plies.map((p) => ({ ...p, from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) }));
     this.an = fits(g.analysis, this.main.length);
     this.stale = !!g.analysisStale;
-    this.build();
+    this.place(k);
+    this.build(k?.orientation === "black" ? "black" : "white");
     this.watch();
   }
 
-  free(fen) {
+  free(fen, k = null) {
     const f = fen ? fullFen(fen) : START;
     const ok = validateFen(f);
     if (!ok.ok) return this.missing(t("analyse.badFen", { error: ok.error.replace(/^Invalid FEN: /, "").replace(/\.$/, "") }));  // chess.js's words
     this.mode = "free";
     this.start = f;
-    this.build(fen ? f.split(" ")[1] === "b" ? "black" : "white" : "white");
+    if (k) this.main = lineMoves(f, k.main).map(blank);
+    this.place(k);
+    this.build(k?.orientation ? (k.orientation === "black" ? "black" : "white") : f.split(" ")[1] === "b" ? "black" : "white");
+  }
+
+  // place(k): the cursor and the variation kept, on the mainline as it is now (a game edited meanwhile keeps as much
+  // as still fits)
+  place(k) {
+    if (!k) return;
+    this.ply = Math.max(0, Math.min(+k.ply || 0, this.main.length));
+    const at = k.vr?.at;
+    if (Number.isInteger(at) && at >= 0 && at <= this.main.length) {
+      const moves = lineMoves(this.fenAt(at), k.vr.moves).map(blank);
+      if (moves.length) {
+        this.vr = { at, moves };
+        this.vi = Math.max(0, Math.min(+k.vi || 0, moves.length));
+        if (this.vi) this.ply = at;
+      }
+    }
+  }
+  // save(): what's on show, kept for the way back (on every draw: the cursor, a move made, a flip)
+  save() {
+    if (this.dead || !this.b) return;
+    const vr = this.vr && { at: this.vr.at, moves: this.vr.moves.map((m) => m.uci) };
+    const at = { ply: this.ply, vr, vi: this.vi, orientation: this.b.orientation };
+    keep(this.mode === "game" ? { kind: "game", id: this.game.id, ...at } : { kind: "free", start: this.start, main: this.main.map((m) => m.uci), ...at });
   }
 
   missing(msg) {
     this.root.innerHTML = `<section class="pad an-wait"><p class="empty-big">${esc(msg)}</p>
-      <p class="row"><a class="bk" href="#/library" data-tip="${esc(withKey(t("app.view.library"), "1"))}">${th("app.view.library")}</a><a class="bk" href="#/analyse" data-tip="${esc(t("analyse.freeTip"))}">${th("analyse.freeBoard")}</a></p></section>`;
+      <p class="row"><a class="bk" href="#/library" data-tip="${esc(withKey(t("app.view.library"), "2"))}">${th("app.view.library")}</a><button class="bk" type="button" data-new data-tip="${esc(withKey(t("analyse.freeTip"), "z"))}">${th("analyse.freeBoard")}</button></p></section>`;
+    this.root.querySelector("[data-new]").addEventListener("click", () => newAnalysis(this.root));  // #/analyse would be the place kept
   }
 
   // ── the page ──
@@ -143,6 +232,7 @@ class Analysis {
           </div>
         </div>
         <div class="an-side">
+          <p class="an-new-row" data-newrow></p>
           <div class="an-h-moves"><h2 class="an-h">${th("analyse.moves")}</h2>${g ? this.starHTML() : ""}</div>
           <p class="an-open" data-open aria-live="polite">&nbsp;</p>
           <div class="an-moves" data-moves></div>
@@ -166,8 +256,7 @@ class Analysis {
           ${g ? "" : this.freeHTML()}
         </div>
         ${g ? `<div class="an-wide">
-          <section class="an-sec" aria-labelledby="an-h-graph"><h2 class="an-h" id="an-h-graph">${th("analyse.graph.name")}</h2><div class="an-graph" data-graph></div></section>
-          <section class="an-sec an-review" data-review aria-labelledby="an-h-review"></section>
+          ${this.reviewHTML()}
           ${this.headersHTML()}
         </div>` : ""}
       </section>`;
@@ -199,11 +288,14 @@ class Analysis {
       this.renderReview();
     }
     this.renderMoves();
+    this.$("[data-newrow]").append(newButton(this.root));
     this.bind();
     this.tab(remembered(TAB, "engine"), false);
     if (this.engOn) this.engineStart();
     else this.engineOff();
     this.draw(false);
+    // the address names what's on show (#/analyse alone came back to it): a reload, back and forward find it again
+    app.setArgs(this.mode === "game" ? [g.id] : this.start === START ? [] : ["fen", this.start], { replace: true });
   }
 
   headersHTML() {
@@ -238,9 +330,36 @@ class Analysis {
     return `
       <section class="an-info">
         <p class="an-hint">${th("analyse.freeHint")}</p>
-        <p class="row"><a class="bk" href="#/library" data-tip="${esc(withKey(t("app.view.library"), "1"))}">${th("app.view.library")}</a>
+        <p class="row"><a class="bk" href="#/library" data-tip="${esc(withKey(t("app.view.library"), "2"))}">${th("app.view.library")}</a>
           <button class="bk" type="button" data-go="play" data-tip="${esc(withKey(t("analyse.playTip"), "g"))}">${th("analyse.play")}</button>
           <button class="bk" type="button" data-go="edit" data-tip="${esc(withKey(t("analyse.editTip"), "o"))}">${th("analyse.edit")}</button></p>
+        <p class="row an-out">${this.exploreHTML()}</p>
+      </section>`;
+  }
+  exploreHTML() {
+    return `<button class="bk an-explore" type="button" data-go="explore" data-tip="${esc(withKey(t("analyse.exploreTip"), "w"))}">${th("analyse.explore")}</button>`;
+  }
+
+  // Game analysis, one section: its head (the heading, the depth, [ Analyse game ]), what's happening (the sentence,
+  // the progress, an error), the eval graph, the summary per side, then who analysed it and the export. The graph
+  // and the depth stay put; renderReview() draws the rest again as the analysis changes.
+  reviewHTML() {
+    const cur = this.depth();
+    const seg = (p) => `<button class="an-dep" type="button" role="radio" aria-checked="${p === cur}" data-preset="${p}" ` +
+      `data-tip="${esc(withKey(t("analyse.depthTip", { preset: presetWord(p), note: presetNote(p) }), "q"))}">${esc(presetWord(p))}</button>`;
+    return `
+      <section class="an-sec an-review" data-review aria-labelledby="an-h-review">
+        <div class="an-r-head">
+          <h2 class="an-h" id="an-h-review">${th("analyse.gameAnalysis")}</h2>
+          <div class="an-r-ctl">
+            <div class="an-depth" role="radiogroup" aria-label="${esc(t("analyse.depth"))}" data-depth>${PRESETS.map(seg).join("")}</div>
+            <span class="an-r-go" data-r-go></span>
+          </div>
+        </div>
+        <div class="an-r-now" data-r-now></div>
+        <div class="an-graph" data-graph></div>
+        <div class="an-r-sum" data-r-sum></div>
+        <div class="an-r-foot"><p class="an-r-by faint" data-r-by></p><p class="row an-out" data-r-out></p></div>
       </section>`;
   }
 
@@ -272,6 +391,7 @@ class Analysis {
     this.opening();
     this.book();
     if (this.engOn) this.engineHere();
+    this.save();
   }
   // the cursor's position on the board, with its move's label as the badge and the program's arrows
   boardHere(animate = true) {
@@ -349,6 +469,7 @@ class Analysis {
     this.b.flip();
     this.bar.orient(this.b.orientation);
     this.strips();
+    this.save();
   }
   // the user's right-button arrows and marks only: the engine's (M3) stay
   toggleArrows() {
@@ -959,31 +1080,39 @@ class Analysis {
     if (announce && this.an) toast(t("analyse.review.ready"));
   }
 
-  // ── game analysis: the section under the tabs ──
+  // ── game analysis: the section's changing parts ──
+  // the button in its head (a): Analyse game, Analyse again (at the depth beside it), Stop while queued or running,
+  // Try again after an error; under the head what's happening; the summary; who analysed it; the export
   renderReview() {
     const box = this.$("[data-review]");
     if (!box) return;
-    const j = this.job, a = this.an;
-    let h = `<h2 class="an-h" id="an-h-review">${th("analyse.gameAnalysis")}</h2>`;
-    if (j?.state === "error") {
-      h += `<p class="an-r-err">${esc(j.error)}</p><p class="row"><button class="do" type="button" data-go="analyse" data-tip="${esc(withKey(t("analyse.review.tryAgainTip"), "a"))}">${th("analyse.review.tryAgain")}</button></p>`;
-    } else if (j) h += this.progressHTML(j);
-    if (a) h += this.summaryHTML();
-    else if (!j) {
-      h += `<p class="an-r-text">${this.stale ? th("analyse.review.stale") : th("analyse.review.none", { preset: presetWord(S.settings?.analysisPreset || "standard") })}</p>` +
-        `<p class="row"><button class="do" type="button" data-go="analyse" data-tip="${esc(withKey(t("analyse.review.analyseTip"), "a"))}">${th(this.stale ? "analyse.review.again" : "analyse.analyseGame")}</button></p>`;
-    }
-    box.innerHTML = h;
-    const again = box.querySelector("[data-again]");
-    if (again) {
-      menuButton(again, PRESETS.map((p) => ({ value: p, text: presetWord(p), note: p === a.preset ? t("analyse.review.thisDepth") : presetNote(p) })), (p) => this.analyse(p));
-    }
+    const j = this.job, a = this.an, busy = j && j.state !== "error";
+    const go = (cls, act, word, tip) => `<button class="${cls}" type="button" data-go="${act}" data-tip="${esc(withKey(t(tip), "a"))}">${th(word)}</button>`;
+    this.$("[data-r-go]").innerHTML = busy ? go("bk", "stop", "analyse.review.stop", "analyse.review.stopTip")
+      : j ? go("do", "analyse", "analyse.review.tryAgain", "analyse.review.tryAgainTip")
+      : a ? go("bk", "analyse", "analyse.review.again", "analyse.review.againTip")
+      : go("do", "analyse", this.stale ? "analyse.review.again" : "analyse.analyseGame", "analyse.review.analyseTip");
+    const now = this.$("[data-r-now]");
+    now.innerHTML = j?.state === "error" ? `<p class="an-r-err">${esc(j.error)}</p>`
+      : j ? this.progressHTML(j)
+      : a ? "" : `<p class="an-r-text">${th(this.stale ? "analyse.review.stale" : "analyse.review.none")}</p>`;
+    now.hidden = !now.innerHTML;
+    const sum = this.$("[data-r-sum]");
+    sum.innerHTML = a ? this.summaryHTML() : "";
+    sum.hidden = !a;
+    const by = this.$("[data-r-by]");
+    by.textContent = a ? this.byText() : "";
+    by.hidden = !a;
+    this.$("[data-r-out]").innerHTML = (a
+      ? `<button class="bk" type="button" data-go="download" data-tip="${esc(withKey(t("analyse.review.downloadTip"), "d"))}">${th("analyse.review.download")}</button>` +
+        `<button class="bk" type="button" data-go="copy" data-tip="${esc(withKey(t("analyse.review.copyTip"), "c"))}">${th("analyse.review.copy")}</button>`
+      : "") + this.exploreHTML();
   }
   progressHTML(j) {
     const run = j.state === "running", p = run && j.plies ? Math.min(1, j.ply / j.plies) : 0;
     const text = run ? this.runningText() : j.position > 0 ? t("analyse.review.queued", { n: j.position }) : t("analyse.review.starting");
     return `<div class="an-prog${run ? "" : " wait"}">` +
-      `<p class="an-prog-row"><span class="an-prog-t num" data-prog-t>${esc(text)}</span><button class="bk" type="button" data-go="stop" data-tip="${esc(withKey(t("analyse.review.stopTip"), "a"))}">${th("analyse.review.stop")}</button></p>` +
+      `<p class="an-prog-row"><span class="an-prog-t num" data-prog-t>${esc(text)}</span></p>` +
       `<div class="an-pbar" role="progressbar" aria-label="${esc(t("analyse.gameAnalysis"))}" aria-valuemin="0" aria-valuemax="100"${run ? ` aria-valuenow="${Math.round(p * 100)}"` : ""}><i data-prog-b style="--p: ${p.toFixed(4)}"></i></div></div>`;
   }
   runningText() {
@@ -1000,14 +1129,14 @@ class Analysis {
     bar.parentElement.setAttribute("aria-valuenow", String(Math.round(p * 100)));
     return true;
   }
-  // per side: accuracy, accuracy per phase, the estimated performance and the label counts (a count is a button to
-  // that side's next move with the label); then who analysed it, Analyse again ⌄ and the export
+  // per side, one column each: accuracy, accuracy per phase and the estimated performance; beside them (under them
+  // when narrow) the label counts, each a button to that side's next move with the label
   summaryHTML() {
     const a = this.an, h = this.game.headers;
     const sides = [["w", "white", h.White || colourName("w")], ["b", "black", h.Black || colourName("b")]];
     const row = (cls, head, tip, cells) => `<tr class="${cls}"><th scope="row"${tip ? ` data-tip="${esc(tip)}"` : ""}>${head}</th>${cells.map((c) => `<td class="num">${c}</td>`).join("")}</tr>`;
     const dash = `<span class="faint">–</span>`;
-    const rows = [  // the numbers, then the label counts (rows2): two tables side by side when there's room
+    const rows = [  // the numbers, then the label counts (rows2)
       row("an-sum-acc", th("analyse.review.accuracy"), t("analyse.review.accuracyTip"), sides.map(([, s]) => (a.accuracy?.[s] == null ? dash : esc(num(a.accuracy[s], 1))))),
     ], rows2 = [];
     for (const [ph, word] of Object.entries(PHASE_WORDS)) {
@@ -1023,26 +1152,55 @@ class Analysis {
         ? `<button class="an-cnt" type="button" data-lab="${l.id}" data-side="${sides[i][0]}" data-tip="${esc(t("analyse.review.jumpTip", { name: sides[i][2], label: l.word }))}">${c}</button>`
         : `<span class="faint">0</span>`))));
     }
-    const made = /^(\d{4})-(\d\d)-(\d\d)/.exec(a.created || "");
-    const by = t("analyse.review.by", { engine: a.engine || "Stockfish", preset: presetWord(a.preset), date: made ? longDate(`${made[1]}.${made[2]}.${made[3]}`) : "" }).replace(/ · $/, "");
     const head = `<thead><tr><td></td>${sides.map(([c, , name]) => `<th scope="col"><span class="an-sum-who">${pieceSVG(c + "K", "an-king")}<span class="an-sum-name">${esc(name)}</span></span></th>`).join("")}</tr></thead>`;
     return `<div class="an-sums"><table class="an-sum">${head}<tbody>${rows.join("")}</tbody></table>` +
-      (rows2.length ? `<table class="an-sum an-sum-labs">${head}<tbody>${rows2.join("")}</tbody></table>` : "") + `</div>` +
-      `<p class="an-r-by faint">${esc(by)}</p>` +
-      `<p class="row an-r-act"><button class="bk" type="button" data-again data-tip="${esc(withKey(t("analyse.review.againTip"), "a"))}">${th("analyse.review.again")}<span class="an-dd-c" aria-hidden="true">⌄</span></button>` +
-      `<button class="bk" type="button" data-go="download" data-tip="${esc(withKey(t("analyse.review.downloadTip"), "d"))}">${th("analyse.review.download")}</button>` +
-      `<button class="bk" type="button" data-go="copy" data-tip="${esc(withKey(t("analyse.review.copyTip"), "c"))}">${th("analyse.review.copy")}</button></p>`;
+      (rows2.length ? `<table class="an-sum an-sum-labs">${head}<tbody>${rows2.join("")}</tbody></table>` : "") + `</div>`;
+  }
+  // who analysed it, how deep and when: "Stockfish 19 · Quick · 3 Dec 2026"
+  byText() {
+    const a = this.an, made = /^(\d{4})-(\d\d)-(\d\d)/.exec(a.created || "");
+    return t("analyse.review.by", { engine: a.engine || "Stockfish", preset: presetWord(a.preset), date: made ? longDate(`${made[1]}.${made[2]}.${made[3]}`) : "" }).replace(/ · $/, "");
   }
 
-  // ── game analysis: asking for one, stopping it, a ──
+  // ── game analysis: the depth, which is the analysisPreset setting (Settings, auto-analyse and Analyse all use it) ──
+  depth() {
+    const p = S.settings?.analysisPreset;
+    return PRESETS.includes(p) ? p : "standard";
+  }
+  // the depth on show: picked a moment ago, maybe not saved yet
+  shownDepth() {
+    return this.$("[data-preset][aria-checked=true]")?.dataset.preset || this.depth();
+  }
+  // shown at once, then saved; a refusal (setSettings toasts it) puts the switch back
+  async setDepth(p, say = false) {
+    if (!PRESETS.includes(p)) return;
+    this.depthHere(p);
+    if (say) toast(t("analyse.depthIs", { preset: presetWord(p) }));
+    if (p === this.depth()) return;
+    await app.setSettings({ analysisPreset: p });
+    if (!this.dead) this.depthHere();
+  }
+  depthHere(p = this.depth()) {
+    for (const b of this.root.querySelectorAll("[data-preset]")) {
+      const on = b.dataset.preset === p;  // every one stays reachable with Tab: ← → are the moves' keys here
+      b.setAttribute("aria-checked", String(on));
+    }
+  }
+  // q: the next depth, round the three
+  nextDepth() {
+    const on = this.shownDepth();
+    this.setDepth(PRESETS[(PRESETS.indexOf(on) + 1) % PRESETS.length], true);
+  }
+
+  // ── game analysis: asking for one (at the depth shown), stopping it, a ──
   // A 409 (no engine to use) opens the install dialog and asks again once it's ready (as Play does).
-  async analyse(preset, retried = false) {
+  async analyse(preset = this.shownDepth(), retried = false) {
     if (this.mode !== "game" || this.asking || this.dead) return;
     this.asking = true;
     const id = this.game.id;
     let r;
     try {
-      r = await api(`/api/games/${encodeURIComponent(id)}/analyse`, { method: "POST", body: preset ? { preset } : {} });
+      r = await api(`/api/games/${encodeURIComponent(id)}/analyse`, { method: "POST", body: { preset } });
     } catch (err) {
       this.asking = false;
       if (this.dead) return;
@@ -1056,7 +1214,7 @@ class Analysis {
     }
     this.asking = false;
     if (this.dead || this.game.id !== id) return;
-    if (this.job?.state !== "running") this.setJob({ state: "queued", position: r?.position ?? 0, preset: preset || S.settings?.analysisPreset });
+    if (this.job?.state !== "running") this.setJob({ state: "queued", position: r?.position ?? 0, preset });
   }
   async stopAnalysis() {
     try {
@@ -1069,12 +1227,18 @@ class Analysis {
     this.setJob(null);
     toast(t("analyse.review.stopped"));
   }
-  // a: analyse; analysed, choose the depth to analyse it again at; queued or running, stop it
+  // a: analyse (again) at the depth shown; queued or running, stop it
   keyAnalyse() {
     if (this.job && this.job.state !== "error") return this.stopAnalysis();
-    const again = this.$("[data-again]");
-    if (this.an && again) return openDropdown(again);
     this.analyse();
+  }
+
+  // ── Explore other games from this position (w): the Explorer's Other games, searched at once from the cursor's
+  //    position (in a variation too), on the game's own site; "-" (a game played here or imported, the free board)
+  //    lets the Explorer choose ──
+  explore() {
+    const src = this.mode === "game" ? this.game.row?.source : "";
+    app.go("explorer", "position", SITES.includes(src) ? src : "-", this.fen);
   }
 
   // ── game analysis: n / p, the counts, v ──
@@ -1182,6 +1346,7 @@ class Analysis {
       return;
     }
     toast(t("analyse.deleted"));
+    keep(null);
     app.go("library");
   }
   // "lichess:z_sl" → the account as Live sync spells it (GET /api/players), in the toast
@@ -1208,8 +1373,11 @@ class Analysis {
       const go = e.target.closest("[data-go]")?.dataset.go;
       const acts = { start: () => this.first(), prev: () => this.prev(), next: () => this.next(), end: () => this.last(), flip: () => this.flip(),
         arrows: () => this.toggleArrows(), back: () => this.backToGame(), delete: () => this.remove(), star: () => this.star(), play: () => this.playFromHere(), edit: () => this.editHere(),
-        pvback: () => this.endPreview(), analyse: () => this.analyse(), stop: () => this.stopAnalysis(), download: () => this.download(), copy: () => this.copy() };
+        pvback: () => this.endPreview(), analyse: () => this.analyse(), stop: () => this.stopAnalysis(), download: () => this.download(), copy: () => this.copy(),
+        explore: () => this.explore() };
       if (go && acts[go]) return acts[go]();
+      const dep = e.target.closest("[data-preset]");
+      if (dep) return this.setDepth(dep.dataset.preset);
       const bp = e.target.closest("[data-bp]");
       if (bp) return this.previewBest(+bp.dataset.bp);
       const cnt = e.target.closest("[data-lab]");
@@ -1240,7 +1408,7 @@ class Analysis {
     this.boardHost.addEventListener("pointerup", this.onUp);
     this.onSettings = () => {
       this.b.setOptions({ coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined });
-      if (this.mode === "game" && !this.an && !this.job) this.renderReview();  // the depth it would use
+      this.depthHere();  // the depth as saved
     };
     document.addEventListener("settings", this.onSettings);
   }
@@ -1293,6 +1461,8 @@ function evalWords(e) {
   return scoreText(e);
 }
 // a line of UCI moves from fen, as far as it's legal: [{ san, uci, fen, from, to }]
+// a move of a line made a mainline move (as the server sends a game's), for a free board's line or a variation
+const blank = (m) => ({ ...m, clock: null, comment: "", book: false, opening: null });
 function lineMoves(fen, ucis) {
   const c = new Chess(fen), moves = [];
   for (const u of ucis || []) {
@@ -1341,9 +1511,12 @@ key({ keys: ["Backspace"], label: t("analyse.key.back"), group: G, view: "analys
 key({ keys: ["Delete"], label: t("analyse.deleteTip"), group: G, view: "analyse", when: () => view?.mode === "game", run: on((a) => a.remove()) });
 key({ keys: ["o"], label: t("analyse.key.edit"), group: G, view: "analyse", run: on((a) => a.editHere()) });
 key({ keys: ["s"], label: t("analyse.key.fav"), group: G, view: "analyse", when: () => view?.mode === "game", run: on((a) => a.star()) });
+key({ keys: ["z"], label: t("analyse.key.new"), group: G, view: "analyse", run: () => view && newAnalysis(view.root) });
+key({ keys: ["w"], label: t("analyse.key.explore"), group: G, view: "analyse", run: on((a) => a.explore()) });
 // game analysis
 const inGame = () => view?.mode === "game";
 key({ keys: ["a"], label: t("analyse.key.analyse"), group: G, view: "analyse", when: inGame, run: on((a) => a.keyAnalyse()) });
+key({ keys: ["q"], label: t("analyse.key.depth"), group: G, view: "analyse", when: inGame, run: on((a) => a.nextDepth()) });
 key({ keys: ["n"], label: t("analyse.key.nextSlip"), group: G, view: "analyse", when: inGame, run: on((a) => a.nextSlip(1)) });
 key({ keys: ["p"], label: t("analyse.key.prevSlip"), group: G, view: "analyse", when: inGame, run: on((a) => a.nextSlip(-1)) });
 key({ keys: ["h"], label: t("analyse.key.bestLine"), group: G, view: "analyse", when: () => !!view?.b && !!view.slipAt(), run: on((a) => (a.pv?.src === "best" ? a.endPreview() : a.previewBest(1))) });

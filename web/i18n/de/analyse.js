@@ -8,6 +8,8 @@ export default {
   "analyse.badFen": "Diese Stellung lässt sich nicht aufstellen: {error}.",
   "analyse.freeBoard": "Freies Brett",
   "analyse.freeTip": "Aus der Grundstellung analysieren",
+  "analyse.new": "Neue Analyse",
+  "analyse.newTip": "Eine neue Analyse: das freie Brett in der Grundstellung",
 
   // ── die Bedienung des Bretts ──
   "analyse.evalTip": "Der Bewertungsbalken: die Chancen von Weiß, laut Engine",
@@ -156,6 +158,8 @@ export default {
   "analyse.playTip": "Aus dieser Stellung spielen",
   "analyse.edit": "Stellung bearbeiten",
   "analyse.editTip": "Diese Stellung im Brett-Editor aufstellen",
+  "analyse.explore": "Andere Partien mit dieser Stellung erkunden",
+  "analyse.exploreTip": "Im Explorer andere Partien mit dieser Stellung suchen",
   "analyse.delete": "− Löschen",
   "analyse.deleteTip": "Diese Partie löschen",
   "analyse.deleteTitle": "Diese Partie löschen?",
@@ -175,6 +179,8 @@ export default {
   "analyse.key.edit": "Diese Stellung im Brett-Editor bearbeiten",
   "analyse.key.fav": "Diese Partie zum Favoriten machen, oder nicht mehr",
   "analyse.key.play": "Aus dieser Stellung spielen (freies Brett)",
+  "analyse.key.new": "Neue Analyse: das freie Brett in der Grundstellung",
+  "analyse.key.explore": "Andere Partien mit dieser Stellung erkunden",
 
   // ── die Zugbewertungen (analysis/labels.js): das Wort und was es bedeutet ──
   "analyse.label.brilliant": "Brillant",
@@ -228,12 +234,11 @@ export default {
   "analyse.graph.seconds": "{n} s",
 
   // ── die Partieanalyse (M4) ──
-  "analyse.review.none": "Noch nicht analysiert. Stockfish sieht sich jede Stellung an (Tiefe {preset}), für die Zugbewertungen, die Genauigkeit und den Bewertungsverlauf.",
+  "analyse.review.none": "Noch nicht analysiert. Stockfish sieht sich jede Stellung an, für die Zugbewertungen, die Genauigkeit und den Bewertungsverlauf.",
   "analyse.review.stale": "Die Züge haben sich geändert, seit diese Partie analysiert wurde, ihre Analyse ist also veraltet.",
   "analyse.review.analyseTip": "Jeden Zug mit Stockfish analysieren",
   "analyse.review.again": "Neu analysieren",
-  "analyse.review.againTip": "Die Partie neu analysieren, in einer Tiefe deiner Wahl",
-  "analyse.review.thisDepth": "diese Analyse",
+  "analyse.review.againTip": "Die Partie neu analysieren, in der Tiefe daneben",
   "analyse.review.starting": "Beginnt…",
   "analyse.review.queued.one": "Erst wird {n} andere Partie analysiert.",
   "analyse.review.queued.other": "Erst werden {n} andere Partien analysiert.",
@@ -265,6 +270,9 @@ export default {
   "analyse.presetNote.quick": "am schnellsten",
   "analyse.presetNote.standard": "die übliche",
   "analyse.presetNote.deep": "am langsamsten und genauesten",
+  "analyse.depth": "Analysetiefe",
+  "analyse.depthTip": "{preset}: {note}. Die Tiefe jeder Analyse, auch in den Einstellungen",
+  "analyse.depthIs": "Analysetiefe: {preset}",
 
   // ── ein Fehlzug (Ungenauigkeit, Fehler, Verpasst, Patzer): der bessere Zug unter der Zugliste ──
   "analyse.slip.best": "Am besten war {move} ({eval}).",
@@ -276,7 +284,8 @@ export default {
   "analyse.previewingBest": "Vorschau auf die bessere Variante, nach {move}. Zieh eine Figur, um von hier aus zu erkunden.",
 
   // ── die Tasten der Partieanalyse ──
-  "analyse.key.analyse": "Die Partie analysieren (wenn analysiert: neu, in einer Tiefe deiner Wahl) oder die Analyse abbrechen",
+  "analyse.key.analyse": "Die Partie (neu) analysieren, in der gewählten Tiefe, oder die Analyse abbrechen",
+  "analyse.key.depth": "Die Analysetiefe: Schnell, Standard oder Gründlich",
   "analyse.key.nextSlip": "Nächster Fehlzug: Ungenauigkeit, Fehler, Verpasst oder Patzer",
   "analyse.key.prevSlip": "Voriger Fehlzug",
   "analyse.key.bestLine": "Bei einem Fehlzug die bessere Variante vorschauen (← → gehen sie ab)",

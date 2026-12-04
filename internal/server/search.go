@@ -13,7 +13,7 @@ import (
 	"ericscastle/internal/syncer"
 )
 
-// The game search (the Sync tab's Other games): its routes and the WebSocket's search message.
+// The game search (the Explorer's Other games): its routes and the WebSocket's search message.
 //
 //	server → client  {t:"search", id, params, state, scanned, matched, reached?, months?, capped?, paused?,
 //	                  waitUntil?, error?, started?, finished?}   (search.State) at most syncRate a second, the final

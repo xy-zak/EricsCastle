@@ -4,7 +4,7 @@
 export default {
   // ── die Titelseite ──
   "library.sub": "Eine Schachbibliothek und ein Analyseraum.",
-  // die Zusammenfassung unter dem Titel, ihre Teile mit „ · “ verbunden (die Konten verweisen auf den Sync-Tab)
+  // die Zusammenfassung unter dem Titel, ihre Teile mit „ · “ verbunden (die Konten verweisen auf den Explorer-Tab)
   "library.gameCount.one": "{count} Partie",
   "library.gameCount.other": "{count} Partien",
   "library.newest": "neueste: {date}",
@@ -13,7 +13,7 @@ export default {
   "library.accountCount.other": "{count} Konten",
   // {when} ist eines der app.ago: „zuletzt synchronisiert vor 2 Std.“
   "library.lastSync": "zuletzt synchronisiert {when}",
-  "library.syncTip": "Die Konten, die abgeglichen werden, auf dem Sync-Tab",
+  "library.syncTip": "Die Konten, die abgeglichen werden, auf dem Explorer-Tab",
 
   // ── die Leiste der Partien und die leere Bibliothek ──
   "library.games": "Partien",
@@ -266,9 +266,9 @@ export default {
   "library.del.button": "− Löschen",
   "library.del.done.one": "{count} Partie gelöscht.",
   "library.del.done.other": "{count} Partien gelöscht.",
-  "library.del.synced": "Synchronisierte Partien lassen sich nicht löschen. Nimm zuerst {names} auf dem Sync-Tab aus dem Live-Sync: Die Partien bleiben und lassen sich dann löschen.",
+  "library.del.synced": "Synchronisierte Partien lassen sich nicht löschen. Nimm zuerst {names} auf dem Explorer-Tab aus dem Live-Sync: Die Partien bleiben und lassen sich dann löschen.",
   "library.del.and": "{list} und {last}",
-  "library.del.openSync": "Sync öffnen",
+  "library.del.openSync": "Explorer öffnen",
   "library.fav.on": "Ein Favorit: Klicken, damit er keiner mehr ist",
   "library.fav.off": "Diese Partie zum Favoriten machen",
   "library.fav.added": "Jetzt ein Favorit.",

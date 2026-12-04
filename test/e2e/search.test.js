@@ -1,4 +1,4 @@
-// The Sync tab's Other games: the search of any player's games, against the fake sites (fakesites.js: Tactician's 36
+// The Explorer's Other games: the search of any player's games, against the fake sites (fakesites.js: Tactician's 36
 // made-up Lichess games, SlowStream's slow stream, erik on Chess.com). Run by run.js on a server with an EMPTY data
 // folder that asks the fakes; or: node search.test.js <baseURL> <fakeSitesURL>.
 // A plain search (newest first, the progress line, every game found); each filter (speeds, rated, opponent: asked
@@ -7,7 +7,8 @@
 // Clear, a pasted FEN, a bad one); a username missing and a player who doesn't exist; ticking games and adding them
 // (the toast's Open library, "In library" rows that can't be ticked, the games in the library); Select all and None;
 // the preview (← →, the move list, Add this game); the form kept across a reload, the results from the server; Stop;
-// a sync of the site paused by a search and going on after it; a Chess.com search; keys; and console errors.
+// a sync of the site paused by a search and going on after it; a Chess.com search; keys; the Explorer's position
+// address (Analyse's Explore other games: no account on the site, then yours, searched at once); and console errors.
 // Screenshots go to ./shots/.
 const { chromium } = require('playwright');
 const BASE = process.argv[2] || 'http://localhost:8484/';
@@ -98,7 +99,7 @@ const FINAL = ['done', 'error', 'cancelled'];
     return { st: st || {}, n: await rows() };
   }
 
-  await page.goto(BASE + '#/sync');
+  await page.goto(BASE + '#/explorer');
   await page.waitForSelector('[data-sform]');
   await wait(500);
   ok(await page.isVisible('[data-sform] [data-posboard] .board') && (await page.textContent('[data-posname]')) === 'Any position', 'the form, with its small board: any position');
@@ -269,7 +270,7 @@ const FINAL = ['done', 'error', 'cancelled'];
   ok((await page.$$('.lib-table tbody tr')).length === 4, 'Open library: the 4 added games in the table');
 
   // ── a sync of the site, paused by a search and going on after it; Stop ──
-  await page.goto(BASE + '#/sync');
+  await page.goto(BASE + '#/explorer');
   await page.waitForSelector('[data-plr-first]:not([hidden])');
   await page.fill('[data-plr-first] input[name=lichess]', 'SlowStream');
   await page.press('[data-plr-first] input[name=lichess]', 'Enter');
@@ -333,6 +334,53 @@ const FINAL = ['done', 'error', 'cancelled'];
   await wait(500);
   await shot('search-390', { fullPage: true });
   await api('/api/settings', { method: 'PATCH', body: { theme: 'system' } });
+  await page.setViewportSize({ width: 1360, height: 900 });
+
+  // ── #/explorer/position/<site>/<FEN> (Analyse's Explore other games): Other games from that position at once ──
+  // no account on the site (SlowStream, from above, is on Lichess): every other filter cleared, the username field
+  // focused with a word on whose games, nothing started; the address #/explorer. The FEN with its own slashes.
+  await setForm({ user: 'tactician', speeds: ['blitz'], opponent: 'someone', rating: [1500, 2500] });
+  await page.reload();
+  await page.waitForSelector('[data-sform]');
+  const was = (await state())?.id;
+  await page.evaluate((fen) => { location.hash = '#/explorer/position/chesscom/' + fen.replace(/ /g, '%20'); }, najdorf);
+  await until(async () => /Najdorf/.test(await page.textContent('[data-posname]')), 5000);
+  await until(async () => page.isVisible('[data-ssay]'), 5000);
+  ok(page.url().endsWith('#/explorer'), 'the address: #/explorer (a reload doesn\'t come back to it)');
+  ok((await page.textContent('[aria-labelledby="sy-l-site"] .dd-v')).trim() === 'Chess.com' && /B90 .*Najdorf/.test(await page.textContent('[data-posname]')) && await page.inputValue(F + 'input[name=fen]') === najdorf,
+    'the position on the site given: Chess.com, the Najdorf (' + await page.inputValue(F + 'input[name=fen]') + ')');
+  ok(await page.inputValue(F + 'input[name=opponent]') === '' && await page.inputValue(F + 'input[name=ratingMin]') === '' && !(await page.$('[data-speed][aria-pressed="true"]')) && (await page.textContent('[aria-labelledby="sy-l-rated"] .dd-v')).trim() === 'Rated or casual',
+    'every other filter cleared');
+  ok(await page.evaluate(() => document.activeElement?.name) === 'user' && await page.inputValue(F + 'input[name=user]') === '' && /^Whose games\? Type a Chess\.com username, then Search\.$/.test(await page.textContent('[data-ssay]')) && !(await page.$('[data-ssay].plr-bad')),
+    'no account there: the username field empty and focused, a plain word on whose games: ' + await page.textContent('[data-ssay]'));
+  await wait(500);
+  ok((await state())?.id === was, 'and nothing started');
+  await shot('explorer-position-ask');
+
+  // an account on the site: the one with one of your names (Tactician, though SlowStream came first; for this, only
+  // Tactician is yours); "-" (the game's site not known): the first account's site; the FEN as app.go writes it (its
+  // slashes encoded). The search starts at once, Other games scrolled to.
+  ok((await api('/api/players', { method: 'POST', body: { site: 'lichess', name: 'Tactician', auto: false } })).status === 201, 'Tactician in Live sync, after SlowStream');
+  const names = (await api('/api/settings')).body.names || [];
+  await api('/api/settings', { method: 'PATCH', body: { names: ['Tactician'] } });
+  await page.goto(BASE + '#/library');
+  await page.reload();  // the settings, as the page has them
+  await page.waitForSelector('.view-library');
+  await page.evaluate((fen) => { location.hash = '#/explorer/position/-/' + encodeURIComponent(fen); }, najdorf);
+  const found = await until(async () => { const s = await state(); return s && s.id > (was || 0) && FINAL.includes(s.state) ? s : null; }, 30000);
+  await until(async () => (await rows()) === (found?.matched || 0), 5000);
+  ok(found?.params?.site === 'lichess' && found.params.user === 'Tactician' && found.params.fen === najdorf, `"-": searched at once, on Lichess (the first account's), for Tactician (yours): ${JSON.stringify(found?.params)}`);
+  ok(!found.params.speeds?.length && !found.params.opponent && !found.params.opening && !found.params.from && !found.params.rated && !found.params.rating?.min && !found.params.oppRating?.max, 'only the position: no other filter');
+  ok(found.state === 'done' && (await rows()) === 12, `the Najdorf's 12 games found: ${await rows()}`);
+  ok(page.url().endsWith('#/explorer') && await page.inputValue(F + 'input[name=user]') === 'Tactician', 'the address: #/explorer; the form says Tactician');
+  const head = await page.evaluate(() => ({ y: Math.round(scrollY), at: Math.round(document.getElementById('sy-find-h').getBoundingClientRect().top - document.getElementById('top').offsetHeight) }));
+  ok(head.y > 300 && head.at >= -2 && head.at < 120, `Other games scrolled to, its heading at the top (as far as the page goes): ${JSON.stringify(head)}`);
+  await shot('explorer-position');
+  await page.reload();
+  await page.waitForSelector('[data-srows] tr');
+  await wait(800);
+  ok((await state()).id === found.id, 'a reload: the results, no new search');
+  await api('/api/settings', { method: 'PATCH', body: { names } });
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();

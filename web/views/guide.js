@@ -3,9 +3,15 @@ import { S } from "../state.js";
 import { esc, keyName, showKeys, withKey } from "../ui.js";
 import { t, th } from "../i18n/i18n.js";
 
-// [keys, what they do (app.guide.key.<name>)]: the keys worth knowing per view (? lists every one, for the view
-// you're in)
+// [keys, what they do (app.guide.key.<name>)]: the keys worth knowing per view, in the tabs' order (? lists every
+// one, for the view you're in)
 const KEYS = {
+  explorer: [
+    [["+"], "syncAdd"],
+    [["u"], "syncAll"],
+    [["/"], "syncUser"],
+    [["a"], "syncAddTicked"],
+  ],
   library: [
     [["j", "k"], "libraryCursor"],
     [["Enter"], "libraryOpen"],
@@ -28,22 +34,19 @@ const KEYS = {
     [["x"], "analyseArrows"],
     [["⌫"], "analyseBack"],
     [["a"], "analyseAnalyse"],
+    [["q"], "analyseDepth"],
     [["n", "p"], "analyseSlips"],
     [["h"], "analyseBest"],
     [["v"], "analyseAxis"],
     [["d", "c"], "analyseExport"],
+    [["w"], "analyseExplore"],
     [["o"], "analyseEditor"],
-  ],
-  sync: [
-    [["+"], "syncAdd"],
-    [["u"], "syncAll"],
-    [["/"], "syncUser"],
-    [["a"], "syncAddTicked"],
+    [["z"], "analyseNew"],
   ],
 };
 
-// a view in the list of views: its name, and what it's for
-const VIEWS = ["library", "play", "analyse", "sync", "editor", "settings"];
+// a view in the list of views: its name, and what it's for (the tabs' order; the editor, which has no tab, after Play)
+const VIEWS = ["explorer", "library", "analyse", "play", "editor", "progress", "settings"];
 
 export default {
   title: t("app.view.guide"),

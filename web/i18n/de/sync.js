@@ -1,4 +1,4 @@
-// Eric's Castle auf Deutsch: der Sync-Tab (views/sync.js): die Anmeldung bei Lichess (später), der
+// Eric's Castle auf Deutsch: der Explorer-Tab (views/sync.js): die Anmeldung bei Lichess (später), der
 // Live-Sync deiner Konten (views/players.js) mit der Kontakt-E-Mail, und Andere Partien, die Suche in den Partien
 // beliebiger Spieler (views/search.js). Übersetzt aus en/sync.js (docs/TRANSLATING.md).
 export default {
@@ -120,6 +120,7 @@ export default {
   "sync.find.slowChesscom": "Chess.com schickt die Partien monatsweise, die neuesten zuerst.",
   "sync.find.needUser": "Gib zuerst den Benutzernamen des Spielers ein.",
   "sync.find.badRange": "Die niedrigste Wertung kann nicht über der höchsten liegen.",
+  "sync.find.whose": "Wessen Partien? Gib einen Benutzernamen auf {site} ein, dann Suchen.",
   "sync.pos.h": "Stellung",
   "sync.pos.note": "Partien, die diese Stellung erreichen, in beliebiger Zugfolge. Spiele die Züge auf dem Brett oder füge eine FEN ein.",
   "sync.pos.any": "Beliebige Stellung",
@@ -182,7 +183,7 @@ export default {
   "sync.pre.prev": "Einen Zug zurück",
   "sync.pre.next": "Einen Zug vor",
 
-  // ── die Tasten des Sync-Tabs ──
+  // ── die Tasten des Explorers ──
   "sync.key.add": "Ein Lichess- oder Chess.com-Konto hinzufügen",
   "sync.key.syncAll": "Alle Konten synchronisieren",
   "sync.key.contact": "Deine Kontakt-E-Mail für Lichess und Chess.com",

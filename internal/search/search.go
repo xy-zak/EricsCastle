@@ -1,5 +1,5 @@
 // Package search finds games of any Lichess or Chess.com player, to pick some and add them to the library (the
-// Sync tab's Other games): not a sync, no cursor, nothing saved until asked. One search at a time for the whole app;
+// Explorer's Other games): not a sync, no cursor, nothing saved until asked. One search at a time for the whole app;
 // a new one stops the one before, whose results go. Results stay in memory until the next search.
 //
 // A search goes back in time, newest first, and stops at MaxResults. Lichess narrows its one stream on its side

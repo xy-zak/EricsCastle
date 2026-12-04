@@ -191,7 +191,7 @@ func (s *Server) deleteGame(id string) error {
 }
 
 var errSyncedGame = msg.New("server.games.synced",
-	"{name}'s games are synced from {site}: remove {name} from Live sync on the Sync tab first, then their games can be deleted.")
+	"{name}'s games are synced from {site}: remove {name} from Live sync on the Explorer tab first, then their games can be deleted.")
 
 // liveAccounts are the players in Live sync, by their games' account (index.Row.Account: "lichess:z_sl"). Their
 // games can't be deleted: the next sync would bring them back.

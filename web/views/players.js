@@ -1,4 +1,4 @@
-// The live sync (the Sync tab's second section, views/sync.js): the Lichess and Chess.com accounts whose games are
+// The live sync (the Explorer's second section, views/sync.js): the Lichess and Chess.com accounts whose games are
 // kept in step with the library. Lichess and Chess.com side by side (stacked when narrow), each account with its
 // title and name (a link to its page there), its main ratings, how many games its syncs added and when it was last
 // synced, "Sync when the app starts", [ Sync ] (or [ Stop ] while one runs) and − to remove it (asking first; its
@@ -31,15 +31,15 @@ const speedWord = (s) => (s === "daily" ? t("sync.pl.daily") : t("library.speed.
 const isMine = (name) => (S.settings.names || []).some((n) => n.toLowerCase() === String(name || "").toLowerCase());
 
 // Games synced from an account in Live sync can't be deleted (the library and Analyse say so): "… Remove Z_sl and
-// erik from Live sync on the Sync tab first …". accounts: [{ site, name }]
+// erik from Live sync on the Explorer tab first …". accounts: [{ site, name }]
 export function syncedWords(accounts) {
   const names = [...new Set(accounts.map((a) => a.name).filter(Boolean))];
   const list = names.length > 1 ? t("library.del.and", { list: names.slice(0, -1).join(", "), last: names.at(-1) }) : names[0] || "";
   return t("library.del.synced", { names: list });
 }
-// that, as a toast with Open Sync
+// that, as a toast with Open the Explorer
 export function syncedToast(accounts) {
-  toast(syncedWords(accounts), { action: [t("library.del.openSync"), () => app.go("sync")] });
+  toast(syncedWords(accounts), { action: [t("library.del.openSync"), () => app.go("explorer")] });
 }
 
 // "2023-03" → "March 2023", in the app's language

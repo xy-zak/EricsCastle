@@ -347,10 +347,10 @@ function analysisFor(game, s) {
   await wait(700);  // the view's fade-in, and no scroll left to close the menu
   await page.click('#set-depth');
   const depths = await menuItems();
-  ok(depths.length === 3 && /^Quick/.test(depths[0]) && /^Standard/.test(depths[1]) && /^Deep/.test(depths[2]), 'Settings: Quick, Standard, Deep: ' + depths.join(' | '));
-  await page.locator('#menu .mi', { hasText: 'Deep' }).click();
+  ok(depths.length === 3 && /^Quick/.test(depths[0]) && /^Standard/.test(depths[1]) && /^Extensive/.test(depths[2]), 'Settings: Quick, Standard, Extensive: ' + depths.join(' | '));
+  await page.locator('#menu .mi', { hasText: 'Extensive' }).click();
   await wait(400);
-  ok((await api('/api/settings')).body.analysisPreset === 'deep', 'Settings: Deep is saved');
+  ok((await api('/api/settings')).body.analysisPreset === 'deep', 'Settings: Extensive is saved (deep)');
   await page.keyboard.press('p');
   await wait(300);
   await page.keyboard.press('ArrowUp');
