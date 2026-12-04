@@ -16,20 +16,15 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { chromium } = require('playwright');
+const { ok, done, wait, launch, watch, request, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
 const STOCKFISH = process.env.ERICSCASTLE_STOCKFISH || path.join(os.homedir(), '.cache/ericscastle-dev/stockfish/stockfish-linux-arm64-universal');
 
-let fails = 0;
-const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if (!cond) fails++; };
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
 async function call(method, route, body) {
-  const res = await fetch(BASE + route, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
-  const data = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) throw new Error(`${method} ${route}: ${res.status} ${JSON.stringify(data)}`);
-  return data;
+  const res = await request(BASE, route, { method, body });
+  if (res.status >= 400) throw new Error(`${method} ${route}: ${res.status} ${JSON.stringify(res.body)}`);
+  return res.body;
 }
 
 const GAME = 'li-AnAlYs01';     // 15 plies, a bishop thrown away (4. Bxf7+) and a queen (5... Qg5), clocks, 180+2
@@ -48,24 +43,16 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   const game = await call('GET', 'api/games/' + GAME);
   ok(game.plies.length === 15 && !game.analysis, 'the fixture game is in the library, not analysed');
 
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, colorScheme: 'light', permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true });
+  const { browser, ctx, page } = await launch({ viewport: { width: 1360, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true });
   const errors = [];
   let expect409 = false, expect404 = false;  // the engine removed on purpose; a game deleted on purpose
-  const watch = (page, name) => {
-    page.on('console', (m) => {
-      if (m.type() !== 'error' && m.type() !== 'warning') return;
-      if (expect409 && /status of 409/.test(m.text()) || expect404 && /status of 404/.test(m.text())) return;
-      errors.push(`${name} ${m.type()}: ${m.text()}`);
-    });
-    page.on('pageerror', (e) => errors.push(`${name} pageerror: ${e.message}`));
-    page.on('response', (r) => { if (r.status() >= 400 && !(expect409 && r.status() === 409) && !(expect404 && r.status() === 404)) errors.push(`${name} ${r.status()} ${r.url()}`); });
-    page.on('requestfailed', (r) => { if (!/\/ws$/.test(r.url()) && !r.url().startsWith('blob:')) errors.push(`${name} failed request ${r.url()} ${r.failure()?.errorText}`); });
-    page.on('dialog', (d) => { errors.push(`${name} browser dialog: ${d.message()}`); d.dismiss(); });
-  };
-  const page = await ctx.newPage();
-  watch(page, 'A');
-  const shot = (name, p = page, full = false) => p.screenshot({ path: OUT + name + '.png', fullPage: full });
+  const watchPage = (page, name) => watch(page, {
+    errors, name,
+    expected: (status) => (expect409 && status === 409) || (expect404 && status === 404),
+    ignoreFailed: (url) => /\/ws$/.test(url) || url.startsWith('blob:'),
+  });
+  watchPage(page, 'A');
+  const shot = (name, p = page, full = false) => snap(p, OUT + name + '.png', { fullPage: full });
 
   // the board's placement as drawn (pieces by where they are on screen)
   const placement = (p = page) => p.evaluate(() => {
@@ -113,7 +100,7 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
 
   // a second window on the same game, at ply 3 with a variation (3... d6)
   const pageB = await ctx.newPage();
-  watch(pageB, 'B');
+  watchPage(pageB, 'B');
   await pageB.goto(BASE + '#/analyse/' + GAME);
   await pageB.waitForSelector('.an-review .do[data-go="analyse"]');
   for (let i = 0; i < 3; i++) await pageB.keyboard.press('ArrowRight');
@@ -538,6 +525,5 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
 
   ok(errors.length === 0, 'no console errors or failed requests' + (errors.length ? ':\n  ' + errors.join('\n  ') : ''));
   await browser.close();
-  console.log(fails ? `\n${fails} FAILED` : '\nall ok');
-  process.exit(fails ? 1 : 0);
+  done();
 })().catch((err) => { console.error(err); process.exit(1); });

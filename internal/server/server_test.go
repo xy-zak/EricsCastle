@@ -17,6 +17,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if runStubEngine() {
+		return
+	}
 	if enginetest.IsEngine() {
 		enginetest.Run() // this binary started as the fake engine
 	}

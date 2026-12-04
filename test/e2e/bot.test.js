@@ -1,7 +1,7 @@
 // Playing the bot, hints, and Settings' engine section. Run by run.js on a server whose engine is the dev Stockfish
 // (1 thread, 32 MB); or: node bot.test.js <baseURL> (it sets that up itself, idempotently, from ERICSCASTLE_STOCKFISH).
 // ONLY=setup,white,black,timed,errors,settings,missing,looks runs a subset (in this order).
-const { chromium } = require('playwright');
+const { ok, done, until, launch, watch, api: pageApi, wait } = require('./lib.js');
 const os = require('os');
 const path = require('path');
 const BASE = process.argv[2] || 'http://localhost:8484/';
@@ -9,40 +9,33 @@ const OUT = __dirname + '/shots/';  // gitignored
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
 const want = (n) => !ONLY || ONLY.includes(n);
 const STOCKFISH = process.env.ERICSCASTLE_STOCKFISH || path.join(os.homedir(), '.cache/ericscastle-dev/stockfish/stockfish-linux-arm64-universal');
-
-let fails = 0;
-const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if (!cond) fails++; };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = wait;
 
 (async () => {
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
-  const page = await ctx.newPage();
-  const errors = [];
+  const { browser, page } = await launch();
   let expected = [];  // [status, url part] answers a step expects (a 409 without an engine, a 400 for a bad path)
   const isExpected = (status, url) => expected.some(([s, u]) => s === status && url.includes(u));
-  page.on('console', (m) => {
-    if (m.type() !== 'error' && m.type() !== 'warning') return;
-    // the browser logs every 4xx as "Failed to load resource"; the response handler below decides about those
-    if (/Failed to load resource: the server responded with a status of (\d+)/.test(m.text()) && expected.some(([s]) => m.text().includes(String(s)))) return;
-    errors.push(m.type() + ': ' + m.text() + ' @ ' + (m.location().url || ''));
-  });
-  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-  page.on('response', (r) => { if (r.status() >= 400 && !isExpected(r.status(), r.url())) errors.push(r.status() + ' ' + r.url()); });
-  // a takeback, a resignation, a reload or leaving aborts the bot's (or a hint's) request on purpose
-  page.on('requestfailed', (r) => {
-    if (/\/api\/play\/(bot-move|hint)$/.test(r.url()) && /ABORTED|aborted/i.test(r.failure()?.errorText || '')) return;
-    if (/\/ws$/.test(r.url())) return;
-    // leaving a page (go(), reload) aborts what it was still loading (a 204's fetch resolves before it has finished)
-    if ((r.method() === 'GET' || r.method() === 'DELETE') && /ABORTED/.test(r.failure()?.errorText || '')) return;
-    errors.push('failed ' + r.method() + ' ' + r.url() + ' ' + (r.failure()?.errorText || ''));
+  const errors = watch(page, {
+    dialog: false,
+    expected: (status, url) => isExpected(status, url),
+    ignoreConsole: (text) => /Failed to load resource: the server responded with a status of \d+/.test(text) && expected.some(([s]) => text.includes(String(s))),
+    // a takeback, a resignation, a reload or leaving aborts the bot's (or a hint's) request on purpose
+    ignoreFailed: (url, text, method) => {
+      if (/\/api\/play\/(bot-move|hint)$/.test(url) && /ABORTED|aborted/i.test(text)) return true;
+      if (/\/ws$/.test(url)) return true;
+      // leaving a page (go(), reload) aborts what it was still loading (a 204's fetch resolves before it has finished)
+      if ((method === 'GET' || method === 'DELETE') && /ABORTED/.test(text)) return true;
+      return false;
+    },
   });
 
-  const api = (path, opt = {}) => page.evaluate(async ([path, opt]) => {
-    const res = await fetch(path, { method: opt.method || 'GET', headers: opt.body ? { 'Content-Type': 'application/json' } : {}, body: opt.body ? JSON.stringify(opt.body) : undefined });
-    return { status: res.status, body: res.status === 204 ? null : await res.json().catch(() => null) };
-  }, [path, opt]);
-  const go = async (hash) => { await page.goto('about:blank'); await page.goto(BASE + hash); await page.waitForTimeout(900); };
+  const api = (path, opt) => pageApi(page, path, opt);
+  const go = async (hash) => {  // always a fresh load, then the view is there
+    const id = hash.replace(/^#\//, '').split(/[/?]/)[0] || 'home';
+    await page.goto('about:blank');
+    await page.goto(BASE + hash);
+    await page.waitForFunction((id) => document.querySelector('main.view')?.classList.contains('view-' + id), id);
+  };
   const board = (sel = '.pl-board .board') => page.locator(sel);
   const sqXY = (sq, sel = '.pl-board .board') => page.evaluate(([sq, sel]) => {
     const b = document.querySelector(sel), r = b.getBoundingClientRect();
@@ -51,25 +44,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const x = black ? 7 - f : f, y = black ? rk : 7 - rk;
     return [r.left + (x + 0.5) * r.width / 8, r.top + (y + 0.5) * r.height / 8];
   }, [sq, sel]);
+  const settled = () => page.waitForFunction(() => { const b = document.querySelector('.pl-board .board'); return !b || b.getAnimations({ subtree: true }).length === 0; });
   // drag a piece; returns the time the button came up
-  async function drag(from, to, wait = 450) {
+  async function drag(from, to, wait = true) {
     const [x0, y0] = await sqXY(from), [x1, y1] = await sqXY(to);
     await page.mouse.move(x0, y0);
     await page.mouse.down();
     for (let i = 1; i <= 8; i++) await page.mouse.move(x0 + (x1 - x0) * i / 8, y0 + (y1 - y0) * i / 8);
     await page.mouse.up();
     const t = Date.now();
-    if (wait) await page.waitForTimeout(wait);
+    if (wait) await settled();
     return t;
   }
   const pick = async (dd, text) => {
-    await dd.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));  // a scroll closes the menu
-    await page.waitForTimeout(100);
+    await dd.evaluate(async (e) => { e.scrollIntoView({ block: 'center', behavior: 'instant' }); await new Promise((r) => requestAnimationFrame(r)); });  // a scroll closes the menu
     await dd.click();
     await page.locator('#menu .mi', { hasText: new RegExp('^' + text.replace(/[+()]/g, '\\$&')) }).first().click();
-    await page.waitForTimeout(200);
+    await page.locator('#menu .mi').first().waitFor({ state: 'hidden' }).catch(() => {});
   };
-  const confirm = async () => { await page.locator('dialog[open] .ask-row button.do').click(); await page.waitForTimeout(400); };
+  const confirm = async () => {
+    await page.locator('dialog[open] .ask-row button.do').click();
+    await page.locator('dialog[open]').waitFor({ state: 'hidden' }).catch(() => {});
+  };
   const current = async () => (await api('/api/play/current')).body;
   const text = (sel) => page.locator(sel).first().innerText();
   const orientation = async () => (/black at the bottom/.test(await board().getAttribute('aria-label')) ? 'black' : 'white');
@@ -124,7 +120,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     if ((await page.isChecked('#pl-takebacks')) !== takebacks) await page.click('#pl-takebacks');
     await page.click('[data-act="start"]');
     await page.locator('.pl-game').waitFor();
-    await page.waitForTimeout(300);
+    await settled();
   }
   // the library lists the bot as Stockfish, its strength in the rating: "Stockfish (1320)" is Stockfish at 1320
   const savedHeaders = async (white, black) => {
@@ -161,47 +157,47 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.keyboard.press('e');
     ok(await page.evaluate(() => document.activeElement?.id) === 'pl-elo', 'e focuses the slider');
     await page.keyboard.press('ArrowRight');
-    await page.waitForTimeout(100);
+    await page.waitForFunction(() => document.querySelector('#pl-elo')?.value === '1810');
     ok(await elo() === '1810' && await words() === 'between Strong club and Expert', '→ adds 10: ' + (await elo()) + ', ' + (await words()));
     ok(/1810/.test(await page.locator('#pl-elo').getAttribute('aria-valuetext')), 'aria-valuetext names the value');
     await page.keyboard.press(']');
-    await page.waitForTimeout(100);
+    await page.waitForFunction(() => document.querySelector('#pl-elo')?.value === '2100');
     ok(await elo() === '2100' && await words() === 'Expert', '] jumps to the next stop (Expert)');
     await page.keyboard.press('[');
     await page.keyboard.press('[');
-    await page.waitForTimeout(100);
+    await page.waitForFunction(() => document.querySelector('#pl-elo')?.value === '1400');
     ok(await elo() === '1400' && await words() === 'Club', '[ [ goes down two stops (Club)');
     await page.keyboard.press('Home');
-    await page.waitForTimeout(100);
+    await page.waitForFunction(() => document.querySelector('#pl-elo')?.value === '1320');
     ok(await elo() === '1320' && /below Club/.test(await words()), 'Home: 1320, below Club');
     await page.keyboard.press('End');
-    await page.waitForTimeout(100);
+    await page.waitForFunction(() => document.querySelector('#pl-elo')?.value === '3190');
     ok(await elo() === '3190' && await words() === 'Max', 'End: 3190, Max');
     await page.locator('.pl-stop', { hasText: 'Master' }).click();
     ok(await elo() === '2400' && await words() === 'Master', 'clicking a stop sets it (Master)');
     // the dropdowns' keys
     await page.locator('.pl-h').click();
     await page.keyboard.press('y');
-    await page.waitForTimeout(200);
+    await page.waitForFunction(() => [...document.querySelectorAll('#menu .mi')].some((e) => e.offsetParent));
     ok(await page.locator('#menu .mi', { hasText: 'Random' }).count() === 1, 'y opens the colour menu (White / Black / Random)');
     await page.keyboard.press('Escape');
     await page.keyboard.press('o');
-    await page.waitForTimeout(200);
+    await page.waitForFunction(() => [...document.querySelectorAll('#menu .mi')].some((e) => e.offsetParent));
     ok(await page.locator('#menu .mi', { hasText: 'Friend' }).count() === 1, 'o opens the opponent menu');
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(150);
+    await page.waitForFunction(() => ![...document.querySelectorAll('#menu .mi')].some((e) => e.offsetParent));
     const hintsBefore = await page.isChecked('#pl-hints');
     await page.keyboard.press('h');
-    await page.waitForTimeout(150);
+    await page.waitForFunction((before) => document.querySelector('#pl-hints')?.checked !== before, hintsBefore);
     ok(await page.isChecked('#pl-hints') !== hintsBefore, 'h ticks or unticks Hints');
     await page.keyboard.press('h');
     await pick(page.locator('#pl-colour'), 'Black');
     ok(await orientation() === 'black', 'the preview turns to Black when you play Black');
-    await page.waitForTimeout(700);
+    await settled();
     await page.screenshot({ path: OUT + 'bot-setup-light.png' });
     // remembered
     await page.reload();
-    await page.waitForTimeout(900);
+    await page.waitForFunction(() => document.querySelector('#pl-elo')?.value === '2400' && /Bot/.test(document.querySelector('#pl-opp')?.textContent || ''));
     ok(/Bot/.test(await text('#pl-opp')) && await elo() === '2400' && /Black/.test(await text('#pl-colour')), 'the choices are remembered after a reload');
   }
 
@@ -213,12 +209,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     let st = await current();
     ok(st.opponent === 'bot' && st.bot.elo === 1320 && st.bot.side === 'black' && st.options.hints === true, 'saved as a bot game: ' + JSON.stringify(st.bot));
     const t0 = await drag('e2', 'e4', 0);
-    await page.waitForTimeout(150);
+    await page.waitForFunction(() => /thinking/.test(document.querySelector('.pl-status')?.textContent || ''));
     ok(/thinking/.test(await text('.pl-status')), 'the bot is thinking');
     ok(!(await board().getAttribute('class')).includes('b-live'), "the board is still while it's the bot's move");
     const t1 = await movesReach(2);
     ok(t1 && t1 - t0 >= 600, `the bot answered, no sooner than 600 ms (${t1 - t0} ms)`);
-    await page.waitForTimeout(300);
+    await page.waitForFunction(() => document.querySelectorAll('.movelist [data-ply]').length === 2 && !/thinking/.test(document.querySelector('.pl-status')?.textContent || ''));
     ok(await page.locator('.movelist [data-ply]').count() === 2 && !/thinking/.test(await text('.pl-status')), 'its move is on the board and in the list');
     // only your pieces move
     st = await current();
@@ -230,37 +226,37 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.keyboard.press('h');
     await page.locator('.b-arrows .ar.c-blue').first().waitFor({ timeout: 10000 }).catch(() => {});
     ok(await page.locator('.b-arrows .ar.c-blue').count() === 1, 'h: a blue arrow');
-    await page.waitForTimeout(400);
+    await until(async () => (await current()).hints === 1);
     ok((await current()).hints === 1 && /hint/i.test(await text('.pl-status')), 'the hint is counted and saved (hints 1), named in the status: ' + (await text('.pl-status')));
     ok(await page.locator('[data-act="hint"]').isDisabled(), 'one hint per position');
     await page.screenshot({ path: OUT + 'bot-hint-light.png' });
     await playLegal(0);
-    await page.waitForTimeout(500);
+    await page.waitForFunction(() => document.querySelectorAll('.b-arrows .ar.c-blue:not(.ar-out)').length === 0);
     ok(await page.locator('.b-arrows .ar.c-blue:not(.ar-out)').count() === 0, 'the arrow goes with the next move');
     await movesReach(4);
-    await page.waitForTimeout(300);
+    await page.waitForFunction(() => document.querySelectorAll('.movelist [data-ply]').length === 4);
     // takeback on your move: your move and the bot's reply
     await page.keyboard.press('u');
-    await page.waitForTimeout(500);
+    await until(async () => (await current()).moves.length === 2);
     st = await current();
     ok(st.moves.length === 2 && st.takebacks === 1 && /White to move/i.test(await text('.pl-status')), 'u on your move: back two plies, one takeback (' + st.moves.length + ' moves, ' + st.takebacks + ')');
     ok(await page.locator('.b-arrows .ar.c-blue').count() === 0 && !(await page.locator('[data-act="hint"]').isDisabled()), "a takeback drops the old hint: no arrow, and Hint can be asked again");
     // takeback while it thinks: only your move, and its answer never comes
     await playLegal(0);
-    await page.waitForTimeout(200);
+    await page.waitForFunction(() => /thinking/.test(document.querySelector('.pl-status')?.textContent || ''));
     await page.keyboard.press('u');
-    await page.waitForTimeout(300);
+    await until(async () => (await current()).takebacks === 2);
     st = await current();
     ok(st.moves.length === 2 && st.takebacks === 2, 'u while it thinks: your move only, counted (' + st.moves.length + ' moves, ' + st.takebacks + ')');
-    await page.waitForTimeout(2200);
+    await page.waitForTimeout(2200);  // a negative check: the aborted answer must never land
     ok((await current()).moves.length === 2 && !/thinking/.test(await text('.pl-status')), 'the aborted answer never lands');
     // a draw offer: the bot plays on
     await page.keyboard.press('d');
-    await page.waitForTimeout(300);
+    await until(async () => /declines/.test(await toastText()));
     ok(/declines/.test(await toastText()) && await page.locator('dialog[open]').count() === 0, 'a draw offer is declined: ' + (await toastText()));
     // resign
     await page.keyboard.press('r');
-    await page.waitForTimeout(300);
+    await page.waitForSelector('dialog[open]');
     ok(/Tester resigns with White/.test(await text('dialog[open]')), 'r asks: Tester resigns with White');
     await confirm();
     ok(await resultShown(), 'result card');
@@ -280,25 +276,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.keyboard.press('n');
     await page.locator('.pl-game').waitFor();
     // the rematch is saved a moment after the board shows it: until then the server still has the finished game
-    let st;
-    for (const end = Date.now() + 3000; Date.now() < end; await page.waitForTimeout(50)) {
-      st = await current();
-      if (st && st.bot && st.bot.side === 'white') break;
-    }
+    const st = await until(async () => {
+      const s = await current();
+      return s && s.bot && s.bot.side === 'white' ? s : null;
+    }, 3000);
     ok(st && st.bot.side === 'white' && st.white === 'Stockfish (1320)' && st.black === 'Tester' && st.hints === 0, 'rematch: the same bot, now White; you Black');
-    await page.waitForTimeout(200);
+    await page.waitForFunction(() => document.querySelector('.pl-board .board')?.getAttribute('aria-label')?.includes('black at the bottom'));
     ok(await orientation() === 'black' && await text('.pl-strip[data-pos="bottom"] .pl-name') === 'Tester', 'board oriented to Black');
     const t1 = await movesReach(1);
     ok(t1 && t1 - t0 >= 600, `the bot moves first (${t1 - t0} ms)`);
-    await page.waitForTimeout(300);
+    await page.waitForFunction(() => document.querySelectorAll('.movelist [data-ply]').length === 1);
     await playLegal(0);
     await movesReach(2, 3000);
-    await page.waitForTimeout(100);
     await page.reload();  // on the bot's move: its request dies with the page
-    await page.waitForTimeout(400);
+    await page.locator('.pl-game').waitFor();
     ok(await page.locator('.pl-game').count() === 1, 'reload resumes the game');
     ok(await movesReach(3) > 0, 'resumed on its move, the bot is asked again and answers');
-    await page.waitForTimeout(300);
+    await page.waitForFunction(() => document.querySelectorAll('.movelist [data-ply]').length === 3);
     ok(await page.locator('.movelist [data-ply]').count() === 3, 'three moves in the list');
     await api('/api/play/current', { method: 'DELETE' });
   }
@@ -308,9 +302,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await botGame({ elo: 1500, colour: 'White', time: '3+2' });
     await drag('e2', 'e4', 0);  // the first move is free
     await movesReach(2);
-    await page.waitForTimeout(250);
+    await page.waitForFunction(() => !/thinking/.test(document.querySelector('.pl-status')?.textContent || ''));
     await playLegal(0);
-    await page.waitForTimeout(350);
+    await page.waitForSelector('.pl-strip[data-pos="top"].ticking');
     ok(await page.locator('.pl-strip[data-pos="top"].ticking').count() === 1, "the bot's clock runs while it thinks");
     const c1 = await text('.pl-strip[data-pos="top"] .pl-clock');
     await movesReach(4);
@@ -333,10 +327,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await page.locator('dialog.eng-ask[open]').waitFor({ timeout: 5000 }).catch(() => {});
       ok(await page.locator('dialog.eng-ask[open]').count() === 1, 'a 409 opens the install dialog');
       await page.locator('dialog[open] .ask-head button').click();
-      await page.waitForTimeout(500);
+      await page.waitForFunction(() => /couldn't move/.test(document.querySelector('.pl-status')?.textContent || ''));
       ok(/couldn't move/.test(await text('.pl-status')) && await page.locator('.pl-status [data-act="bot"]').count() === 1, 'closed: the reason and [ Retry ]: ' + (await text('.pl-status')));
       await useEngine();
-      await page.waitForTimeout(300);
+      await page.waitForFunction(async () => (await (await fetch('/api/engine')).json()).state === 'ready');
       await page.keyboard.press('b');
       ok(await movesReach(2) > 0, 'b (Retry) asks again and the bot answers');
     } else {
@@ -355,19 +349,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     ok(/Your own engine/.test(await text('.set-eng-note')) && await page.locator('[data-eng="reset"]').count() === 1, 'custom: said so, with Reset');
     ok(await text('#set-threads .dd-v') === '1' && await text('#set-hash .dd-v') === '32 MB', 'threads 1, hash 32 MB (as set)');
     await pick(page.locator('#set-threads'), '2');
-    await page.waitForTimeout(300);
+    await until(async () => (await api('/api/settings')).body.engineThreads === 2);
     ok((await api('/api/settings')).body.engineThreads === 2 && (await api('/api/engine')).body.threads === 2, 'threads 2: saved and the engine told');
     await page.locator('.page-h').click();
     await page.keyboard.press('h');
-    await page.waitForTimeout(200);
+    await page.waitForFunction(() => [...document.querySelectorAll('#menu .mi')].some((e) => /2048 MB/.test(e.textContent) && e.offsetParent));
     ok(await page.locator('#menu .mi', { hasText: '2048 MB' }).count() === 1, 'h opens the hash menu (64 … 2048 MB)');
     await page.locator('#menu .mi', { hasText: '64 MB' }).click();
-    await page.waitForTimeout(300);
+    await until(async () => (await api('/api/settings')).body.engineHash === 64);
     await page.reload();
-    await page.waitForTimeout(900);
+    await page.waitForFunction(() => document.querySelector('#set-threads .dd-v')?.textContent === '2');
     ok(await text('#set-threads .dd-v') === '2' && await text('#set-hash .dd-v') === '64 MB' && (await api('/api/settings')).body.engineHash === 64, 'threads and hash persist');
     await page.keyboard.press('n');
-    await page.waitForTimeout(200);
+    await page.waitForFunction(() => [...document.querySelectorAll('#menu .mi')].some((e) => /Auto/.test(e.textContent) && e.offsetParent));
     ok(await page.locator('#menu .mi', { hasText: 'Auto' }).count() === 1 && await page.locator('#menu .mi').count() === 1 + (await api('/api/engine')).body.cores, 'n opens threads: Auto and 1 … cores');
     await page.keyboard.press('Escape');
     await api('/api/settings', { method: 'PATCH', body: { engineThreads: 1, engineHash: 32 } });
@@ -377,16 +371,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     ok(await page.evaluate(() => document.activeElement?.id) === 'set-path', 'u goes to the path field');
     await page.fill('#set-path', '/nope/stockfish');
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(600);
+    await page.waitForFunction(() => /There's no file at \/nope\/stockfish/.test(document.querySelector('#set-path-check')?.textContent || ''));
     ok(/There's no file at \/nope\/stockfish/.test(await text('#set-path-check')) && (await page.locator('#set-path-check').getAttribute('class')).includes('set-bad'), 'a missing file: ' + (await text('#set-path-check')));
     await page.fill('#set-path', 'stockfish');
     await page.locator('[data-eng="use"]').click();
-    await page.waitForTimeout(500);
+    await page.waitForFunction(() => /full path/.test(document.querySelector('#set-path-check')?.textContent || ''));
     ok(/full path/.test(await text('#set-path-check')), 'a relative path: ' + (await text('#set-path-check')));
     expected = [];
     // Reset: back to the download (none here: missing)
     await page.locator('[data-eng="reset"]').click();
-    await page.waitForTimeout(600);
+    await until(async () => (await api('/api/engine')).body.custom === false);
     const st = (await api('/api/engine')).body;
     ok(st.custom === false && await page.locator('[data-eng="reset"]').count() === 0, 'Reset: no longer custom, Reset gone (' + st.state + ')');
     if (st.state === 'missing') ok(/Not installed/.test(await text('.set-eng-state')) && await page.locator('[data-eng="install"]').count() === 1, 'missing: Not installed, with ↓ Download');
@@ -394,7 +388,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // and back to the dev Stockfish through the field
     await page.fill('#set-path', STOCKFISH);
     await page.locator('[data-eng="use"]').click();
-    await page.waitForTimeout(1500);
+    await until(async () => (await api('/api/engine')).body.state === 'ready');
     ok((await api('/api/engine')).body.state === 'ready' && /Stockfish 19/.test(await text('.set-eng-state')) && /Using Stockfish/.test(await toastText()), 'Use: ready again, live in the section');
     const links = await page.locator('.set-eng-links a').evaluateAll((as) => as.map((a) => a.textContent + ' ' + a.href));
     ok(links.length === 2 && /GPL-3 licence .*Copying\.txt/.test(links[0]) && /Source code .*Stockfish/.test(links[1]), 'licence and source links: ' + links.join(' | '));
@@ -413,7 +407,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       ok(await page.locator('dialog.eng-ask[open]').count() === 1 && /to play the bot/.test(await text('dialog[open]')), 'the install dialog opens, saying why');
       await page.screenshot({ path: OUT + 'bot-install-dialog.png' });
       await page.locator('dialog[open] .ask-head button').click();
-      await page.waitForTimeout(500);
+      await page.waitForFunction(() => /Friend/.test(document.querySelector('#pl-opp')?.textContent || ''));
       ok(/Friend/.test(await text('#pl-opp')) && await page.locator('#pl-white').isVisible(), 'closed: still Friend');
     } else {
       console.log('     (skipped: the data folder has a downloaded engine)');
@@ -439,10 +433,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await botGame({ elo: 1320, colour: 'White', time: '5+3', you: 'Alexandra the Great' });
     await drag('e2', 'e4', 0);
     await movesReach(2);
-    await page.waitForTimeout(400);
+    await page.waitForFunction(() => document.querySelectorAll('.movelist [data-ply]').length === 2);
     await page.keyboard.press('h');
     await page.locator('.b-arrows .ar.c-blue').first().waitFor({ timeout: 10000 }).catch(() => {});
-    await page.waitForTimeout(500);
+    await page.waitForFunction(() => !!document.querySelector('.b-arrows .ar.c-blue'));
     ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '390 px game: no horizontal scroll');
     await page.screenshot({ path: OUT + 'm-bot-game.png', fullPage: true });
     await go('#/settings');
@@ -454,6 +448,5 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ':\n  ' + errors.join('\n  ') : ''));
   await browser.close();
-  console.log(fails ? `${fails} FAILED` : 'all passed');
-  process.exit(fails ? 1 : 0);
+  done();
 })();

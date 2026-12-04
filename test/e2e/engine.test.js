@@ -10,20 +10,15 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { chromium } = require('playwright');
+const { ok, done, wait, launch, watch, request, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
 const STOCKFISH = process.env.ERICSCASTLE_STOCKFISH || path.join(os.homedir(), '.cache/ericscastle-dev/stockfish/stockfish-linux-arm64-universal');
 
-let fails = 0;
-const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if (!cond) fails++; };
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
 async function call(method, route, body) {
-  const res = await fetch(BASE + route, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(`${method} ${route}: ${res.status} ${JSON.stringify(data)}`);
-  return data;
+  const res = await request(BASE, route, { method, body });
+  if (res.status >= 400) throw new Error(`${method} ${route}: ${res.status} ${JSON.stringify(res.body)}`);
+  return res.body;
 }
 
 const MATE_IN_1 = '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1';        // Ra8#
@@ -40,28 +35,23 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   ok(!!GAME, 'the fixture game is in the library');
   const plies = (await call('GET', 'api/games/' + GAME)).plies;
 
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, colorScheme: 'light' });
+  const { browser, ctx, page } = await launch({ viewport: { width: 1360, height: 860 } });
   const errors = [];
   const sockets = [];  // every WebSocket any page opened
   const frames = [];   // { page, dir: "sent" | "got", msg }
-  const watch = (page, name) => {
-    page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`${name} ${m.type()}: ${m.text()}`); });
-    page.on('pageerror', (e) => errors.push(`${name} pageerror: ${e.message}`));
-    page.on('response', (r) => { if (r.status() >= 400) errors.push(`${name} ${r.status()} ${r.url()}`); });
-    page.on('requestfailed', (r) => { if (!/\/ws$/.test(r.url())) errors.push(`${name} failed request ${r.url()} ${r.failure()?.errorText}`); });
-    page.on('dialog', (d) => { errors.push(`${name} browser dialog: ${d.message()}`); d.dismiss(); });
-    page.on('websocket', (ws) => {
+  const watchPage = (page, name) => watch(page, {
+    errors, name,
+    ignoreFailed: (url) => /\/ws$/.test(url),
+    websocket: (ws) => {
       sockets.push({ page: name, url: ws.url() });
       const add = (dir) => (f) => { try { frames.push({ page: name, dir, msg: JSON.parse(f.payload), at: Date.now() }); } catch { /* not JSON */ } };
       ws.on('framesent', add('sent'));
       ws.on('framereceived', add('got'));
-    });
-  };
-  const page = await ctx.newPage();
-  watch(page, 'A');
+    },
+  });
+  watchPage(page, 'A');
 
-  const shot = (name, p = page) => p.screenshot({ path: OUT + name + '.png' });
+  const shot = (name, p = page) => snap(p, OUT + name + '.png');
   const sent = (t, name = 'A') => frames.filter((f) => f.page === name && f.dir === 'sent' && f.msg.t === t);
   const got = (t, name = 'A') => frames.filter((f) => f.page === name && f.dir === 'got' && f.msg.t === t);
   const lines = (p = page) => p.$$eval('.ep-line:not(.ep-none)', (ls) => ls.map((l) => ({
@@ -323,7 +313,7 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await page.waitForSelector('.movelist .ml-m');
   ok(await waitLines(), 'window A analyses');
   const pageB = await ctx.newPage();
-  watch(pageB, 'B');
+  watchPage(pageB, 'B');
   await pageB.goto(BASE + '#/analyse');
   await pageB.waitForSelector('.board .pc');
   ok(await waitLines(pageB), 'window B (engine on, remembered) analyses');
@@ -469,6 +459,5 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
 
   ok(errors.length === 0, 'no console errors or failed requests' + (errors.length ? ':\n  ' + errors.join('\n  ') : ''));
   await browser.close();
-  console.log(fails ? `\n${fails} FAILED` : '\nall ok');
-  process.exit(fails ? 1 : 0);
+  done();
 })().catch((err) => { console.error(err); process.exit(1); });

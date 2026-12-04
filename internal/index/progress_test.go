@@ -379,7 +379,7 @@ func TestParseProgressQuery(t *testing.T) {
 func TestClockBinsNeedBothSides(t *testing.T) {
 	nb := len(ClockBins) + 1
 	g := &pgame{
-		r:  Row{ID: "g"},
+		r:  &Row{ID: "g"},
 		f:  &Facts{},
 		me: &SideFacts{Spent: make([]float64, Stretches), ClockMoves: make([]int, nb), ClockErrs: make([]int, nb)},
 		op: &SideFacts{Spent: make([]float64, Stretches)},

@@ -135,6 +135,26 @@ type Tally struct {
 
 func (t *Tally) add(g *pgame) { t.G++; t.S += g.score() }
 
+// Record is some games, and how many were won, drawn and lost.
+type Record struct {
+	G int `json:"g"`
+	W int `json:"w"`
+	D int `json:"d"`
+	L int `json:"l"`
+}
+
+func (r *Record) add(g *pgame) {
+	r.G++
+	switch g.res {
+	case 1:
+		r.W++
+	case 0:
+		r.D++
+	default:
+		r.L++
+	}
+}
+
 // Streaks: the run going on now, and the longest of wins and of games without a loss.
 type Streaks struct {
 	Current     Run `json:"current"` // kind "win", "draw" or "loss"
@@ -224,17 +244,14 @@ type Family struct {
 
 // OpeningRow is one opening family's record.
 type OpeningRow struct {
-	Name   string   `json:"name"`
-	ECO    string   `json:"eco"`
-	Colour string   `json:"colour"` // the side you had in most of its games
-	G      int      `json:"g"`
-	W      int      `json:"w"`
-	D      int      `json:"d"`
-	L      int      `json:"l"`
-	Acc    *float64 `json:"acc"` // your mean accuracy (ours)
-	AccN   int      `json:"accN"`
-	Out    *float64 `json:"out"` // your mean win % as the book was left (ours)
-	OutN   int      `json:"outN"`
+	Name   string `json:"name"`
+	ECO    string `json:"eco"`
+	Colour string `json:"colour"` // the side you had in most of its games
+	Record
+	Acc  *float64 `json:"acc"` // your mean accuracy (ours)
+	AccN int      `json:"accN"`
+	Out  *float64 `json:"out"` // your mean win % as the book was left (ours)
+	OutN int      `json:"outN"`
 }
 
 // DiffBin is the games against opponents rated about D more than you (D a multiple of 50, ±400 at most).
@@ -261,12 +278,10 @@ type Rivals struct {
 // Rival is one opponent's record against you; Last is your last results against them, oldest first ("wdl…").
 type Rival struct {
 	Name string `json:"name"`
-	G    int    `json:"g"`
-	W    int    `json:"w"`
-	D    int    `json:"d"`
-	L    int    `json:"l"`
+	Record
 	Last string `json:"last"`
 	Day  int    `json:"day"` // the last game's
+	last []byte // Last while counting
 }
 
 // Upsets: the wins against the strongest opponents for your rating, and the losses to the weakest.
@@ -434,17 +449,14 @@ type BotTally struct {
 	Name  string `json:"name"`
 	Elo   int    `json:"elo,omitempty"`
 	Level int    `json:"level,omitempty"`
-	G     int    `json:"g"`
-	W     int    `json:"w"`
-	D     int    `json:"d"`
-	L     int    `json:"l"`
+	Record
 }
 
 // ── the games ──
 
 // pgame is one of the player's games, from their side.
 type pgame struct {
-	r      Row
+	r      *Row // the entry's: published entries are never changed (a change makes a new one)
 	f      *Facts
 	time   string // UTCTime, to order a day's games when there's no At
 	white  bool
@@ -470,12 +482,14 @@ func (g *pgame) mine(w float64) float64 {
 	}
 	return 100 - w
 }
+
 func (g *pgame) colour() string {
 	if g.white {
 		return "white"
 	}
 	return "black"
 }
+
 func (g *pgame) acc() *float64 {
 	if !g.r.Analysed || g.r.Accuracy == nil {
 		return nil
@@ -485,6 +499,7 @@ func (g *pgame) acc() *float64 {
 	}
 	return g.r.Accuracy.Black
 }
+
 func (g *pgame) counts() *Notable {
 	if !g.r.Analysed || g.r.Counts == nil {
 		return nil
@@ -494,6 +509,7 @@ func (g *pgame) counts() *Notable {
 	}
 	return &g.r.Counts.Black
 }
+
 func (g *pgame) myMoves() int {
 	if g.white {
 		return (g.r.Plies + 1) / 2
@@ -573,14 +589,15 @@ func (x *Index) Progress(q ProgressQuery) *Progress {
 	p := &Progress{Today: dayNum(q.Now.In(q.Loc)), First: -1, Last: -1}
 
 	var games []*pgame
+	var slab []pgame // the games in blocks, not one allocation each
 	entries, meta := x.snapshot()
 	p.Accounts = accountChoices(m, entries, meta.accounts)
 	for _, e := range entries {
 		if e.Broken || e.Facts == nil {
 			continue
 		}
-		r := e.Row
-		white, ok := q.side(m, &r)
+		r := &e.Row
+		white, ok := q.side(m, r)
 		if !ok || r.Result == "*" || r.Ending == "aborted" || r.Ending == "noStart" {
 			continue
 		}
@@ -591,14 +608,30 @@ func (x *Index) Progress(q ProgressQuery) *Progress {
 			q.Colour == "white" && !white, q.Colour == "black" && white:
 			continue
 		}
-		g := x.pgameOf(e, r, white, q.Loc)
+		if len(slab) == cap(slab) {
+			slab = make([]pgame, 0, 1024)
+		}
+		slab = slab[:len(slab)+1]
+		g := &slab[len(slab)-1]
+		x.fillGame(g, e, r, white, q.Loc)
 		if !inDays(g.day, from, to) { // the same local day the charts show
+			slab = slab[:len(slab)-1]
 			continue
 		}
 		games = append(games, g)
 	}
 	slices.SortFunc(games, func(a, b *pgame) int {
-		return cmp.Or(cmp.Compare(a.day, b.day), a.at.Compare(b.at), cmp.Compare(a.time, b.time), cmp.Compare(a.r.ID, b.r.ID))
+		// early returns: cmp.Or would compare both strings every time
+		if c := cmp.Compare(a.day, b.day); c != 0 {
+			return c
+		}
+		if c := a.at.Compare(b.at); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.time, b.time); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.r.ID, b.r.ID)
 	})
 
 	p.count(games)
@@ -612,15 +645,15 @@ func (x *Index) Progress(q ProgressQuery) *Progress {
 	p.clock(games)
 	p.Style = style(games)
 	p.Habits = habits(games)
-	p.Milestones = milestones(games, p.Ratings)
+	p.Milestones = milestones(games)
 	p.Bots = bots(games)
 	p.Brilliant, p.Mates = x.boards(games)
 	return p
 }
 
-// pgameOf is e's game from the player's side (white or black), with x.mu held.
-func (x *Index) pgameOf(e *entry, r Row, white bool, loc *time.Location) *pgame {
-	g := &pgame{r: r, f: e.Facts, time: e.Time, white: white, day: -1, family: family(r.Opening)}
+// fillGame makes g e's game from the player's side (white or black).
+func (x *Index) fillGame(g *pgame, e *entry, r *Row, white bool, loc *time.Location) {
+	*g = pgame{r: r, f: e.Facts, time: e.Time, white: white, day: -1, family: family(r.Opening)}
 	switch {
 	case r.Result == "1/2-1/2":
 		g.res = 0
@@ -649,7 +682,6 @@ func (x *Index) pgameOf(e *entry, r Row, white bool, loc *time.Location) *pgame 
 	} else if t, err := time.Parse("2006.01.02", r.Date); err == nil {
 		g.day = dayNum(t)
 	}
-	return g
 }
 
 // accountChoices are the players the tab can show: you (when your names or games played here make any game yours),
@@ -776,195 +808,6 @@ func longest(best *Run, r Run) Run {
 	return r
 }
 
-// ratings are the player's ratings, one Series per site and speed, from the synced games' rating tags.
-func ratings(games []*pgame, today int) []Series {
-	type acc struct {
-		s     *Series
-		days  map[int]int
-		order []int
-		games []*pgame
-	}
-	by := map[string]*acc{}
-	var keys []string
-	for _, g := range games {
-		site := g.r.Source
-		if site != "lichess" && site != "chesscom" || g.elo <= 0 || g.day < 0 {
-			continue
-		}
-		key := site + ":" + g.r.Speed
-		a := by[key]
-		if a == nil {
-			a = &acc{s: &Series{Key: key, Site: site, Speed: g.r.Speed}, days: map[int]int{}}
-			by[key] = a
-			keys = append(keys, key)
-		}
-		after := g.elo
-		if g.me.Diff != nil {
-			after += *g.me.Diff
-		}
-		if _, ok := a.days[g.day]; !ok {
-			a.order = append(a.order, g.day)
-		}
-		a.days[g.day] = after
-		a.s.Games++
-		a.games = append(a.games, g)
-	}
-	out := []Series{}
-	for _, key := range keys {
-		a := by[key]
-		s := a.s
-		for _, d := range a.order {
-			s.Points = append(s.Points, [2]int{d, a.days[d]})
-		}
-		last := s.Points[len(s.Points)-1]
-		s.Current = last[1]
-		s.Peak = RatingAt{s.Points[0][1], s.Points[0][0]}
-		var ago *int
-		for _, pt := range s.Points {
-			if pt[0] <= today-90 {
-				ago = &pt[1]
-			}
-			if pt[1] > s.Peak.Rating {
-				s.Peak = RatingAt{pt[1], pt[0]}
-			}
-		}
-		if ago != nil {
-			v := *ago
-			s.Ago90 = &v
-		}
-		s.Drop = drop(s.Points)
-		s.Eras = eras(s.Points, a.games)
-		out = append(out, *s)
-	}
-	slices.SortFunc(out, func(a, b Series) int {
-		return cmp.Or(cmp.Compare(b.Games, a.Games), cmp.Compare(a.Key, b.Key))
-	})
-	return out
-}
-
-// drop is the deepest fall from a peak in points, and when the peak was reached again; nil when it never fell.
-func drop(points [][2]int) *Drop {
-	var best *Drop
-	peak := points[0]
-	for i, pt := range points {
-		if pt[1] > peak[1] {
-			peak = pt
-		}
-		if fall := peak[1] - pt[1]; fall > 0 && (best == nil || fall > best.From.Rating-best.To.Rating) {
-			best = &Drop{From: RatingAt{peak[1], peak[0]}, To: RatingAt{pt[1], pt[0]}, Recovered: -1}
-			for _, later := range points[i+1:] {
-				if later[1] >= peak[1] {
-					best.Recovered = later[0]
-					break
-				}
-			}
-		}
-	}
-	return best
-}
-
-// Era detection: the rating's line split where it bends most (a straight line from one end to the other misses a
-// day by more than a bend, eraBend points or more, with eraMinDays days at least on each side; of every bend, the one
-// leaving the most eras, eraMost at most), each piece then called a climb or a
-// slump when it gains or loses eraMove points, else a plateau, and neighbours of a kind joined.
-const (
-	eraBend    = 35
-	eraMove    = 40
-	eraMinDays = 6
-	eraMost    = 9
-)
-
-func eras(points [][2]int, games []*pgame) []Era {
-	if len(points) < 2*eraMinDays {
-		return nil
-	}
-	type piece struct{ a, b int }
-	kind := func(pc piece) string {
-		switch d := points[pc.b][1] - points[pc.a][1]; {
-		case d >= eraMove:
-			return "climb"
-		case d <= -eraMove:
-			return "slump"
-		}
-		return "plateau"
-	}
-	// the split with the most eras, eraMost at most, once neighbours of a kind are joined (the eras come and go as the
-	// bend grows, so every bend up to a flat line is tried)
-	var pieces []piece
-	for bend := float64(eraBend); ; bend *= 1.15 {
-		cuts := split(points, 0, len(points)-1, bend, nil)
-		bounds := append(append([]int{0}, cuts...), len(points)-1)
-		var ps []piece
-		for i := 0; i+1 < len(bounds); i++ {
-			pc := piece{bounds[i], bounds[i+1]}
-			if n := len(ps); n > 0 && kind(ps[n-1]) == kind(pc) {
-				ps[n-1].b = pc.b
-				continue
-			}
-			ps = append(ps, pc)
-		}
-		if len(ps) <= eraMost && len(ps) > len(pieces) {
-			pieces = ps
-		}
-		if len(cuts) == 0 {
-			break
-		}
-	}
-	out := make([]Era, 0, len(pieces))
-	for i, pc := range pieces {
-		e := Era{Kind: kind(pc), From: points[pc.a][0], To: points[pc.b][0], Start: points[pc.a][1], End: points[pc.b][1]}
-		fams := map[string]int{}
-		for _, g := range games {
-			// a day on the boundary belongs to the era after it (but the last day to the last era)
-			if g.day < e.From || g.day > e.To || g.day == e.To && i < len(pieces)-1 {
-				continue
-			}
-			e.Games++
-			e.Score += g.score()
-			if g.family != "" {
-				fams[g.family]++
-			}
-		}
-		e.Opening = topKey(fams)
-		if weeks := float64(e.To-e.From+1) / 7; weeks > 0 {
-			e.Speedup = round1(float64(e.Games) / weeks)
-		}
-		out = append(out, e)
-	}
-	return out
-}
-
-// split finds where points[a..b] bends more than bend from the straight line between its ends, recursively.
-func split(points [][2]int, a, b int, bend float64, cuts []int) []int {
-	if b-a < 2*eraMinDays {
-		return cuts
-	}
-	d0, v0, d1, v1 := float64(points[a][0]), float64(points[a][1]), float64(points[b][0]), float64(points[b][1])
-	best, at := 0.0, -1
-	for k := a + eraMinDays; k <= b-eraMinDays; k++ {
-		line := v0
-		if d1 > d0 {
-			line = v0 + (v1-v0)*(float64(points[k][0])-d0)/(d1-d0)
-		}
-		if dev := abs(float64(points[k][1]) - line); dev > best {
-			best, at = dev, k
-		}
-	}
-	if at < 0 || best <= bend {
-		return cuts
-	}
-	cuts = split(points, a, at, bend, cuts)
-	cuts = append(cuts, at)
-	return split(points, at, b, bend, cuts)
-}
-
-func abs(f float64) float64 {
-	if f < 0 {
-		return -f
-	}
-	return f
-}
-
 // topKey is the key with the highest count (the first in order on a tie); "" for none.
 func topKey(c map[string]int) string {
 	best, n := "", 0
@@ -974,855 +817,4 @@ func topKey(c map[string]int) string {
 		}
 	}
 	return best
-}
-
-// calendar: games and results by day, and by weekday and hour.
-func (p *Progress) calendar(games []*pgame) {
-	p.Days = [][5]int{}
-	p.Punch = make([][]Tally, 7)
-	for i := range p.Punch {
-		p.Punch[i] = make([]Tally, 24)
-	}
-	for _, g := range games {
-		if g.day < 0 {
-			continue
-		}
-		if n := len(p.Days); n == 0 || p.Days[n-1][0] != g.day {
-			p.Days = append(p.Days, [5]int{g.day})
-		}
-		d := &p.Days[len(p.Days)-1]
-		d[1]++
-		d[2+1-g.res]++ // wins, draws, losses
-		if !g.at.IsZero() {
-			wd := (int(g.at.Weekday()) + 6) % 7
-			p.Punch[wd][g.at.Hour()].add(g)
-		}
-	}
-}
-
-// sessionGap is how long after a game ends the next may start and still be in its session.
-const sessionGap = 30 * time.Minute
-
-// FatigueGames is how far the fatigue curve counts places in a session (the last is that place and on).
-const FatigueGames = 10
-
-func sessions(games []*pgame) Sessions {
-	s := Sessions{Fatigue: make([]Tally, FatigueGames), After: map[string]Tally{}}
-	var prev *pgame
-	place, losses := 0, 0
-	add := func(k string, g *pgame) { t := s.After[k]; t.add(g); s.After[k] = t }
-	for _, g := range games {
-		if g.at.IsZero() || g.r.Speed == "correspondence" || g.r.Speed == "untimed" {
-			prev = nil
-			continue
-		}
-		if prev == nil || g.at.Sub(prev.at) > duration(prev)+sessionGap {
-			s.Count++
-			place, losses = 0, 0
-			add("first", g)
-		} else {
-			switch {
-			case losses >= 2:
-				add("losses", g)
-			case prev.res < 0:
-				add("loss", g)
-			case prev.res == 0:
-				add("draw", g)
-			default:
-				add("win", g)
-			}
-		}
-		s.Fatigue[min(place, FatigueGames-1)].add(g)
-		place++
-		if g.res < 0 {
-			losses++
-		} else {
-			losses = 0
-		}
-		prev = g
-	}
-	return s
-}
-
-// duration is about how long g took: both clocks' time used, or with no clocks, most of both starting times.
-func duration(g *pgame) time.Duration {
-	if g.r.Base == 0 {
-		return 0
-	}
-	base := float64(g.r.Base) * 1000
-	used := 1.2
-	if g.me.Spent != nil && g.op.Spent != nil {
-		used = 0
-		for i := range g.me.Spent {
-			used += g.me.Spent[i] + g.op.Spent[i]
-		}
-	}
-	return time.Duration(used * base * float64(time.Millisecond))
-}
-
-// The openings' tree: OpenDepth plies deep, a move kept when OpenMin games (and an OpenShare-th of the side's) went
-// through it, OpenKids at most under each move.
-const (
-	OpenDepth = 6
-	OpenMin   = 2
-	OpenShare = 120
-	OpenKids  = 8
-	// StreamFamilies is how many families the stream names (the rest are one band); TableRows the table's rows.
-	StreamFamilies = 6
-	TableRows      = 12
-	// ExitMoves: the book-exit histogram counts moves 1 to ExitMoves (the last is that move and later); CastleMoves
-	// the same for castling.
-	ExitMoves   = 25
-	CastleMoves = 25
-)
-
-func openingsOf(games []*pgame) Openings {
-	o := Openings{White: &Node{}, Black: &Node{}, Table: []OpeningRow{}, Exits: make([]int, ExitMoves)}
-	fams := map[string]int{}
-	for _, g := range games {
-		root := o.Black
-		if g.white {
-			root = o.White
-		}
-		root.G++
-		root.S += g.score()
-		n := root
-		for _, san := range g.f.Open[:min(len(g.f.Open), OpenDepth)] {
-			var kid *Node
-			for _, k := range n.Kids {
-				if k.SAN == san {
-					kid = k
-					break
-				}
-			}
-			if kid == nil {
-				kid = &Node{SAN: san}
-				n.Kids = append(n.Kids, kid)
-			}
-			kid.G++
-			kid.S += g.score()
-			n = kid
-		}
-		if g.family != "" {
-			fams[g.family]++
-		}
-		if g.f.Book > 0 {
-			o.Exits[min((g.f.Book+1)/2, ExitMoves)-1]++
-		}
-	}
-	for _, root := range []*Node{o.White, o.Black} {
-		prune(root, max(OpenMin, root.G/OpenShare))
-	}
-
-	// the stream: the most played families, month by month
-	top := topN(fams, StreamFamilies)
-	if len(games) > 0 {
-		first, last := -1, -1
-		for _, g := range games {
-			if g.day >= 0 {
-				if first < 0 {
-					first = monthOf(g.day)
-				}
-				last = monthOf(g.day)
-			}
-		}
-		if first >= 0 {
-			for mo := first; mo <= last; mo++ {
-				o.Months = append(o.Months, mo)
-			}
-			idx := map[string]int{}
-			for i, f := range top {
-				idx[f] = i
-				o.Stream = append(o.Stream, Family{Name: f, Counts: make([]int, len(o.Months))})
-			}
-			other := Family{Name: "", Counts: make([]int, len(o.Months))}
-			for _, g := range games {
-				if g.day < 0 {
-					continue
-				}
-				if i, ok := idx[g.family]; ok && g.family != "" {
-					o.Stream[i].Counts[monthOf(g.day)-first]++
-				} else {
-					other.Counts[monthOf(g.day)-first]++
-				}
-			}
-			o.Stream = append(o.Stream, other)
-		}
-	}
-
-	// the table: each family's record, your accuracy in it, and how you stood as you left the book
-	type row struct {
-		OpeningRow
-		ecos           map[string]int
-		white          int
-		accSum, outSum float64
-	}
-	rows := map[string]*row{}
-	for _, g := range games {
-		if g.family == "" {
-			continue
-		}
-		r := rows[g.family]
-		if r == nil {
-			r = &row{OpeningRow: OpeningRow{Name: g.family}, ecos: map[string]int{}}
-			rows[g.family] = r
-		}
-		r.G++
-		switch g.res {
-		case 1:
-			r.W++
-		case 0:
-			r.D++
-		default:
-			r.L++
-		}
-		if g.white {
-			r.white++
-		}
-		if g.r.ECO != "" {
-			r.ecos[g.r.ECO]++
-		}
-		if a := g.acc(); a != nil {
-			r.accSum += *a
-			r.AccN++
-		}
-		if g.f.BookW != nil {
-			r.outSum += g.mine(*g.f.BookW)
-			r.OutN++
-		}
-	}
-	for _, name := range topN(fams, TableRows) {
-		r := rows[name]
-		r.ECO = topKey(r.ecos)
-		r.Colour = "black"
-		if r.white*2 >= r.G {
-			r.Colour = "white"
-		}
-		if r.AccN > 0 {
-			r.Acc = ptr(round1(r.accSum / float64(r.AccN)))
-		}
-		if r.OutN > 0 {
-			r.Out = ptr(round1(r.outSum / float64(r.OutN)))
-		}
-		o.Table = append(o.Table, r.OpeningRow)
-	}
-	return o
-}
-
-func prune(n *Node, least int) {
-	n.Kids = slices.DeleteFunc(n.Kids, func(k *Node) bool { return k.G < least })
-	slices.SortFunc(n.Kids, func(a, b *Node) int { return cmp.Or(cmp.Compare(b.G, a.G), cmp.Compare(a.SAN, b.SAN)) })
-	if len(n.Kids) > OpenKids {
-		n.Kids = n.Kids[:OpenKids]
-	}
-	for _, k := range n.Kids {
-		prune(k, least)
-	}
-}
-
-// topN is c's keys with the highest counts, at most n ("" left out).
-func topN(c map[string]int, n int) []string {
-	keys := make([]string, 0, len(c))
-	for k := range c {
-		if k != "" {
-			keys = append(keys, k)
-		}
-	}
-	slices.SortFunc(keys, func(a, b string) int { return cmp.Or(cmp.Compare(c[b], c[a]), cmp.Compare(a, b)) })
-	return keys[:min(n, len(keys))]
-}
-
-// Rivals need RivalMin games to be a nemesis or a favourite; the top list has RivalTop, each with its RivalLast
-// last results. Upsets lists UpsetTop each way.
-const (
-	RivalMin  = 5
-	RivalTop  = 6
-	RivalLast = 10
-	UpsetTop  = 5
-	// DiffStep and DiffMost bin the expected-score chart's rating gaps.
-	DiffStep = 50
-	DiffMost = 400
-)
-
-func (p *Progress) opponents(games []*pgame) {
-	bins := map[int]*DiffBin{}
-	riv := map[string]*Rival{}
-	var wins, losses []*pgame
-	p.Scatter = Scatter{Day: []int{}, Opp: []int{}, Res: []int{}}
-	for _, g := range games {
-		if g.oppBot {
-			continue
-		}
-		if g.elo > 0 && g.oppElo > 0 {
-			d := g.oppElo - g.elo
-			b := min(max(int(roundHalf(float64(d)/DiffStep))*DiffStep, -DiffMost), DiffMost)
-			if bins[b] == nil {
-				bins[b] = &DiffBin{D: b}
-			}
-			bins[b].G++
-			bins[b].S += g.score()
-			switch g.res {
-			case 1:
-				wins = append(wins, g)
-			case -1:
-				losses = append(losses, g)
-			}
-		}
-		if g.oppElo > 0 && g.day >= 0 {
-			p.Scatter.Day = append(p.Scatter.Day, g.day)
-			p.Scatter.Opp = append(p.Scatter.Opp, g.oppElo)
-			p.Scatter.Res = append(p.Scatter.Res, g.res)
-		}
-		k := strings.ToLower(g.opp)
-		if k == "" || k == "?" {
-			continue
-		}
-		r := riv[k]
-		if r == nil {
-			r = &Rival{Name: g.opp}
-			riv[k] = r
-		}
-		r.G++
-		switch g.res {
-		case 1:
-			r.W++
-			r.Last += "w"
-		case 0:
-			r.D++
-			r.Last += "d"
-		default:
-			r.L++
-			r.Last += "l"
-		}
-		if len(r.Last) > RivalLast {
-			r.Last = r.Last[len(r.Last)-RivalLast:]
-		}
-		r.Day = g.day
-	}
-	p.Expect = []DiffBin{}
-	for d := -DiffMost; d <= DiffMost; d += DiffStep {
-		if b := bins[d]; b != nil {
-			p.Expect = append(p.Expect, *b)
-		}
-	}
-	list := make([]*Rival, 0, len(riv))
-	for _, r := range riv {
-		list = append(list, r)
-	}
-	slices.SortFunc(list, func(a, b *Rival) int {
-		return cmp.Or(cmp.Compare(b.G, a.G), cmp.Compare(b.Day, a.Day), cmp.Compare(a.Name, b.Name))
-	})
-	p.Rivals.Top = []Rival{}
-	for _, r := range list[:min(RivalTop, len(list))] {
-		p.Rivals.Top = append(p.Rivals.Top, *r)
-	}
-	score := func(r *Rival) float64 { return (float64(r.W) + float64(r.D)/2) / float64(r.G) }
-	for _, r := range list {
-		if r.G < RivalMin {
-			continue
-		}
-		if s := score(r); s < 0.5 && (p.Rivals.Nemesis == nil || s < score(p.Rivals.Nemesis)) {
-			p.Rivals.Nemesis = r
-		}
-		if s := score(r); s > 0.5 && (p.Rivals.Favourite == nil || s > score(p.Rivals.Favourite)) {
-			p.Rivals.Favourite = r
-		}
-	}
-
-	ref := func(g *pgame) GameRef {
-		return GameRef{ID: g.r.ID, Day: g.day, Opp: g.opp, OppElo: g.oppElo, Elo: g.elo, Res: g.res, Colour: g.colour(), Speed: g.r.Speed}
-	}
-	slices.SortStableFunc(wins, func(a, b *pgame) int { return cmp.Compare(b.oppElo-b.elo, a.oppElo-a.elo) })
-	slices.SortStableFunc(losses, func(a, b *pgame) int { return cmp.Compare(b.elo-b.oppElo, a.elo-a.oppElo) })
-	p.Upsets = Upsets{Best: []GameRef{}, Worst: []GameRef{}}
-	for _, g := range wins[:min(UpsetTop, len(wins))] {
-		p.Upsets.Best = append(p.Upsets.Best, ref(g))
-	}
-	for _, g := range losses[:min(UpsetTop, len(losses))] {
-		p.Upsets.Worst = append(p.Upsets.Worst, ref(g))
-	}
-}
-
-func roundHalf(f float64) float64 {
-	if f < 0 {
-		return -float64(int(-f + 0.5))
-	}
-	return float64(int(f + 0.5))
-}
-
-// Win % bounds: a game stands winning from WinningAt, losing under LosingAt; a chance is reaching ChanceAt, trouble
-// falling to TroubleAt; resigning at PlayableAt or better gave up a playable game; a flag from FlagWinAt or better
-// lost a winning one; a costly move gives away TurnAt or more.
-const (
-	WinningAt  = 66.7
-	LosingAt   = 33.3
-	ChanceAt   = 80
-	TroubleAt  = 20
-	PlayableAt = 40
-	FlagWinAt  = 60
-	TurnAt     = 20
-	// LengthBins: game lengths in tens of moves (the last is 101 and on).
-	LengthBins = 11
-)
-
-// decided: how the games stood after move 20 and how they ended, conversion and saves, what lost the losses, how
-// every game ended and how long it was.
-func (p *Progress) decided(games []*pgame) {
-	p.Flow.At20 = map[string][3]int{"winning": {}, "level": {}, "losing": {}}
-	p.Endings = EndingTally{Won: map[string]int{}, Drawn: map[string]int{}, Lost: map[string]int{}}
-	p.Lengths = make([][3]int, LengthBins)
-	for _, g := range games {
-		f := g.f
-		col := 1 - g.res // won 0, drawn 1, lost 2
-		p.Lengths[min((g.r.Plies+1)/2/10, LengthBins-1)][col]++
-		end := ending(g)
-		switch g.res {
-		case 1:
-			p.Endings.Won[end]++
-		case 0:
-			p.Endings.Drawn[end]++
-		default:
-			p.Endings.Lost[end]++
-		}
-		if f.Evals == "" || f.Win20 == nil {
-			if g.res < 0 {
-				p.Autopsy.Unknown++ // even a loss on time: the causes are shares of the losses that can tell them all
-			}
-			continue
-		}
-		p.Flow.N++
-		at := "level"
-		switch w := g.mine(*f.Win20); {
-		case w >= WinningAt:
-			at = "winning"
-		case w <= LosingAt:
-			at = "losing"
-		}
-		v := p.Flow.At20[at]
-		v[col]++
-		p.Flow.At20[at] = v
-		if g.me.Hi != nil && *g.me.Hi >= ChanceAt {
-			p.Flow.Chances++
-			if g.res > 0 {
-				p.Flow.Converted++
-			}
-		}
-		if g.me.Lo != nil && *g.me.Lo <= TroubleAt {
-			p.Flow.Trouble++
-			if g.res >= 0 {
-				p.Flow.Saved++
-			}
-		}
-		if g.res >= 0 {
-			continue
-		}
-		switch {
-		case end == "time":
-			p.Autopsy.Time++
-		case end == "resignation" && f.End != nil && g.mine(*f.End) >= PlayableAt:
-			p.Autopsy.Resigned++
-		case g.me.Turn != nil && g.me.Turn.Loss >= TurnAt:
-			switch g.me.Turn.Phase {
-			case "endgame":
-				p.Autopsy.Endgame++
-			case "middlegame":
-				p.Autopsy.Middlegame++
-			default:
-				p.Autopsy.Opening++
-			}
-		default:
-			p.Autopsy.Ground++
-		}
-	}
-}
-
-// ending is how g ended, in Endings' words, from its ending tag, else its Termination and its last move.
-func ending(g *pgame) string {
-	e := g.r.Ending
-	switch {
-	case e == "timeVsInsufficient":
-		return "time"
-	case e != "":
-		return e
-	case g.r.Termination == "Time forfeit":
-		return "time"
-	case g.f.Mate != "":
-		return "checkmate"
-	case g.r.Termination == "Abandoned":
-		return "abandoned"
-	case g.res == 0:
-		return "draw"
-	case strings.EqualFold(g.r.Termination, "Normal"):
-		return "resignation"
-	}
-	return "other"
-}
-
-// accuracy: your accuracy month by month, the errors' heat, and your labels then and now.
-func (p *Progress) accuracy(games []*pgame) {
-	var analysed []*pgame
-	for _, g := range games {
-		if g.acc() != nil && g.day >= 0 {
-			analysed = append(analysed, g)
-		}
-	}
-	// month by month
-	p.Accuracy = []AccMonth{}
-	for i := 0; i < len(analysed); {
-		mo := monthOf(analysed[i].day)
-		j := i
-		var all []float64
-		ph := map[string][]float64{}
-		for ; j < len(analysed) && monthOf(analysed[j].day) == mo; j++ {
-			g := analysed[j]
-			all = append(all, *g.acc())
-			for k, v := range g.phases() {
-				ph[k] = append(ph[k], v)
-			}
-		}
-		am := AccMonth{Month: mo, N: len(all), Q: quartiles(all), Phases: map[string]PhaseMonth{}}
-		for k, vs := range ph {
-			am.Phases[k] = PhaseMonth{N: len(vs), Q: quartiles(vs)}
-		}
-		p.Accuracy = append(p.Accuracy, am)
-		i = j
-	}
-
-	// the heat: months while there are few, else quarters, else years
-	p.Heat = Heat{Unit: "month", Rows: []HeatRow{}}
-	var withMoves []*pgame
-	for _, g := range analysed {
-		if g.me.Moves != nil {
-			withMoves = append(withMoves, g)
-		}
-	}
-	if n := len(withMoves); n > 0 {
-		span := monthOf(withMoves[n-1].day) - monthOf(withMoves[0].day) + 1
-		period := func(d int) int { return monthOf(d) }
-		switch {
-		case span > 72:
-			p.Heat.Unit = "year"
-			period = func(d int) int { return dayTime(d).Year() }
-		case span > 18:
-			p.Heat.Unit = "quarter"
-			period = func(d int) int { return monthOf(d) / 3 }
-		}
-		for _, g := range withMoves {
-			pr := period(g.day)
-			rows := p.Heat.Rows
-			if len(rows) == 0 || rows[len(rows)-1].Period != pr {
-				p.Heat.Rows = append(p.Heat.Rows, HeatRow{Period: pr, Moves: make([]int, MoveBins), Errs: make([]int, MoveBins)})
-			}
-			r := &p.Heat.Rows[len(p.Heat.Rows)-1]
-			r.Games++
-			for i := range MoveBins {
-				r.Moves[i] += g.me.Moves[i]
-				r.Errs[i] += g.me.Errs[i]
-			}
-		}
-	}
-
-	// the labels, then and now
-	half := len(analysed) / 2
-	p.Labels = LabelSplit{Then: labelTally(analysed[:half]), Now: labelTally(analysed[half:])}
-}
-
-func (g *pgame) phases() map[string]float64 {
-	out := map[string]float64{}
-	pa := g.phase
-	if pa == nil || !g.r.Analysed {
-		return out
-	}
-	for k, v := range map[string]*float64{"opening": pa.Opening, "middlegame": pa.Middlegame, "endgame": pa.Endgame} {
-		if v != nil {
-			out[k] = *v
-		}
-	}
-	return out
-}
-
-func labelTally(games []*pgame) LabelTally {
-	t := LabelTally{Counts: map[string]int{}, From: -1, To: -1}
-	for _, g := range games {
-		c := g.counts()
-		if c == nil {
-			continue
-		}
-		if t.From < 0 {
-			t.From = g.day
-		}
-		t.To = g.day
-		t.Games++
-		t.Moves += g.myMoves()
-		for _, l := range append(slices.Clone(analysis.Notable), analysis.Book) {
-			t.Counts[l] += c.Get(l)
-		}
-	}
-	return t
-}
-
-// quartiles are the 25th, 50th and 75th percentiles of vs (linear between neighbours), to one decimal.
-func quartiles(vs []float64) [3]float64 {
-	s := slices.Clone(vs)
-	slices.Sort(s)
-	q := func(p float64) float64 {
-		if len(s) == 0 {
-			return 0
-		}
-		x := p * float64(len(s)-1)
-		i := int(x)
-		if i+1 >= len(s) {
-			return s[len(s)-1]
-		}
-		return s[i] + (s[i+1]-s[i])*(x-float64(i))
-	}
-	return [3]float64{round1(q(.25)), round1(q(.5)), round1(q(.75))}
-}
-
-// ShortAt is a clock short of time: under a tenth of the start.
-const ShortAt = 0.1
-
-func (p *Progress) clock(games []*pgame) {
-	c := Clock{Spent: make([]float64, Stretches), OppSpent: make([]float64, Stretches)}
-	nb := len(ClockBins) + 1
-	c.Moves, c.Errs, c.OppMoves, c.OppErrs = make([]int, nb), make([]int, nb), make([]int, nb), make([]int, nb)
-	for _, g := range games {
-		end := ending(g)
-		if end == "time" {
-			if g.res < 0 {
-				c.Flagged++
-				if g.f.End != nil {
-					c.FlagN++
-					if g.mine(*g.f.End) >= FlagWinAt {
-						c.FlagWin++
-					}
-				}
-			} else if g.res > 0 {
-				c.Flagging++
-			}
-		}
-		if g.me.Spent == nil || g.op.Spent == nil {
-			continue
-		}
-		c.N++
-		for i := range Stretches {
-			c.Spent[i] += g.me.Spent[i]
-			c.OppSpent[i] += g.op.Spent[i]
-		}
-		if g.me.Low != nil && *g.me.Low < ShortAt {
-			c.Short++
-		}
-		// the bins index both sides' slices, so both must have them (a cache is untrusted input)
-		if len(g.me.ClockMoves) == nb && len(g.me.ClockErrs) == nb && len(g.op.ClockMoves) == nb && len(g.op.ClockErrs) == nb {
-			for i := range nb {
-				c.Moves[i] += g.me.ClockMoves[i]
-				c.Errs[i] += g.me.ClockErrs[i]
-				c.OppMoves[i] += g.op.ClockMoves[i]
-				c.OppErrs[i] += g.op.ClockErrs[i]
-			}
-		}
-	}
-	if c.N > 0 {
-		for i := range Stretches {
-			c.Spent[i] = round3(c.Spent[i] / float64(c.N))
-			c.OppSpent[i] = round3(c.OppSpent[i] / float64(c.N))
-		}
-	}
-	p.Clock = c
-}
-
-// The style radar's axes, each 0–100: your accuracy in each phase, conversion and saves (from win %), clock
-// handling (games not short of time) and clean games (no blunder).
-var StyleAxes = []string{"opening", "middlegame", "endgame", "conversion", "defence", "clock", "clean"}
-
-func style(games []*pgame) StyleSplit {
-	half := len(games) / 2
-	return StyleSplit{Then: styleOf(games[:half]), Now: styleOf(games[half:])}
-}
-
-func styleOf(games []*pgame) Style {
-	s := Style{Axes: map[string]*float64{}, N: map[string]int{}, From: -1, To: -1, Games: len(games)}
-	sum := map[string]float64{}
-	add := func(axis string, v float64) { sum[axis] += v; s.N[axis]++ }
-	for _, g := range games {
-		if g.day >= 0 {
-			if s.From < 0 {
-				s.From = g.day
-			}
-			s.To = g.day
-		}
-		for k, v := range g.phases() {
-			add(k, v)
-		}
-		if g.f.Evals != "" {
-			if g.me.Hi != nil && *g.me.Hi >= ChanceAt {
-				add("conversion", map[bool]float64{true: 100}[g.res > 0])
-			}
-			if g.me.Lo != nil && *g.me.Lo <= TroubleAt {
-				add("defence", map[bool]float64{true: 100}[g.res >= 0])
-			}
-		}
-		if g.me.Low != nil {
-			add("clock", map[bool]float64{true: 100}[*g.me.Low >= ShortAt])
-		}
-		if c := g.counts(); c != nil {
-			add("clean", map[bool]float64{true: 100}[c.Blunder == 0])
-		}
-	}
-	for _, a := range StyleAxes {
-		if n := s.N[a]; n >= 3 {
-			s.Axes[a] = ptr(round1(sum[a] / float64(n)))
-		} else {
-			s.Axes[a] = nil
-		}
-	}
-	return s
-}
-
-func habits(games []*pgame) Habits {
-	h := Habits{Moves: make([]int, CastleMoves), Mates: map[string]int{}, MatedBy: map[string]int{}}
-	var when []int
-	for _, g := range games {
-		switch {
-		case g.me.Castled > 0:
-			if g.me.Long {
-				h.Long++
-			} else {
-				h.Short++
-			}
-			when = append(when, g.me.Castled)
-			h.Moves[min(g.me.Castled, CastleMoves)-1]++
-		case g.r.Plies >= 40 && len(g.f.Open) > 0:
-			h.Never++
-		}
-		if g.f.Mate != "" {
-			if g.res > 0 {
-				h.Mates[g.f.Mate]++
-			} else if g.res < 0 {
-				h.MatedBy[g.f.Mate]++
-			}
-		}
-	}
-	if len(when) > 0 {
-		slices.Sort(when)
-		h.Median = when[len(when)/2]
-	}
-	return h
-}
-
-// Milestones: games counted at these, and ratings in steps of RatingStep (from MilestoneFloor up).
-var gameCounts = []int{100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000}
-
-const (
-	RatingStep     = 100
-	MilestoneFloor = 1000
-	// RatingSettle is how many games a rating has before its new highs count (a new rating swings wildly).
-	RatingSettle = 20
-	// MilestoneMost is how many of the newest milestones are sent.
-	MilestoneMost = 80
-)
-
-func milestones(games []*pgame, series []Series) []Milestone {
-	out := []Milestone{}
-	ms := func(kind string, n int, g *pgame) Milestone {
-		return Milestone{Kind: kind, N: n, Day: g.day, ID: g.r.ID, Opp: g.opp}
-	}
-	beat := MilestoneFloor/RatingStep - 1
-	firstWin, firstBrill := false, false
-	peaks := map[string]int{}  // series → the highest step reached
-	played := map[string]int{} // series → its games so far
-	run, best := 0, 0
-	var bestEnd *pgame
-	ci := 0
-	for i, g := range games {
-		if i == 0 {
-			out = append(out, ms("first", 0, g))
-		}
-		for ci < len(gameCounts) && i+1 == gameCounts[ci] {
-			out = append(out, ms("games", gameCounts[ci], g))
-			ci++
-		}
-		if g.res > 0 {
-			if !firstWin {
-				firstWin = true
-				out = append(out, ms("firstWin", 0, g))
-			}
-			if !g.oppBot && g.oppElo > 0 && g.oppElo/RatingStep > beat {
-				beat = g.oppElo / RatingStep
-				out = append(out, ms("beat", beat*RatingStep, g))
-			}
-			run++
-			if run > best {
-				best, bestEnd = run, g
-			}
-		} else {
-			run = 0
-		}
-		if !firstBrill && len(g.me.Brilliant) > 0 {
-			firstBrill = true
-			out = append(out, ms("brilliant", 0, g))
-		}
-		if site := g.r.Source; (site == "lichess" || site == "chesscom") && g.elo > 0 {
-			key := site + ":" + g.r.Speed
-			after := g.elo
-			if g.me.Diff != nil {
-				after += *g.me.Diff
-			}
-			step := after / RatingStep
-			played[key]++
-			if played[key] <= RatingSettle {
-				// a new rating swings while it settles: its peak so far only sets the bar
-				peaks[key] = max(peaks[key], step, MilestoneFloor/RatingStep-1)
-			} else if step > peaks[key] && after >= MilestoneFloor {
-				peaks[key] = step
-				m := ms("rating", step*RatingStep, g)
-				m.Key = key
-				out = append(out, m)
-			}
-		}
-	}
-	if best >= 5 && bestEnd != nil {
-		out = append(out, ms("streak", best, bestEnd))
-	}
-	slices.SortStableFunc(out, func(a, b Milestone) int { return cmp.Compare(a.Day, b.Day) })
-	if len(out) > MilestoneMost {
-		out = append(out[:1], out[len(out)-MilestoneMost+1:]...) // the first game, and the newest
-	}
-	return out
-}
-
-func bots(games []*pgame) []BotTally {
-	by := map[string]*BotTally{}
-	for _, g := range games {
-		if !g.oppBot {
-			continue
-		}
-		t := BotTally{Name: g.opp, Level: g.oppLvl}
-		if g.oppLvl == 0 && g.oppElo > 0 {
-			t.Elo = (g.oppElo + RatingStep/2) / RatingStep * RatingStep
-		}
-		key := t.Name + "\x00" + string(rune(t.Elo)) + "\x00" + string(rune(t.Level))
-		b := by[key]
-		if b == nil {
-			b = &t
-			by[key] = b
-		}
-		b.G++
-		switch g.res {
-		case 1:
-			b.W++
-		case 0:
-			b.D++
-		default:
-			b.L++
-		}
-	}
-	out := make([]BotTally, 0, len(by))
-	for _, b := range by {
-		out = append(out, *b)
-	}
-	slices.SortFunc(out, func(a, b BotTally) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Level, b.Level), cmp.Compare(a.Elo, b.Elo))
-	})
-	return out
 }

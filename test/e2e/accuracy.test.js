@@ -9,22 +9,13 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { chromium } = require('playwright');
+const { ok, done, wait, launch, watch, request, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';
 const STOCKFISH = process.env.ERICSCASTLE_STOCKFISH || path.join(os.homedir(), '.cache/ericscastle-dev/stockfish/stockfish-linux-arm64-universal');
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
-let fails = 0;
-const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if (!cond) fails++; };
-
-async function api(route, { method = 'GET', body } = {}) {
-  const res = await fetch(BASE + route.replace(/^\//, ''), { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
-  const text = await res.text();
-  let data = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-  return { status: res.status, body: data };
-}
+const api = (route, opt) => request(BASE, route, opt);
 
 // a 20-ply Italian, the same in every game (dates and names make the ids differ)
 const MOVES = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d3 d6 6. O-O O-O 7. Re1 a6 8. a4 Ba7 9. h3 h6 10. Nbd2 Re8';
@@ -93,17 +84,12 @@ function analysisFor(game, s) {
   }
   ok(analysed === 9, 'setup: the seeded analyses are read (9 analysed; got ' + analysed + ')');
 
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'light' });
-  const page = await ctx.newPage();
-  const errors = [];
-  const expected = /\/api\/analyse-all$/;  // the 409 without an engine, on purpose (below)
-  page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !/status of 409/.test(m.text())) errors.push(m.type() + ': ' + m.text()); });
-  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-  page.on('response', (r) => { if (r.status() >= 400 && !(r.status() === 409 && expected.test(r.url()))) errors.push(r.status() + ': ' + r.url()); });
-  page.on('dialog', (d) => { errors.push('browser dialog: ' + d.message()); d.dismiss(); });
-  const wait = (ms) => page.waitForTimeout(ms);
-  const shot = (name, opts = {}) => page.screenshot({ path: OUT + name + '.png', ...opts });
+  const { browser, page } = await launch({ viewport: { width: 1280, height: 860 } });
+  const errors = watch(page, {
+    expected: (status, url) => status === 409 && /\/api\/analyse-all$/.test(url),
+    ignoreConsole: (text) => /status of 409/.test(text),
+  });
+  const shot = (name, opts = {}) => snap(page, OUT + name + '.png', opts);
   const toast = () => page.locator('.toast').textContent();
   // the games in view at once (a filter's menu needs room under it)
   const lib = async (hash = '#/library') => {
@@ -377,6 +363,5 @@ function analysisFor(game, s) {
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ':\n  ' + errors.join('\n  ') : ''));
   await browser.close();
-  console.log(fails ? `\n${fails} FAILED` : '\nall passed');
-  process.exit(fails ? 1 : 0);
+  done();
 })().catch((err) => { console.error(err); process.exit(1); });
