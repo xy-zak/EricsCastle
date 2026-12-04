@@ -4,6 +4,8 @@ Branch `progress-home` @ c521f87, 2026-12-04. Eight read-only reviewers (OpenCod
 
 They reported 253 findings: about 40 medium, roughly 110 low, and the rest nits. None were high. Below they are merged, with duplicates folded together. **Checked** means I read the code myself (and, for R1-05, ran it). **Rejected** and **Downgraded** are my calls after checking. Unmarked findings are as the reviewer reported them and haven't been checked.
 
+**What was fixed and what was deferred:** [FIXES.md](FIXES.md) (branch `code-improve`).
+
 Full reports, as each reviewer wrote them: [R1 data layer](R1-data-layer.md) · [R2 index & Progress](R2-index-progress.md) · [R3 engine & analysis](R3-engine-analysis.md) · [R4 server & network](R4-server-network.md) · [R5 UI shell, board, graph](R5-ui-shell-board-graph.md) · [R6 game-screen views](R6-game-views.md) · [R7 library & progress views](R7-library-progress-views.md) · [R8 cross-cutting](R8-cross-cutting.md).
 
 ---
