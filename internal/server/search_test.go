@@ -305,7 +305,7 @@ func TestFavouritesAndDelete(t *testing.T) {
 
 	// a game of an account in Live sync can't be deleted
 	w := do(s, "DELETE", "/api/games/li-synced01", "", jsonHdr)
-	if w.Code != http.StatusConflict || errorOf(t, w.Body) != "Z_sl's games are synced from Lichess: remove Z_sl from Live sync on the Sync tab first, then their games can be deleted." {
+	if w.Code != http.StatusConflict || errorOf(t, w.Body) != "Z_sl's games are synced from Lichess: remove Z_sl from Live sync on the Explorer tab first, then their games can be deleted." {
 		t.Fatalf("delete synced: %d %s", w.Code, w.Body)
 	}
 	w = do(s, "POST", "/api/games/delete", `{"ids":["`+a+`","li-synced01","li-nothere"]}`, jsonHdr)

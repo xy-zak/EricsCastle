@@ -74,7 +74,7 @@ export default {
   "server.games.none": "There are no games in that text.",
   "server.games.notSaved": "couldn't be saved: {why}",
   "server.games.suggestField": "Ask for players or openings, e.g. /api/library/suggest?field=player&q=eric.",
-  "server.games.synced": "{name}'s games are synced from {site}: remove {name} from Live sync on the Sync tab first, then their games can be deleted.",
+  "server.games.synced": "{name}'s games are synced from {site}: remove {name} from Live sync on the Explorer tab first, then their games can be deleted.",
   "server.games.unreadable": "This game's file can't be read: {why}.",
   "server.index.analysed": "analysed must be yes or no",
   "server.index.colour": "colour must be white or black",

@@ -74,7 +74,7 @@ export default {
   "server.games.none": "In diesem Text sind keine Partien.",
   "server.games.notSaved": "konnte nicht gespeichert werden: {why}",
   "server.games.suggestField": "Frag nach Spielern oder Eröffnungen, z. B. /api/library/suggest?field=player&q=eric.",
-  "server.games.synced": "Die Partien von {name} werden von {site} synchronisiert: Nimm {name} erst auf dem Sync-Tab aus dem Live-Sync, dann lassen sich ihre Partien löschen.",
+  "server.games.synced": "Die Partien von {name} werden von {site} synchronisiert: Nimm {name} erst auf dem Explorer-Tab aus dem Live-Sync, dann lassen sich ihre Partien löschen.",
   "server.games.unreadable": "Die Datei dieser Partie lässt sich nicht lesen: {why}.",
   "server.index.analysed": "analysed muss yes oder no sein",
   "server.index.colour": "colour muss white oder black sein",
