@@ -2,6 +2,7 @@
 // code, don't edit: go test ./internal/server -run TestServerCatalog -update (docs/TRANSLATING.md).
 export default {
   "server.analysis.badGame": "This game can't be analysed: {why}.",
+  "server.analysis.ids": "The ticked games must be a list of game ids.",
   "server.analysis.keptChanging": "This game kept changing while it was being analysed: analyse it again.",
   "server.analysis.label.blunder": "Blunder",
   "server.analysis.label.inaccuracy": "Inaccuracy",
@@ -76,6 +77,7 @@ export default {
   "server.games.suggestField": "Ask for players or openings, e.g. /api/library/suggest?field=player&q=eric.",
   "server.games.synced": "{name}'s games are synced from {site}: remove {name} from Live sync on the Explorer tab first, then their games can be deleted.",
   "server.games.unreadable": "This game's file can't be read: {why}.",
+  "server.index.account": "account must be local, or a site and a name such as lichess:name",
   "server.index.analysed": "analysed must be yes or no",
   "server.index.colour": "colour must be white or black",
   "server.index.count": "{name} must be a whole number, 0 or more",
@@ -83,6 +85,7 @@ export default {
   "server.index.favourite": "favourite must be yes",
   "server.index.label": "label must be one of {list}",
   "server.index.owner": "owner must be mine or others",
+  "server.index.rated": "rated must be yes or no",
   "server.index.result": "result must be win, loss, draw, 1-0, 0-1 or 1/2-1/2",
   "server.index.sort": "sort must be one of {list}, with - in front for descending",
   "server.index.source": "source must be local, import, lichess or chesscom",

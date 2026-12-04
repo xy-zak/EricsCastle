@@ -28,6 +28,7 @@ var (
 	errWantAnalyse  = errExpected.With("example", `{"preset": "standard"}`)
 	errWantAll      = errExpected.With("example", `{"owner": "mine", "preset": "standard"}`)
 	errAllParameter = msg.New("server.analysis.parameter", "{name} must be a word or a number.")
+	errAllIDs       = msg.New("server.analysis.ids", "The ticked games must be a list of game ids.")
 )
 
 // newQueue makes the server's analysis queue.
@@ -298,6 +299,7 @@ func (s *Server) apiCancelAnalyse(w http.ResponseWriter, r *http.Request) {
 
 // apiAnalyseAll queues every game matching the library's filters (the body's, as GET /api/library takes them) that
 // has no analysis, or a stale one, in the table's order, leaving out games that can't be analysed: {queued: n}.
+// With ids (the games ticked in the table, a list of game ids), only those of them.
 func (s *Server) apiAnalyseAll(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	if err := decodeBody(w, r, &body); err != nil {
@@ -306,7 +308,25 @@ func (s *Server) apiAnalyseAll(w http.ResponseWriter, r *http.Request) {
 	}
 	v := url.Values{}
 	preset := ""
+	var only map[string]bool // the ticked games, when the body names them
 	for k, val := range body {
+		if k == "ids" {
+			list, ok := val.([]any)
+			if !ok {
+				s.fail(w, http.StatusBadRequest, errAllIDs.With())
+				return
+			}
+			only = make(map[string]bool, len(list))
+			for _, x := range list {
+				id, ok := x.(string)
+				if !ok {
+					s.fail(w, http.StatusBadRequest, errAllIDs.With())
+					return
+				}
+				only[id] = true
+			}
+			continue
+		}
 		var str string
 		switch x := val.(type) {
 		case string:
@@ -341,7 +361,7 @@ func (s *Server) apiAnalyseAll(w http.ResponseWriter, r *http.Request) {
 	q.Names = s.store.Settings().Names
 	var ids []string
 	for _, row := range s.index.Match(q) {
-		if !row.Analysed && !row.Unanalysable {
+		if !row.Analysed && !row.Unanalysable && (only == nil || only[row.ID]) {
 			ids = append(ids, row.ID)
 		}
 	}

@@ -1,16 +1,16 @@
-// The title page's castling (library.js only): a big white king on the left and rook on the right, over the title.
-// The title page is pinned under the top bar (sticky) for a run of scrolling (.hero-run, after it); over that run the
-// pieces castle, scrubbed with the scroll (scrolling back undoes it): the king is picked up and dragged
-// right as the rook slides in to meet it; where they meet, the rook hops over the king, the two tilting as they pass,
-// and both are put down side by side in the middle, rook then king. Motion lines trail a piece that moves fast. The pieces follow the scroll on springs, so a wheel's jumps become one glide:
+// The title page's castling (home.js): a big white king on the left and rook on the right, over the title. They
+// castle as the page's progress (at(), 0 to 1, played by home.js each time the page is shown) goes: the king is
+// picked up and dragged right as the rook slides in to meet it; where they meet, the rook hops over the king, the two
+// tilting as they pass, and both are put down side by side in the middle, rook then king (progress going back undoes
+// it). Motion lines trail a piece that moves fast. The pieces follow the progress on springs:
 // a lifted piece leans into its motion like one dragged by hand, and overshooting the floor squashes it as it lands.
 // Each piece stands on its own square (a framed tile that travels, lifts and spins with it). Like the title, they rest
-// heavy and thin as the page scrolls, matched to its letters: heavy, the piece is filled black (its inner lines cut in
+// heavy and thin as the title does, matched to its letters: heavy, the piece is filled black (its inner lines cut in
 // white) and its square's frame is as thick as the title's stems; thin, the piece is white with a hairline outline.
 //
-//   const stop = castle(stage, hero)   stage: the empty .castle element (as wide as the title); hero: the title page,
-//                                      followed by its run
-//   stop()                             leaving the library: every listener and frame ends
+//   const c = castle(stage, at)   stage: the empty .castle element (as wide as the title); at(): the progress, 0–1
+//   c.kick()                      the progress moved: follow it
+//   c.stop()                      leaving the title page: every listener and frame ends
 //
 // The pieces are the board's own (board/pieces.svg, wK and wR), drawn inline so their stroke can change; keep them in
 // step with the sprite.
@@ -58,10 +58,7 @@ function targets(p, W, s) {
   };
 }
 
-// the scroll over which the title (and these pieces) thin: the title page's pinned run
-export const thinRun = (hero) => Math.max(1, (hero.nextElementSibling?.offsetHeight || hero.offsetHeight * 0.6) * 0.92);
-
-export function castle(stage, hero) {
+export function castle(stage, at) {
   // three lines a trail, each a little shorter than the one before; behind the pieces
   const trail = (id) => `<div class="cs-trail cs-t${id}"><i></i><i></i><i></i></div>`;
   stage.innerHTML = trail("k") + trail("r") + `<div class="cs-pc cs-k"><svg viewBox="-17 -21 134 134">${KING}</svg></div><div class="cs-pc cs-r"><svg viewBox="-17 -21 134 134">${ROOK}</svg></div>`;
@@ -69,26 +66,14 @@ export function castle(stage, hero) {
   const trails = { k: stage.querySelector(".cs-tk"), r: stage.querySelector(".cs-tr") };
   const keys = ["x", "y", "r", "sc", "lift"];
   const state = { k: null, r: null }, vel = { k: {}, r: {} }, weight = { k: 900, r: 900 };
-  let raf = 0, last = 0, start = 0, run = 1, jump = false;  // jump: the next frame puts the pieces in place (a resize)
+  let raf = 0, last = 0, jump = false;  // jump: the next frame puts the pieces in place (a resize)
 
-  // the scroll over which it castles: the run while the title page is pinned. A title page taller than the window
-  // pins once its bottom is in sight (a negative top), so all of it can still be read
-  const measure = () => {
-    const bar = document.querySelector(".top")?.offsetHeight || 56, runEl = hero.nextElementSibling;
-    hero.style.setProperty("--hero-top", Math.min(bar, innerHeight - hero.offsetHeight) + "px");
-    const pin = parseFloat(getComputedStyle(hero).top) || 0;
-    let top = 0;  // by layout: the view's arrival slide is a transform
-    for (let e = hero.parentElement; e; e = e.offsetParent) top += e.offsetTop;
-    start = Math.max(0, top - pin);
-    run = Math.max(1, (runEl?.offsetHeight || 300) * 0.92);
-  };
   function frame(now) {
     const dt = Math.min(0.05, last ? (now - last) / 1000 : 1 / 60);
     last = now;
     const mo = motion(), W = stage.clientWidth, s = els.k.offsetWidth || 1;
-    const t = targets(clamp((scrollY - start) / run), W, s);
-    // the weight follows the title's scroll: heavy to thin in a wave, the king a little before the rook
-    const pw = clamp(scrollY / thinRun(hero));
+    const pw = clamp(at()), t = targets(pw, W, s);
+    // the weight follows the title's: heavy to thin in a wave, the king a little before the rook
     const f = mo === "off" ? 1 : 1 - Math.exp(-dt * 1000 / 90);
     let moving = false;
     for (const id of ["k", "r"]) {
@@ -142,16 +127,16 @@ export function castle(stage, hero) {
     if (!raf) last = 0;
   }
   const kick = () => { if (!raf) raf = requestAnimationFrame(frame); };
-  const resize = () => { measure(); jump = true; kick(); };  // a new size: the pieces are just there, no flying across
-  measure();
-  addEventListener("scroll", kick, { passive: true });
+  const resize = () => { jump = true; kick(); };  // a new size: the pieces are just there, no flying across
   addEventListener("resize", resize);
   document.fonts?.ready.then(() => { if (raf !== -1) resize(); });  // the title's font moves the stage once it's in
   kick();
-  return () => {
-    removeEventListener("scroll", kick);
-    removeEventListener("resize", resize);
-    cancelAnimationFrame(raf);
-    raf = -1;
+  return {
+    kick: () => { if (raf !== -1) kick(); },
+    stop() {
+      removeEventListener("resize", resize);
+      cancelAnimationFrame(raf);
+      raf = -1;
+    },
   };
 }

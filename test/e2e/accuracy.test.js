@@ -1,7 +1,6 @@
 // Library analysis browser test (M4): the Accuracy column, the Analysed and Label filters with their facets, the
 // accuracy sort, Analyse all and the queue's line (live from the socket), Cancel, the install dialog on a 409, the
-// accuracy chart (render, hover card, click to Analyse, phase lines and their key, remembered, the empty state, hidden
-// for others' games), the Settings' Analysis section, the keys list, and console errors.
+// accuracy chart's absence (Progress has it now), the Settings' Analysis section, the keys list, and console errors.
 //
 // It needs a real engine: run.js gives its server the dev Stockfish (1 thread, 32 MB), and the suite does the same
 // itself when run directly (node accuracy.test.js <baseURL>). Most games get their analysis written straight into the
@@ -43,7 +42,7 @@ const SEED = [
   { white: 'Zak', black: 'Gus', date: '2026.07.02', result: '0-1', acc: [66.6, 91.0], perf: [1500, 2200], ph: [70, 60, 66], wc: { blunder: 1, miss: 1 }, bc: {} },
   { white: 'Hal', black: 'Zak', date: '2026.08.09', result: '0-1', acc: [61.0, 93.7], perf: [1300, 2300], ph: [98, 92, 90], wc: { mistake: 1 }, bc: { great: 1 } },
 ];
-// someone else's game, analysed (for the player filter's empty chart)
+// someone else's game, analysed
 const OTHER = { white: 'Alice', black: 'Bob', date: '2026.03.15', result: '1-0', acc: [77.0, 55.0], perf: [1700, 1100], ph: [80, 70, null], wc: {}, bc: { blunder: 1 } };
 const ZERO = { brilliant: 0, great: 0, best: 0, excellent: 0, good: 0, book: 0, inaccuracy: 0, mistake: 0, miss: 0, blunder: 0 };
 
@@ -106,7 +105,7 @@ function analysisFor(game, s) {
   const wait = (ms) => page.waitForTimeout(ms);
   const shot = (name, opts = {}) => page.screenshot({ path: OUT + name + '.png', ...opts });
   const toast = () => page.locator('.toast').textContent();
-  // the games in view at once (the title page fills the window above them, and a filter's menu needs room under it)
+  // the games in view at once (a filter's menu needs room under it)
   const lib = async (hash = '#/library') => {
     await page.goto(BASE + hash); await page.waitForSelector('.lib-table tbody tr'); await wait(500);
     await page.evaluate(() => document.getElementById('games').scrollIntoView({ behavior: 'instant' })); await wait(150);
@@ -192,80 +191,10 @@ function analysisFor(game, s) {
   await page.click('[data-sort="date"]');
   await wait(400);
 
-  // ── the chart: your games ──
+  // ── no chart: your accuracy over time is the Progress tab's ──
   await page.click('[data-owner="mine"]');
   await wait(900);
-  ok(await page.isVisible('[data-chart]'), 'chart: shown on the Your games tab');
-  ok((await page.textContent('[data-chart-title]')) === 'Your accuracy over time', 'chart: its title');
-  ok((await page.textContent('[data-chart-sum]')).startsWith('8 analysed games · average'), 'chart: how many games, the average: ' + await page.textContent('[data-chart-sum]'));
-  ok(await page.locator('.ac-data .ac-pt').count() === 8 && await page.locator('.ac-data .ac-trend').count() === 1, 'chart: a dot per game and a trend');
-  ok(await page.locator('.ac-xax span').count() >= 2, 'chart: dates under it');
-  ok(/Accuracy in 8 games/.test(await page.getAttribute('.ac-chart', 'aria-label')), 'chart: its words for a screen reader');
-  // hover the fourth game (Dev – Zak, April): the card
-  const pts = (await api('/api/stats/accuracy?owner=mine')).body.points;
-  ok(pts.length === 8 && pts.every((p, i) => !i || pts[i - 1].date <= p.date), 'chart: the points, oldest first, from /api/stats/accuracy');
-  const at = async (i) => page.evaluate((i) => {
-    const c = document.querySelector('.ac-chart').getBoundingClientRect(), p = document.querySelectorAll('.ac-data .ac-pt')[i];
-    return { x: c.left + +p.getAttribute('cx'), y: c.top + +p.getAttribute('cy') };
-  }, i);
-  let p3 = await at(3);
-  await page.mouse.move(p3.x, p3.y);
-  await wait(300);
-  const card = await page.textContent('.ac-card');
-  ok(await page.isVisible('.ac-card.on') && /11 Apr 2026/.test(card) && /Won/.test(card) && /With Black against Dev/.test(card) && /84\.3/.test(card) && /≈1900/.test(card),
-    'chart: hovering shows the card (date, result, colour and opponent, accuracy, ≈ performance): ' + card);
-  ok(/Opening\s*87/.test(card) && /Middlegame\s*76/.test(card) && /Endgame\s*74/.test(card), 'chart: the card has the phases');
-  await shot('acc-chart-hover');
-  await page.mouse.move(p3.x, p3.y - 300);
-  await wait(200);
-  ok(!(await page.isVisible('.ac-card.on')), 'chart: the card goes when the pointer leaves');
-  // the phase lines: ticked, drawn; unticked, gone; g toggles them all; remembered
-  ok(await page.locator('.ac-ph-opening').count() === 0, 'phases: off at first');
-  await page.click('.ac-tg:has([data-phase="opening"])');
-  await wait(300);
-  ok(await page.locator('.ac-data .ac-ph-opening').count() === 1, 'phases: Opening ticked → its line');
-  ok((await page.locator('.ac-tg:has([data-phase="opening"])').getAttribute('data-tip')).endsWith('· G'), 'phases: the boxes name their key');
-  await page.click('.ac-tg:has([data-phase="opening"])');
-  await wait(300);
-  ok(await page.locator('.ac-data .ac-ph-opening').count() === 0, 'phases: unticked → gone');
-  await page.keyboard.press('g');
-  await wait(300);
-  ok(await page.locator('.ac-data .ac-ph').count() === 3, 'phases: g → all three lines');
-  await page.reload();
-  await page.waitForSelector('.ac-data .ac-pt');
-  await wait(600);
-  ok(await page.locator('.ac-data .ac-ph').count() === 3 && await page.isChecked('[data-phase="endgame"]'), 'phases: remembered after a reload');
-  await page.evaluate(() => document.querySelector('[data-chart]').scrollIntoView({ behavior: 'instant' }));
-  await wait(200);
-  await shot('acc-chart-phases');
-  // the keyboard: focus the chart, ← walks back from the newest, Enter opens it
-  await page.focus('.ac-chart');
-  await page.keyboard.press('ArrowLeft');
-  await wait(200);
-  ok(/9 Aug 2026/.test(await page.textContent('.ac-card')), 'chart: ← from nothing shows the newest game');
-  await page.keyboard.press('Escape');
-  // a click opens the game in Analyse
-  p3 = await at(3);
-  await page.mouse.click(p3.x, p3.y);
-  await wait(800);
-  ok(page.url().includes('#/analyse/' + pts[3].id), 'chart: a click opens that game in Analyse');
-  await page.goBack();
-  await page.waitForSelector('.ac-data .ac-pt');
-  await wait(500);
-
-  // the player filter: Alice has one analysed game, so a quiet line instead; the others' tab: no chart
-  await page.goto(BASE + '#/library/player=Alice');
-  await page.waitForSelector('.lib-table tbody tr');
-  await wait(800);
-  ok(await page.isVisible('[data-chart-empty]') && !(await page.isVisible('[data-chart-host]')), 'chart: too few games for a player → a quiet line, no chart');
-  ok(/Alice's accuracy over time shows here once 3/.test(await page.textContent('[data-chart-empty]')) && (await page.textContent('[data-chart-title]')) === "Alice's accuracy over time", 'chart: the player\'s title and empty words');
-  await page.goto(BASE + '#/library/owner=others');
-  await page.waitForSelector('.lib-table tbody tr');
-  await wait(600);
-  ok(!(await page.isVisible('[data-chart]')), 'chart: not on the Other games tab');
-  await page.goto(BASE + '#/library/player=Zak');
-  await page.waitForSelector('.ac-data .ac-pt');
-  ok((await page.textContent('[data-chart-title]')) === "Zak's accuracy over time" && await page.locator('.ac-data .ac-pt').count() === 8, 'chart: a player filter shows that player\'s');
+  ok((await page.locator('[data-chart], .ac-chart').count()) === 0, 'no accuracy chart on the Your games tab (Progress has it)');
 
   // ── Analyse all: the filter's unanalysed games; the queue's line live; the rows fill in ──
   await page.goto(BASE + '#/library/player=Quick1');
@@ -333,7 +262,7 @@ function analysisFor(game, s) {
   await page.keyboard.press('?');
   await wait(300);
   const keys = await page.textContent('dialog.keys');
-  ok(/Analyse every game in the table/.test(keys) && /Stop analysing/.test(keys) && /phase lines/.test(keys), 'keys list: Analyse all (A), Cancel (X), the phase lines (G)');
+  ok(/Analyse the ticked games, or with none ticked every game in the table/.test(keys) && /Stop analysing/.test(keys) && !/phase lines/.test(keys), 'keys list: Analyse selected or all (A), Cancel (X), and no phase lines (the chart is gone)');
   await page.keyboard.press('Escape');
   await wait(300);
 
@@ -376,7 +305,7 @@ function analysisFor(game, s) {
     await p.routeWebSocket(/\/ws$/, (route) => { route.connectToServer(); ws = route; });
     const done = () => ws.send(JSON.stringify({ t: 'analysis', id: 'none', state: 'done', ply: 20, plies: 20, preset: 'quick' }));
     const rowsNow = () => p.locator('.lib-table tbody tr').count();
-    // 1. during the first load (slowed): the load isn't dropped, so no empty state and the summary is there
+    // 1. during the first load (slowed): the load isn't dropped, so no empty state and the rows are there
     const isSummary = (u) => u.pathname === '/api/library' && u.searchParams.get('limit') === '1' && !u.searchParams.has('offset');
     await p.route(isSummary, async (r) => { await new Promise((res) => setTimeout(res, 1500)); await r.continue().catch(() => {}); });
     await p.goto(BASE + '#/library');
@@ -384,8 +313,8 @@ function analysisFor(game, s) {
     await p.waitForTimeout(100);
     done();
     await p.waitForTimeout(2600);
-    ok(await rowsNow() === 14 && !(await p.isVisible('[data-empty]')) && /14 games/.test(await p.textContent('[data-summary]')),
-      'again(): an analysis done during the first load doesn\'t drop it (14 rows, the summary, no empty state): ' + await p.textContent('[data-summary]'));
+    ok(await rowsNow() === 14 && !(await p.isVisible('[data-empty]')) && (await p.isVisible('[data-lib]')),
+      'again(): an analysis done during the first load doesn\'t drop it (14 rows, the table, no empty state)');
     await p.unroute(isSummary);
     // 2. the rows come back in another order: the cursor stays on its game
     for (const k of ['j', 'j', 'j']) await p.keyboard.press(k);
@@ -432,30 +361,12 @@ function analysisFor(game, s) {
     const p = await c.newPage();
     p.on('pageerror', (e) => errors.push(`pageerror (${width} ${scheme}): ` + e.message));
     await p.goto(BASE + '#/library/owner=mine');
-    await p.waitForSelector('.ac-data .ac-pt');
+    await p.waitForSelector('.lib-table tbody tr');
     await p.waitForTimeout(1200);
-    await p.evaluate(() => document.querySelector('[data-chart]').scrollIntoView());
-    await p.waitForTimeout(300);
     const tag = `${width}-${scheme}`;
-    await p.screenshot({ path: OUT + 'acc-lib-' + tag + '.png' });
-    // a game's card: hovered with a mouse, tapped on a phone
-    const c5 = await p.evaluate(() => {
-      const r = document.querySelector('.ac-chart').getBoundingClientRect(), pt = document.querySelectorAll('.ac-data .ac-pt')[5];
-      return { x: r.left + +pt.getAttribute('cx'), y: r.top + +pt.getAttribute('cy') };
-    });
-    if (width < 600) await p.touchscreen.tap(c5.x, c5.y); else await p.mouse.move(c5.x, c5.y);
-    await p.waitForTimeout(400);
-    ok(await p.isVisible('.ac-card.on'), `chart ${tag}: the card shows`);
-    if (width < 600) {
-      ok(/Tap again/.test(await p.textContent('.ac-card')), `chart ${tag}: a tap shows the card and says tap again`);
-      ok(p.url().includes('#/library'), `chart ${tag}: one tap doesn't open the game`);
-    }
-    await p.screenshot({ path: OUT + 'acc-card-' + tag + '.png' });
-    if (width < 600) {
-      await p.evaluate(() => document.querySelector('.lib-table').scrollIntoView());
-      await p.waitForTimeout(300);
-      await p.screenshot({ path: OUT + 'acc-rows-' + tag + '.png' });
-    }
+    await p.evaluate(() => document.querySelector('.lib-table').scrollIntoView());
+    await p.waitForTimeout(300);
+    await p.screenshot({ path: OUT + 'acc-rows-' + tag + '.png' });
     await p.goto(BASE + '#/settings');
     await p.waitForSelector('#set-depth');
     await p.evaluate(() => document.querySelector('#set-depth').scrollIntoView({ block: 'center' }));

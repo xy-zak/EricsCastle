@@ -1,9 +1,9 @@
 // The Explorer's Live sync, against the fake sites (fakesites.js). Run by run.js on a server with an EMPTY data
 // folder that asks the fakes; or: node sync.test.js <baseURL> <fakeSitesURL> (the app started with
 // ERICSCASTLE_LICHESS_URL=<fakeSitesURL>lichess ERICSCASTLE_CHESSCOM_URL=<fakeSitesURL>chesscom/pub).
-// The tabs (their order, keys 1–7, the app opening on the Library), Progress and the old #/sync address; the Explorer
+// The tabs (their order, keys 1–7, the app opening on Home), Progress and the old #/sync address; the Explorer
 // (key 1) and the Lichess sign-in card; your Lichess username in the first-run fields (the site's spelling,
-// yours, synced when the app starts, the games in the library and its summary); + Account with an unknown name (the
+// yours, synced when the app starts, the games in the library and Home's summary); + Account with an unknown name (the
 // sentence in the form), the same name again, Esc; Sync again (nothing new, from the cursor on); a Chess.com
 // account (It's me ticked by default, as you have none there), "Sync when the app starts" unticked on its row
 // (PATCH); a site asking us to slow down (the countdown, then Stop); the contact email (moved here from Settings:
@@ -96,25 +96,25 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   };
   const sayText = () => page.evaluate(() => { const p = document.querySelector('[data-plr-say]'); return p && !p.hidden ? p.textContent : ''; });
 
-  // ── the tabs: Explorer, Library, Analyse, Play, Progress | Guide, Settings, keys 1–7; the app opens on the Library ──
+  // ── the tabs: Explorer, Library, Analyse, Play, Progress | Guide, Settings, keys 1–7; the app opens on Home ──
   await page.goto(BASE);
-  await page.waitForSelector('.view-library');
+  await page.waitForSelector('.view-home');
   await wait(500);
   ok((await page.evaluate(() => [...document.querySelectorAll('.tabs .tab')].map((t) => t.textContent.trim()).join(' '))) === 'Explorer Library Analyse Play Progress Guide Settings', 'the tabs: Explorer Library Analyse Play Progress Guide Settings');
-  ok(await page.getAttribute('.tab[aria-current="page"]', 'data-view') === 'library' && (await page.title()) === 'Eric\'s Castle', 'an empty address: the Library');
+  ok(!(await page.$('.tab[aria-current="page"]')) && (await page.title()) === 'Eric\'s Castle', 'an empty address: Home (the title page), no tab current');
   ok(await page.getAttribute('.tab-set', 'data-view') === 'guide', 'Guide and Settings set apart, after the rule');
   const TABS = [['explorer', 'Explorer'], ['library', 'Library'], ['analyse', 'Analyse'], ['play', 'Play'], ['progress', 'Progress'], ['guide', 'Guide'], ['settings', 'Settings']];
   for (const [i, [id, name]] of TABS.entries()) {
     ok(await page.getAttribute(`.tab[data-view="${id}"]`, 'data-tip') === `${name} · ${i + 1}`, `the ${name} tab's tooltip names its key: ${await page.getAttribute(`.tab[data-view="${id}"]`, 'data-tip')}`);
   }
-  ok(await page.getAttribute('.brand', 'data-tip') === 'Library · 2', 'the name in the top bar: Library · 2');
+  ok(await page.getAttribute('.brand', 'data-tip') === 'Home · 0' && await page.getAttribute('.brand', 'href') === '#/home', 'the name in the top bar: Home · 0');
   for (const [i, [id, name]] of [...TABS.entries()].reverse()) {
     await page.evaluate(() => document.activeElement?.blur());
     await page.keyboard.press(String(i + 1));
     await page.waitForSelector('.view-' + id);
-    ok(page.url().endsWith('#/' + id) && (await page.title()) === (id === 'library' ? 'Eric\'s Castle' : `${name} · Eric's Castle`) && await page.getAttribute('.tab[aria-current="page"]', 'data-view') === id, `${i + 1}: ${name}`);
+    ok(page.url().endsWith('#/' + id) && (await page.title()) === `${name} · Eric's Castle` && await page.getAttribute('.tab[aria-current="page"]', 'data-view') === id, `${i + 1}: ${name}`);
   }
-  // Progress: its name and what it will show, nothing asked of the server
+  // Progress: its page (taken apart in progress.test.js), asking for its numbers
   const asks = [];
   const onAsk = (r) => { if (/\/api\//.test(r.url())) asks.push(r.url()); };
   page.on('request', onAsk);
@@ -122,9 +122,7 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   await page.waitForSelector('.view-progress');
   await wait(700);
   page.off('request', onAsk);
-  ok((await page.textContent('.view-progress h1')) === 'How your play is going' && (await page.$$('.view-progress p')).length === 2 && /win rate.+rating.+accuracy.+opening/.test(await page.textContent('.view-progress .lede')),
-    'Progress: its title and one paragraph on what it will show: ' + await page.textContent('.view-progress .lede'));
-  ok(!(await page.$('.view-progress button, .view-progress a, .view-progress input')) && !asks.length, 'Progress: nothing else, and nothing asked of the server' + (asks.length ? ': ' + asks.join(' ') : ''));
+  ok(asks.some((u) => u.includes('/api/stats/progress')), 'Progress: asks for its numbers: ' + asks.join(' '));
   await shot('progress');
   await shot('tabs', { clip: { x: 0, y: 0, width: 1280, height: 64 } });
   // the Explorer was the Sync tab: an old address goes on to it, in place (no step of its own in the history)
@@ -144,7 +142,9 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   await page.waitForSelector('.view-library');
   await wait(500);
   ok(!(await page.$('aside.players')), 'the Library has no Players aside any more');
-  ok(/sync from Lichess or Chess\.com/.test(await page.textContent('[data-summary]')), 'the summary, with no accounts: ' + await page.textContent('[data-summary]'));
+  await page.goto(BASE + '#/home');
+  await page.waitForFunction(() => /sync from/.test(document.querySelector('[data-summary]')?.textContent || ''));
+  ok(/sync from Lichess or Chess\.com/.test(await page.textContent('[data-summary]')), 'Home\'s summary, with no accounts: ' + await page.textContent('[data-summary]'));
   await page.keyboard.press('1');
   await page.waitForSelector('.view-explorer [data-players]');
   ok(page.url().endsWith('#/explorer') && (await page.title()) === 'Explorer · Eric\'s Castle', '1: the Explorer');
@@ -175,13 +175,14 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   const games1 = log.filter((r) => r.site === 'lichess' && /^\/api\/games\/user\/drnykterstein$/i.test(r.path));
   ok(games1.length === 1 && (!games1[0].query.since || games1[0].query.since === '0'), 'the first sync asks for every game (no since)');
   ok(log.length > 0 && log.every((r) => UA.test(r.ua)), 'every request names the app, its version and its address, and nothing else: ' + (log[0] || {}).ua);
-  // the library: the games, and the summary's link to the Explorer
+  // the library: the games; Home's summary and its link to the Explorer
   await page.goto(BASE + '#/library');
   await page.waitForSelector('.lib-table tbody tr');
-  await until(async () => /1 account · last sync just now/.test(await page.textContent('[data-summary]')));
-  ok(/^3 games · newest from .+ · 1 account · last sync just now$/.test(await page.textContent('[data-summary]')), 'the library\'s summary: ' + await page.textContent('[data-summary]'));
-  ok(await page.getAttribute('[data-summary] a', 'href') === '#/explorer', 'the accounts\' part links to the Explorer');
   ok((await page.$$('.lib-table tbody tr[data-id^="li-"]')).length === 3, 'the 3 games in the table');
+  await page.goto(BASE + '#/home');
+  await until(async () => /1 account · last sync just now/.test(await page.textContent('[data-summary]')));
+  ok(/^3 games · newest from .+ · 1 account · last sync just now$/.test(await page.textContent('[data-summary]')), 'Home\'s summary: ' + await page.textContent('[data-summary]'));
+  ok(await page.getAttribute('[data-summary] a', 'href') === '#/explorer', 'the accounts\' part links to the Explorer');
   await page.click('[data-summary] a');
   await page.waitForSelector('.view-explorer [data-players]');
   ok(page.url().endsWith('#/explorer'), 'the link opens the Explorer');

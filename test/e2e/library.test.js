@@ -27,6 +27,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   page.on('dialog', (d) => { errors.push('browser dialog: ' + d.message()); d.dismiss(); });
   const shot = (name, opts = {}) => page.screenshot({ path: OUT + name + '.png', ...opts });
   const wait = (ms) => page.waitForTimeout(ms);
+  const libTotalNow = () => page.evaluate(async () => (await (await fetch('/api/library?limit=1')).json()).total);
   const toast = () => page.locator('.toast').textContent();
   const total = () => page.evaluate(() => document.querySelectorAll('.lib-table tbody tr').length);
   const col = (i) => page.evaluate((i) => [...document.querySelectorAll('.lib-table tbody tr')].map((tr) => tr.children[i].textContent.trim()), i);
@@ -48,13 +49,13 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   const menuItems = () => page.evaluate(() => [...document.querySelectorAll('#menu .mi')].map((m) => m.textContent));
   // the columns: the tick (and star), date, white, rating, result, black, rating, opening, speed, moves, accuracy
   const C = { date: 1, white: 2, whiteElo: 3, res: 4, black: 5, blackElo: 6, open: 7, speed: 8, moves: 9 };
-  // the games in view at once (the title page fills the window above them, and a filter's menu needs room under it)
+  // the games in view at once (a filter's menu needs room under it)
   const toGames = () => page.evaluate(() => document.getElementById('games')?.scrollIntoView({ behavior: 'instant' }));
   const lib = async (hash = '#/library') => { await page.goto(BASE + hash); await wait(900); await toGames(); await wait(100); };
   // the score between the players: the cell says the result in words (its boxes are 1, 0, ½)
   const results = () => page.evaluate(() => [...document.querySelectorAll('.lib-table tbody td.c-score')].map((td) => td.getAttribute('aria-label')));
-  // the Games bar into view at once (the title page is pinned over a run of scroll above it): Playwright's own scroll
-  // follows the page's smooth scrolling, which would still be moving, and closing the menu, as it opens
+  // the Games bar into view at once: Playwright's own scroll follows the page's smooth scrolling, which would still be
+  // moving, and closing the menu, as it opens
   const openImport = async () => { await toGames(); await wait(150); await page.click('[data-import]'); };
 
   // ── empty library ──
@@ -75,7 +76,11 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   await wait(900);
   ok((await toast()) === '2 added', 'paste: toast "2 added" (got "' + (await toast()) + '")');
   ok(await total() === 2, 'paste: the table has 2 games');
-  ok((await page.textContent('[data-summary]')).startsWith('2 games · newest from 28 Nov 2026'), 'hero summary from real numbers: ' + await page.textContent('[data-summary]'));
+  ok((await libTotalNow()) === 2, 'the library has the 2 games');
+  await page.goto(BASE + '#/home');
+  await page.waitForFunction(() => /games/.test(document.querySelector('[data-summary]')?.textContent || ''));
+  ok((await page.textContent('[data-summary]')).startsWith('2 games · newest from 28 Nov 2026'), 'Home\'s summary from real numbers: ' + await page.textContent('[data-summary]'));
+  await lib();
 
   // the same again: duplicates
   await page.keyboard.press('i');
@@ -142,16 +147,15 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   let whites = await col(C.white), blacks = await col(C.black);
   ok(whites.length > 0 && whites.every((w, i) => w.startsWith('ericthered') || blacks[i].startsWith('ericthered')), `player: every row has ericthered (${whites.length})`);
   ok(page.url().includes('player=ericthered'), 'player: the address has player=ericthered');
-  ok(!(await page.isDisabled('[data-filter="colour"]')), 'colour: enabled once a player is picked');
-  await pick('colour', 'As White');
-  whites = await col(C.white);
-  ok(whites.every((w) => w.startsWith('ericthered')), `colour: ericthered is White in every row (${whites.length})`);
-  const asWhite = whites.length;
+  ok((await page.locator('[data-filter="colour"]').count()) === 0, 'no colour filter');
+  ok((await page.locator('.lib-frow').count()) === 2, 'the filters in two rows');
+  const withPlayer = whites.length;
   await pick('result', 'Won');
   const res = await results();
-  ok(res.length > 0 && res.length <= asWhite && res.every((r) => r === '1–0'), `result Won as White: every row 1–0 (${res.length})`);
+  whites = await col(C.white);
+  ok(res.length > 0 && res.length <= withPlayer && res.every((r, i) => r === (whites[i].startsWith('ericthered') ? '1–0' : '0–1')), `result Won: ericthered won every row (${res.length})`);
   const chips = await page.evaluate(() => [...document.querySelectorAll('.lib-table tbody tr')].map((tr) => [...tr.querySelectorAll('.c-score .sc')].map((p) => p.className + ':' + p.textContent).join('|')));
-  ok(chips.length > 0 && chips.every((c) => c === 'sc sc-win:1|sc sc-loss:0'), 'won as White: the score between the players, White\'s 1 in a green box, Black\'s 0 in a red one');
+  ok(chips.length > 0 && chips.every((c, i) => c === (whites[i].startsWith('ericthered') ? 'sc sc-win:1|sc sc-loss:0' : 'sc sc-loss:0|sc sc-win:1')), "won: the winner's 1 in a green box, the loser's 0 in a red one");
   ok(await page.evaluate(() => [...document.querySelectorAll('.lib-table .pn')].every((p) => getComputedStyle(p).borderTopStyle === 'none' || getComputedStyle(p).borderTopColor === 'rgba(0, 0, 0, 0)')), 'the names have no boxes');
   const filteredUrl = page.url();
   await shot('lib-filtered');
@@ -163,8 +167,8 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   // back goes to the filter before
   await page.goBack();
   await wait(1000);
-  ok(!page.url().includes('result=') && page.url().includes('colour=white'), 'back: the result filter is gone, colour stays');
-  ok((await col(C.white)).length === asWhite, 'back: the rows match the earlier filters');
+  ok(!page.url().includes('result=') && page.url().includes('player=ericthered'), 'back: the result filter is gone, the player stays');
+  ok((await col(C.white)).length === withPlayer, 'back: the rows match the earlier filters');
   await page.goForward();
   await wait(1000);
   ok(page.url().includes('result=win'), 'forward: the result filter is back');
@@ -620,7 +624,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   await page.click('dialog.ask .do.del');
   await wait(1100);
   ok(/#\/library(\/|$)/.test(page.url()) && /deleted/.test(await toast()), 'delete: back to the library with a toast');
-  ok((await page.textContent('[data-summary]')).startsWith('139 games'), 'delete: the game is gone (139 again)');
+  ok((await libTotalNow()) === 139, 'delete: the game is gone (139 again)');
 
   // ── ticking games: a click, a shift-click's range, x, the header's box, Select all matching, Ctrl+A, Esc ──
   await lib();
@@ -634,6 +638,22 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   await page.click('.lib-table tbody tr:nth-child(5) [data-tick]', { modifiers: ['Shift'] });
   ok(await ticked() === 5 && /^5 selected/.test(await selText()), 'shift-click: the range, 5 ticked');
   ok((await page.$$('.lib-table tbody tr.sel')).length === 5, 'the ticked rows are marked');
+  // Analyse selected (and a with games ticked): the ticked games' ids, with the filters and the sort, to Analyse all
+  {
+    const sent = [];
+    await page.route('**/api/analyse-all', (r) => { sent.push(r.request().postDataJSON()); r.fulfill({ status: 200, contentType: 'application/json', body: '{"queued":3}' }); });
+    const five = await page.$$eval('.lib-table tbody tr.sel', (trs) => trs.map((tr) => tr.dataset.id));
+    ok(/Analyse selected/.test(await selText()) && /Analyse the ticked games/.test(await page.getAttribute('[data-sel-analyse]', 'data-tip')) && (await page.getAttribute('[data-sel-analyse]', 'data-tip')).endsWith(' · A'), 'the bar: Analyse selected, its key A');
+    await page.click('[data-sel-analyse]');
+    await wait(400);
+    ok(sent.length === 1 && [...sent[0].ids].sort().join() === [...five].sort().join() && sent[0].sort, 'Analyse selected: the 5 ticked games\' ids and the sort: ' + JSON.stringify(sent[0]));
+    ok((await toast()) === '3 games queued for analysis.', 'its toast: ' + await toast());
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press('a');
+    await wait(400);
+    ok(sent.length === 2 && sent[1].ids?.length === 5, 'a with games ticked: the ticked ones');
+    await page.unroute('**/api/analyse-all');
+  }
   await page.evaluate(() => document.activeElement.blur());
   for (let i = 0; i < 7; i++) await page.keyboard.press('j');
   await page.keyboard.press('x');
@@ -644,8 +664,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   ok(await ticked() === 100 && /^100 selected/.test(await selText()), 'the header\'s box: every row on screen (100)');
   ok(new RegExp(`Select all ${all} matching`).test(await selText()), `the bar offers "Select all ${all} matching"`);
   await page.locator('[data-sel]').scrollIntoViewIfNeeded();
-  await wait(1800);  // the title page's step settles first
-  await page.locator('[data-sel]').scrollIntoViewIfNeeded();
+  await wait(300);
   await page.screenshot({ path: OUT + 'lib-selection.png' });
   await page.click('[data-sel-all]');
   await page.waitForFunction((n) => new RegExp('^' + n.toLocaleString('en') + ' selected').test(document.querySelector('[data-sel]')?.textContent || ''), all);
@@ -659,6 +678,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   await page.keyboard.press('Escape');
   // a filter clears the ticks
   await page.click('.lib-table tbody tr:nth-child(2) [data-tick]');
+  await toGames(); await wait(150);
   await pick('result', 'Drawn');
   ok(await page.isHidden('[data-sel]'), 'a filter changed: the ticks go');
   await page.keyboard.press('c');
@@ -723,77 +743,56 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   ok((await page.textContent('[data-go="star"]')) === '★' && (await page.evaluate(async (id) => (await (await fetch('/api/games/' + encodeURIComponent(id))).json()).row.favourite, firstIds[1])), 's: a favourite again');
   await page.screenshot({ path: OUT + 'an-star.png' });
 
-  // ── the title page and the games (a wide window): the castling, the steps, the name and the Library tab ──
+  // ── Home, the title page (a wide window): its own view, the one the app opens on; the castling plays on arrival
+  //    and each time the name in the top bar (or 0) is pressed ──
   {
     const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
     const p = await c.newPage();
     p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-    await p.goto(BASE + '#/library');
-    await p.waitForSelector('.cs-k');
-    await p.waitForTimeout(1200);
-    const y = () => p.evaluate(() => Math.round(scrollY));
     const at = () => p.evaluate(() => {
       const x = (el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).e, k = document.querySelector('.cs-k'), r = document.querySelector('.cs-r');
       const css = (n) => parseFloat(getComputedStyle(k).getPropertyValue(n));
       return { k: x(k), r: x(r), s: k.offsetWidth, w: css('--cs-body'), ink: css('--cs-ink'), frame: css('--cs-frame') };
     });
-    const castledAt = () => p.evaluate(() => { const r = document.querySelector('.hero-run'); let t = 0; for (let e = r; e; e = e.offsetParent) t += e.offsetTop; return t + r.offsetHeight - innerHeight; });
-    const games = () => p.evaluate(() => { let t = 0; for (let e = document.getElementById('games'); e; e = e.offsetParent) t += e.offsetTop; return t - document.getElementById('top').offsetHeight; });
+    const apart = (a) => a.k < a.r - a.s * 2, castled = (a) => a.r < a.k && a.k - a.r < a.s * 1.2;
+    await p.goto(BASE);
+    await p.waitForSelector('.view-home .cs-k');
     const rest = await at();
-    ok((await y()) === 0 && rest.k < rest.r - rest.s * 2 && rest.ink === 100 && rest.frame > 0.15, `the app opens on the title page: the king left, the rook right, heavy (black, thick frames) (${JSON.stringify(rest)})`);
+    ok(apart(rest) && rest.ink === 100 && rest.frame > 0.15, `the app opens on Home: the king left, the rook right, heavy (black, thick frames) (${JSON.stringify(rest)})`);
+    ok((await p.title()) === 'Eric\'s Castle' && !(await p.$('.tab[aria-current="page"]')) && !(await p.$('.view-home .lib-table, .view-home [data-lib]')), 'Home: the name alone in the window\'s title, no tab current, none of the Library on it');
     ok(await p.evaluate(() => { const h = document.querySelector('.hero'); return Math.abs(h.offsetHeight - (innerHeight - document.getElementById('top').offsetHeight)) < 2; }), 'the title page fills the window');
-    await p.mouse.move(700, 400);
-    // one turn of the wheel: the castling plays while the title page is pinned, then on to the games
-    await p.mouse.wheel(0, 100);
-    let mid = null;
-    for (let i = 0; i < 40 && !mid; i++) {
-      await p.waitForTimeout(50);
-      const yy = await y(), cut = await castledAt();
-      if (yy >= cut - 2) mid = { y: yy, cut, ...(await at()) };
-    }
-    ok(mid && mid.r < mid.k && mid.y < (await games()) - 100, `one turn of the wheel: castled by the end of the pinned run, the games still to come (${JSON.stringify(mid)})`);
-    await p.waitForTimeout(2000);
-    const castled = await at();
-    ok(Math.abs((await y()) - (await games())) < 2, 'the same turn: on to the games, filling the window');
-    ok(castled.r < castled.k && castled.k - castled.r < castled.s * 1.2 && castled.ink === 0 && castled.w < 3 && castled.frame < 0.05,
-      `the pieces castled on the way: the rook beside the king, thin (white, thin frames) (${JSON.stringify(castled)})`);
-    ok(await p.evaluate(() => { const d = document.querySelector('.db'); return d.offsetHeight >= innerHeight - document.getElementById('top').offsetHeight - 1; }), 'the games are at least a window tall');
+    await p.waitForTimeout(3600);
+    const done = await at();
+    ok(castled(done) && done.ink === 0 && done.w < 3 && done.frame < 0.05 && (await p.evaluate(() => scrollY)) === 0,
+      `with no scrolling, the castling plays: the rook beside the king, thin (white, thin frames) (${JSON.stringify(done)})`);
+    ok(/^\d+ games · newest from /.test(await p.textContent('[data-summary]')) && await p.getAttribute('[data-summary] a', 'href') === '#/explorer', 'the library in a line under the title: ' + await p.textContent('[data-summary]'));
+    // the name in the top bar on Home: it uncastles and plays again
+    await p.click('.brand');
+    await p.waitForTimeout(500);
+    const again = await at();
+    ok(!castled(again) && (await p.evaluate(() => location.hash)) === '', `the name, on Home: the pieces go back to play again (${JSON.stringify(again)})`);
+    await p.waitForTimeout(3800);
+    ok(castled(await at()), 'and castle again');
+    await p.evaluate(() => document.activeElement?.blur());
+    await p.keyboard.press('0'); await p.waitForTimeout(500);
+    ok(!castled(await at()), '0 on Home: again');
+    // the Library tab: the games at the top, no title page above them
+    await p.click('.tab[data-view="library"]');
+    await p.waitForSelector('.lib-table tbody tr');
+    await p.waitForTimeout(600);
+    ok((await p.evaluate(() => scrollY)) === 0 && !(await p.$('.view-library .hero, .view-library .castle')) && (await p.title()) === 'Library · Eric\'s Castle', 'the Library tab: the games at the top, no title page');
     // typing in the search keeps the page where it is, however few games match
     await p.click('.lib-q input');
-    const before = await y();
     await p.keyboard.type('zzzzzz', { delay: 60 });
     await p.waitForTimeout(1200);
-    ok((await y()) === before && (await p.evaluate(() => document.querySelectorAll('.lib-table tbody tr').length)) === 0, 'typing in the search: no games match and the page stays put');
+    ok((await p.evaluate(() => scrollY)) === 0 && (await p.evaluate(() => document.querySelectorAll('.lib-table tbody tr').length)) === 0, 'typing in the search: no games match and the page stays put');
     await p.fill('.lib-q input', ''); await p.waitForTimeout(900);
-    await p.click('.brand'); await p.waitForTimeout(2200);
-    ok((await y()) === 0, 'the name in the top bar: the title page');
-    await p.click('.tab[data-view="library"]'); await p.waitForTimeout(2200);
-    ok(Math.abs((await y()) - (await games())) < 2, 'the Library tab: the games');
-    await p.click('.tab[data-view="play"]'); await p.waitForTimeout(700);
-    await p.click('.tab[data-view="library"]'); await p.waitForTimeout(1500);
-    ok(Math.abs((await y()) - (await games())) < 2, 'the Library tab from Play: the games');
-    // up from the games: all the way back to the title page, uncastled and heavy again
-    await p.mouse.move(700, 400);
-    await p.mouse.wheel(0, -100); await p.waitForTimeout(2400);
-    const back = await at();
-    ok((await y()) === 0 && back.k < back.r - back.s * 2 && back.ink === 100, `a wheel up from the games: the title page, uncastled, heavy (${JSON.stringify(back)})`);
-    // the keys step too: Page Down to the games, Arrow Up back to the title page, Home from the games
-    await p.keyboard.press('PageDown'); await p.waitForTimeout(2200);
-    ok(Math.abs((await y()) - (await games())) < 2, 'Page Down: the games');
-    await p.keyboard.press('ArrowUp'); await p.waitForTimeout(2200);
-    ok((await y()) === 0, 'Arrow Up from the top of the games: the title page');
-    await p.keyboard.press('ArrowDown'); await p.waitForTimeout(2200);
-    await p.keyboard.press('Home'); await p.waitForTimeout(2200);
-    ok((await y()) === 0, 'Arrow Down, then Home: the title page');
-    // a trackpad that keeps pushing (small steps, never a pause) goes to the games and on down them, never held
-    await p.mouse.move(700, 400);
-    for (let i = 0; i < 110; i++) { await p.mouse.wheel(0, 8); await p.waitForTimeout(25); }
-    await p.waitForTimeout(1200);
-    ok((await y()) >= (await games()) - 2, `a trackpad pushing on: through the castling to the games, then down them (${await y()})`);
-    // just short of the top (a zoomed page's fraction): a wheel up still gets there, never held
-    await p.evaluate(() => scrollTo({ top: 1.5, behavior: 'instant' })); await p.waitForTimeout(200);
-    await p.mouse.wheel(0, -100); await p.waitForTimeout(800);
-    ok((await y()) === 0, 'a wheel up from just below the top: the top');
+    // the name from another view: Home, heavy and apart, then castled
+    await p.click('.brand');
+    await p.waitForSelector('.view-home .cs-k');
+    ok(p.url().endsWith('#/home') && apart(await at()), 'the name from the Library: Home, the pieces apart');
+    await p.waitForTimeout(3600);
+    ok(castled(await at()), 'and the castling plays');
     await c.close();
   }
 
@@ -817,6 +816,28 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     await p.waitForTimeout(900);
     await p.screenshot({ path: OUT + 'an-' + tag + '.png', fullPage: width < 600 });
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${tag}: analyse has no sideways scroll`);
+    await c.close();
+  }
+
+  // the game open in Analyse is outlined in the table, with its tag; each row's box and star line up
+  {
+    const c = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+    const p = await c.newPage();
+    await p.goto(BASE + '#/library');
+    await p.waitForSelector('.lib-table tbody tr');
+    const id = await p.getAttribute('.lib-table tbody tr:nth-child(2)', 'data-id');
+    await p.goto(BASE + '#/analyse/' + encodeURIComponent(id));
+    await p.waitForTimeout(1200);
+    await p.click('.tab[data-view="library"]');
+    await p.waitForSelector('.lib-table tbody tr');
+    await p.waitForTimeout(600);
+    const here = await p.$$eval('.lib-table tbody tr.r-here', (rs) => rs.map((r) => r.dataset.id));
+    ok(here.length === 1 && here[0] === id && /In Analyse/i.test(await p.textContent('.lib-table tr.r-here .lib-here')), `the game open in Analyse is outlined, with its tag (${here})`);
+    const off = await p.$$eval('.lib-table tbody tr', (rs) => rs.slice(0, 10).map((r) => {
+      const b = r.querySelector('[data-tick]').getBoundingClientRect(), s = r.querySelector('.lib-star').getBoundingClientRect();
+      return Math.abs((b.top + b.bottom) / 2 - (s.top + s.bottom) / 2);
+    }));
+    ok(off.every((d) => d < 1.5), `each row's box and star are centred on each other (${off.map((d) => d.toFixed(1)).join(' ')})`);
     await c.close();
   }
 

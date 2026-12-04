@@ -131,6 +131,8 @@ func TestAnalyseBadRequests(t *testing.T) {
 		{"DELETE", "/api/games/a.b/analyse", ``, 400, `"a.b" isn't a valid game id.`},
 		{"POST", "/api/analyse-all", `{"speed":"hyper"}`, 400, "Speed must be one of ultrabullet, bullet, blitz, rapid, classical, correspondence, untimed"},
 		{"POST", "/api/analyse-all", `{"q":["x"]}`, 400, "Q must be a word or a number."},
+		{"POST", "/api/analyse-all", `{"ids":"x"}`, 400, "The ticked games must be a list of game ids."},
+		{"POST", "/api/analyse-all", `{"ids":[1]}`, 400, "The ticked games must be a list of game ids."},
 		{"POST", "/api/analyse-all", `{"preset":"huge"}`, 400, "The analysis depth must be quick, standard or deep."},
 		{"GET", "/api/games/" + id + "/pgn?annotated=1", ``, 404, "Game " + id + " hasn't been analysed yet."},
 		{"GET", "/api/stats/accuracy?analysed=maybe", ``, 400, "Analysed must be yes or no"},
@@ -320,6 +322,17 @@ func TestAnalysisQueueRoutes(t *testing.T) {
 			t.Errorf("%s was analysed though cancelled", id)
 		}
 	}
+	// Analyse selected: only the ticked games, in the table's order (c ticked before a; oldest first: a, c).
+	w = do(s, "POST", "/api/analyse-all", `{"sort":"date","preset":"quick","ids":["`+ids[2]+`","`+ids[0]+`","nope"]}`, jsonHdr)
+	if w.Body.String() != `{"queued":2}`+"\n" {
+		t.Fatalf("analyse selected: %s", w.Body)
+	}
+	until(t, "a running", func() bool { q := queueOf(t, s); return q.Running != nil && q.Running.ID == ids[0] })
+	if q := queueOf(t, s); !slices.Equal(q.Queued, []string{ids[2]}) {
+		t.Errorf("selected queue %+v", q)
+	}
+	do(s, "DELETE", "/api/analysis/queue", "", nil)
+	until(t, "idle again", func() bool { return idle(s) })
 }
 
 // A game deleted during its pass: the pass ends and nothing is saved, in analysis/ or anywhere.

@@ -31,3 +31,15 @@ export const languages = () => (S.info?.languages || []).map((l) => ({ value: l.
 // filled in by app.js: go(view, ...args), setArgs(args, { replace }), setSettings(patch), setLanguage(code), cycle(name),
 // revealData(). A changed setting also fires a "settings" event on document, for views that draw with it (the board).
 export const app = {};
+
+// what Analyse has open: its place, kept in this tab's sessionStorage by views/analyse.js, which the Library reads to
+// mark that game's row. The game's id, or null (the free board, or nothing yet).
+export const ANALYSE_PLACE = "ericscastle.analyse.place";
+export function analysing() {
+  try {
+    const k = JSON.parse(sessionStorage.getItem(ANALYSE_PLACE));
+    return k?.kind === "game" ? k.id : null;
+  } catch {
+    return null;
+  }
+}

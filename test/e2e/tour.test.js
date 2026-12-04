@@ -35,7 +35,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     return null;
   }, sq);
 
-  await page.goto(BASE);
+  await page.goto(BASE + '#/library');
   await page.waitForSelector('.lib-table');
   ok((await api('/api/play/current')).status === 204, 'no game in progress: 204');
 
@@ -103,6 +103,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await click('b1'); await click('c3'); await wait(900);
   await page.screenshot({ path: OUT + 'analyse-variation-dark.png' });
 
+  await page.goto(BASE + '#/home');
+  await shoot('home');  // 1.6 s in: the castling under way
   await page.goto(BASE + '#/library');
   await shoot('library');
   await page.evaluate(() => document.getElementById('games').scrollIntoView({ behavior: 'instant' })); await wait(900);

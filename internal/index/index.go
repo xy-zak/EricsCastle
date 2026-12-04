@@ -25,7 +25,7 @@ import (
 
 const (
 	cacheName    = "index"
-	cacheVersion = 5 // bump when Row or its meaning changes, to rebuild old caches
+	cacheVersion = 6 // bump when Row or its meaning changes, to rebuild old caches
 )
 
 // entry is a game's row plus what's needed to tell whether its file (or its analysis file) changed.
@@ -40,6 +40,7 @@ type entry struct {
 	ASize    int64                                  `json:"asize,omitempty"`
 	AMTime   int64                                  `json:"amtime,omitempty"`
 	PhaseAcc *analysis.Sides[analysis.PhaseNumbers] `json:"phaseAcc,omitempty"`
+	Facts    *Facts                                 `json:"facts,omitempty"` // what Progress counts (facts.go)
 	text     string                                 // lowercase search text (not cached)
 }
 
@@ -245,18 +246,36 @@ func (x *Index) read(f store.GameFile, af *store.GameFile) (*entry, error) {
 		e.Broken, e.Row = true, Row{ID: f.ID}
 		return e, nil
 	}
-	e.Row = BuildRow(f.ID, games[0]) // a hand-made file with several games shows its first
-	e.Time = games[0].Tags.Get("UTCTime")
+	g := games[0]
+	e.Row = BuildRow(f.ID, g) // a hand-made file with several games shows its first
+	e.Time = g.Tags.Get("UTCTime")
 	e.text = searchText(e.Row)
+	// the game is replayed in full only when that's needed: to tell whether its analysis is fresh, or for the phases
+	// of a game Lichess analysed (its evals, for Progress)
+	var full *pgn.Game
+	replay := func() *pgn.Game {
+		if full == nil {
+			if all, _ := pgn.Parse(string(b)); len(all) > 0 {
+				full = all[0]
+			}
+		}
+		return full
+	}
+	var fresh *analysis.Analysis
 	if af != nil {
 		if a, err := x.st.ReadAnalysis(f.ID); err == nil {
-			if full, _ := pgn.Parse(string(b)); len(full) > 0 && a.Fresh(analysis.FromPGN(full[0])) {
+			if g := replay(); g != nil && a.Fresh(analysis.FromPGN(g)) {
 				e.Row.WithAnalysis(a)
 				pa := a.PhaseAccuracy
 				e.PhaseAcc = &pa
+				fresh = a
 			}
 		}
 	}
+	if fresh == nil && HasEvals(g) && Analysable(e.Row.Variant) {
+		replay()
+	}
+	e.Facts = buildFacts(g, full, fresh)
 	return e, nil
 }
 

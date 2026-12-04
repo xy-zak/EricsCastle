@@ -14,6 +14,7 @@ export default {
   "app.cancel": "Abbrechen",
   "app.close": "Schließen",
 
+  "app.view.home": "Start",
   "app.view.explorer": "Explorer",
   "app.view.library": "Bibliothek",
   "app.view.analyse": "Analyse",
@@ -23,6 +24,18 @@ export default {
   "app.view.settings": "Einstellungen",
   "app.view.editor": "Brett-Editor",
 
+  // ── die Titelseite (views/home.js) ──
+  "app.home.sub": "Eine Schachbibliothek und ein Analyseraum.",
+  // die Zusammenfassung unter dem Titel, ihre Teile mit „ · “ verbunden (die Konten verweisen auf den Explorer-Tab)
+  "app.home.gameCount.one": "{count} Partie",
+  "app.home.gameCount.other": "{count} Partien",
+  "app.home.newest": "neueste: {date}",
+  "app.home.noAccounts": "von Lichess oder Chess.com synchronisieren",
+  "app.home.accountCount.one": "{count} Konto",
+  "app.home.accountCount.other": "{count} Konten",
+  // {when} ist eines der app.ago: „zuletzt synchronisiert vor 2 Std.“
+  "app.home.lastSync": "zuletzt synchronisiert {when}",
+  "app.home.syncTip": "Die Konten, die abgeglichen werden, auf dem Explorer-Tab",
 
   "app.themeIs": "Farbschema: {value}",
   "app.motionIs": "Bewegung: {value}",
@@ -104,10 +117,6 @@ export default {
   "app.engine.carriesOn": "Stockfish wird weiter heruntergeladen. Die Einstellungen zeigen, wie weit es ist.",
   "app.engine.ready": "{name} ist bereit.",
 
-  // ── Fortschritt (bisher nur die Seite) ──
-  "app.progress.title": "Wie dein Spiel läuft",
-  "app.progress.lede": "Der Fortschritt wird zeigen, wie sich deine Partien mit der Zeit verändern: deine Gewinnquote, deine Wertung auf jeder Seite, wie sich deine Genauigkeit in jeder Partiephase entwickelt und wie du in jeder Eröffnung abschneidest, die du spielst.",
-
   // ── Anleitung ──
   "app.guide.title": "So funktioniert Eric's Castle",
   "app.guide.lede": "Eric's Castle ist ein einzelnes Programm auf diesem Computer. Es läuft, solange sein Fenster offen ist, und zeigt sich in deinem Browser. Nichts wird irgendwohin gesendet, außer du synchronisierst von Lichess. Der einzige Download ist Stockfish, aus seiner offiziellen Veröffentlichung, sobald es zum ersten Mal gebraucht wird.",
@@ -116,7 +125,7 @@ export default {
   "app.guide.play": "Gegen jemanden an diesem Bildschirm oder gegen den Bot: Stockfish in jeder Stärke von 1320 bis 3190 Elo, mit Hinweisen, wenn du sie erlaubst. Uhren und Zugrücknahmen in beiden Fällen, von der Grundstellung oder jeder anderen Stellung aus. Der Bot spielt jede Partie zu Ende und lehnt deshalb Remisangebote ab.",
   "app.guide.analyse": "Eine Partie, Zug um Zug: der Name der Eröffnung, während sie gespielt wird, markierte Buchzüge, die Uhren und die geschlagenen Figuren. Zieh eine Figur, um eine Variante zu erkunden; sie wird nicht gespeichert. Schalte die Engine ein für den Bewertungsbalken von Stockfish und seine drei besten Varianten; klicke auf einen Zug in einer Variante, um diese Stellung zu sehen.",
   "app.guide.explorer": "Deine Konten auf Lichess und Chess.com, mit der Bibliothek abgeglichen (wenn du willst, und auf Wunsch beim Start der App), und eine Suche in den Partien beliebiger Spieler dort: finden, die lohnenden ankreuzen, hinzufügen. Die Analyse schickt eine Stellung hierher, um die Partien zu finden, die sie erreichen.",
-  "app.guide.progress": "Wie sich dein Spiel mit der Zeit verändert. Das gibt es noch nicht.",
+  "app.guide.progress": "Deine Partien auseinandergenommen: deine Wertungen und ihre Phasen, ein Kalender deiner Spieltage, die Stunden, in denen du am besten spielst, deine Eröffnungen als Sonnendiagramm, deine Gegner und Rivalen, wie Partien gewonnen und verloren werden, deine Genauigkeit und die Uhr, dein Stil, deine Meilensteine und ein Jahresrückblick. Oben wechselst du zwischen deinen Konten.",
   "app.guide.editor": "Stell eine beliebige Stellung auf und spiele oder analysiere sie dann. Du öffnest ihn über die Startstellung beim Spielen oder aus der Analyse.",
   "app.guide.settings": "Farbschema, Bewegung, Sprache, das Brett, der Datenordner und die Engine: ihre Threads und ihr Speicher, oder eine eigene Engine.",
   "app.guide.importing": "Partien importieren",
@@ -126,7 +135,7 @@ export default {
   "app.guide.dataText": "Alles liegt als gewöhnliche Dateien in einem Ordner, den du gefahrlos sichern oder auf einen anderen Computer kopieren kannst:",
   "app.guide.dataNote": "Jede Partie ist eine normale <code>.pgn</code>-Datei in <code>games</code>, die jedes Schachprogramm öffnet. Eine gelöschte Partie wandert nach <code>trash</code>. Die Einstellungen stehen in <code>config.json</code>.",
   "app.guide.keys": "Tasten",
-  "app.guide.keysText": "Jede Aktion hat eine Taste, die in ihrem Tooltip steht. <kbd>?</kbd> listet alle Tasten der Ansicht, in der du bist, <kbd>1</kbd>–<kbd>7</kbd> wechseln die Ansicht, und <kbd>Esc</kbd> schließt das Oberste.",
+  "app.guide.keysText": "Jede Aktion hat eine Taste, die in ihrem Tooltip steht. <kbd>?</kbd> listet alle Tasten der Ansicht, in der du bist, <kbd>1</kbd>–<kbd>7</kbd> wechseln die Ansicht, <kbd>0</kbd> öffnet die Titelseite, und <kbd>Esc</kbd> schließt das Oberste.",
   "app.guide.key.libraryCursor": "den Cursor in der Tabelle nach unten und oben bewegen",
   "app.guide.key.libraryOpen": "die Partie unter dem Cursor öffnen",
   "app.guide.key.librarySearch": "Partien nach beliebigen Wörtern durchsuchen (in der oberen Leiste); c löscht alle Filter",

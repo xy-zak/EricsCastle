@@ -10,7 +10,7 @@ const path = require("path");
 const fakeSites = require("./fakesites.js");
 
 const ROOT = path.resolve(__dirname, "../..");
-const GROUPS = [["board"], ["graph"], ["play"], ["library", "tour"], ["lang"], ["sync"], ["search"], ["engine"], ["bot"], ["accuracy"], ["analysis"]];
+const GROUPS = [["board"], ["graph"], ["play"], ["library", "tour"], ["lang"], ["sync"], ["search"], ["engine"], ["bot"], ["accuracy"], ["analysis"], ["progress"]];
 // groups that need a real engine: their server gets the dev Stockfish as its engine (1 thread, 32 MB) before they run
 const NEEDS_ENGINE = new Set(["engine", "bot", "accuracy", "analysis"]);
 // groups that sync: their server asks a fake Lichess and Chess.com (fakesites.js), whose address the suite gets too

@@ -3,6 +3,7 @@
 import { S, app, THEMES, MOTIONS } from "./state.js";
 import { t } from "./i18n/i18n.js";
 import { api, toast, initTips, initSoon, initKeys, key, showKeys, withKey, motion } from "./ui.js";
+import home from "./views/home.js";
 import library from "./views/library.js";
 import play from "./views/play.js";
 import analyse from "./views/analyse.js";
@@ -12,8 +13,9 @@ import guide from "./views/guide.js";
 import settings from "./views/settings.js";
 import editor from "./views/editor.js";
 
-const VIEWS = { explorer, library, analyse, play, progress, guide, settings, editor };  // editor: no tab (not in ORDER)
-// the tabs' order, and so their keys, 1–7 (the app still opens on the Library: an empty address is the library)
+const VIEWS = { home, explorer, library, analyse, play, progress, guide, settings, editor };  // home, editor: no tab (not in ORDER)
+// the tabs' order, and so their keys, 1–7. The app opens on the title page (an empty address is #/home), which the
+// name in the top bar opens, and 0 (home.js)
 const ORDER = ["explorer", "library", "analyse", "play", "progress", "guide", "settings"];
 const root = document.documentElement;
 const main = document.getElementById("view");
@@ -68,7 +70,7 @@ app.revealData = async () => {
   }
 };
 
-// ── views: #/explorer, #/library, #/analyse, #/play, #/progress, #/guide, #/settings, each with optional arguments:
+// ── views: #/home, #/explorer, #/library, #/analyse, #/play, #/progress, #/guide, #/settings, each with optional arguments:
 //    #/analyse/<game id> ──
 let cleanup = null, first = true, shown = null;
 
@@ -93,7 +95,7 @@ app.setArgs = (args, { replace = false } = {}) => {
 
 function wanted() {
   const m = location.hash.match(/^#\/([a-z]+)((?:\/[^/]*)*)$/);
-  if (!m || !VIEWS[m[1]]) return { id: "library", args: [] };
+  if (!m || !VIEWS[m[1]]) return { id: "home", args: [] };
   const args = m[2].split("/").slice(1).map((a) => { try { return decodeURIComponent(a); } catch { return a; } });
   return { id: m[1], args };
 }
@@ -114,7 +116,7 @@ function show() {
   main.replaceChildren();
   main.className = "view view-" + id;
   cleanup = v.render(main, args) || null;
-  document.title = id === "library" ? "Eric's Castle" : v.title + " · Eric's Castle";  // the name isn't translated
+  document.title = id === "home" ? "Eric's Castle" : v.title + " · Eric's Castle";  // the name isn't translated
   document.querySelectorAll(".tab").forEach((t) => {
     if (t.dataset.view === id) t.setAttribute("aria-current", "page");
     else t.removeAttribute("aria-current");
@@ -202,7 +204,7 @@ async function start() {
   }
   apply(S.settings);
   document.querySelectorAll(".tab").forEach((t) => (t.dataset.tip = withKey(VIEWS[t.dataset.view].title, String(ORDER.indexOf(t.dataset.view) + 1))));
-  document.querySelector(".brand").dataset.tip = withKey(t("app.view.library"), String(ORDER.indexOf("library") + 1));
+  document.querySelector(".brand").dataset.tip = withKey(t("app.view.home"), "0");
   document.getElementById("foot-l").textContent = "Eric's Castle " + S.info.version;
   document.getElementById("to-top").addEventListener("click", () => scrollTo({ top: 0, behavior: motion() === "off" ? "instant" : "smooth" }));
   initTips();

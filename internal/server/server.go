@@ -122,6 +122,7 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("GET /api/analysis/queue", s.apiQueue)
 	m.HandleFunc("DELETE /api/analysis/queue", s.apiCancelQueue)
 	m.HandleFunc("GET /api/stats/accuracy", s.apiAccuracyStats)
+	m.HandleFunc("GET /api/stats/progress", s.apiProgress)
 	m.HandleFunc("GET /api/openings", s.apiOpenings)
 	m.HandleFunc("GET /api/openings/suggest", s.apiOpeningsSuggest)
 

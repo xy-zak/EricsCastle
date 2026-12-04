@@ -1,4 +1,4 @@
-// Analyse: one game, move by move (#/analyse/<id>), or a free board (#/analyse, #/analyse/fen/<FEN>). The board
+// Analyse: one game, move by move (#/analyse/<id>, or #/analyse/<id>/<ply> at a move), or a free board (#/analyse, #/analyse/fen/<FEN>). The board
 // steps through the mainline; a move made on it starts a variation in memory, shown faint under the move it replaces.
 // The live engine (e, remembered) analyses whatever is on the board: the eval bar beside it, the top three lines in
 // the Engine tab (a move in a line previews that position), the best move as a green arrow and the second as a faint
@@ -19,7 +19,7 @@
 // wavy like every engine arrow, with "Best was Nf3 (+1.20)." and its line under the move list (h, or a click,
 // previews it). n / p go to the next and previous slip, v changes the graph's axis, d downloads and c copies the
 // annotated PGN.
-import { S, app } from "../state.js";
+import { S, app, ANALYSE_PLACE } from "../state.js";
 import { api, esc, motion, toast, ask, key, withKey } from "../ui.js";
 import { Chess, validateFen } from "../vendor/chess.js";
 import { Board, pieceSVG } from "../board/board.js";
@@ -53,7 +53,7 @@ const remember = (k, v) => { try { localStorage.setItem(k, v); } catch { /* not 
 // ── what Analyse shows, kept while another view is shown (here) and through a reload (this tab's sessionStorage):
 //    { kind: "game", id, ply, vr, vi, orientation } or { kind: "free", start, main: [uci], ply, vr, vi, orientation },
 //    vr = { at, moves: [uci] } | null. Moves are kept as UCI and played again on the way back. ──
-const PLACE = "ericscastle.analyse.place";
+const PLACE = ANALYSE_PLACE;  // state.js, so the Library can mark the game open here
 let kept = (() => { try { return JSON.parse(sessionStorage.getItem(PLACE)) || null; } catch { return null; } })();
 function keep(k) {
   kept = k;
@@ -94,6 +94,11 @@ function open(root, args, reloaded) {
   } else if (args[0] === "fen") {
     const fen = args.slice(1).join("/");  // a FEN typed into the address may keep its slashes
     a.free(fen, reloaded && k?.kind === "free" && fen && k.start === fullFen(fen) ? k : null);
+  } else if (/^\d+$/.test(args[1] || "")) {
+    // #/analyse/<id>/<ply>[/black] (Progress's galleries and milestones): that move, from that side; the address then
+    // names only the game, so a reload keeps the place as usual
+    a.loadGame(args[0], { ply: +args[1], orientation: args[2] === "black" ? "black" : "white" });
+    app.setArgs([args[0]], { replace: true });
   } else a.loadGame(args[0], reloaded && k?.kind === "game" && k.id === args[0] ? k : null);
 }
 

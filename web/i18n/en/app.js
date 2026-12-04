@@ -18,6 +18,7 @@ export default {
   "app.close": "Close",
 
   // the views, as the tabs, the keys and the window's title name them
+  "app.view.home": "Home",
   "app.view.explorer": "Explorer",
   "app.view.library": "Library",
   "app.view.analyse": "Analyse",
@@ -27,6 +28,19 @@ export default {
   "app.view.settings": "Settings",
   "app.view.editor": "Board editor",
 
+  // ── the title page (views/home.js) ──
+  "app.home.sub": "A chess library and analysis room.",
+  // the summary under the title, its parts joined by " · ": "1,234 games · newest from 28 Nov 2026 · 3 accounts ·
+  // last sync 2 h ago" (the accounts' part links to the Explorer; with none: "… · sync from Lichess or Chess.com")
+  "app.home.gameCount.one": "{count} game",
+  "app.home.gameCount.other": "{count} games",
+  "app.home.newest": "newest from {date}",
+  "app.home.noAccounts": "sync from Lichess or Chess.com",
+  "app.home.accountCount.one": "{count} account",
+  "app.home.accountCount.other": "{count} accounts",
+  // {when} is one of app.ago: "last sync 2 h ago"
+  "app.home.lastSync": "last sync {when}",
+  "app.home.syncTip": "The accounts kept in step, on the Explorer tab",
 
   // a setting and its value: the toast after T and M
   "app.themeIs": "Theme: {value}",
@@ -110,10 +124,6 @@ export default {
   "app.engine.carriesOn": "Stockfish carries on downloading. Settings shows how far it's got.",
   "app.engine.ready": "{name} is ready.",
 
-  // ── Progress (only its page so far) ──
-  "app.progress.title": "How your play is going",
-  "app.progress.lede": "Progress will show how your games change over time: your win rate, your rating on each site, your accuracy's trend by phase, and how you fare in each opening you play.",
-
   // ── Guide ──
   "app.guide.title": "How Eric's Castle works",
   "app.guide.lede": "Eric's Castle is one program on this computer. It runs while its window is open and shows itself in your browser. Nothing is sent anywhere unless you sync from Lichess. The one download is Stockfish, from its official release, the first time it's needed.",
@@ -122,7 +132,7 @@ export default {
   "app.guide.play": "A friend on this screen, or the bot: Stockfish at any strength from 1320 to 3190 Elo, with hints if you allow them. Clocks and takebacks either way, from the start or any position. The bot plays every game out, so it declines draw offers.",
   "app.guide.analyse": "One game, move by move: the opening's name as it's played, Book moves marked, the clocks and the captured pieces. Move a piece to explore a variation; it isn't saved. Turn the engine on for Stockfish's eval bar and its three best lines; click a move in a line to see that position.",
   "app.guide.explorer": "Your Lichess and Chess.com accounts, kept in step with the library (when you ask, and when the app starts if you like), and a search of anyone's games there: find them, tick the ones worth keeping, add them. Analyse sends a position here to find the games that reach it.",
-  "app.guide.progress": "How your play changes over time. It isn't built yet.",
+  "app.guide.progress": "Your games taken apart: your ratings and their eras, a calendar of the days you played, the hours you play best, your openings as a sunburst, your opponents and rivals, how games are won and lost, your accuracy and the clock, your style, your milestones and a year in review. Switch between your accounts at the top.",
   "app.guide.editor": "Set up any position, then play it or analyse it. Open it from Play's start choice or from Analyse.",
   "app.guide.settings": "Theme, motion, language, the board, the data folder, and the engine: its threads and memory, or an engine of your own.",
   "app.guide.importing": "Importing games",
@@ -132,7 +142,7 @@ export default {
   "app.guide.dataText": "Everything is kept as ordinary files in one folder, safe to back up or copy to another computer:",
   "app.guide.dataNote": "Each game is a standard <code>.pgn</code> file in <code>games</code>, which opens in any chess program. A deleted game moves to <code>trash</code>. Settings are in <code>config.json</code>.",
   "app.guide.keys": "Keys",
-  "app.guide.keysText": "Every action has a key, named in its tooltip. <kbd>?</kbd> lists every key for the view you're in, <kbd>1</kbd>–<kbd>7</kbd> change view, and <kbd>Esc</kbd> closes the top-most thing.",
+  "app.guide.keysText": "Every action has a key, named in its tooltip. <kbd>?</kbd> lists every key for the view you're in, <kbd>1</kbd>–<kbd>7</kbd> change view, <kbd>0</kbd> opens the title page, and <kbd>Esc</kbd> closes the top-most thing.",
   // the keys worth knowing, per view (? lists every one)
   "app.guide.key.libraryCursor": "move the cursor down and up the table",
   "app.guide.key.libraryOpen": "open the game under the cursor",

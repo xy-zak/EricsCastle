@@ -100,7 +100,8 @@ const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 's
   await page.keyboard.press('Escape');
   await wait(300);
 
-  // a date in German, in the library's summary (drawn once the library has answered)
+  // a date in German, in Home's summary (drawn once the library has answered)
+  await page.goto(BASE + '#/home');
   await page.waitForFunction(() => /Partie/.test(document.querySelector('[data-summary]')?.textContent || ''));
   const summary = await page.textContent('[data-summary]');
   ok(/^\d+ Partien? · neueste: \d{1,2}\. (Jan\.|Feb\.|März|Apr\.|Mai|Juni|Juli|Aug\.|Sept\.|Okt\.|Nov\.|Dez\.) \d{4}/.test(summary), 'the summary in German, with a German date: ' + summary);

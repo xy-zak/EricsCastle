@@ -12,6 +12,8 @@ web/i18n/
     library.js       the library and importing
     analyse.js       Analyse, the move list, the engine panel, the eval bar, move labels
     play.js          Play, its setup, the board editor, start positions
+    sync.js          the Explorer: Live sync, Other games
+    progress.js      Progress: the charts, the year in review, then and now
     server.js        the server's sentences (errors, the engine's state, its pages); made from the Go code
   de/              German: the same files and keys
 ```
