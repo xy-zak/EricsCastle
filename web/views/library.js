@@ -865,7 +865,7 @@ class Library {
     }
     p.dataset.shape = shape;
     p.classList.toggle("on", !!(run || q.queued));
-    const cancel = `<button class="bk" type="button" data-cancel-queue data-tip="${esc(withKey(t("library.queue.cancelTip"), "x"))}">${th("library.queue.cancel")}</button>`;
+    const cancel = `<button class="bk" type="button" data-cancel-queue data-tip="${esc(withKey(t("library.queue.cancelTip"), "q"))}">${th("library.queue.cancel")}</button>`;
     if (run) {
       const name = this.games.get(run.id);
       if (!name) this.nameOf(run.id);

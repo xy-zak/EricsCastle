@@ -386,6 +386,8 @@ export function combobox(input, { suggest, pick, first = false }) {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (menuFor !== input || menuAt < 0)) {
       e.preventDefault();
+      clearTimeout(timer);
+      seq++;  // suggestions still on their way don't open the list again
       menuClose();
       commit(input.value.trim());
       return;

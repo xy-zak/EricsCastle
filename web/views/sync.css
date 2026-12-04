@@ -151,7 +151,8 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
 @media (max-width: 560px) {
   .sy-card { padding: 0.875rem 1rem; }
   .sy-card-go { justify-items: start; }
-  .sy-gains { font-size: 1rem; }
+  .sy-gains { flex-direction: column; font-size: 1rem; }
+  .sy-gains li + li::before { content: none; }
   .sy-first-row { grid-template-columns: minmax(0, 1fr); }
   .sy-form { grid-template-columns: minmax(0, 1fr); }
   .sy-pos { max-width: 17rem; }
@@ -172,6 +173,7 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
   .sy-table td.c-date { grid-area: date; margin-top: 0.125rem; font-size: 0.8125rem; color: var(--faint); }
   .sy-table td.c-w { grid-area: white; max-width: none; }
   .sy-table td.c-b { grid-area: black; max-width: none; }
+  .sy-table td.c-elo { width: auto; }
   .sy-table td.c-welo { grid-area: welo; justify-self: end; font-size: 0.875rem; }
   .sy-table td.c-belo { grid-area: belo; justify-self: end; font-size: 0.875rem; }
   .sy-table td.c-score { grid-area: res; display: flex; flex-direction: column; justify-content: space-around; }

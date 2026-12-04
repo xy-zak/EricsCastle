@@ -1,0 +1,341 @@
+// The Sync tab's Other games: the search of any player's games, against the fake sites (fakesites.js: Tactician's 36
+// made-up Lichess games, SlowStream's slow stream, erik on Chess.com). Run by run.js on a server with an EMPTY data
+// folder that asks the fakes; or: node search.test.js <baseURL> <fakeSitesURL>.
+// A plain search (newest first, the progress line, every game found); each filter (speeds, rated, opponent: asked
+// of Lichess; the opening, both rating ranges, the dates and a position by either move order: the games that match,
+// counted from the fake's own games); the position board (moves played by clicking, its opening's name, Take back,
+// Clear, a pasted FEN, a bad one); a username missing and a player who doesn't exist; ticking games and adding them
+// (the toast's Open library, "In library" rows that can't be ticked, the games in the library); Select all and None;
+// the preview (← →, the move list, Add this game); the form kept across a reload, the results from the server; Stop;
+// a sync of the site paused by a search and going on after it; a Chess.com search; keys; and console errors.
+// Screenshots go to ./shots/.
+const { chromium } = require('playwright');
+const BASE = process.argv[2] || 'http://localhost:8484/';
+const FAKE = process.argv[3];
+const OUT = __dirname + '/shots/';  // gitignored
+if (!FAKE) {
+  console.error('Usage: node search.test.js <baseURL> <fakeSitesURL> (run.js starts both)');
+  process.exit(2);
+}
+
+let fails = 0;
+const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if (!cond) fails++; };
+const FINAL = ['done', 'error', 'cancelled'];
+
+(async () => {
+  // Tactician's games as the fake Lichess has them, to count what each filter should find
+  const raw = await (await fetch(FAKE + 'lichess/api/games/user/tactician')).text();
+  const GAMES = raw.trim().split('\n').map((l) => JSON.parse(l));
+  const me = (g) => (g.players.white.user.name === 'Tactician' ? 'white' : 'black');
+  const them = (g) => (me(g) === 'white' ? 'black' : 'white');
+  const count = (fn) => GAMES.filter(fn).length;
+  ok(GAMES.length === 36, 'the fake Lichess has Tactician\'s 36 games');
+
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'light' });
+  const page = await ctx.newPage();
+  const errors = [];
+  // the refusals asked for below (a missing username's 400 is said before any request; a bad FEN never leaves)
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text()); });
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  page.on('response', (r) => { if (r.status() >= 400) errors.push(r.status() + ' ' + r.url()); });
+  page.on('dialog', (d) => { errors.push('browser dialog: ' + d.message()); d.dismiss(); });
+  const shot = (name, opts = {}) => page.screenshot({ path: OUT + name + '.png', ...opts });
+  const wait = (ms) => page.waitForTimeout(ms);
+  const api = (path, opt = {}) => page.evaluate(async ([path, opt]) => {
+    const res = await fetch(path, { method: opt.method || 'GET', headers: opt.body ? { 'Content-Type': 'application/json' } : {}, body: opt.body ? JSON.stringify(opt.body) : undefined });
+    return { status: res.status, body: res.status === 204 ? null : await res.json().catch(() => null) };
+  }, [path, opt]);
+  const fakeLog = async () => (await fetch(FAKE + '_fake/log')).json();
+  const lastGamesAsk = async (user) => (await fakeLog()).filter((r) => r.site === 'lichess' && r.path.toLowerCase() === '/api/games/user/' + user).pop();
+  const toast = () => page.locator('.toast .toast-t').textContent();
+  const until = async (fn, ms = 20000) => {
+    const end = Date.now() + ms;
+    let v;
+    while (!(v = await fn()) && Date.now() < end) await wait(150);
+    return v;
+  };
+  const total = async (q) => (await api('/api/library?limit=1' + (q ? '&' + q : ''))).body.total;
+  const state = async () => (await api('/api/search?offset=0')).body?.search;
+  const rows = () => page.$$eval('[data-srows] tr', (trs) => trs.length);
+  const progress = () => page.textContent('[data-sprog]');
+
+  // the form, every field set (anything not given: empty, no chips, either rated)
+  const F = '[data-sform] ';
+  async function setForm(p) {
+    const site = p.site || 'lichess';
+    if ((await page.textContent('[aria-labelledby="sy-l-site"] .dd-v')).trim() !== (site === 'lichess' ? 'Lichess' : 'Chess.com')) {
+      await page.evaluate(() => document.querySelector('[aria-labelledby="sy-l-site"]').scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.click('[aria-labelledby="sy-l-site"]');
+      await page.locator('#menu .mi', { hasText: site === 'lichess' ? 'Lichess' : 'Chess.com' }).first().click();
+    }
+    for (const [n, v] of [['user', p.user], ['from', p.from], ['to', p.to], ['opponent', p.opponent], ['ratingMin', p.rating?.[0]], ['ratingMax', p.rating?.[1]], ['oppRatingMin', p.opp?.[0]], ['oppRatingMax', p.opp?.[1]]]) {
+      await page.fill(F + `input[name=${n}]`, v == null ? '' : String(v));
+      await page.dispatchEvent(F + `input[name=${n}]`, 'change');
+    }
+    await page.fill(F + 'input[name=opening]', p.opening || '');
+    await page.press(F + 'input[name=opening]', 'Enter');
+    const speeds = p.speeds || [];
+    for (const chip of await page.$$('[data-speed]')) {
+      const s = await chip.getAttribute('data-speed'), on = (await chip.getAttribute('aria-pressed')) === 'true';
+      if (on !== speeds.includes(s)) await chip.click();
+    }
+    const rated = { '': 'Rated or casual', rated: 'Rated only', casual: 'Casual only' }[p.rated || ''];
+    if ((await page.textContent('[aria-labelledby="sy-l-rated"] .dd-v')).trim() !== rated) {
+      await page.evaluate(() => document.querySelector('[aria-labelledby="sy-l-rated"]').scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.click('[aria-labelledby="sy-l-rated"]');
+      await page.locator('#menu .mi', { hasText: rated }).first().click();
+    }
+  }
+  // Search, then wait for the search to end and its rows to be in; the rows' count
+  async function search(p) {
+    if (p) await setForm(p);
+    const before = (await state())?.id || 0;
+    await page.click('[data-sgo]');
+    const st = await until(async () => { const s = await state(); return s && s.id > before && FINAL.includes(s.state) ? s : null; }, 30000);
+    await until(async () => (await rows()) === (st?.matched || 0), 5000);
+    await wait(150);
+    return { st: st || {}, n: await rows() };
+  }
+
+  await page.goto(BASE + '#/sync');
+  await page.waitForSelector('[data-sform]');
+  await wait(500);
+  ok(await page.isVisible('[data-sform] [data-posboard] .board') && (await page.textContent('[data-posname]')) === 'Any position', 'the form, with its small board: any position');
+  ok(/about 20 games a second/.test(await page.textContent('[data-slow]')), 'the note on Lichess\'s speed');
+  ok((await page.$$eval('[data-speed]', (cs) => cs.map((c) => c.textContent).join(' '))) === 'Ultrabullet Bullet Blitz Rapid Classical Correspondence', 'Lichess\'s speeds as chips');
+
+  // ── a username missing: said in place, nothing asked ──
+  await setForm({});
+  await page.click('[data-sgo]');
+  await wait(200);
+  ok(await page.isVisible('[data-ssay]') && /username first/.test(await page.textContent('[data-ssay]')) && !(await state()), 'no username: "Type the player\'s username first.", no search');
+  // a rating range the wrong way round
+  await setForm({ user: 'tactician', rating: [2000, 1800] });
+  await page.click('[data-sgo]');
+  await wait(200);
+  ok(/can't be above/.test(await page.textContent('[data-ssay]')) && !(await state()), 'min above max: said in place, no search');
+
+  // ── a plain search: newest first, every game ──
+  let r = await search({ user: 'tactician' });
+  ok(r.st.state === 'done' && r.n === 36 && r.st.matched === 36, `every game found: ${r.n} rows, ${r.st.state}`);
+  ok((await lastGamesAsk('tactician'))?.query.sort === 'dateDesc', 'asked newest first (sort=dateDesc)');
+  const dates = await page.$$eval('[data-srows] .c-date', (tds) => tds.map((td) => td.textContent));
+  ok(dates[0] === '2025-12-08' && dates.every((d, i) => !i || d <= dates[i - 1]), 'the rows newest first: ' + dates.slice(0, 3).join(', '));
+  ok(/^36 games found · 36 looked at$/.test((await progress()).trim()), 'the line: ' + (await progress()).trim());
+  ok(await page.isVisible('[data-sres]') && /0 ticked/.test(await page.textContent('[data-sbar]')) && await page.isDisabled('[data-sadd]'), 'the bar: 0 ticked, + Add disabled');
+  await shot('search-results', { fullPage: true });
+
+  // ── the filters Lichess applies: speeds, rated, the opponent ──
+  r = await search({ user: 'tactician', speeds: ['blitz', 'rapid'] });
+  let want = count((g) => ['blitz', 'rapid'].includes(g.perf));
+  ok(r.n === want && (await lastGamesAsk('tactician')).query.perfType?.split(',').sort().join() === 'blitz,rapid', `speeds blitz and rapid: ${r.n} of ${want}, perfType=${(await lastGamesAsk('tactician')).query.perfType}`);
+  ok((await page.$$eval('[data-srows] .c-speed', (tds) => tds.every((td) => /^(Blitz|Rapid)/.test(td.textContent)))), 'every row Blitz or Rapid');
+  r = await search({ user: 'tactician', rated: 'casual' });
+  want = count((g) => !g.rated);
+  ok(r.n === want && (await lastGamesAsk('tactician')).query.rated === 'false', `casual only: ${r.n} of ${want} (rated=false)`);
+  r = await search({ user: 'tactician', opponent: 'bobby' });
+  want = count((g) => g.players[them(g)].user.name === 'Bobby');
+  ok(r.n === want && (await lastGamesAsk('tactician')).query.vs?.toLowerCase() === 'bobby', `against Bobby: ${r.n} of ${want} (vs=${(await lastGamesAsk('tactician')).query.vs})`);
+  // the dates: Lichess's since / until
+  r = await search({ user: 'tactician', from: '2025-01', to: '2025-06' });
+  want = count((g) => g.createdAt >= Date.UTC(2025, 0, 1) && g.createdAt < Date.UTC(2025, 6, 1));
+  const q = (await lastGamesAsk('tactician')).query;
+  ok(r.n === want && +q.since === Date.UTC(2025, 0, 1), `played 2025-01 to 2025-06: ${r.n} of ${want} (since ${q.since}, until ${q.until})`);
+  ok(await page.inputValue(F + 'input[name=from]') === '2025-01-01' && await page.inputValue(F + 'input[name=to]') === '2025-06-30', 'the dates written out: 2025-01-01 to 2025-06-30');
+
+  // ── the filters the app applies: ratings, the opening ──
+  r = await search({ user: 'tactician', rating: [1900, ''] });
+  want = count((g) => g.players[me(g)].rating >= 1900);
+  ok(r.n === want, `their rating from 1900: ${r.n} of ${want}`);
+  r = await search({ user: 'tactician', opp: [1600, 1800] });
+  want = count((g) => g.players[them(g)].rating >= 1600 && g.players[them(g)].rating <= 1800);
+  ok(r.n === want, `the opponent's rating 1600–1800: ${r.n} of ${want}`);
+  // the opening's suggestions come from the whole table
+  await page.fill(F + 'input[name=opening]', 'caro kann adv');
+  await until(async () => /Caro-Kann/.test((await page.textContent('#menu').catch(() => '')) || ''), 5000);
+  ok(/Caro-Kann/.test(await page.textContent('#menu')), 'the opening field suggests from the whole table: ' + (await page.textContent('#menu .mi')).trim());
+  await page.press(F + 'input[name=opening]', 'Escape');
+  r = await search({ user: 'tactician', opening: 'Caro-Kann' });
+  want = count((g) => g.moves.startsWith('e4 c6'));
+  ok(r.n === want && (await page.$$eval('[data-srows] .c-open', (tds) => tds.every((td) => /Caro-Kann/.test(td.textContent)))), `the opening Caro-Kann: ${r.n} of ${want}`);
+
+  // ── the position: moves played on the board (by clicking), its name, Take back, Clear, a FEN ──
+  await setForm({ user: 'tactician' });
+  const sq = async (s) => {
+    const b = await page.locator('[data-posboard] .board').boundingBox(), w = b.width / 8;
+    return { x: b.x + (s.charCodeAt(0) - 97 + 0.5) * w, y: b.y + (8 - +s[1] + 0.5) * w };
+  };
+  // a move by two clicks (the piece, then its square); once more if the board didn't take it (it may still be
+  // drawing itself in)
+  const play = async (from, to) => {
+    for (let tries = 0; tries < 3; tries++) {
+      const before = await page.inputValue(F + 'input[name=fen]');
+      for (const s of [from, to]) { const p = await sq(s); await page.mouse.click(p.x, p.y); await wait(150); }
+      await wait(250);
+      if (await page.inputValue(F + 'input[name=fen]') !== before) return;
+    }
+  };
+  for (const [a, b] of [['e2', 'e4'], ['c7', 'c5'], ['g1', 'f3'], ['d7', 'd6'], ['d2', 'd4'], ['c5', 'd4'], ['f3', 'd4'], ['g8', 'f6'], ['b1', 'c3'], ['a7', 'a6']]) await play(a, b);
+  await until(async () => /Najdorf/.test(await page.textContent('[data-posname]')), 5000);
+  ok(/B90 .*Sicilian.*Najdorf/.test(await page.textContent('[data-posname]')), 'ten moves clicked on the board: ' + await page.textContent('[data-posname]'));
+  const najdorf = await page.inputValue(F + 'input[name=fen]');
+  ok(/^rnbqkb1r\/1p2pppp\/p2p1n2\/8\/3NP3\/2N5\/PPP2PPP\/R1BQKB1R w KQkq - \d+ 6$/.test(najdorf), 'the FEN field shows the position: ' + najdorf);
+  await page.click('[data-posback]');
+  await wait(300);
+  ok(!/ a6 |1p2pppp/.test(await page.inputValue(F + 'input[name=fen]')) && /pp2pppp/.test(await page.inputValue(F + 'input[name=fen]')), 'Take back: the last move goes');
+  await page.click('[data-posclear]');
+  await wait(300);
+  ok((await page.textContent('[data-posname]')) === 'Any position' && await page.inputValue(F + 'input[name=fen]') === '', 'Clear: any position');
+  await page.fill(F + 'input[name=fen]', 'not a position');
+  await page.press(F + 'input[name=fen]', 'Enter');
+  await wait(200);
+  ok(await page.isVisible('[data-posbad]'), 'a bad FEN: said under it: ' + await page.textContent('[data-posbad]'));
+  await page.fill(F + 'input[name=fen]', najdorf);
+  await page.press(F + 'input[name=fen]', 'Enter');
+  await until(async () => /Najdorf/.test(await page.textContent('[data-posname]')), 5000);
+  ok(await page.isHidden('[data-posbad]') && /Najdorf/.test(await page.textContent('[data-posname]')), 'a pasted FEN: the board shows it, and its name');
+  await shot('search-position');
+  r = await search();
+  want = count((g) => g.moves.endsWith('Nc3 a6'));
+  ok(r.n === want && want === 12, `the Najdorf position, by either move order: ${r.n} of ${want} (${JSON.stringify(r.st.params)} scanned ${r.st.scanned})`);
+  await page.click('[data-posclear]');
+
+  // ── a player who doesn't exist ──
+  r = await search({ user: 'nobody_here' });
+  ok(r.st.state === 'error' && /nobody_here/.test(await progress()), 'an unknown player: the sentence: ' + (await progress()).trim());
+
+  // ── tick, add: the toast, In library rows ──
+  r = await search({ user: 'tactician', speeds: ['classical'] });
+  want = count((g) => g.perf === 'classical');
+  ok(r.n === want && want >= 4, `classical: ${r.n} games`);
+  await page.click('[data-srows] tr:nth-child(1) [data-stick]');
+  await page.click('[data-srows] tr:nth-child(2) [data-stick]');
+  ok(/2 ticked/.test(await page.textContent('[data-sbar]')) && (await page.textContent('[data-sadd]')).trim() === '+ Add 2 games to the library', 'two ticked: "+ Add 2 games to the library"');
+  const ids2 = await page.$$eval('[data-srows] tr', (trs) => trs.slice(0, 2).map((tr) => tr.dataset.id));
+  await page.keyboard.press('a');
+  await until(async () => /added/.test(await toast()), 5000);
+  ok((await toast()) === '2 games added' && /Open library/.test(await page.textContent('.toast .toast-a')), 'a: "2 games added", with Open library');
+  ok(await total() === 2 && (await api('/api/games/' + encodeURIComponent(ids2[0]))).status === 200, 'the 2 games are in the library');
+  ok((await page.$$('[data-srows] tr.r-in')).length === 2 && !(await page.$('[data-srows] tr.r-in [data-stick]')) && /In library/.test(await page.textContent('[data-srows] tr:nth-child(1)')), 'their rows say In library, with no box');
+  // Select all: the rest; None
+  await page.click('[data-sall]');
+  ok(new RegExp(`${want - 2} ticked`).test(await page.textContent('[data-sbar]')), `Select all: the ${want - 2} not in the library`);
+  await page.click('[data-snone]');
+  ok(/0 ticked/.test(await page.textContent('[data-sbar]')), 'None: none ticked');
+  // a search again: the added games come back as In library
+  r = await search();
+  ok((await page.$$('[data-srows] tr.r-in')).length === 2, 'searched again: the 2 are In library');
+
+  // ── the preview: the board, ← →, the moves, Add this game ──
+  await page.click('[data-srows] tr:nth-child(3) td.c-open');
+  await page.waitForSelector('[data-spre] [data-pre-board] .board');
+  await wait(300);
+  ok(await page.isVisible('[data-spre]') && /Tactician/.test(await page.textContent('[data-spre] .sy-pre-who')), 'a row clicked: its preview, the players and result');
+  const curText = () => page.evaluate(() => document.querySelector('[data-spre] .ml-m.cur')?.textContent || '');
+  const last = await curText();
+  await page.keyboard.press('ArrowLeft');
+  await wait(200);
+  const back = await curText();
+  ok(last && back && back !== last, `← steps back a move (${last} → ${back})`);
+  await page.keyboard.press('ArrowRight');
+  await wait(200);
+  ok((await curText()) === last, '→ forward again');
+  await page.click('[data-spre] .ml-m >> nth=0');
+  await wait(200);
+  ok((await curText()) === (await page.textContent('[data-spre] .ml-m >> nth=0')), 'a move clicked in the list: there');
+  await shot('search-preview');
+  const preId = await page.getAttribute('[data-srows] tr.cur', 'data-id');
+  await page.click('[data-pre-add]');
+  await until(async () => /1 game added/.test(await toast()), 5000);
+  ok(/In the library/.test(await page.textContent('[data-spre]')) && (await api('/api/games/' + encodeURIComponent(preId))).status === 200, '+ Add this game: added, the preview says so');
+  await page.keyboard.press('Escape');
+  await wait(300);
+  ok(await page.isHidden('[data-spre]'), 'Esc closes the preview');
+
+  // ── the form kept per browser; the results from the server ──
+  await page.reload();
+  await page.waitForSelector('[data-srows] tr');
+  await wait(400);
+  ok(await page.inputValue(F + 'input[name=user]') === 'tactician' && (await page.getAttribute('[data-speed="classical"]', 'aria-pressed')) === 'true', 'after a reload: the form as it was');
+  ok((await rows()) === want && (await page.$$('[data-srows] tr.r-in')).length === 3, 'and the results, from the server (3 In library now)');
+
+  // ── Open library from the toast: the games are there ──
+  await page.click('[data-srows] tr:not(.r-in) [data-stick]');
+  await page.click('[data-sadd]');
+  await until(async () => /added/.test(await toast()), 5000);
+  await page.click('.toast .toast-a');
+  await page.waitForSelector('.view-library .lib-table tbody tr');
+  ok((await page.$$('.lib-table tbody tr')).length === 4, 'Open library: the 4 added games in the table');
+
+  // ── a sync of the site, paused by a search and going on after it; Stop ──
+  await page.goto(BASE + '#/sync');
+  await page.waitForSelector('[data-plr-first]:not([hidden])');
+  await page.fill('[data-plr-first] input[name=lichess]', 'SlowStream');
+  await page.press('[data-plr-first] input[name=lichess]', 'Enter');
+  const slowRow = 'li[data-key="lichess/slowstream"]';
+  await page.waitForSelector(slowRow, { timeout: 10000 });
+  const player = async () => ((await api('/api/players')).body.players || []).find((p) => p.name === 'SlowStream');
+  await until(async () => ((await player())?.sync?.added || 0) >= 3, 15000);
+  ok((await player())?.sync?.state === 'running', 'SlowStream\'s sync is running');
+  await setForm({ user: 'slowstream' });
+  await page.click('[data-sgo]');
+  const paused = await until(async () => /Paused for a search/.test(await page.textContent(slowRow)), 10000);
+  ok(!!paused, 'the sync of the site: "Paused for a search" on its row');
+  ok((await player())?.sync?.paused === true && (await player()).sync.state === 'queued', 'paused: queued at the front, paused');
+  await until(async () => /Paused the sync of SlowStream/.test(await progress()), 5000);
+  ok(/Paused the sync of SlowStream/.test(await progress()), 'the search\'s line names it: ' + (await progress()).trim());
+  await until(async () => (await rows()) >= 2, 10000);
+  await shot('search-running', { fullPage: true });
+  await page.keyboard.press('x');
+  const stopped = await until(async () => { const s = await state(); return s?.state === 'cancelled' ? s : null; }, 10000);
+  ok(!!stopped && /Stopped/.test(await progress()), 'x, Stop: the search stops: ' + (await progress()).trim());
+  ok((await rows()) >= 2 && (await rows()) === stopped.matched, `what it found stays (${await rows()})`);
+  const resumed = await until(async () => { const s = (await player())?.sync; return s && !s.paused && ['running', 'done'].includes(s.state) ? s : null; }, 10000);
+  ok(!!resumed, 'the sync goes on after the search: ' + resumed?.state);
+  ok(!(await page.isVisible(`${slowRow} .plr-paused`)), 'its row no longer says paused');
+  await page.click(`${slowRow} [data-plr-stop]`).catch(() => {});
+  await until(async () => FINAL.includes((await player())?.sync?.state), 15000);
+  await until(async () => !(await page.$(`${slowRow} .plr-prog`)), 5000);
+  await wait(300);
+
+  // ── a Chess.com search: its speeds, the months ──
+  await setForm({ site: 'chesscom', user: 'erik' });
+  ok((await page.$$eval('[data-speed]', (cs) => cs.map((c) => c.textContent).join(' '))) === 'Bullet Blitz Rapid Daily' && /month/.test(await page.textContent('[data-slow]')), 'Chess.com: its speeds (Daily), its note');
+  r = await search();
+  ok(r.st.state === 'done' && r.n === 3, `Chess.com: erik's 3 games (${r.st.state}, ${r.n})`);
+  ok(/3 games found/.test(await progress()), 'Chess.com: ' + (await progress()).trim());
+
+  // ── keys; dark, phone ──
+  await page.locator('h1').click();
+  await page.keyboard.press('/');
+  ok(await page.evaluate(() => document.activeElement?.name) === 'user', '/: the search\'s username');
+  await page.keyboard.press('Escape');
+  await setForm({ user: 'tactician', speeds: ['blitz'] });
+  await search();
+  await page.click('[data-srows] tr:nth-child(2) td.c-open');
+  await page.waitForSelector('[data-spre] [data-pre-board] .board');
+  await api('/api/settings', { method: 'PATCH', body: { theme: 'dark' } });
+  await page.reload();
+  await page.waitForSelector('[data-srows] tr');
+  await page.click('[data-srows] tr:nth-child(2) td.c-open');
+  await page.waitForSelector('[data-spre] [data-pre-board] .board');
+  await wait(500);
+  await shot('search-dark', { fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await wait(400);
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  ok(wide <= 0, `390 px: nothing wider than the window (${wide} px over)`);
+  await shot('search-390-dark', { fullPage: true });
+  await api('/api/settings', { method: 'PATCH', body: { theme: 'light' } });
+  await page.reload();
+  await page.waitForSelector('[data-srows] tr');
+  await wait(500);
+  await shot('search-390', { fullPage: true });
+  await api('/api/settings', { method: 'PATCH', body: { theme: 'system' } });
+
+  ok(errors.length === 0, 'no console errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await browser.close();
+  console.log(fails ? `\n${fails} FAILED` : '\nall passed');
+  process.exit(fails ? 1 : 0);
+})().catch((err) => { console.error(err); process.exit(1); });

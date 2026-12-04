@@ -383,7 +383,8 @@ export class Search {
       this.starting = false;
     }
     if (this.signal.aborted || !st) return;
-    if (!this.state || st.id >= this.state.id) this.fresh(st);
+    // the socket may have said more of this search already (a quick one can end before its answer is here)
+    if (!this.state || st.id > this.state.id) this.fresh(st);
   }
   async stop() {
     try {
@@ -417,11 +418,14 @@ export class Search {
     }
     if (this.signal.aborted || !res?.search) return;
     if (this.state && res.search.id < this.state.id) return;
-    this.state = res.search;
+    // the same search, which the socket has said ended since this was asked: its end stays
+    const keep = this.state && res.search.id === this.state.id && FINAL.has(this.state.state) && !FINAL.has(res.search.state);
+    if (!keep) this.state = res.search;
     this.results = res.results || [];
     this.ticked = new Set([...this.ticked].filter((id) => this.results.some((r) => r.id === id && !r.inLibrary)));
     this.drawState();
     this.drawRows(true);
+    if ((this.state.matched || 0) > this.results.length) this.fetchSoon();
   }
   // a new search (this window's, or another's): its results start again
   fresh(st) {

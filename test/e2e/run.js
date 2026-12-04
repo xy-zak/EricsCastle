@@ -10,11 +10,11 @@ const path = require("path");
 const fakeSites = require("./fakesites.js");
 
 const ROOT = path.resolve(__dirname, "../..");
-const GROUPS = [["board"], ["graph"], ["play"], ["library", "tour"], ["lang"], ["sync"], ["engine"], ["bot"], ["accuracy"], ["analysis"]];
+const GROUPS = [["board"], ["graph"], ["play"], ["library", "tour"], ["lang"], ["sync"], ["search"], ["engine"], ["bot"], ["accuracy"], ["analysis"]];
 // groups that need a real engine: their server gets the dev Stockfish as its engine (1 thread, 32 MB) before they run
 const NEEDS_ENGINE = new Set(["engine", "bot", "accuracy", "analysis"]);
 // groups that sync: their server asks a fake Lichess and Chess.com (fakesites.js), whose address the suite gets too
-const NEEDS_SITES = new Set(["sync"]);
+const NEEDS_SITES = new Set(["sync", "search"]);
 const STOCKFISH = process.env.ERICSCASTLE_STOCKFISH || path.join(os.homedir(), ".cache/ericscastle-dev/stockfish/stockfish-linux-arm64-universal");
 const PORT = 8700; // the server moves to the next free port if it's taken, and says where it is
 
