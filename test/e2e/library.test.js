@@ -595,7 +595,11 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   ok(decodeURIComponent(page.url()).includes('#/play/fen/r1bqkbnr/pppp1ppp/2n5/1B2p3'), '[ Play from here ] → #/play/fen/<FEN>');
   await page.goto(BASE + '#/analyse');
   await wait(1200);
-  ok(await page.isVisible('.an-hint') && (await page.textContent('[data-open]')).includes('starting position'), '#/analyse: the free board at the start, with a pointer to the library');
+  // Analyse keeps the board it was left with (the analysis suite checks that); New analysis (z) starts afresh
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('z');
+  await wait(800);
+  ok(await page.isVisible('.an-hint') && (await page.textContent('[data-open]')).includes('starting position'), 'New analysis: the free board at the start, with a pointer to the library');
   await page.goto(BASE + '#/analyse/no-such-game');
   await wait(900);
   ok(/no-such-game/.test(await page.textContent('.an-wait')), 'a missing game says so: ' + (await page.textContent('.an-wait')).trim().split('\n')[0]);
