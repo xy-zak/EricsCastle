@@ -390,8 +390,10 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   await page.unroute('**/api/games/' + SHORT);
 
   // ── New analysis: the free board at the start, nothing kept; its moves and variation kept in their turn ──
-  ok(/· Z$/.test(await page.getAttribute('#top-mid .an-new', 'data-tip')), '[ New analysis ] in the top bar\'s middle, its tooltip naming z');
-  await page.click('#top-mid .an-new');
+  ok(/· Z$/.test(await page.getAttribute('.an-side .an-new-row .an-new.do', 'data-tip')), '[ New analysis ]: an outlined button above Moves, its tooltip naming z');
+  ok(await page.evaluate(() => { const b = document.querySelector('.an-new').getBoundingClientRect(), h = document.querySelector('.an-h-moves').getBoundingClientRect(); return b.bottom <= h.top + 1 && Math.abs(b.right - h.right) < 2; }), '[ New analysis ]: top right, above the Moves heading');
+  ok(await page.evaluate(() => !document.getElementById('top-mid').children.length), 'the top bar\'s middle stays empty');
+  await page.click('.an-new');
   await page.waitForSelector('.an-side .an-info [data-go="explore"]');
   ok(await page.evaluate(() => location.hash) === '#/analyse' && (await page.$$('.an-moves .ml-m')).length === 0 && !(await page.$('.an-review')) && await settled() === START_FEN.split(' ')[0],
     'New analysis: #/analyse, the free board at the start, no game analysis');

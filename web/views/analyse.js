@@ -74,13 +74,10 @@ export default {
   render(root, args) {
     const reloaded = !booted && location.hash === BOOT;
     booted = true;
-    const mid = document.getElementById("top-mid");
-    mid?.replaceChildren(newButton(root));
     open(root, args, reloaded);
     return () => {
       view?.destroy();
       view = null;
-      mid?.replaceChildren();
     };
   },
 };
@@ -110,7 +107,7 @@ function newAnalysis(root) {
 }
 function newButton(root) {
   const b = document.createElement("button");
-  b.className = "bk an-new";
+  b.className = "do an-new";  // an outlined box: starting afresh is a thing to do, not a quiet aside
   b.type = "button";
   b.textContent = t("analyse.new");
   b.dataset.tip = withKey(t("analyse.newTip"), "z");
@@ -235,6 +232,7 @@ class Analysis {
           </div>
         </div>
         <div class="an-side">
+          <p class="an-new-row" data-newrow></p>
           <div class="an-h-moves"><h2 class="an-h">${th("analyse.moves")}</h2>${g ? this.starHTML() : ""}</div>
           <p class="an-open" data-open aria-live="polite">&nbsp;</p>
           <div class="an-moves" data-moves></div>
@@ -290,6 +288,7 @@ class Analysis {
       this.renderReview();
     }
     this.renderMoves();
+    this.$("[data-newrow]").append(newButton(this.root));
     this.bind();
     this.tab(remembered(TAB, "engine"), false);
     if (this.engOn) this.engineStart();

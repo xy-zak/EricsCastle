@@ -1,5 +1,5 @@
 // The entry module: loads the info and settings, then runs the views (one at a time, by the address's #/view),
-// the top bar and the app-wide keys. The middle of the top bar is the view's own (#top-mid: Analyse's New analysis).
+// the top bar and the app-wide keys. The middle of the top bar is the view's own (#top-mid), empty for now.
 import { S, app, THEMES, MOTIONS } from "./state.js";
 import { t } from "./i18n/i18n.js";
 import { api, toast, initTips, initSoon, initKeys, key, showKeys, withKey, motion } from "./ui.js";
