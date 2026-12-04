@@ -1,4 +1,4 @@
-// Eric's Castle in English: the Sync tab (views/sync.js): signing in to Lichess (later), the live sync of your
+// Eric's Castle in English: the Explorer tab (views/sync.js): signing in to Lichess (later), the live sync of your
 // accounts (views/players.js: each account's row and its sync, + Account, the contact email the requests carry), and
 // Other games, the search for any player's games to pick from (views/search.js).
 //
@@ -134,6 +134,8 @@ export default {
   "sync.find.slowChesscom": "Chess.com sends a month of games at a time, newest first.",
   "sync.find.needUser": "Type the player's username first.",
   "sync.find.badRange": "The lowest rating can't be above the highest.",
+  // from Analyse's Explore other games, with no account on the site
+  "sync.find.whose": "Whose games? Type a {site} username, then Search.",
   // the position: a small board to play moves on, or a FEN
   "sync.pos.h": "Position",
   "sync.pos.note": "Games that reach this position, by any move order. Play the moves on the board, or paste a FEN.",
@@ -200,7 +202,7 @@ export default {
   "sync.pre.prev": "Back a move",
   "sync.pre.next": "Forward a move",
 
-  // ── the Sync tab's keys ──
+  // ── the Explorer's keys ──
   "sync.key.add": "Add a Lichess or Chess.com account",
   "sync.key.syncAll": "Sync every account",
   "sync.key.contact": "Your contact email for Lichess and Chess.com",

@@ -18,10 +18,11 @@ export default {
   "app.close": "Close",
 
   // the views, as the tabs, the keys and the window's title name them
+  "app.view.explorer": "Explorer",
   "app.view.library": "Library",
-  "app.view.play": "Play",
   "app.view.analyse": "Analyse",
-  "app.view.sync": "Sync",
+  "app.view.play": "Play",
+  "app.view.progress": "Progress",
   "app.view.guide": "Guide",
   "app.view.settings": "Settings",
   "app.view.editor": "Board editor",
@@ -109,6 +110,10 @@ export default {
   "app.engine.carriesOn": "Stockfish carries on downloading. Settings shows how far it's got.",
   "app.engine.ready": "{name} is ready.",
 
+  // ── Progress (only its page so far) ──
+  "app.progress.title": "How your play is going",
+  "app.progress.lede": "Progress will show how your games change over time: your win rate, your rating on each site, your accuracy's trend by phase, and how you fare in each opening you play.",
+
   // ── Guide ──
   "app.guide.title": "How Eric's Castle works",
   "app.guide.lede": "Eric's Castle is one program on this computer. It runs while its window is open and shows itself in your browser. Nothing is sent anywhere unless you sync from Lichess. The one download is Stockfish, from its official release, the first time it's needed.",
@@ -116,7 +121,8 @@ export default {
   "app.guide.library": "Every game: played here, imported as PGN, or synced from Lichess. Your games (played here, or with one of your names from Settings) are tinted, paler against a bot, and have their own tab; every engine is one player, its strength in the rating. Filter by date, player, colour, result, opening, speed or source; search any words from the top bar; click a header to sort.",
   "app.guide.play": "A friend on this screen, or the bot: Stockfish at any strength from 1320 to 3190 Elo, with hints if you allow them. Clocks and takebacks either way, from the start or any position. The bot plays every game out, so it declines draw offers.",
   "app.guide.analyse": "One game, move by move: the opening's name as it's played, Book moves marked, the clocks and the captured pieces. Move a piece to explore a variation; it isn't saved. Turn the engine on for Stockfish's eval bar and its three best lines; click a move in a line to see that position.",
-  "app.guide.sync": "Your Lichess and Chess.com accounts, kept in step with the library (when you ask, and when the app starts if you like), and a search of anyone's games there: find them, tick the ones worth keeping, add them.",
+  "app.guide.explorer": "Your Lichess and Chess.com accounts, kept in step with the library (when you ask, and when the app starts if you like), and a search of anyone's games there: find them, tick the ones worth keeping, add them. Analyse sends a position here to find the games that reach it.",
+  "app.guide.progress": "How your play changes over time. It isn't built yet.",
   "app.guide.editor": "Set up any position, then play it or analyse it. Open it from Play's start choice or from Analyse.",
   "app.guide.settings": "Theme, motion, language, the board, the data folder, and the engine: its threads and memory, or an engine of your own.",
   "app.guide.importing": "Importing games",
@@ -126,7 +132,7 @@ export default {
   "app.guide.dataText": "Everything is kept as ordinary files in one folder, safe to back up or copy to another computer:",
   "app.guide.dataNote": "Each game is a standard <code>.pgn</code> file in <code>games</code>, which opens in any chess program. A deleted game moves to <code>trash</code>. Settings are in <code>config.json</code>.",
   "app.guide.keys": "Keys",
-  "app.guide.keysText": "Every action has a key, named in its tooltip. <kbd>?</kbd> lists every key for the view you're in, <kbd>1</kbd>–<kbd>6</kbd> change view, and <kbd>Esc</kbd> closes the top-most thing.",
+  "app.guide.keysText": "Every action has a key, named in its tooltip. <kbd>?</kbd> lists every key for the view you're in, <kbd>1</kbd>–<kbd>7</kbd> change view, and <kbd>Esc</kbd> closes the top-most thing.",
   // the keys worth knowing, per view (? lists every one)
   "app.guide.key.libraryCursor": "move the cursor down and up the table",
   "app.guide.key.libraryOpen": "open the game under the cursor",
@@ -205,9 +211,9 @@ export default {
   "app.set.licence": "Licence",
   "app.set.stockfishLicence": "Stockfish: GPL-3",
   "app.set.stockfishNote": "Stockfish is free software by the Stockfish developers (GNU GPL version 3), downloaded unchanged from its official release.",
-  // Lichess and Chess.com: their accounts and the contact email are on the Sync tab
+  // Lichess and Chess.com: their accounts and the contact email are on the Explorer tab
   "app.set.sites": "Lichess and Chess.com",
-  "app.set.sitesHere": "On the Sync tab",
+  "app.set.sitesHere": "On the Explorer tab",
   "app.set.sitesNote": "The accounts kept in step, the search of anyone's games, and the contact email the requests carry.",
   "app.set.about": "About",
   "app.set.version": "Version",
@@ -249,14 +255,14 @@ export default {
   "app.set.autoAnalyseBox": "Analyse new games by themselves",
   "app.set.autoAnalyseNote": "Games you import, play here or put in the data folder are analysed in the background, one at a time, once the engine is installed (it is never downloaded for this); any game left unanalysed is queued when the app starts. The bot never waits for it. Turning it off stops the games it queued.",
   "app.set.depth": "Depth",
-  "app.set.depthNote": "How hard the engine looks at each position, for Analyse game, Analyse all and auto-analyse. Deeper is more exact, and slower.",
+  "app.set.depthNote": "How hard the engine looks at each position, for Analyse game, Analyse all and auto-analyse. The more extensive, the more exact, and the slower.",
   "app.set.depthTip": "How deeply games are analysed",
   "app.set.key.depth": "Pick the analysis depth",
   "app.preset.quick": "Quick",
   "app.preset.quickNote": "fastest",
   "app.preset.standard": "Standard",
   "app.preset.standardNote": "the usual",
-  "app.preset.deep": "Deep",
+  "app.preset.deep": "Extensive",
   "app.preset.deepNote": "slowest, most exact",
   "app.set.key.data": "Open the data folder",
   "app.set.key.install": "Engine: download Stockfish (or download it again)",

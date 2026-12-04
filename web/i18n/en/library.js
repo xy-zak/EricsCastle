@@ -10,7 +10,7 @@ export default {
   // ── the title page ──
   "library.sub": "A chess library and analysis room.",
   // the summary under the title, its parts joined by " · ": "1,234 games · newest from 28 Nov 2026 · 3 accounts ·
-  // last sync 2 h ago" (the accounts' part links to the Sync tab; with none: "… · sync from Lichess or Chess.com")
+  // last sync 2 h ago" (the accounts' part links to the Explorer; with none: "… · sync from Lichess or Chess.com")
   "library.gameCount.one": "{count} game",
   "library.gameCount.other": "{count} games",
   "library.newest": "newest from {date}",
@@ -19,7 +19,7 @@ export default {
   "library.accountCount.other": "{count} accounts",
   // {when} is one of app.ago: "last sync 2 h ago"
   "library.lastSync": "last sync {when}",
-  "library.syncTip": "The accounts kept in step, on the Sync tab",
+  "library.syncTip": "The accounts kept in step, on the Explorer tab",
 
   // ── the games' bar and the empty library ──
   "library.games": "Games",
@@ -293,9 +293,9 @@ export default {
   "library.del.done.one": "{count} game deleted.",
   "library.del.done.other": "{count} games deleted.",
   // {names}: "Z_sl", "Z_sl and erik", "Z_sl, erik and Bob"
-  "library.del.synced": "Synced games can't be deleted. Remove {names} from Live sync on the Sync tab first: their games stay, and can then be deleted.",
+  "library.del.synced": "Synced games can't be deleted. Remove {names} from Live sync on the Explorer tab first: their games stay, and can then be deleted.",
   "library.del.and": "{list} and {last}",
-  "library.del.openSync": "Open Sync",
+  "library.del.openSync": "Open the Explorer",
   // the star: on each row, and in Analyse
   "library.fav.on": "A favourite: click to unfavourite it",
   "library.fav.off": "Make this game a favourite",

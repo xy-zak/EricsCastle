@@ -1,22 +1,22 @@
-// The Sync tab: Lichess and Chess.com. Three sections, top to bottom:
+// The Explorer (the tab was called Sync): Lichess and Chess.com. Three sections, top to bottom:
 //   1. Lichess sign-in: a quiet card saying what signing in will bring, its button not built yet (no calls).
 //   2. Live sync: the accounts whose games are kept in step (players.js), and under them the contact email every
 //      request to the sites carries (saved on leaving the field, refused in place, as Settings had it).
 //   3. Other games: a search of any player's games, to pick from and add (search.js). Not a sync.
 import { S, app } from "../state.js";
-import { esc, key, toast, withKey } from "../ui.js";
-import { Players } from "./players.js";
+import { api, esc, key, toast, withKey } from "../ui.js";
+import { Players, SITES } from "./players.js";
 import { Search } from "./search.js";
 import { t, th } from "../i18n/i18n.js";
 
-let live = null;  // what's on screen while the Sync tab is: { players, search, contact }, for the keys
+let live = null;  // what's on screen while the Explorer is: { players, search, contact }, for the keys
 
 export default {
-  title: t("app.view.sync"),
-  render(root) {
+  title: t("app.view.explorer"),
+  render(root, args) {
     root.innerHTML = `
       <section class="page sy-page">
-        <p class="label faint">${th("app.view.sync")}</p>
+        <p class="label faint">${th("app.view.explorer")}</p>
         <h1 class="page-h">${th("sync.title")}</h1>
         <p class="lede">${th("sync.lede")}</p>
       </section>
@@ -77,6 +77,7 @@ export default {
     shown();
 
     live = { players, search, contact: contactEl };
+    if (args[0] === "position") explore(root, search, args[1], args.slice(2).join("/"), signal);
     return () => {
       live = null;
       ac.abort();
@@ -84,8 +85,33 @@ export default {
   },
 };
 
-// ── the Sync tab's keys ──
-const G = { group: t("app.view.sync"), view: "sync" };
+// #/explorer/position/<site>/<FEN> (Analyse's Explore other games): Other games from that position at once. The site
+// is lichess or chesscom, or "-" when the game's isn't known (played here, imported, the free board): then your first
+// Live sync account's (Lichess with none). The player is your account there: the first with one of your names
+// (Settings), else the first on that site; with none, the username field asks whose games, and nothing starts. The
+// address becomes #/explorer at once, so a reload doesn't search again. The FEN may keep its slashes in the address.
+async function explore(root, search, site, fen, signal) {
+  app.setArgs([], { replace: true });
+  let list = [];
+  try {
+    list = (await api("/api/players"))?.players || [];
+  } catch {
+    /* offline: no accounts to choose from, so the field asks */
+  }
+  if (signal.aborted) return;
+  if (!SITES[site]) site = list[0]?.site || "lichess";
+  const mine = (n) => (S.settings.names || []).some((m) => m.toLowerCase() === n.toLowerCase());
+  const here = list.filter((p) => p.site === site), who = here.find((p) => mine(p.name)) || here[0];
+  const fine = search.only(site, fen, who?.name || "");
+  root.querySelector("#sy-find-h").scrollIntoView({ block: "start", behavior: "instant" });
+  if (!fine) return;
+  if (who) return search.go();
+  search.focusUser();
+  search.say(t("sync.find.whose", { site: SITES[site] }), { bad: false });
+}
+
+// ── the Explorer's keys ──
+const G = { group: t("app.view.explorer"), view: "explorer" };
 const on = (fn) => () => live && fn(live);
 key({ ...G, keys: ["+"], label: t("sync.key.add"), run: on((l) => l.players.open()) });
 key({ ...G, keys: ["u"], label: t("sync.key.syncAll"), when: () => !!live?.players.list?.length, run: on((l) => l.players.syncAll()) });

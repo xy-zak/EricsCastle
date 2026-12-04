@@ -14,10 +14,11 @@ export default {
   "app.cancel": "Abbrechen",
   "app.close": "Schließen",
 
+  "app.view.explorer": "Explorer",
   "app.view.library": "Bibliothek",
-  "app.view.play": "Spielen",
   "app.view.analyse": "Analyse",
-  "app.view.sync": "Sync",
+  "app.view.play": "Spielen",
+  "app.view.progress": "Fortschritt",
   "app.view.guide": "Anleitung",
   "app.view.settings": "Einstellungen",
   "app.view.editor": "Brett-Editor",
@@ -103,6 +104,10 @@ export default {
   "app.engine.carriesOn": "Stockfish wird weiter heruntergeladen. Die Einstellungen zeigen, wie weit es ist.",
   "app.engine.ready": "{name} ist bereit.",
 
+  // ── Fortschritt (bisher nur die Seite) ──
+  "app.progress.title": "Wie dein Spiel läuft",
+  "app.progress.lede": "Der Fortschritt wird zeigen, wie sich deine Partien mit der Zeit verändern: deine Gewinnquote, deine Wertung auf jeder Seite, wie sich deine Genauigkeit in jeder Partiephase entwickelt und wie du in jeder Eröffnung abschneidest, die du spielst.",
+
   // ── Anleitung ──
   "app.guide.title": "So funktioniert Eric's Castle",
   "app.guide.lede": "Eric's Castle ist ein einzelnes Programm auf diesem Computer. Es läuft, solange sein Fenster offen ist, und zeigt sich in deinem Browser. Nichts wird irgendwohin gesendet, außer du synchronisierst von Lichess. Der einzige Download ist Stockfish, aus seiner offiziellen Veröffentlichung, sobald es zum ersten Mal gebraucht wird.",
@@ -110,7 +115,8 @@ export default {
   "app.guide.library": "Jede Partie: hier gespielt, als PGN importiert oder von Lichess synchronisiert. Deine Partien (hier gespielt oder mit einem deiner Namen aus den Einstellungen) sind getönt, blasser gegen einen Bot, und haben einen eigenen Reiter; jede Engine ist ein Spieler, ihre Stärke steht in der Wertung. Filtere nach Datum, Spieler, Farbe, Ergebnis, Eröffnung, Tempo oder Quelle; durchsuche beliebige Wörter in der oberen Leiste; klicke auf eine Spaltenüberschrift zum Sortieren.",
   "app.guide.play": "Gegen jemanden an diesem Bildschirm oder gegen den Bot: Stockfish in jeder Stärke von 1320 bis 3190 Elo, mit Hinweisen, wenn du sie erlaubst. Uhren und Zugrücknahmen in beiden Fällen, von der Grundstellung oder jeder anderen Stellung aus. Der Bot spielt jede Partie zu Ende und lehnt deshalb Remisangebote ab.",
   "app.guide.analyse": "Eine Partie, Zug um Zug: der Name der Eröffnung, während sie gespielt wird, markierte Buchzüge, die Uhren und die geschlagenen Figuren. Zieh eine Figur, um eine Variante zu erkunden; sie wird nicht gespeichert. Schalte die Engine ein für den Bewertungsbalken von Stockfish und seine drei besten Varianten; klicke auf einen Zug in einer Variante, um diese Stellung zu sehen.",
-  "app.guide.sync": "Deine Konten auf Lichess und Chess.com, mit der Bibliothek abgeglichen (wenn du willst, und auf Wunsch beim Start der App), und eine Suche in den Partien beliebiger Spieler dort: finden, die lohnenden ankreuzen, hinzufügen.",
+  "app.guide.explorer": "Deine Konten auf Lichess und Chess.com, mit der Bibliothek abgeglichen (wenn du willst, und auf Wunsch beim Start der App), und eine Suche in den Partien beliebiger Spieler dort: finden, die lohnenden ankreuzen, hinzufügen. Die Analyse schickt eine Stellung hierher, um die Partien zu finden, die sie erreichen.",
+  "app.guide.progress": "Wie sich dein Spiel mit der Zeit verändert. Das gibt es noch nicht.",
   "app.guide.editor": "Stell eine beliebige Stellung auf und spiele oder analysiere sie dann. Du öffnest ihn über die Startstellung beim Spielen oder aus der Analyse.",
   "app.guide.settings": "Farbschema, Bewegung, Sprache, das Brett, der Datenordner und die Engine: ihre Threads und ihr Speicher, oder eine eigene Engine.",
   "app.guide.importing": "Partien importieren",
@@ -120,7 +126,7 @@ export default {
   "app.guide.dataText": "Alles liegt als gewöhnliche Dateien in einem Ordner, den du gefahrlos sichern oder auf einen anderen Computer kopieren kannst:",
   "app.guide.dataNote": "Jede Partie ist eine normale <code>.pgn</code>-Datei in <code>games</code>, die jedes Schachprogramm öffnet. Eine gelöschte Partie wandert nach <code>trash</code>. Die Einstellungen stehen in <code>config.json</code>.",
   "app.guide.keys": "Tasten",
-  "app.guide.keysText": "Jede Aktion hat eine Taste, die in ihrem Tooltip steht. <kbd>?</kbd> listet alle Tasten der Ansicht, in der du bist, <kbd>1</kbd>–<kbd>6</kbd> wechseln die Ansicht, und <kbd>Esc</kbd> schließt das Oberste.",
+  "app.guide.keysText": "Jede Aktion hat eine Taste, die in ihrem Tooltip steht. <kbd>?</kbd> listet alle Tasten der Ansicht, in der du bist, <kbd>1</kbd>–<kbd>7</kbd> wechseln die Ansicht, und <kbd>Esc</kbd> schließt das Oberste.",
   "app.guide.key.libraryCursor": "den Cursor in der Tabelle nach unten und oben bewegen",
   "app.guide.key.libraryOpen": "die Partie unter dem Cursor öffnen",
   "app.guide.key.librarySearch": "Partien nach beliebigen Wörtern durchsuchen (in der oberen Leiste); c löscht alle Filter",
@@ -198,9 +204,9 @@ export default {
   "app.set.licence": "Lizenz",
   "app.set.stockfishLicence": "Stockfish: GPL-3",
   "app.set.stockfishNote": "Stockfish ist freie Software der Stockfish-Entwickler (GNU GPL Version 3), unverändert aus seiner offiziellen Veröffentlichung heruntergeladen.",
-  // Lichess und Chess.com: ihre Konten und die Kontakt-E-Mail sind auf dem Sync-Tab
+  // Lichess und Chess.com: ihre Konten und die Kontakt-E-Mail sind auf dem Explorer-Tab
   "app.set.sites": "Lichess und Chess.com",
-  "app.set.sitesHere": "Auf dem Sync-Tab",
+  "app.set.sitesHere": "Auf dem Explorer-Tab",
   "app.set.sitesNote": "Die abgeglichenen Konten, die Suche in den Partien beliebiger Spieler und die Kontakt-E-Mail, die die Anfragen mitnehmen.",
   "app.set.about": "Über",
   "app.set.version": "Version",
@@ -239,7 +245,7 @@ export default {
   "app.set.autoAnalyseBox": "Neue Partien von selbst analysieren",
   "app.set.autoAnalyseNote": "Partien, die du importierst, hier spielst oder in den Datenordner legst, werden im Hintergrund analysiert, eine nach der anderen, sobald die Engine installiert ist (dafür wird sie nie heruntergeladen); jede noch nicht analysierte Partie kommt beim Start der App in die Warteschlange. Der Bot wartet nie darauf. Ausschalten beendet die Partien, die es eingereiht hat.",
   "app.set.depth": "Tiefe",
-  "app.set.depthNote": "Wie gründlich die Engine jede Stellung ansieht, für Partie analysieren, Alle analysieren und das automatische Analysieren. Tiefer ist genauer und langsamer.",
+  "app.set.depthNote": "Wie gründlich die Engine jede Stellung ansieht, für Partie analysieren, Alle analysieren und das automatische Analysieren. Je gründlicher, desto genauer und langsamer.",
   "app.set.depthTip": "Wie gründlich Partien analysiert werden",
   "app.set.key.depth": "Die Analysetiefe wählen",
   "app.preset.quick": "Schnell",
