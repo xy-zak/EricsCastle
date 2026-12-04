@@ -6,12 +6,13 @@ import { api, toast, initTips, initSoon, initKeys, key, showKeys, withKey, motio
 import library from "./views/library.js";
 import play from "./views/play.js";
 import analyse from "./views/analyse.js";
+import sync from "./views/sync.js";
 import guide from "./views/guide.js";
 import settings from "./views/settings.js";
 import editor from "./views/editor.js";
 
-const VIEWS = { library, play, analyse, guide, settings, editor };  // editor: no tab (not in ORDER)
-const ORDER = ["library", "play", "analyse", "guide", "settings"];
+const VIEWS = { library, play, analyse, sync, guide, settings, editor };  // editor: no tab (not in ORDER)
+const ORDER = ["library", "play", "analyse", "sync", "guide", "settings"];
 const root = document.documentElement;
 const main = document.getElementById("view");
 const top = document.getElementById("top");
@@ -27,10 +28,12 @@ function apply(set) {
   else change();
 }
 
-app.setSettings = async (patch) => {
+// raise: a refusal is thrown (the caller says it in place, as Settings does under the contact email), not toasted
+app.setSettings = async (patch, { raise = false } = {}) => {
   try {
     S.settings = await api("/api/settings", { method: "PATCH", body: patch });
   } catch (err) {
+    if (raise) throw err;
     toast(err.message);
     return S.settings;
   }
@@ -63,7 +66,7 @@ app.revealData = async () => {
   }
 };
 
-// ── views: #/library, #/play, #/analyse, #/guide, #/settings, each with optional arguments: #/analyse/<game id> ──
+// ── views: #/library, #/play, #/analyse, #/sync, #/guide, #/settings, each with optional arguments: #/analyse/<game id> ──
 let cleanup = null, first = true, shown = null;
 
 // app.go("analyse", id) opens #/analyse/<id>. Arguments are URL-encoded, so any string is safe; = & + , : stay as

@@ -25,7 +25,7 @@ import (
 
 const (
 	cacheName    = "index"
-	cacheVersion = 4 // bump when Row or its meaning changes, to rebuild old caches
+	cacheVersion = 5 // bump when Row or its meaning changes, to rebuild old caches
 )
 
 // entry is a game's row plus what's needed to tell whether its file (or its analysis file) changed.
@@ -66,6 +66,41 @@ type Index struct {
 	gen     int // bumped on every change
 	saved   int // the gen last written to the cache
 	onAdd   func(ids []string)
+	meta    meta
+}
+
+// meta is the library's metadata (library.json) that rows show: the favourites, and the accounts in Live sync.
+type meta struct {
+	favs     map[string]bool
+	accounts map[string]bool // "lichess:z_sl", as Row.Account says it
+}
+
+// LoadMeta reads the favourites and the players in Live sync from library.json, for Row.Favourite and Row.Synced.
+// Load calls it; the server calls it after changing either.
+func (x *Index) LoadMeta() error {
+	favs, err := x.st.Favourites()
+	if err != nil {
+		return err
+	}
+	players, err := x.st.Players()
+	if err != nil {
+		return err
+	}
+	accounts := make(map[string]bool, len(players))
+	for _, p := range players {
+		accounts[p.Site+":"+strings.ToLower(p.Name)] = true
+	}
+	x.mu.Lock()
+	x.meta = meta{favs: favs, accounts: accounts}
+	x.mu.Unlock()
+	return nil
+}
+
+// withMeta is r with Favourite and Synced set, with x.mu held.
+func (x *Index) withMeta(r Row) Row {
+	r.Favourite = x.meta.favs[r.ID]
+	r.Synced = r.Account != "" && x.meta.accounts[r.Account]
+	return r
 }
 
 // New makes an empty index of st's games; call Load to fill it.
@@ -90,6 +125,9 @@ func (x *Index) Load() error {
 		x.mu.Lock()
 		x.gen++ // write a fresh cache after the scan
 		x.mu.Unlock()
+	}
+	if err := x.LoadMeta(); err != nil {
+		return err
 	}
 	_, err := x.Scan()
 	return err
@@ -290,7 +328,7 @@ func (x *Index) Get(id string) (Row, bool) {
 	if !ok || e.Broken {
 		return Row{}, false
 	}
-	return e.Row, true
+	return x.withMeta(e.Row), true
 }
 
 // Len is the number of games listed.

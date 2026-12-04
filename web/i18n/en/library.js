@@ -9,22 +9,24 @@
 export default {
   // ── the title page ──
   "library.sub": "A chess library and analysis room.",
-  "library.players": "Lichess players",
-  "library.playersNone": "None yet. Add any Lichess username and its games are synced into the library.",
-  "library.addPlayer": "+ Player",
-  "library.syncing": "Syncing from Lichess",
-  // the summary under the title, its parts joined by " · ": "1,234 games · newest from 28 Nov 2026 · no Lichess players yet"
+  // the summary under the title, its parts joined by " · ": "1,234 games · newest from 28 Nov 2026 · 3 accounts ·
+  // last sync 2 h ago" (the accounts' part links to the Sync tab; with none: "… · sync from Lichess or Chess.com")
   "library.gameCount.one": "{count} game",
   "library.gameCount.other": "{count} games",
   "library.newest": "newest from {date}",
-  "library.noPlayers": "no Lichess players yet",
+  "library.noAccounts": "sync from Lichess or Chess.com",
+  "library.accountCount.one": "{count} account",
+  "library.accountCount.other": "{count} accounts",
+  // {when} is one of app.ago: "last sync 2 h ago"
+  "library.lastSync": "last sync {when}",
+  "library.syncTip": "The accounts kept in step, on the Sync tab",
 
   // ── the games' bar and the empty library ──
   "library.games": "Games",
   "library.importButton": "+ Import ⌄",
   "library.importTip": "Import games or a position",
   "library.empty": "The library is empty.",
-  "library.emptyText": "Import games as PGN (paste them, choose files, or drop <code>.pgn</code> files anywhere on this page), play a game here, or sync from Lichess. Every game is listed by player, opening, result and date, with each player's accuracy once it's analysed.",
+  "library.emptyText": "Import games as PGN (paste them, choose files, or drop <code>.pgn</code> files anywhere on this page), play a game here, or sync from Lichess and Chess.com. Every game is listed by player, opening, result and date, with each player's accuracy once it's analysed.",
   "library.pasteButton": "+ Paste PGN",
   "library.pasteTip": "Paste PGN; the Import menu",
   "library.chooseTip": "Choose .pgn files; the Import menu",
@@ -38,7 +40,7 @@ export default {
   "library.owner.others": "Other games",
   "library.owner.allTip": "Every game in the library",
   "library.owner.mineTip": "Games played here, and games with one of your names",
-  "library.owner.othersTip": "Everyone else's games: imported, or synced from other Lichess players",
+  "library.owner.othersTip": "Everyone else's games: imported, or synced from other players",
   // beside the tabs: "You play as ericthered, Eric · Change"
   "library.names": "You play as {names}.",
   "library.namesChange": "Change",
@@ -48,7 +50,7 @@ export default {
   "library.none.mine": "None of your games yet.",
   "library.none.mineText": "Games you play here are yours, and so is any game with one of your names on either side. Add the names you play under in Settings: your Lichess username, the name on your imported games.",
   "library.none.others": "No one else's games yet.",
-  "library.none.othersText": "Every game in the library has you in it. Import someone else's games, or sync another Lichess player.",
+  "library.none.othersText": "Every game in the library has you in it. Import someone else's games, or sync another player.",
 
   // ── the Import menu, and dropping files ──
   "library.pastePGN": "Paste PGN",
@@ -257,4 +259,55 @@ export default {
   "library.fen.text": "A position to analyse, as FEN.",
   "library.fen.analyse": "Analyse",
   "library.fen.bad": "That isn't a position: {error}.",
+
+  // ── ticking games (the first column), the selection's bar, favourites and deleting ──
+  "library.tick": "Tick",
+  "library.sel.label": "Ticked games",
+  "library.tickTip": "Tick this game · Shift-click ticks every game from the last one ticked",
+  "library.tickPage": "Tick every game shown",
+  // the bar over the table: "12 selected · Select all 4,212 matching · ★ Favourite · ☆ Unfavourite · Delete · Clear"
+  "library.sel.count.one": "{count} selected",
+  "library.sel.count.other": "{count} selected",
+  "library.sel.all.one": "Select the {count} matching",
+  "library.sel.all.other": "Select all {count} matching",
+  "library.sel.allTip": "Every game the filters match, not only the ones shown",
+  "library.sel.fav": "★ Favourite",
+  "library.sel.favTip": "Make the ticked games favourites",
+  "library.sel.unfav": "☆ Unfavourite",
+  "library.sel.unfavTip": "The ticked games are no longer favourites",
+  "library.sel.delete": "− Delete",
+  "library.sel.deleteTip": "Delete the ticked games (asks first). Games synced from an account in Live sync stay.",
+  "library.sel.clear": "Clear",
+  "library.sel.clearTip": "Untick every game",
+  "library.sel.faved.one": "{count} game is a favourite.",
+  "library.sel.faved.other": "{count} games are favourites.",
+  "library.sel.unfaved.one": "{count} game is no longer a favourite.",
+  "library.sel.unfaved.other": "{count} games are no longer favourites.",
+  // deleting: asks first; games of an account in Live sync stay (protected)
+  "library.del.title.one": "Delete {count} game?",
+  "library.del.title.other": "Delete {count} games?",
+  "library.del.text": "Their files and analysis go. This can't be undone from here (a deleted game's file is in the data folder's trash).",
+  "library.del.kept.one": "{count} synced game will stay.",
+  "library.del.kept.other": "{count} synced games will stay.",
+  "library.del.button": "− Delete",
+  "library.del.done.one": "{count} game deleted.",
+  "library.del.done.other": "{count} games deleted.",
+  // {names}: "Z_sl", "Z_sl and erik", "Z_sl, erik and Bob"
+  "library.del.synced": "Synced games can't be deleted. Remove {names} from Live sync on the Sync tab first: their games stay, and can then be deleted.",
+  "library.del.and": "{list} and {last}",
+  "library.del.openSync": "Open Sync",
+  // the star: on each row, and in Analyse
+  "library.fav.on": "A favourite: click to unfavourite it",
+  "library.fav.off": "Make this game a favourite",
+  "library.fav.added": "A favourite now.",
+  "library.fav.removed": "No longer a favourite.",
+  "library.filter.favourite": "Favourites",
+  "library.favTip": "Only your favourite games",
+  // the keys
+  "library.key.tick": "Tick the game under the cursor",
+  "library.key.selectAll": "Select every game the filters match",
+  "library.key.fav": "Favourite the ticked games (or the one under the cursor), or unfavourite them",
+  "library.key.delete": "Delete the ticked games (asks first)",
+  "library.key.clearSel": "Untick every game",
+  "library.key.cancelQueue": "Stop analysing: the game running now and every queued one",
 };

@@ -46,8 +46,8 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     await wait(500);
   };
   const menuItems = () => page.evaluate(() => [...document.querySelectorAll('#menu .mi')].map((m) => m.textContent));
-  // the columns: date, white, rating, black, rating, result, opening, speed, moves, accuracy
-  const C = { date: 0, white: 1, whiteElo: 2, res: 3, black: 4, blackElo: 5, open: 6, speed: 7, moves: 8 };
+  // the columns: the tick (and star), date, white, rating, result, black, rating, opening, speed, moves, accuracy
+  const C = { date: 1, white: 2, whiteElo: 3, res: 4, black: 5, blackElo: 6, open: 7, speed: 8, moves: 9 };
   // the games in view at once (the title page fills the window above them, and a filter's menu needs room under it)
   const toGames = () => page.evaluate(() => document.getElementById('games')?.scrollIntoView({ behavior: 'instant' }));
   const lib = async (hash = '#/library') => { await page.goto(BASE + hash); await wait(900); await toGames(); await wait(100); };
@@ -131,7 +131,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   // ── XSS: names with markup show as text ──
   await page.fill('[data-q]', 'Mallory');
   await wait(700);
-  ok(await total() === 1 && (await col(1))[0].startsWith('<img'), 'markup in a name shows as text');
+  ok(await total() === 1 && (await col(C.white))[0].startsWith('<img'), 'markup in a name shows as text');
   ok(await page.evaluate(() => !document.querySelector('.lib-table img')), 'no element made from a name');
   await page.fill('[data-q]', '');
   await wait(700);
@@ -245,7 +245,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
 
   // ── sorting ──
   const sorted = (a, dir) => a.every((x, i) => !i || (dir > 0 ? a[i - 1].localeCompare(x, undefined, { sensitivity: 'base' }) <= 0 : a[i - 1].localeCompare(x, undefined, { sensitivity: 'base' }) >= 0));
-  const dateCol = await col(0);
+  const dateCol = await col(C.date);
   ok(sorted(dateCol, -1), 'default: newest first');
   await page.click('[data-sort="white"]');
   await wait(600);
@@ -578,6 +578,107 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   await wait(1100);
   ok(page.url().endsWith('#/library') && /deleted/.test(await toast()), 'delete: back to the library with a toast');
   ok((await page.textContent('[data-summary]')).startsWith('139 games'), 'delete: the game is gone (139 again)');
+
+  // ── ticking games: a click, a shift-click's range, x, the header's box, Select all matching, Ctrl+A, Esc ──
+  await lib();
+  const ticked = () => page.$$eval('.lib-table tbody tr [data-tick]', (bs) => bs.filter((b) => b.checked).length);
+  const selText = () => page.textContent('[data-sel]');
+  const libTotal = async (q = '') => (await page.evaluate(async (q) => (await (await fetch('/api/library?limit=1' + q)).json()).total, q));
+  const all = await libTotal();
+  ok(await page.isHidden('[data-sel]'), 'nothing ticked: no selection bar');
+  await page.click('.lib-table tbody tr:nth-child(1) [data-tick]');
+  ok(await page.isVisible('[data-sel]') && /^1 selected/.test(await selText()) && !page.url().includes('#/analyse/'), 'a tick: "1 selected", the game not opened');
+  await page.click('.lib-table tbody tr:nth-child(5) [data-tick]', { modifiers: ['Shift'] });
+  ok(await ticked() === 5 && /^5 selected/.test(await selText()), 'shift-click: the range, 5 ticked');
+  ok((await page.$$('.lib-table tbody tr.sel')).length === 5, 'the ticked rows are marked');
+  await page.evaluate(() => document.activeElement.blur());
+  for (let i = 0; i < 7; i++) await page.keyboard.press('j');
+  await page.keyboard.press('x');
+  ok(await ticked() === 6 && await page.isChecked('.lib-table tbody tr:nth-child(7) [data-tick]'), 'x: the game under the cursor ticked too (6)');
+  await page.keyboard.press('Escape');
+  ok(await ticked() === 0 && await page.isHidden('[data-sel]'), 'Esc: none ticked, the bar goes');
+  await page.click('[data-tick-page]');
+  ok(await ticked() === 100 && /^100 selected/.test(await selText()), 'the header\'s box: every row on screen (100)');
+  ok(new RegExp(`Select all ${all} matching`).test(await selText()), `the bar offers "Select all ${all} matching"`);
+  await page.locator('[data-sel]').scrollIntoViewIfNeeded();
+  await wait(1800);  // the title page's step settles first
+  await page.locator('[data-sel]').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: OUT + 'lib-selection.png' });
+  await page.click('[data-sel-all]');
+  await page.waitForFunction((n) => new RegExp('^' + n.toLocaleString('en') + ' selected').test(document.querySelector('[data-sel]')?.textContent || ''), all);
+  ok(new RegExp(`^${all.toLocaleString('en')} selected`).test(await selText()) && !(await page.$('[data-sel-all]')), `Select all matching: ${all} selected`);
+  await page.click('[data-sel-clear]');
+  ok(await page.isHidden('[data-sel]'), 'Clear: none');
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Control+a');
+  await page.waitForFunction((n) => new RegExp('^' + n.toLocaleString('en') + ' selected').test(document.querySelector('[data-sel]')?.textContent || ''), all);
+  ok(true, `Ctrl+A: every game matching (${all})`);
+  await page.keyboard.press('Escape');
+  // a filter clears the ticks
+  await page.click('.lib-table tbody tr:nth-child(2) [data-tick]');
+  await pick('result', 'Drawn');
+  ok(await page.isHidden('[data-sel]'), 'a filter changed: the ticks go');
+  await page.keyboard.press('c');
+  await wait(500);
+
+  // ── favourites: the bar's ★ Favourite, the Favourites filter with its count, a row's star, f ──
+  const firstIds = await page.$$eval('.lib-table tbody tr', (trs) => trs.slice(0, 3).map((tr) => tr.dataset.id));
+  await page.click('.lib-table tbody tr:nth-child(1) [data-tick]');
+  await page.click('.lib-table tbody tr:nth-child(3) [data-tick]', { modifiers: ['Shift'] });
+  await page.click('[data-sel-fav]');
+  await wait(700);
+  ok(/3 games are favourites/.test(await toast()), '★ Favourite: ' + await toast());
+  ok((await page.$$eval('.lib-table tbody tr', (trs) => trs.slice(0, 3).every((tr) => tr.querySelector('.lib-star.on')?.textContent === '★'))), 'their stars are filled');
+  ok(await libTotal('&favourite=yes') === 3, 'the server has them: favourite=yes finds 3');
+  await page.keyboard.press('Escape');
+  await page.click('[data-fav-filter]');
+  await wait(800);
+  ok(page.url().includes('favourite=yes') && await total() === 3, 'the Favourites filter: in the address, 3 rows');
+  ok((await page.textContent('[data-fav-n]')).trim() === '3', 'the filter says how many: 3');
+  await page.click('.lib-table tbody tr:nth-child(1) [data-star]');
+  await wait(900);
+  ok(/No longer a favourite/.test(await toast()) && await total() === 2, 'a row\'s star: no longer a favourite, 2 rows');
+  ok(!page.url().includes('#/analyse/'), 'the star doesn\'t open the game');
+  await page.click('[data-fav-filter]');
+  await wait(800);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('j');
+  await page.keyboard.press('f');
+  await wait(800);
+  ok(await libTotal('&favourite=yes') === 3 && /A favourite now/.test(await toast()), 'f: the game under the cursor is a favourite');
+
+  // ── deleting ticked games: asks first; Cancel keeps them ──
+  const before = await libTotal();
+  await page.click('.lib-table tbody tr:nth-child(4) [data-tick]');
+  await page.click('.lib-table tbody tr:nth-child(5) [data-tick]');
+  const gone = await page.$$eval('.lib-table tbody tr.sel', (trs) => trs.map((tr) => tr.dataset.id));
+  ok((await page.getAttribute('[data-sel-del]', 'data-tip')).includes('Live sync'), 'Delete\'s tip says synced games stay');
+  await page.keyboard.press('Delete');
+  await page.waitForSelector('dialog.ask');
+  const ask = await page.textContent('dialog.ask');
+  ok(/Delete 2 games\?/.test(ask) && !/synced games will stay/.test(ask), 'Delete asks first: ' + ask.replace(/\s+/g, ' ').slice(0, 60));
+  await page.click('dialog.ask .ask-row .bk');
+  await wait(400);
+  ok(await libTotal() === before && await ticked() === 2, 'Cancel: nothing deleted, still ticked');
+  await page.click('[data-sel-del]');
+  await page.waitForSelector('dialog.ask');
+  await page.click('dialog.ask .do.del');
+  await wait(1000);
+  ok(/2 games deleted/.test(await toast()) && await libTotal() === before - 2, '− Delete: "2 games deleted.", 2 fewer');
+  ok(!(await page.$(`.lib-table tbody tr[data-id="${gone[0]}"]`)) && await page.isHidden('[data-sel]'), 'they leave the table, the ticks go');
+
+  // ── the star in Analyse (s) ──
+  await page.goto(BASE + '#/analyse/' + encodeURIComponent(firstIds[1]));
+  await page.waitForSelector('[data-go="star"]');
+  ok((await page.textContent('[data-go="star"]')) === '★' && await page.getAttribute('[data-go="star"]', 'aria-pressed') === 'true', 'Analyse: a favourite\'s star is filled');
+  await page.click('[data-go="star"]');
+  await wait(600);
+  ok((await page.textContent('[data-go="star"]')) === '☆' && /No longer a favourite/.test(await toast()), 'Analyse: the star unfavourites it');
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('s');
+  await wait(600);
+  ok((await page.textContent('[data-go="star"]')) === '★' && (await page.evaluate(async (id) => (await (await fetch('/api/games/' + encodeURIComponent(id))).json()).row.favourite, firstIds[1])), 's: a favourite again');
+  await page.screenshot({ path: OUT + 'an-star.png' });
 
   // ── the title page and the games (a wide window): the castling, the steps, the name and the Library tab ──
   {

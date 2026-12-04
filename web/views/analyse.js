@@ -25,6 +25,7 @@ import { socket } from "../socket.js";
 import { engine, onEngine, ensureEngine } from "../engine.js";
 import { START, fullFen, startPly, checkSquare, pinned } from "../position.js";
 import { longDate, resultText, tcText, clockText, colourName } from "../words.js";
+import { syncedToast } from "./players.js";
 import { t, th, has, num } from "../i18n/i18n.js";
 
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
@@ -142,7 +143,7 @@ class Analysis {
           </div>
         </div>
         <div class="an-side">
-          <h2 class="an-h">${th("analyse.moves")}</h2>
+          <div class="an-h-moves"><h2 class="an-h">${th("analyse.moves")}</h2>${g ? this.starHTML() : ""}</div>
           <p class="an-open" data-open aria-live="polite">&nbsp;</p>
           <div class="an-moves" data-moves></div>
           <p class="row an-var-row" data-varrow hidden><span class="faint">${th("analyse.exploring")}</span>
@@ -1148,9 +1149,29 @@ class Analysis {
   }
 
   // ── delete: asks first, then the file goes to the data folder's trash ──
+  // the star beside Moves: the game a favourite or not (POST /api/games/favourite, one id)
+  starHTML() {
+    const on = !!this.game?.row?.favourite, tip = t(on ? "library.fav.on" : "library.fav.off");
+    return `<button class="lib-star an-star${on ? " on" : ""}" type="button" data-go="star" aria-pressed="${on}" aria-label="${esc(tip)}" data-tip="${esc(withKey(tip, "s"))}">${on ? "★" : "☆"}</button>`;
+  }
+  async star() {
+    if (this.mode !== "game" || !this.game.row) return;
+    const g = this.game, on = !g.row.favourite;
+    try {
+      await api("/api/games/favourite", { method: "POST", body: { ids: [g.id], favourite: on } });
+    } catch (err) {
+      return toast(err.message);
+    }
+    if (this.dead || this.game !== g) return;
+    g.row.favourite = on;
+    this.$("[data-go=star]")?.replaceWith(Object.assign(document.createElement("template"), { innerHTML: this.starHTML() }).content);
+    toast(t(on ? "library.fav.added" : "library.fav.removed"));
+  }
   async remove() {
     if (this.mode !== "game") return;
     const g = this.game, h = g.headers;
+    // a game synced from an account in Live sync stays: the toast says how to let it go (no question first)
+    if (g.row?.synced) return this.syncedSay(g.row.account);
     const who = { white: h.White || t("app.white"), black: h.Black || t("app.black"), date: longDate(g.row?.date) };
     const yes = await ask(t("analyse.deleteTitle"), t(who.date ? "analyse.deleteText" : "analyse.deleteTextNoDate", who), t("analyse.delete"), "do del");
     if (!yes || this.dead) return;
@@ -1162,6 +1183,17 @@ class Analysis {
     }
     toast(t("analyse.deleted"));
     app.go("library");
+  }
+  // "lichess:z_sl" → the account as Live sync spells it (GET /api/players), in the toast
+  async syncedSay(account) {
+    const [site, user] = String(account || "").split(":");
+    let name = user || "?";
+    try {
+      const res = await api("/api/players");
+      const p = (res.players || []).find((x) => x.site === site && x.name.toLowerCase() === user);
+      if (p) name = p.name;
+    } catch { /* the lower-case name will do */ }
+    if (!this.dead) syncedToast([{ site, name }]);
   }
   editHere() {
     app.go("editor", this.fen);
@@ -1175,7 +1207,7 @@ class Analysis {
     this.onClick = (e) => {
       const go = e.target.closest("[data-go]")?.dataset.go;
       const acts = { start: () => this.first(), prev: () => this.prev(), next: () => this.next(), end: () => this.last(), flip: () => this.flip(),
-        arrows: () => this.toggleArrows(), back: () => this.backToGame(), delete: () => this.remove(), play: () => this.playFromHere(), edit: () => this.editHere(),
+        arrows: () => this.toggleArrows(), back: () => this.backToGame(), delete: () => this.remove(), star: () => this.star(), play: () => this.playFromHere(), edit: () => this.editHere(),
         pvback: () => this.endPreview(), analyse: () => this.analyse(), stop: () => this.stopAnalysis(), download: () => this.download(), copy: () => this.copy() };
       if (go && acts[go]) return acts[go]();
       const bp = e.target.closest("[data-bp]");
@@ -1308,6 +1340,7 @@ key({ keys: ["b"], label: t("analyse.key.tab"), group: G, view: "analyse", run: 
 key({ keys: ["Backspace"], label: t("analyse.key.back"), group: G, view: "analyse", when: () => !!view?.vi, run: on((a) => a.backToGame()) });
 key({ keys: ["Delete"], label: t("analyse.deleteTip"), group: G, view: "analyse", when: () => view?.mode === "game", run: on((a) => a.remove()) });
 key({ keys: ["o"], label: t("analyse.key.edit"), group: G, view: "analyse", run: on((a) => a.editHere()) });
+key({ keys: ["s"], label: t("analyse.key.fav"), group: G, view: "analyse", when: () => view?.mode === "game", run: on((a) => a.star()) });
 // game analysis
 const inGame = () => view?.mode === "game";
 key({ keys: ["a"], label: t("analyse.key.analyse"), group: G, view: "analyse", when: inGame, run: on((a) => a.keyAnalyse()) });

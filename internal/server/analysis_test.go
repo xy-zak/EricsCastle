@@ -647,3 +647,27 @@ func TestUnanalysableGame(t *testing.T) {
 	}
 	until(t, "analysed", func() bool { _, err := s.store.ReadAnalysis("bad-moves"); return err == nil })
 }
+
+// Synced games aren't auto-analysed in bulk: neither at start-up nor when the watcher finds one (a sync queues its
+// own newest few). A game dropped in by hand still is.
+func TestAutoAnalyseLeavesSyncedOut(t *testing.T) {
+	s := newEngineServer(t)
+	do(s, "PATCH", "/api/settings", `{"analysisPreset":"quick"}`, jsonHdr)
+	dir := filepath.Join(s.store.Root(), "games")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "li-abcdefgh.pgn"), []byte("[White \"z_sl\"]\n[Black \"B\"]\n[Site \"https://lichess.org/abcdefgh\"]\n[EricsCastleSource \"lichess:z_sl\"]\n\n1. e4 e5 *\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "by-hand.pgn"), []byte("[White \"A\"]\n[Black \"B\"]\n\n1. d4 d5 *\n"), 0o644)
+	s.index.Scan() // the watcher finds both
+	until(t, "the hand-made game analysed", func() bool { _, err := s.store.ReadAnalysis("by-hand"); return err == nil })
+	until(t, "idle", func() bool { return idle(s) })
+	s.AutoAnalyseAll() // start-up
+	if !idle(s) {
+		t.Errorf("start-up queued the synced game: %+v", s.queue.State())
+	}
+	if _, err := s.store.ReadAnalysis("li-abcdefgh"); err == nil {
+		t.Error("the synced game was analysed")
+	}
+	if r, ok := s.index.Get("li-abcdefgh"); !ok || r.Source != "lichess" {
+		t.Errorf("synced row: %+v", r)
+	}
+}

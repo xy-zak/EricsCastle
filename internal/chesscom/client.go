@@ -16,13 +16,13 @@ import (
 
 // The errors a Client gives. They aren't sentences for a person yet: the sync (M5) says them, through msg.
 var (
-	ErrNoPlayer = errors.New("chesscom: no such player")
+	ErrNoPlayer = errors.New("chesscom: no such player") // 404 from /pub/player/{user}
 	ErrBusy     = errors.New("chesscom: too many requests (429), still after waiting")
 )
 
 // Client asks Chess.com's public API, one request at a time.
 type Client struct {
-	UserAgent string        // required here (not by Chess.com): every request names the app, and only the app (UserAgent)
+	UserAgent string        // required here (not by Chess.com): useragent.String(...); a request without one is an error
 	HTTP      *http.Client  // nil: a client with a 30 s timeout
 	Base      string        // "": https://api.chess.com/pub (tests point it elsewhere)
 	Retries   int           // how many times a 429 is waited out; 0: 3
@@ -32,11 +32,69 @@ type Client struct {
 	events map[string]string
 }
 
-// UserAgent is the User-Agent Eric's Castle sends: the app and its version, and nothing about the person using it.
-// No personal information leaves the app (no username, email or other contact), though Chess.com says that with
-// a contact it would try to get in touch before blocking a misbehaving app; to be decided again in M5.
-func UserAgent(version string) string {
-	return "EricsCastle/" + version + " (personal chess library)"
+// Rating is one speed's rating on a Profile, and the games it's from.
+type Rating struct {
+	Rating int `json:"rating"`
+	Games  int `json:"games"`
+}
+
+// Profile is what the library shows of a player.
+type Profile struct {
+	Name    string // as Chess.com spells it (from the profile's url / username)
+	Title   string
+	URL     string            // https://www.chess.com/member/<name>
+	Ratings map[string]Rating // bullet, blitz, rapid, daily: only those with a record (from /stats: chess_bullet…)
+	Closed  bool              // status "closed" / "closed:fair_play_violations"
+}
+
+// The profile's username is lower case; its url keeps the spelling the player chose.
+var memberURL = regexp.MustCompile(`/member/([A-Za-z0-9_-]+)/?$`)
+
+// Profile: GET /pub/player/{user} then /pub/player/{user}/stats. 404 → ErrNoPlayer.
+func (c *Client) Profile(ctx context.Context, user string) (Profile, error) {
+	path := "/player/" + url.PathEscape(strings.ToLower(user))
+	var body struct {
+		Username string `json:"username"`
+		URL      string `json:"url"`
+		Title    string `json:"title"`
+		Status   string `json:"status"`
+	}
+	if err := c.get(ctx, path, &body); err != nil {
+		return Profile{}, err
+	}
+	name := body.Username
+	if m := memberURL.FindStringSubmatch(body.URL); m != nil && strings.EqualFold(m[1], body.Username) {
+		name = m[1]
+	}
+	if name == "" {
+		return Profile{}, fmt.Errorf("chesscom: %s gave no username", path)
+	}
+	p := Profile{Name: name, Title: body.Title, URL: "https://www.chess.com/member/" + name, Closed: strings.HasPrefix(body.Status, "closed")}
+
+	// stats holds other things too (fide: a number, tactics, puzzle_rush…): only the four speeds are read
+	var stats map[string]json.RawMessage
+	if err := c.get(ctx, path+"/stats", &stats); err != nil && !errors.Is(err, ErrNoPlayer) {
+		return Profile{}, err
+	}
+	for _, speed := range []string{"bullet", "blitz", "rapid", "daily"} {
+		var s struct {
+			Last struct {
+				Rating int `json:"rating"`
+			} `json:"last"`
+			Record *struct {
+				Win  int `json:"win"`
+				Loss int `json:"loss"`
+				Draw int `json:"draw"`
+			} `json:"record"`
+		}
+		if raw, ok := stats["chess_"+speed]; ok && json.Unmarshal(raw, &s) == nil && s.Record != nil {
+			if p.Ratings == nil {
+				p.Ratings = map[string]Rating{}
+			}
+			p.Ratings[speed] = Rating{s.Last.Rating, s.Record.Win + s.Record.Loss + s.Record.Draw}
+		}
+	}
+	return p, nil
 }
 
 var archiveURL = regexp.MustCompile(`/games/(\d{4})/(\d{2})$`)

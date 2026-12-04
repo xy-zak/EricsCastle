@@ -6,12 +6,15 @@ import (
 	"net/http"
 	"runtime"
 	"sync"
+	"time"
 
 	"ericscastle/internal/analysis"
 	"ericscastle/internal/engine"
 	"ericscastle/internal/index"
 	"ericscastle/internal/msg"
+	"ericscastle/internal/search"
 	"ericscastle/internal/store"
+	"ericscastle/internal/syncer"
 	"ericscastle/web"
 )
 
@@ -30,6 +33,15 @@ type Server struct {
 	version     string
 	handler     http.Handler
 	allowed     map[string]bool // extra Host names guard accepts (AllowHosts), normalised by hostName
+
+	sync        *syncer.Syncer // Lichess and Chess.com syncs (sync.go)
+	syncSends   *throttle      // the sync messages, at most syncRate a second per player
+	sites       Sites
+	newLichess  func(onWait func(time.Duration)) syncer.Lichess
+	newChessCom func(onWait func(time.Duration)) syncer.ChessCom
+
+	search      *search.Searcher // the game search (search.go)
+	searchSends *throttle        // its messages, at most syncRate a second
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
@@ -39,7 +51,9 @@ func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string)
 	s := &Server{store: st, index: idx, engine: eng, version: version, engineState: eng.Status().State}
 	s.hub = newHub(eng, s.words)
 	s.queue = s.newQueue()
-	idx.OnAdded(s.autoAnalyse) // games the watcher finds
+	s.sync = s.newSyncer()
+	s.search = s.newSearcher()
+	idx.OnAdded(s.autoAnalyseFound) // games the watcher finds
 	s.handler = s.guard(s.routes())
 	return s
 }
@@ -73,9 +87,12 @@ func (s *Server) EngineStatus(st engine.Status) {
 	}
 }
 
-// Close ends the analysis queue and the WebSocket connections and their live analyses. http.Server.Shutdown doesn't
-// know about them (they've left HTTP behind), so the program calls this when it stops, before closing the engine.
+// Close ends the search and the syncs (each saves where it got to), the analysis queue and the WebSocket connections and their live
+// analyses. http.Server.Shutdown doesn't know about them (they've left HTTP behind), so the program calls this when
+// it stops, before closing the engine.
 func (s *Server) Close() {
+	s.search.Close() // first: it holds a site, which a sync may be waiting on
+	s.sync.Close()
 	s.queue.Close()
 	s.hub.close()
 }
@@ -92,7 +109,10 @@ func (s *Server) routes() *http.ServeMux {
 
 	m.HandleFunc("GET /api/library", s.apiLibrary)
 	m.HandleFunc("GET /api/library/suggest", s.apiSuggest)
+	m.HandleFunc("GET /api/library/ids", s.apiLibraryIDs)
 	m.HandleFunc("POST /api/games/import", s.apiImport)
+	m.HandleFunc("POST /api/games/favourite", s.apiFavourite)
+	m.HandleFunc("POST /api/games/delete", s.apiDeleteGames)
 	m.HandleFunc("GET /api/games/{id}", s.apiGetGame)
 	m.HandleFunc("DELETE /api/games/{id}", s.apiDeleteGame)
 	m.HandleFunc("GET /api/games/{id}/pgn", s.apiGamePGN)
@@ -103,6 +123,21 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("DELETE /api/analysis/queue", s.apiCancelQueue)
 	m.HandleFunc("GET /api/stats/accuracy", s.apiAccuracyStats)
 	m.HandleFunc("GET /api/openings", s.apiOpenings)
+	m.HandleFunc("GET /api/openings/suggest", s.apiOpeningsSuggest)
+
+	m.HandleFunc("GET /api/players", s.apiPlayers)
+	m.HandleFunc("POST /api/players", s.apiAddPlayer)
+	m.HandleFunc("PATCH /api/players/{site}/{name}", s.apiPatchPlayer)
+	m.HandleFunc("DELETE /api/players/{site}/{name}", s.apiRemovePlayer)
+	m.HandleFunc("POST /api/players/{site}/{name}/sync", s.apiSyncPlayer)
+	m.HandleFunc("DELETE /api/players/{site}/{name}/sync", s.apiCancelSync)
+	m.HandleFunc("POST /api/sync", s.apiSyncAll)
+
+	m.HandleFunc("POST /api/search", s.apiStartSearch)
+	m.HandleFunc("GET /api/search", s.apiGetSearch)
+	m.HandleFunc("DELETE /api/search", s.apiStopSearch)
+	m.HandleFunc("GET /api/search/games/{id}", s.apiSearchGame)
+	m.HandleFunc("POST /api/search/add", s.apiSearchAdd)
 
 	m.HandleFunc("GET /api/play/current", s.apiGetPlay)
 	m.HandleFunc("PUT /api/play/current", s.apiPutPlay)

@@ -1,8 +1,12 @@
-// Package lichess talks to lichess.org. So far it holds what the library keeps from a game's API record beyond its
-// PGN: rated or casual, how the game ended and its tournament, written as tags (EricsCastleRated,
-// EricsCastleEnding, EricsCastleTournament) that the index reads for a synced game. The sync (M5) asks for each
-// game as JSON (GET /api/games/user/{name} or /game/export/{id} with Accept: application/x-ndjson) and writes the
-// PGN Lichess gives with these tags added. The PGN's own Variant tag says the variant.
+// Package lichess talks to lichess.org, anonymously. A Client checks a player (User) and streams their games
+// (Games), each as JSON with its PGN inside (GET /api/games/user/{name}, Accept: application/x-ndjson). What the
+// library keeps from a game's record beyond its PGN, rated or casual, how the game ended and its tournament, is
+// written into the PGN as tags (EricsCastleRated, EricsCastleEnding, EricsCastleTournament) that the index reads
+// for a synced game. The PGN's own Variant tag says the variant.
+//
+// Lichess's rules shape the client: one request at a time, a recognisable User-Agent (internal/useragent), and
+// after a 429 a full minute's wait before the next request. Anonymous export streams about 20 games a second, so
+// a first sync of a big account runs for minutes, and must be able to break off and resume.
 package lichess
 
 import (

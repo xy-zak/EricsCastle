@@ -312,10 +312,10 @@ function analysisFor(game, s) {
   const queuedLine = await page.textContent('[data-queue]');
   ok(running && /2 more queued/.test(queuedLine), 'queue line: the running game and "2 more queued": ' + queuedLine);
   ok(await page.locator('.acc-q').count() >= 1, 'column: queued games say so');
-  ok((await page.getAttribute('[data-cancel-queue]', 'data-tip')).endsWith('· X'), 'Cancel: its tooltip names its key');
-  await page.keyboard.press('x');
+  ok((await page.getAttribute('[data-cancel-queue]', 'data-tip')).endsWith('· Q'), 'Cancel: its tooltip names its key');
+  await page.keyboard.press('q');
   await wait(800);
-  ok((await toast()) === 'Analysis cancelled.', 'Cancel (x): "Analysis cancelled."');
+  ok((await toast()) === 'Analysis cancelled.', 'Cancel (q): "Analysis cancelled."');
   const q = (await api('/api/analysis/queue')).body;
   ok(!q.running && !q.queued.length, 'Cancel: the queue is empty');
   ok(/games here analysed/.test(await page.textContent('[data-queue]')) && await page.locator('.acc-q, .acc-run').count() === 0, 'Cancel: the line and the rows go quiet');

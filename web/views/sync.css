@@ -1,0 +1,186 @@
+/* The Sync tab (web/views/sync.js, players.js, search.js): Lichess sign-in, the live sync of your accounts, and Other
+   games (the search). Settings' rows (.set-row), the library's filters (.lib-f) and its score boxes (.sc) are reused
+   as they are; shared components are in theme.css. */
+
+.sy-note { margin-bottom: 1.25rem; }
+
+/* ── 1. Lichess sign-in: a quiet card on the warm paper, what it will bring on the left, the button on the right ── */
+.sy-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 2.5rem; padding: 1rem 1.25rem; background: var(--fill); }
+.sy-card-what { margin: 0 0 0.25rem; color: var(--ink-2); font-size: 0.875rem; }
+.sy-gains { display: flex; flex-wrap: wrap; gap: 0.125rem 0; margin: 0; padding: 0; list-style: none; font-size: 1.0625rem; letter-spacing: -.01em; }
+.sy-gains li + li::before { content: "·"; margin: 0 0.6em; color: var(--faint); }
+.sy-card-go { display: grid; justify-items: end; gap: 0.25rem; }
+.sy-card-go p { margin: 0; font-size: 0.8125rem; }
+.sy-signin { padding-bottom: 1.75rem; }
+
+/* ── 2. the live sync: Lichess and Chess.com side by side (one under the other when narrow). A row: the title and
+   name with [ Sync ] and − at its end, the main ratings, then what its syncs did and "Sync when the app starts";
+   while a sync runs, its progress line draws in under it (Analyse's hairline, .an-pbar). ── */
+.plr-sites { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem 3rem; margin-bottom: 1rem; }
+.plr-site { min-width: 0; }
+.plr-site-h { margin: 0 0 0.25rem; color: var(--ink-2); font-size: 0.75rem; }
+.plr-list { margin: 0; }
+.plr-list li.plr { padding: 0.625rem 0 0.6875rem; }
+.plr-list .plr-empty { font-size: 0.875rem; }
+.plr-headrow { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; min-width: 0; }
+.plr-head { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; }
+.plr-name { font-weight: 600; border-bottom: 0.0625rem solid transparent; transition: border-color .2s, --rond .3s var(--ease); }
+a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --rond: 100; }
+.plr-title { margin-right: 0.3em; color: var(--ink-2); font-size: 0.75rem; font-weight: 650; letter-spacing: .03em; }
+.plr-rates { display: flex; flex-wrap: wrap; gap: 0 0.875rem; margin: 0.0625rem 0 0; font-size: 0.875rem; }
+.plr-r .faint { font-size: 0.75rem; }
+.plr-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; margin-top: 0.25rem; }
+.plr-when { min-width: 0; font-size: 0.8125rem; }
+.plr-auto-row { font-size: 0.8125rem; color: var(--ink-2); }
+.plr-do { flex: none; display: inline-flex; align-items: baseline; gap: 0.75rem; }
+.plr-btn { font-size: 0.75rem; }
+.plr-rm { padding: 0 0.125rem; font-size: 1.0625rem; line-height: 1; }
+/* the sync's line: its words, then the hairline, which draws in from the left as it appears; a Lichess stream (no
+   end known) has a stroke going to and fro, Chess.com's months fill it, a site's wait (429) drains it, and a queued
+   or paused sync has the bare hairline */
+.plr-prog { margin-top: 0.375rem; }
+.plr-prog-t { margin: 0 0 0.25rem; color: var(--ink-2); font-size: 0.8125rem; animation: plr-in .35s var(--ease) both; }
+.plr-prog .an-pbar, .sy-prog .an-pbar { transform: scaleX(0); transform-origin: left; animation: ink-in .8s var(--ease) .05s forwards; }
+.plr-queued .an-pbar i, .plr-paused .an-pbar i { visibility: hidden; }
+.plr-paused .an-pbar { background-image: repeating-linear-gradient(90deg, var(--line-2) 0 0.375rem, transparent 0 0.75rem); background-color: transparent; }  /* paused: a dashed rule */
+.plr-stream .an-pbar i, .sy-stream .an-pbar i { width: 25%; transform: none; animation: an-wait 1.6s var(--ease) infinite alternate; }
+.plr-waiting .an-pbar i, .sy-waiting .an-pbar i { transition: transform 1s linear; }
+:root[data-motion="off"] :is(.plr-stream, .sy-stream) .an-pbar i { animation: none; }
+@media (prefers-reduced-motion: reduce) { :is(.plr-stream, .sy-stream) .an-pbar i { animation: none; } }
+@keyframes plr-in { from { opacity: 0; transform: translateY(0.25rem); } }
+.plr-bad { margin: 0; color: var(--del); font-size: 0.8125rem; }
+.plr-bad::before { content: "× "; font-weight: 650; }  /* the mark as well as the colour */
+/* + Account's form, in the buttons' place: the site and the name on one line, It's me and auto, Add */
+.plr-form { display: grid; gap: 0.75rem; max-width: 34rem; margin: 0 0 1.25rem; padding-top: 0.75rem; border-top: 0.0625rem solid var(--ink); animation: plr-in .35s var(--spring) both; }
+.plr-form-row { display: flex; align-items: baseline; gap: 0.75rem; }
+.plr-site-dd { flex: none; min-width: 6.5rem; }
+.plr-form .field { flex: 1; min-width: 0; border-bottom-color: var(--faint); }
+.plr-checks { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: 0; }
+.plr-form-acts, .plr-acts { gap: 0.75rem 1.25rem; }
+.plr-acts { margin-bottom: 1.5rem; }
+.plr-say { margin: 0; color: var(--ink-2); font-size: 0.875rem; }
+.plr-say.plr-bad { color: var(--del); }
+/* no accounts yet: your usernames, one field per site, and + Add */
+.sy-first { margin: 0 0 1.5rem; padding-top: 0.875rem; border-top: 0.0625rem solid var(--ink); animation: plr-in .35s var(--ease) both; }
+.sy-first-row { display: grid; grid-template-columns: repeat(2, minmax(0, 17rem)) auto; align-items: end; gap: 0.75rem 2rem; }
+.sy-first-f { display: grid; gap: 0.25rem; min-width: 0; }
+.sy-first-f .label { font-size: 0.75rem; }
+.sy-first-f .field { border-bottom-color: var(--faint); font-size: 1.0625rem; }
+.sy-first-bad:not([hidden]) { display: block; }
+.sy-first-go { margin: 0; padding-bottom: 0.25rem; }
+.sy-first-note { margin: 0.75rem 0 0; font-size: 0.875rem; max-width: 62ch; }
+/* the contact email, the note on what each request carries: a settings row under the accounts */
+.sy-contact { border-top: 0.0625rem solid var(--line); }
+
+/* ── 3. other games: the form (the fields, and the position on its right), the progress line, the results ── */
+.sy-find { padding-bottom: 2.5rem; }
+.sy-form { display: grid; max-width: 66rem; grid-template-columns: minmax(0, 1fr) 15.5rem; align-items: start; gap: 1.5rem 3.5rem; }
+.sy-fields { display: grid; gap: 1.125rem; min-width: 0; }
+.sy-row { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem 1.75rem; }
+.sy-f .dd, .sy-f .field { font-size: 0.9375rem; }
+.sy-f-user .lib-in { width: 13rem; }
+.sy-f-opening .lib-in { width: 16rem; }
+.sy-f-range .lib-dates .field { width: 4.25rem; }
+/* the speeds: chips that ink in when pressed, with Allo's ✓ (a state is never colour alone) */
+.sy-chips { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.sy-chip { display: inline-flex; align-items: center; gap: 0.3em; padding: 0.1875rem 0.625rem; border: 0.0625rem solid var(--line-2); background: var(--bg); color: var(--ink-2); cursor: pointer;
+  font: inherit; font-size: 0.875rem; transition: background .2s, color .2s, border-color .2s, --rond .3s var(--ease); }
+.sy-chip:hover { border-color: var(--ink); color: var(--ink); --rond: 100; }
+.sy-chip[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--bg); --rond: 100; }
+.sy-chip[aria-pressed="true"]::before { content: "\2713"; font-size: 0.75em; }
+.sy-go { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1.25rem; margin: 0.25rem 0 0; }
+.sy-go .do { padding: 0.25rem 1rem; font-size: 0.875rem; }
+.sy-slow { font-size: 0.8125rem; max-width: 52ch; }
+.sy-say { font-size: 0.875rem; }
+/* the position: a small board, its opening's name, the FEN, Take back and Clear */
+.sy-pos { display: grid; gap: 0.4375rem; min-width: 0; }
+.sy-pos-board { width: 100%; }
+.sy-pos-name { min-height: 1.4em; margin: 0.125rem 0 0; font-size: 0.875rem; line-height: 1.35; }
+.sy-pos-fen { font-size: 0.75rem; border-bottom-color: var(--faint); }
+.sy-pos-acts { gap: 0.5rem 1.25rem; }
+.sy-pos-note { margin: 0; font-size: 0.8125rem; line-height: 1.4; }
+/* the search's line: its words and Stop, the hairline under them (a stream's stroke, Chess.com's months, a wait) */
+.sy-prog { margin: 1.75rem 0 0.25rem; padding-top: 0.75rem; border-top: 0.0625rem solid var(--ink); max-width: 46rem; }
+.sy-prog-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; margin-bottom: 0.375rem; }
+.sy-prog-t { margin: 0; color: var(--ink-2); font-size: 0.9375rem; animation: plr-in .35s var(--ease) both; }
+.sy-end .sy-prog-t { color: var(--ink); }
+/* the results, and the preview beside them (under them when narrow) */
+.sy-res { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 1.5rem 2.5rem; margin-top: 1rem; }
+.sy-res.has-pre { grid-template-columns: minmax(0, 1fr) minmax(17rem, 23rem); }
+.sy-res-main { min-width: 0; }
+.sy-res-bar { position: sticky; top: var(--top-h, 3.5rem); z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem;
+  padding: 0.625rem 0; background: var(--bg); border-bottom: 0.0625rem solid var(--line); }
+.sy-res-sel { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1.25rem; font-size: 0.875rem; }
+.sy-res-sel .inl:disabled { color: var(--line-2); cursor: default; }
+.sy-capped { margin: 0.5rem 0 0; font-size: 0.875rem; }
+.sy-table { min-width: 44rem; margin-top: 0.25rem; }
+.sy-table th { white-space: nowrap; padding-top: 0.625rem; }
+.sy-table tbody tr { cursor: pointer; transition: background .15s; }
+.sy-table tbody tr:hover { background: var(--fill); }
+.sy-table tbody tr.cur { background: var(--fill); box-shadow: inset 0.1875rem 0 0 var(--ink); }
+.sy-table td:first-child { font-weight: inherit; }
+.sy-table .c-pick { width: 1%; padding-left: 0.5rem; white-space: nowrap; }
+.sy-table .c-date { white-space: nowrap; }
+.sy-table tr.r-in td:not(.c-pick) { color: var(--ink-2); }
+.sy-in { padding: 0 0.3em; border: 0.0625rem solid var(--line-2); color: var(--faint); font-size: 0.6875rem; text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
+.sy-table .c-elo { width: 1%; white-space: nowrap; color: var(--ink-2); }
+.sy-table .c-score { white-space: nowrap; text-align: center; }
+.sy-table .c-speed, .sy-table .c-moves { white-space: nowrap; }
+.sy-table .c-player { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the preview: the players and the result, the board, ← →, the moves, Add this game */
+.sy-pre { position: sticky; top: calc(var(--top-h, 3.5rem) + 0.75rem); display: grid; gap: 0.5rem; min-width: 0; padding-top: 0.625rem; border-top: 0.0625rem solid var(--ink);
+  animation: plr-in .35s var(--spring) both; }
+.sy-pre-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.sy-pre-head h3 { margin: 0; }
+.sy-pre-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.625rem; margin: 0; font-size: 1rem; }
+.sy-pre-pl .pn { font-weight: 600; }
+.sy-pre-res { color: var(--ink-2); }
+.sy-pre-meta { margin: 0 0 0.25rem; font-size: 0.8125rem; }
+.sy-pre-board { width: 100%; }
+.sy-pre-ctl { gap: 0.5rem 1.25rem; margin-top: 0.25rem; }
+.sy-pre-moves { height: 9.5rem; }
+.sy-pre-moves .movelist { height: 100%; }
+.sy-pre-acts { gap: 0.5rem 1.25rem; margin-top: 0.25rem; }
+
+@media (max-width: 900px) {
+  .sy-form { grid-template-columns: minmax(0, 1fr) 13rem; gap: 1.5rem 2rem; }
+  .sy-res.has-pre { grid-template-columns: minmax(0, 1fr); }
+  .sy-pre { position: static; max-width: 26rem; }
+  .sy-table .c-moves { display: none; }
+}
+@media (max-width: 560px) {
+  .sy-card { padding: 0.875rem 1rem; }
+  .sy-card-go { justify-items: start; }
+  .sy-gains { flex-direction: column; font-size: 1rem; }
+  .sy-gains li + li::before { content: none; }
+  .sy-first-row { grid-template-columns: minmax(0, 1fr); }
+  .sy-form { grid-template-columns: minmax(0, 1fr); }
+  .sy-pos { max-width: 17rem; }
+  .sy-row { gap: 0.875rem 1.25rem; }
+  .sy-f-user, .sy-f-opening, .sy-f-date, .sy-row > .lib-f:has(.lib-in) { flex: 1 1 100%; }
+  .sy-f-user .lib-in, .sy-f-opening .lib-in, .sy-row .lib-in { width: 100%; }
+  .plr-headrow { flex-wrap: wrap; }
+  /* narrow: each game is a small card (the tick, the players and their ratings with the score, then the opening,
+     then the date and speed); the headers go */
+  .sy-table { min-width: 0; }
+  .sy-table, .sy-table tbody { display: block; }
+  .sy-table thead { display: none; }
+  .sy-table tbody tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "pick res white welo" "pick res black belo" "pick open open open" "pick date speed speed";
+    gap: 0 0.625rem; padding: 0.5rem 0.5rem 0.625rem; border-top: 0.0625rem solid var(--line); }
+  .sy-table td { padding: 0; border: 0; font-size: 0.9375rem; }
+  .sy-table td.c-pick { grid-area: pick; padding: 0.25rem 0 0; width: auto; }
+  /* in the library already: a tick in its place (the word stays for a screen reader, and in the tip) */
+  .sy-table td.c-pick .sy-in { display: inline-block; width: 0.8125rem; padding: 0; border: 0; font-size: 0; text-align: center; }
+  .sy-table td.c-pick .sy-in::before { content: "\2713"; color: var(--faint); font-size: 0.875rem; }
+  .sy-table td.c-date { grid-area: date; margin-top: 0.125rem; font-size: 0.8125rem; color: var(--faint); }
+  .sy-table td.c-w { grid-area: white; max-width: none; }
+  .sy-table td.c-b { grid-area: black; max-width: none; }
+  .sy-table td.c-elo { width: auto; }
+  .sy-table td.c-welo { grid-area: welo; justify-self: end; font-size: 0.875rem; }
+  .sy-table td.c-belo { grid-area: belo; justify-self: end; font-size: 0.875rem; }
+  .sy-table td.c-score { grid-area: res; display: flex; flex-direction: column; justify-content: space-around; }
+  .sy-table td.c-score .sc + .sc { margin-left: 0; }
+  .sy-table td.c-open { grid-area: open; margin-top: 0.25rem; color: var(--ink-2); font-size: 0.875rem; }
+  .sy-table td.c-speed { grid-area: speed; justify-self: end; margin-top: 0.125rem; font-size: 0.8125rem; color: var(--faint); }
+  .sy-table td.c-moves { display: none; }
+}

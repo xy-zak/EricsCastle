@@ -26,6 +26,7 @@ import (
 //	                 {t:"live.info", fen, depth, seldepth, nodes, nps, lines: [{multipv, depth, uci, san, cp?, mate?}]}
 //	                 {t:"live.stopped", fen, reason: "replaced" | "missing" | "error", error}
 //	                 {t:"analysis", …}, {t:"queue", …}   game analysis (analysis.go)
+//	                 {t:"sync", …}                     a Lichess or Chess.com sync's state (sync.go)
 //
 // There is one live engine: the newest live.start from any window takes it, and the window that had it is told
 // "replaced". A hint takes it too. Scores in live.info are from White's point of view, and SAN is made here. Each

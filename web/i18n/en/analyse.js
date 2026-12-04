@@ -180,6 +180,7 @@ export default {
   "analyse.key.tab": "Book or Engine: the other tab",
   "analyse.key.back": "Back to the game from a variation",
   "analyse.key.edit": "Edit this position in the board editor",
+  "analyse.key.fav": "Make this game a favourite, or not",
   "analyse.key.play": "Play from this position (free board)",
 
   // ── the move labels (analysis/labels.js): the word, and what it means ──

@@ -5,7 +5,7 @@ import { t } from "./i18n/i18n.js";
 export const S = {
   info: null, // { version, data, os, arch, languages: [{ code, name }] } from /api/info
   settings: null, // { theme, motion, lang, coords, legalDots, autoQueen, engineThreads, engineHash, names, autoAnalyse, analysisPreset } from /api/settings
-  view: null, // the view shown: "library", "play", "analyse", "guide", "settings" or "editor"
+  view: null, // the view shown: "library", "play", "analyse", "sync", "guide", "settings" or "editor"
 };
 
 // the settings' choices, as dropdown options

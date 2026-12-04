@@ -73,6 +73,35 @@
 .c-speed, .c-moves, .c-acc { white-space: nowrap; }
 .lib-more { margin-top: 1.25rem; }
 .lib-none { padding: 0.5rem 0 1rem; }
+
+/* ── ticking games (the first column), the selection's bar over the table, and the stars ── */
+.lib-table .c-pick { width: 1%; padding-right: 0.625rem; white-space: nowrap; }
+.lib-table td.c-date { white-space: nowrap; }  /* the first column once, and still never wrapped */
+.lib-table tbody tr.sel, .lib-table tbody tr.sel:not(.r-mine) { background: color-mix(in srgb, var(--ink) 8%, var(--bg)); }
+/* the star: an outline, filled with ink when the game is a favourite (the glyph says it, not colour) */
+.lib-star { display: inline-block; margin-left: 0.625rem; padding: 0 0.125rem; border: 0; background: none; font: inherit; font-size: 1rem; line-height: 1; color: var(--line-2); cursor: pointer;
+  vertical-align: -0.05em; transition: color .2s, scale .3s var(--spring); }
+.lib-table tbody tr:hover .lib-star:not(.on) { color: var(--faint); }
+.lib-star:hover, .lib-star:focus-visible { color: var(--ink) !important; scale: 1.15; }
+.lib-star.on { color: var(--ink); }
+/* the bar while games are ticked: the toast's ink, pinned under the top bar, Delete last */
+.lib-sel { position: sticky; top: var(--top-h, 3.5rem); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; margin: 0 0 0.5rem; padding: 0.5rem 0.75rem;
+  background: var(--ink); color: var(--bg); font-size: 0.9375rem; animation: lib-sel-in .3s var(--spring) both; }
+@keyframes lib-sel-in { from { opacity: 0; transform: translateY(0.25rem); } }
+.lib-sel-n { font-weight: 600; }
+.lib-sel .inl { color: color-mix(in srgb, var(--bg) 72%, var(--ink)); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--bg) 40%, var(--ink)); text-underline-offset: 0.2em; }
+.lib-sel .inl:hover, .lib-sel .inl:focus-visible { color: var(--bg); }
+.lib-sel-do { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; margin-left: auto; }
+.lib-sel .bk { color: var(--bg); }
+.lib-sel .bk::before, .lib-sel .bk::after { color: color-mix(in srgb, var(--bg) 50%, var(--ink)); }
+.lib-sel .bk:hover::before, .lib-sel .bk:hover::after, .lib-sel .bk:focus-visible::before, .lib-sel .bk:focus-visible::after { color: var(--bg); }
+.lib-sel .do.del { background: var(--ink); }
+.lib-sel .do.del:hover, .lib-sel .do.del:focus-visible { background: var(--del); color: var(--bg); }
+.lib-sel :focus-visible { outline-color: var(--bg); }
+/* the Favourites filter: a box and the star, with how many */
+.lib-fav { padding-bottom: 0.0625rem; color: var(--ink-2); }
+.lib-fav.on { color: var(--ink); font-weight: 650; }
+.lib-fav-s { line-height: 1; }
 .lib-none .empty-big { margin-top: 0.5rem; }
 
 /* ── analysis: the Accuracy cell, the queue's line with Analyse all, the accuracy chart ── */
@@ -164,6 +193,8 @@
 .an-side { min-width: 0; display: flex; flex-direction: column; gap: 0.75rem; }
 .an-h { margin: 0; font-size: 1.25rem; font-weight: 550; letter-spacing: -.01em; line-height: 1.3; }
 .an-side > .an-h { margin-top: 0.375rem; }
+.an-h-moves { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-top: 0.375rem; }
+.an-star { font-size: 1.25rem; color: var(--faint); }  /* the open game's star (the library's, a little bigger) */
 .an-open { min-height: 1.3em; margin: -0.5rem 0 0; color: var(--ink-2); font-size: 1rem; line-height: 1.3; }  /* the opening, under Moves */
 .an-moves { height: clamp(9rem, calc(var(--bw) * .5), 26rem); }
 .an-var-row { gap: 0.5rem 1rem; font-size: 0.875rem; }
@@ -253,9 +284,13 @@
   .lib-table .c-speed, .lib-table .c-moves { display: none; }
   .lib-table th.c-elo { display: none; }  /* the ratings sit by the names; sort by them on a wider screen */
   /* each side's score beside its name, the two boxes stacked; the date under the opening, beside the accuracy */
-  .lib-table tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "res white welo" "res black belo" "open open open" "date date acc";
+  .lib-table tbody tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "pick res white welo" "pick res black belo" "pick open open open" "pick date date acc";
     gap: 0 0.625rem; padding: 0.5rem 0.5rem 0.625rem; border-top: 0.0625rem solid var(--line); }
   .lib-table td { padding: 0; border: 0; font-size: 0.9375rem; }
+  .lib-table td.c-pick { grid-area: pick; display: flex; flex-direction: column; align-items: center; gap: 0.625rem; padding: 0.25rem 0 0; }
+  .lib-table td.c-pick .lib-star { margin: 0; }
+  .lib-sel { gap: 0.375rem 1rem; }
+  .lib-sel-do { width: 100%; margin-left: 0; }
   .lib-table td.c-date { grid-area: date; margin-top: 0.125rem; padding: 0; font-weight: 450; font-size: 0.8125rem; color: var(--faint); }
   .lib-table td.c-w { grid-area: white; }
   .lib-table td.c-elo { width: auto; }

@@ -15,6 +15,8 @@ const KEYS = {
     [["s", "r"], "librarySort"],
     [["n"], "libraryMore"],
     [["i"], "libraryImport"],
+    [["x", "*"], "libraryTick"],
+    [["f"], "libraryFav"],
   ],
   analyse: [
     [["←", "→"], "analyseStep"],
@@ -32,10 +34,16 @@ const KEYS = {
     [["d", "c"], "analyseExport"],
     [["o"], "analyseEditor"],
   ],
+  sync: [
+    [["+"], "syncAdd"],
+    [["u"], "syncAll"],
+    [["/"], "syncUser"],
+    [["a"], "syncAddTicked"],
+  ],
 };
 
 // a view in the list of views: its name, and what it's for
-const VIEWS = ["library", "play", "analyse", "editor", "settings"];
+const VIEWS = ["library", "play", "analyse", "sync", "editor", "settings"];
 
 export default {
   title: t("app.view.guide"),

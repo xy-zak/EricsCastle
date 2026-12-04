@@ -42,20 +42,28 @@ export function motion() {
   return reduced.matches ? "off" : document.documentElement.dataset.motion || "expressive";
 }
 
-// ── what just happened, for a few seconds at the bottom left ──
+// ── what just happened, for a few seconds at the bottom left. action: [label, run], a quiet button after the words
+//    (Open library); a toast with one stays longer, and while the pointer is on it ──
 let toastEl, toastT;
-export function toast(msg) {
+export function toast(msg, { action = null } = {}) {
   if (!toastEl) {
     toastEl = el("div", "toast");
     toastEl.setAttribute("role", "status");
     document.body.appendChild(toastEl);
+    toastEl.addEventListener("pointerenter", () => clearTimeout(toastT));
+    toastEl.addEventListener("pointerleave", () => { if (toastEl.classList.contains("act")) hideLater(2500); });
   }
-  toastEl.textContent = msg;
+  const hideLater = (ms) => { clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove("on"), ms); };
+  toastEl.replaceChildren(el("span", "toast-t", msg));
+  toastEl.classList.toggle("act", !!action);
+  if (action) {
+    const b = button(action[0], () => { toastEl.classList.remove("on"); action[1](); }, "bk toast-a");
+    toastEl.appendChild(b);
+  }
   toastEl.classList.remove("on");
   void toastEl.offsetWidth;
   toastEl.classList.add("on");
-  clearTimeout(toastT);
-  toastT = setTimeout(() => toastEl.classList.remove("on"), 3200);
+  hideLater(action ? 7000 : 3200);
 }
 
 // ── tooltips: anything with data-tip shows it in the app's own type after a short pause, never the browser's ──
@@ -378,6 +386,8 @@ export function combobox(input, { suggest, pick, first = false }) {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (menuFor !== input || menuAt < 0)) {
       e.preventDefault();
+      clearTimeout(timer);
+      seq++;  // suggestions still on their way don't open the list again
       menuClose();
       commit(input.value.trim());
       return;

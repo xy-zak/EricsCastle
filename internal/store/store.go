@@ -1,12 +1,12 @@
 // Package store owns the data folder: everything Eric's Castle keeps on disk
 // goes through it. The server never opens a file in the data folder itself.
 //
-// It holds config.json (the settings), games/<id>.pgn (one game per file),
-// trash/ (deleted games and their analysis), analysis/<id>.json (a game's
-// engine analysis), play/current.json (the game in progress) and cache/
-// (files the app can rebuild, such as the library index). engine/ is the
-// engine package's (see EngineDir). The library's own metadata joins it in a
-// later milestone (docs/PLAN.md).
+// It holds config.json (the settings), library.json (the library's own
+// metadata: the players synced from Lichess and Chess.com), games/<id>.pgn
+// (one game per file), trash/ (deleted games and their analysis),
+// analysis/<id>.json (a game's engine analysis), play/current.json (the game
+// in progress) and cache/ (files the app can rebuild, such as the library
+// index). engine/ is the engine package's (see EngineDir).
 package store
 
 import (
@@ -33,6 +33,7 @@ type Store struct {
 	mu       sync.Mutex // guards settings and config.json
 	settings Settings
 
+	libMu   sync.Mutex // guards library.json (updateLibrary)
 	gamesMu sync.Mutex // serialises adding and deleting games
 	playMu  sync.Mutex // guards play/current.json and lastFinish
 

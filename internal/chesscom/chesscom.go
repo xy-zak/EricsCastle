@@ -9,8 +9,9 @@
 //     finds it.
 //   - Requests in parallel can be refused with 429, so a Client makes one at a time, and waits and tries again on a
 //     429.
-//   - A recognisable User-Agent (UserAgent): the app and its version only. Chess.com doesn't require contact details
-//     in it, and none are sent: no personal information leaves the app (to be decided again in M5).
+//   - A recognisable User-Agent (internal/useragent): the app, its version and its repository's address, plus the
+//     contact email typed in Settings, if any, as Chess.com says it tries to reach an app's owner before blocking
+//     it. Nothing else about the person (no username in a header) leaves the app.
 //   - The PGN has clocks ([%clk]) but no engine evals.
 package chesscom
 
@@ -141,6 +142,18 @@ func Tags(g Game, event string) pgn.Tags {
 func PGN(g Game, user, event string) string {
 	tags := append(Tags(g, event), pgn.Tag{Name: "EricsCastleSource", Value: "chesscom:" + strings.ToLower(user)})
 	return pgn.WithTags(strings.TrimSpace(g.PGN), tags) + "\n"
+}
+
+// gameURL is a game's address, read as pgn's Game.ChessComID reads the PGN's Link: …/game/live/<n> or
+// …/game/daily/<n> (older: …/live/game/<n>).
+var gameURL = regexp.MustCompile(`^https?://(?:www\.)?chess\.com/(?:game/(live|daily)|(live|daily)/game)/(\d{1,30})(?:[/?#].*)?$`)
+
+// ID is the library id of g from its URL: "cc-live-<n>" or "cc-daily-<n>", or "" (matches pgn.Game.ID()).
+func ID(g Game) string {
+	if m := gameURL.FindStringSubmatch(strings.TrimSpace(g.URL)); m != nil {
+		return "cc-" + m[1] + m[2] + "-" + m[3]
+	}
+	return ""
 }
 
 // Month is one month of a player's games.
