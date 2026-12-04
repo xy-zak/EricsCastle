@@ -1,5 +1,5 @@
-// The library: the title page, the Lichess and Chess.com players (M5, players.js: their syncs' progress, and the
-// table following the games they bring), and every game in one table with filters, sorting and
+// The library: the title page (its summary names the accounts kept in step, a link to the Sync tab; the table follows
+// the games their syncs bring), and every game in one table with filters, sorting and
 // paging. Importing (paste, files, drop) starts here; the work is in import.js. The filters live in the address (#/library/player=Zak&sort=…),
 // so reload, back and forward keep them.
 //
@@ -14,21 +14,21 @@
 // marks), the Analysed and Label filters, the accuracy sort, Analyse all and the queue's line (live from the
 // socket's "queue" messages), and the accuracy chart for your games or a player's (/api/stats/accuracy).
 import { S, app } from "../state.js";
-import { api, el, esc, motion, toast, dropdown, menuButton, combobox, key, withKey } from "../ui.js";
-import { longDate, resultText, tcText } from "../words.js";
+import { api, el, esc, motion, toast, ask, dropdown, menuButton, combobox, key, withKey } from "../ui.js";
+import { longDate, resultText, tcText, typedDate, ago } from "../words.js";
 import { socket } from "../socket.js";
 import { ensureEngine } from "../engine.js";
 import { label as labelOf, labelMark } from "../analysis/labels.js";
 import { AccuracyChart, PHASES } from "../analysis/accuracychart.js";
 import { importFiles, pastePGN, pasteFEN } from "./import.js";
-import { Players } from "./players.js";
+import { ENDED, keyOf, syncedWords } from "./players.js";
 import { castle, thinRun } from "./castle.js";
 import { t, th, num, has } from "../i18n/i18n.js";
 
 const TITLE = "Eric's Castle";
 const PAGE = 100;
 const LIMIT = 1000;  // the most rows the server sends at once (index.MaxLimit)
-const FILTERS = ["q", "owner", "player", "colour", "result", "opening", "speed", "source", "analysed", "label", "from", "to"];
+const FILTERS = ["q", "owner", "player", "colour", "result", "opening", "speed", "source", "analysed", "label", "favourite", "from", "to"];
 const OWNERS = ["", "mine", "others"];
 const SPEEDS = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence", "untimed"];
 const SOURCES = { local: t("library.source.local"), import: t("library.source.import"), lichess: "Lichess", chesscom: "Chess.com" };
@@ -78,7 +78,6 @@ export default {
           <p class="sub">${th("library.sub")}</p>
           <p class="intro" data-summary>&nbsp;</p>
         </div>
-        <aside class="players" aria-labelledby="h-players"></aside>
       </section><div class="hero-run" aria-hidden="true"></div></div>
       <section class="db" id="games" aria-labelledby="h-games">
       <div class="bar cur lib-bar"><h2 class="sr" id="h-games">${th("library.games")} <span data-count></span></h2><span class="lib-qhost" data-qhost></span>
@@ -100,13 +99,14 @@ export default {
           <p class="lib-queue" data-queue role="status" aria-live="polite"></p>
           <button class="do" type="button" data-analyse-all data-tip="${esc(withKey(t("library.analyseAllTip"), "a"))}">${th("library.analyseAll")}</button>
         </div>
+        <div class="lib-sel" data-sel role="region" aria-label="${esc(t("library.sel.label"))}" hidden></div>
         <div data-body></div>
         <p class="row lib-more" data-more hidden></p>
       </section>
       <section class="pad empty" data-empty hidden>
         <p class="empty-big">${th("library.empty")}</p>
         <p class="lede">${th("library.emptyText")}</p>
-        <p class="row"><button class="do add" type="button" data-paste data-tip="${esc(withKey(t("library.pasteTip"), "i"))}">${th("library.pasteButton")}</button><button class="bk" type="button" data-choose data-tip="${esc(withKey(t("library.chooseTip"), "i"))}">${th("library.choose")}</button><a class="bk" href="#/play" data-tip="${esc(withKey(t("app.view.play"), "2"))}">${th("library.playGame")}</a><a class="bk" href="#/guide" data-tip="${esc(withKey(t("app.view.guide"), "4"))}">${th("library.howItWorks")}</a></p>
+        <p class="row"><button class="do add" type="button" data-paste data-tip="${esc(withKey(t("library.pasteTip"), "i"))}">${th("library.pasteButton")}</button><button class="bk" type="button" data-choose data-tip="${esc(withKey(t("library.chooseTip"), "i"))}">${th("library.choose")}</button><a class="bk" href="#/play" data-tip="${esc(withKey(t("app.view.play"), "2"))}">${th("library.playGame")}</a><a class="bk" href="#/guide" data-tip="${esc(withKey(t("app.view.guide"), "5"))}">${th("library.howItWorks")}</a></p>
       </section>
       </section>`;
     const stopTitle = thinTitle(root.querySelector(".title"), root.querySelector(".hero"), document.getElementById("brand"));
@@ -138,6 +138,7 @@ function parseFilters(qs) {
   if (!OWNERS.includes(f.owner)) f.owner = "";
   if (!["", "yes", "no"].includes(f.analysed)) f.analysed = "";
   if (f.label && !MARKS.includes(f.label)) f.label = "";
+  if (f.favourite !== "yes") f.favourite = "";
   if (!COLUMNS.some((c) => c.sort && f.sort.replace(/^-/, "") === c.sort)) f.sort = "-date";
   return f;
 }
@@ -168,13 +169,19 @@ class Library {
     this.facets = {};
     this.syncTimer = 0;      // a sync brought games: the table again, at most every SYNC_MS
     this.syncAt = 0;
+    this.sel = new Set();    // the ticked games' ids, kept across paging and sorting (the filters changing clears it)
+    this.anchor = -1;        // the row last ticked, where a shift-click's range starts
+    this.selAll = null;      // { size, synced }: Select all matching's answer, while the selection is still exactly it
+    this.known = new Map();  // id → its row, for every row shown so far (whether a ticked game is synced, a favourite)
     this.search();
     this.buildFilters();
     this.bind();
     this.dropZone();
     this.makeChart();
     this.listen();
-    this.players = new Players(root.querySelector("aside.players"), this, this.ac.signal);
+    this.accounts = null;    // the accounts in Live sync (GET /api/players), for the summary
+    this.syncs = new Map();  // site/name → its sync's last message, to tell when games arrive
+    this.followSyncs();
     this.refresh();
   }
 
@@ -259,21 +266,61 @@ class Library {
     this.$("[data-body]").replaceChildren(el("p", "lede", err.message));
   }
 
-  // the line under the title: "4,212 games · newest from 28 Nov 2026 · 3 players · last sync 2 h ago" (all: the
-  // library's first row and its total; without it, the last one again, as the players change)
+  // the line under the title: "4,212 games · newest from 28 Nov 2026 · 3 accounts · last sync 2 h ago", the accounts'
+  // part a link to the Sync tab (all: the library's first row and its total; without it, the last one again, as the
+  // accounts change)
   summary(all = this.lastAll) {
     if (!all || this.ac.signal.aborted) return;
     this.lastAll = all;
     const n = all.total, newest = all.rows[0]?.date;
-    const parts = [t("library.gameCount", { n, count: num(n) })];
-    if (newest) parts.push(t("library.newest", { date: longDate(newest) }));
-    parts.push(...this.players.summaryParts());
-    const text = parts.join(" · "), p = this.$("[data-summary]");
-    if (p.textContent !== text) p.textContent = text;
+    const parts = [esc(t("library.gameCount", { n, count: num(n) }))];
+    if (newest) parts.push(esc(t("library.newest", { date: longDate(newest) })));
+    if (this.accounts) {
+      const k = this.accounts.length, last = this.accounts.map((p) => p.synced).filter(Boolean).sort().pop();
+      const words = !k ? t("library.noAccounts") : [t("library.accountCount", { n: k, count: num(k) }), last ? t("library.lastSync", { when: ago(last) }) : ""].filter(Boolean).join(" · ");
+      parts.push(`<a class="lib-sum-sync" href="#/sync" data-tip="${esc(withKey(t("library.syncTip"), "4"))}">${esc(words)}</a>`);
+    }
+    const html = parts.join(" · "), p = this.$("[data-summary]");
+    if (p.dataset.html !== html) {
+      p.innerHTML = html;
+      p.dataset.html = html;
+    }
   }
 
-  // a sync brought games (players.js): the summary and the rows shown again, at most every SYNC_MS while it runs,
-  // and once at the end (final)
+  // the accounts' syncs: their games come into the table as they arrive, and the summary follows their ends
+  followSyncs() {
+    const signal = this.ac.signal;
+    const offs = [
+      socket.on("sync", (m) => {
+        const k = keyOf(m.site, m.name), was = this.syncs.get(k);
+        this.syncs.set(k, m);
+        const before = was && was.started === m.started && !ENDED.has(was.state) ? was.added || 0 : 0;
+        if (ENDED.has(m.state)) {
+          if (!was || !ENDED.has(was.state) || was.started !== m.started) { this.gamesChanged(true); this.loadAccounts(); }
+        } else if ((m.added || 0) > before) this.gamesChanged(false);
+      }),
+      socket.on("open", () => this.loadAccounts()),
+    ];
+    signal.addEventListener("abort", () => offs.forEach((off) => off()));
+    // "last sync 2 h ago" stays true while it's on screen
+    const tick = setInterval(() => { if (document.visibilityState === "visible") this.summary(); }, 30000);
+    signal.addEventListener("abort", () => clearInterval(tick));
+    this.loadAccounts();
+  }
+  async loadAccounts() {
+    let res;
+    try {
+      res = await api("/api/players");
+    } catch {
+      return;  // the socket's "open" asks again
+    }
+    if (this.ac.signal.aborted) return;
+    this.accounts = res.players || [];
+    this.summary();
+  }
+
+  // a sync brought games: the summary and the rows shown again, at most every SYNC_MS while it runs, and once at the
+  // end (final)
   gamesChanged(final) {
     if (this.ac.signal.aborted) return;
     const go = () => { this.syncTimer = 0; this.syncAt = Date.now(); this.fresh(); };
@@ -306,7 +353,10 @@ class Library {
     this.$("[data-lib]").hidden = empty;
     this.total = page.total;
     this.rows = append ? this.rows.concat(page.rows) : page.rows;
-    for (const r of page.rows) this.games.set(r.id, t("library.queue.game", { white: r.white || "?", black: r.black || "?" }));
+    for (const r of page.rows) {
+      this.games.set(r.id, t("library.queue.game", { white: r.white || "?", black: r.black || "?" }));
+      this.known.set(r.id, r);
+    }
     if (!append && !keep) this.at = -1;
     if (keep) this.at = cursor ? this.rows.findIndex((r) => r.id === cursor) : -1;
     this.facets = page.facets || {};
@@ -320,7 +370,7 @@ class Library {
       // the tab alone: none of yours yet (or nobody else's)
       body.innerHTML = `<div class="lib-none"><p class="empty-big">${th(`library.none.${this.f.owner}`)}</p>
         <p class="lede">${th(`library.none.${this.f.owner}Text`)}</p>
-        <p class="row"><a class="bk" href="#/settings" data-tip="${esc(withKey(t("app.view.settings"), "5"))}">${th("library.namesSet")}</a></p></div>`;
+        <p class="row"><a class="bk" href="#/settings" data-tip="${esc(withKey(t("app.view.settings"), "6"))}">${th("library.namesSet")}</a></p></div>`;
     } else if (!this.total) {
       body.innerHTML = `<div class="lib-none"><p class="empty-big">${th("library.noMatch")}</p>
         <p class="lede">${th("library.noMatchText")}</p>
@@ -339,10 +389,12 @@ class Library {
       : `<span class="faint num">${th("library.allGames", { n: this.total, count: num(this.total) })}</span>`;
     this.cursor(this.at, !keep);
     this.drawQueue();
+    this.drawTicks();
   }
-  // what a row needs besides itself: the player filter (whose side is bold, whose marks count) and the queue
+  // what a row needs besides itself: the player filter (whose side is bold, whose marks count), the queue, and the
+  // ticked games
   ctx() {
-    return { player: this.f.player.toLowerCase(), colour: this.f.colour, queue: this.queue };
+    return { player: this.f.player.toLowerCase(), colour: this.f.colour, queue: this.queue, sel: this.sel };
   }
 
   headHTML() {
@@ -355,7 +407,8 @@ class Library {
       const tip = t(on ? "library.sortTipOn" : "library.sortTip", { sort: c.by });
       return `<th${cls}${aria}><button class="th-sort${on ? " on" : ""}" type="button" data-sort="${c.sort}" data-tip="${esc(tip)}">${esc(c.label)}<span class="th-dir" aria-hidden="true">${on ? (desc ? "↓" : "↑") : ""}</span></button></th>`;
     });
-    return `<thead><tr>${cells.join("")}</tr></thead>`;
+    const pick = `<th class="c-pick"><input type="checkbox" data-tick-page aria-label="${esc(t("library.tickPage"))}" data-tip="${esc(t("library.tickPage"))}"></th>`;
+    return `<thead><tr>${pick}${cells.join("")}</tr></thead>`;
   }
 
   // ── the words search: at the head of the games, beside Import ──
@@ -469,6 +522,12 @@ class Library {
     dd("source", t("library.filter.source"), t("library.any"));
     dd("analysed", t("library.filter.analysed"), t("library.any"), t("library.analysedTip"));
     dd("label", t("library.filter.label"), t("library.any"), t("library.labelTip"));
+    // favourites: a box, with how many there are
+    const fav = el("label", "check lib-fav");
+    fav.dataset.tip = t("library.favTip");
+    fav.innerHTML = `<input type="checkbox" data-fav-filter> <span class="lib-fav-s" aria-hidden="true">★</span> <span class="num faint" data-fav-n></span>`;
+    fav.querySelector("input").setAttribute("aria-label", t("library.filter.favourite"));
+    slot(t("library.filter.favourite"), fav, "lib-f-fav");
     const end = el("div", "lib-f lib-f-end");
     end.innerHTML = `<button class="inl" type="button" data-clear data-tip="${esc(withKey(t("library.clear"), "c"))}">${th("library.clear")}</button>`;
     box.appendChild(end);
@@ -519,6 +578,10 @@ class Library {
     set("analysed", ["yes", "no"].map((v) => ({ value: v, text: t("library.analysed." + v), note: note(count(an, v) || 0) })));
     const lab = facets.label || [];
     set("label", MARKS.map((id) => ({ value: id, text: labelOf(id).word, note: note(count(lab, id) || 0), cls: "mi-lab mi-lab-" + id })));
+    const favBox = this.$("[data-fav-filter]"), favN = count(facets.favourite, "yes");
+    favBox.checked = !!this.f.favourite;
+    favBox.closest(".lib-fav").classList.toggle("on", !!this.f.favourite);
+    this.$("[data-fav-n]").textContent = favN == null ? "" : num(favN);
     this.$(".lib-f-end").hidden = !FILTERS.some((k) => k !== "owner" && this.f[k]);
   }
 
@@ -532,6 +595,7 @@ class Library {
       if (this.f.result === "win" || this.f.result === "loss") this.f.result = "";
     }
     if (name === "player" && value && /^(1-0|0-1)$/.test(this.f.result)) this.f.result = "";
+    this.clearSel();
     this.address(typing);
     this.reload();
   }
@@ -542,6 +606,7 @@ class Library {
     this.player.set("");
     this.opening.set("");
     this.root.querySelectorAll("[data-date]").forEach((i) => (i.value = ""));
+    this.clearSel();
     this.address(false);
     this.reload();
   }
@@ -572,19 +637,14 @@ class Library {
 
   // a typed date: 2025 / 2025-03 / 2025-03-14 (dots and slashes too). From fills in the start, To the end.
   setDate(input) {
-    const name = input.dataset.date, v = input.value.trim();
-    if (!v) return this.setFilter(name, "");
-    const m = /^(\d{4})(?:[-./](\d{1,2}))?(?:[-./](\d{1,2}))?$/.exec(v);
-    if (!m || (m[2] && (+m[2] < 1 || +m[2] > 12)) || (m[3] && (+m[3] < 1 || +m[3] > 31))) {
+    const name = input.dataset.date, v = typedDate(input.value, name === "to");
+    if (v == null) {
       toast(t("library.badDate"));
       input.value = this.f[name];
       return;
     }
-    const y = m[1], end = name === "to";
-    const mo = m[2] ? m[2].padStart(2, "0") : end ? "12" : "01";
-    const d = m[3] ? m[3].padStart(2, "0") : end ? String(new Date(+y, +mo, 0).getDate()) : "01";
-    input.value = `${y}-${mo}-${d}`;
-    this.setFilter(name, input.value);
+    input.value = v;
+    this.setFilter(name, v);
   }
 
   // ── the row cursor: j/k move it, Enter opens its game ──
@@ -615,6 +675,14 @@ class Library {
     const root = this.root, signal = this.ac.signal;
     root.addEventListener("click", (e) => {
       const t = e.target;
+      if (t.matches("[data-tick]")) return this.tick(+t.closest("tr").dataset.i, t.checked, e.shiftKey);
+      if (t.matches("[data-tick-page]")) return this.tickPage(t.checked);
+      if (t.closest("[data-star]")) return this.star(+t.closest("tr").dataset.i);
+      if (t.closest("[data-sel-all]")) return this.selectAll();
+      if (t.closest("[data-sel-fav]")) return this.favourite(true);
+      if (t.closest("[data-sel-unfav]")) return this.favourite(false);
+      if (t.closest("[data-sel-del]")) return this.deleteSel();
+      if (t.closest("[data-sel-clear]")) return this.clearSel();
       if (t.closest("[data-owner]")) return this.setFilter("owner", t.closest("[data-owner]").dataset.owner);
       if (t.closest("[data-sort]")) return this.sortBy(t.closest("[data-sort]").dataset.sort);
       if (t.closest("[data-clear]")) return this.clear();
@@ -624,10 +692,19 @@ class Library {
       if (t.closest("[data-paste]")) return pastePGN(this);
       if (t.closest("[data-choose]")) return this.$("[data-files]").click();
       const tr = t.closest(".lib-table tbody tr");
-      if (tr && !t.closest("a")) this.open(+tr.dataset.i);
+      if (tr && !t.closest("a, .c-pick")) this.open(+tr.dataset.i);
+    }, { signal });
+    // Ctrl/⌘+A: every game matching (the keys' registry leaves Ctrl alone; a field keeps its own)
+    addEventListener("keydown", (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "a" || e.defaultPrevented) return;
+      if (e.target.closest?.("input:not([type=checkbox]), textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
+      if (this.$("[data-lib]").hidden) return;
+      e.preventDefault();
+      this.selectAll();
     }, { signal });
     root.addEventListener("change", (e) => {
       if (e.target.matches("[data-date]")) this.setDate(e.target);
+      if (e.target.matches("[data-fav-filter]")) this.setFilter("favourite", e.target.checked ? "yes" : "");
       if (e.target.matches("[data-files]")) {
         importFiles(this, [...e.target.files]);
         e.target.value = "";
@@ -801,7 +878,7 @@ class Library {
       p.innerHTML = `<span class="lib-q-what">${th("library.queue.waiting", { n: q.queued, count: num(q.queued) })}</span>${cancel}`;
     } else {
       p.innerHTML = `<span class="faint">${th("library.queue.idle", { n: yes + no, done: num(yes), count: num(yes + no) })}</span>` +
-        (S.settings.autoAnalyse === false ? `<a class="inl" href="#/settings" data-tip="${esc(withKey(t("app.view.settings"), "5"))}">${th("library.queue.autoOff")}</a>` : "");
+        (S.settings.autoAnalyse === false ? `<a class="inl" href="#/settings" data-tip="${esc(withKey(t("app.view.settings"), "6"))}">${th("library.queue.autoOff")}</a>` : "");
     }
   }
   queueProgress(p, run) {
@@ -877,6 +954,152 @@ class Library {
     try { localStorage.setItem(PHASES_KEY, JSON.stringify(this.chart.phases())); } catch { /* not kept */ }
   }
 
+  // ── ticking games: the first column; a shift-click ticks the range from the last one ticked ──
+  tick(i, on, shift = false) {
+    const r = this.rows[i];
+    if (!r) return;
+    if (shift && this.anchor >= 0 && this.anchor < this.rows.length) {
+      for (let k = Math.min(this.anchor, i); k <= Math.max(this.anchor, i); k++) on ? this.sel.add(this.rows[k].id) : this.sel.delete(this.rows[k].id);
+    } else if (on) this.sel.add(r.id);
+    else this.sel.delete(r.id);
+    this.anchor = i;
+    this.selAll = null;
+    this.drawTicks();
+  }
+  tickCursor() {
+    const r = this.rows[this.at];
+    if (r) this.tick(this.at, !this.sel.has(r.id));
+  }
+  // the header's box: every row on screen
+  tickPage(on) {
+    for (const r of this.rows) on ? this.sel.add(r.id) : this.sel.delete(r.id);
+    this.selAll = null;
+    this.drawTicks();
+  }
+  // Select all matching: every game the filters match, not only the rows shown (GET /api/library/ids)
+  async selectAll() {
+    let res;
+    try {
+      res = await api(`/api/library/ids?${filterQuery(this.f)}`);
+    } catch (err) {
+      return toast(err.message);
+    }
+    if (this.ac.signal.aborted) return;
+    this.sel = new Set(res.ids || []);
+    this.selAll = { size: this.sel.size, synced: res.synced || 0 };
+    this.drawTicks();
+  }
+  clearSel() {
+    if (!this.sel.size && this.anchor < 0) return;
+    this.sel.clear();
+    this.anchor = -1;
+    this.selAll = null;
+    this.drawTicks();
+  }
+  // the rows' boxes, the header's, and the bar over the table
+  drawTicks() {
+    if (this.ac.signal.aborted) return;
+    let on = 0;
+    this.root.querySelectorAll(".lib-table tbody tr").forEach((tr) => {
+      const ticked = this.sel.has(tr.dataset.id), box = tr.querySelector("[data-tick]");
+      if (box) box.checked = ticked;
+      tr.classList.toggle("sel", ticked);
+      if (ticked) on++;
+    });
+    const all = this.root.querySelector("[data-tick-page]");
+    if (all) {
+      all.checked = !!this.rows.length && on === this.rows.length;
+      all.indeterminate = on > 0 && on < this.rows.length;
+    }
+    this.drawSel();
+  }
+  // "12 selected · Select all 4,212 matching · ★ Favourite · ☆ Unfavourite · Clear · − Delete" (Delete last, as
+  // every red action is)
+  drawSel() {
+    const bar = this.$("[data-sel]"), n = this.sel.size;
+    bar.hidden = !n;
+    if (!n) return void (bar.dataset.shape = "");
+    const shape = `${n} ${this.total}`;
+    if (bar.dataset.shape === shape) return;
+    bar.dataset.shape = shape;
+    bar.innerHTML = `<span class="lib-sel-n num">${th("library.sel.count", { n, count: num(n) })}</span>` +
+      (this.total > n ? `<button class="inl add" type="button" data-sel-all data-tip="${esc(withKey(t("library.sel.allTip"), "*"))}">${th("library.sel.all", { n: this.total, count: num(this.total) })}</button>` : "") +
+      `<span class="lib-sel-do"><button class="bk" type="button" data-sel-fav data-tip="${esc(withKey(t("library.sel.favTip"), "f"))}">${th("library.sel.fav")}</button>` +
+      `<button class="bk" type="button" data-sel-unfav data-tip="${esc(t("library.sel.unfavTip"))}">${th("library.sel.unfav")}</button>` +
+      `<button class="bk" type="button" data-sel-clear data-tip="${esc(withKey(t("library.sel.clearTip"), "Escape"))}">${th("library.sel.clear")}</button>` +
+      `<button class="do del" type="button" data-sel-del data-tip="${esc(withKey(t("library.sel.deleteTip"), "Delete"))}">${th("library.sel.delete")}</button></span>`;
+  }
+
+  // ── favourites: the ticked games (or one, its star) ──
+  async favourite(on, ids = [...this.sel], words = true) {
+    if (!ids.length) return;
+    try {
+      await api("/api/games/favourite", { method: "POST", body: { ids, favourite: on } });
+    } catch (err) {
+      return toast(err.message);
+    }
+    if (this.ac.signal.aborted) return;
+    for (const id of ids) { const r = this.known.get(id); if (r) r.favourite = on; }
+    if (words) toast(t(on ? "library.sel.faved" : "library.sel.unfaved", { n: ids.length, count: num(ids.length) }));
+    this.again();
+  }
+  // f: the ticked games, else the one under the cursor; favourites unless every one is already
+  favKey() {
+    if (!this.sel.size) return this.star(this.at);
+    const ids = [...this.sel];
+    this.favourite(!ids.every((id) => this.known.get(id)?.favourite), ids);
+  }
+  // a row's star: that one game, at once (the server's answer redraws it)
+  star(i) {
+    const r = this.rows[i];
+    if (!r) return;
+    const on = !r.favourite, b = this.root.querySelector(`.lib-table tbody tr[data-i="${i}"] [data-star]`);
+    if (b) b.outerHTML = starHTML({ ...r, favourite: on });
+    this.favourite(on, [r.id], false);
+    toast(t(on ? "library.fav.added" : "library.fav.removed"));
+  }
+
+  // ── deleting the ticked games: asks first, unless every one is synced from an account in Live sync (those stay,
+  //    and a toast says how to let them go) ──
+  async deleteSel() {
+    const ids = [...this.sel];
+    if (!ids.length) return;
+    const kept = this.keptOf(ids);
+    if (kept.exact && kept.n === ids.length) return this.deleteNow(ids);  // nothing would go: the server says whose they are
+    const go = ids.length - kept.n;
+    const text = t("library.del.text") + (kept.n ? " " + t("library.del.kept", { n: kept.n, count: num(kept.n) }) : "");
+    if (!(await ask(t("library.del.title", { n: go, count: num(go) }), text, t("library.del.button"), "do del"))) return;
+    this.deleteNow(ids);
+  }
+  // how many of ids are synced (protected), and whether that's known for each of them
+  keptOf(ids) {
+    if (this.selAll && this.selAll.size === ids.length) return { n: this.selAll.synced, exact: true };
+    let n = 0, exact = true;
+    for (const id of ids) {
+      const r = this.known.get(id);
+      if (!r) exact = false;
+      else if (r.synced) n++;
+    }
+    return { n, exact };
+  }
+  async deleteNow(ids) {
+    let res;
+    try {
+      res = await api("/api/games/delete", { method: "POST", body: { ids } });
+    } catch (err) {
+      return toast(err.message);
+    }
+    if (this.ac.signal.aborted) return;
+    this.clearSel();
+    const words = [];
+    if (res?.deleted) words.push(t("library.del.done", { n: res.deleted, count: num(res.deleted) }));
+    if (res?.kept) {
+      words.push(syncedWords(res.accounts || []));
+      toast(words.join(" "), { action: [t("library.del.openSync"), () => app.go("sync")] });
+    } else toast(words.join(" ") || t("library.del.done", { n: 0, count: num(0) }));
+    this.fresh();
+  }
+
   destroy() {
     clearTimeout(this.qTimer);
     clearTimeout(this.syncTimer);
@@ -934,7 +1157,9 @@ function rowHTML(r, i, ctx) {
   const score = `<td class="c-score num" aria-label="${esc(resultText(r.result))}">` +
     (sc ? sc.map(([v, o]) => `<span class="sc sc-${o}" aria-hidden="true">${v}</span>`).join("") : `<span class="faint" aria-hidden="true">–</span>`) + `</td>`;
   const tc = tcText(r.timeControl);
-  return `<tr data-i="${i}" data-id="${esc(r.id)}"${cls.trim() ? ` class="${cls.trim()}"` : ""}>` +
+  const ticked = ctx.sel.has(r.id), rc = (cls + (ticked ? " sel" : "")).trim();
+  return `<tr data-i="${i}" data-id="${esc(r.id)}"${rc ? ` class="${rc}"` : ""}>` +
+    `<td class="c-pick"><input type="checkbox" data-tick${ticked ? " checked" : ""} aria-label="${esc(t("library.tick"))}" data-tip="${esc(t("library.tickTip"))}">${starHTML(r)}</td>` +
     `<td class="num c-date"><a href="#/analyse/${encodeURIComponent(r.id)}" tabindex="-1">${esc(shortDate(r.date))}</a></td>` +
     player(r.white, "white", r.whiteBot, yours.white) + rating("w", r.whiteElo, r.whiteLevel) + score +
     player(r.black, "black", r.blackBot, yours.black) + rating("b", r.blackElo, r.blackLevel) +
@@ -981,6 +1206,12 @@ function accHTML(r, ctx, sides) {
     (marks ? `<span class="acc-mks">${marks}</span>` : "") + `</span></td>`;
 }
 
+// a row's star: filled when it's a favourite (the glyph says it as well as the colour)
+function starHTML(r) {
+  const tip = t(r.favourite ? "library.fav.on" : "library.fav.off");
+  return `<button class="lib-star${r.favourite ? " on" : ""}" type="button" data-star aria-pressed="${!!r.favourite}" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${r.favourite ? "★" : "☆"}</button>`;
+}
+
 // ── small words ──
 // "2026.11.28" → "2026-11-28", the table's sortable form
 function shortDate(d) {
@@ -991,13 +1222,18 @@ const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
 // ── the library's keys (registered once; they act on the library on screen) ──
 const on = (fn) => () => lib && fn(lib);
+key({ keys: ["x"], label: t("library.key.tick"), group: t("app.view.library"), view: "library", when: () => !!lib && lib.at >= 0, run: on((l) => l.tickCursor()) });
+key({ keys: ["*", "Ctrl+A"], label: t("library.key.selectAll"), group: t("app.view.library"), view: "library", run: on((l) => l.selectAll()) });
+key({ keys: ["f"], label: t("library.key.fav"), group: t("app.view.library"), view: "library", when: () => !!lib && (lib.sel.size > 0 || lib.at >= 0), run: on((l) => l.favKey()) });
+key({ keys: ["Delete"], label: t("library.key.delete"), group: t("app.view.library"), view: "library", when: () => !!lib?.sel.size, run: on((l) => l.deleteSel()) });
+key({ keys: ["Escape"], label: t("library.key.clearSel"), group: t("app.view.library"), view: "library", when: () => !!lib?.sel.size, run: on((l) => l.clearSel()) });
 const notOnControl = () => !document.activeElement?.closest?.("button, a, input, textarea");
 const LIB = t("app.view.library");
 key({ keys: ["j"], label: t("library.key.next"), group: LIB, view: "library", run: on((l) => l.step(1)) });
 key({ keys: ["k"], label: t("library.key.prev"), group: LIB, view: "library", run: on((l) => l.step(-1)) });
 key({ keys: ["Enter"], label: t("library.key.open"), group: LIB, view: "library", when: () => lib && lib.at >= 0 && notOnControl(), run: on((l) => l.open()) });
 const focus = (input) => { if (!input.closest("[hidden]")) { input.focus(); input.select(); } };
-key({ keys: ["/", "f"], label: t("library.key.search"), group: LIB, view: "library", run: on((l) => focus(l.q)) });
+key({ keys: ["/"], label: t("library.key.search"), group: LIB, view: "library", run: on((l) => focus(l.q)) });
 key({ keys: ["p"], label: t("library.key.player"), group: LIB, view: "library", run: on((l) => focus(l.$("#lib-player"))) });
 key({ keys: ["o"], label: t("library.key.opening"), group: LIB, view: "library", run: on((l) => focus(l.$("#lib-opening"))) });
 key({ keys: ["y"], label: t("library.key.owner"), group: LIB, view: "library", run: on((l) => l.nextOwner()) });
@@ -1007,10 +1243,8 @@ key({ keys: ["r"], label: t("library.key.reverse"), group: LIB, view: "library",
 key({ keys: ["n"], label: t("library.key.more", { page: PAGE }), group: LIB, view: "library", run: on((l) => l.more()) });
 key({ keys: ["i"], label: t("library.key.import"), group: LIB, view: "library", run: on((l) => { const b = l.$("[data-import]"); b.focus(); b.click(); }) });
 key({ keys: ["a"], label: t("library.key.analyseAll"), group: LIB, view: "library", run: on((l) => l.analyseAll()) });
-key({ keys: ["x"], label: t("library.queue.cancelTip"), group: LIB, view: "library", when: () => !!(lib && (lib.queue.running || lib.queue.queued)), run: on((l) => l.cancelQueue()) });
+key({ keys: ["q"], label: t("library.key.cancelQueue"), group: LIB, view: "library", when: () => !!(lib && (lib.queue.running || lib.queue.queued)), run: on((l) => l.cancelQueue()) });
 key({ keys: ["g"], label: t("library.key.phases"), group: LIB, view: "library", when: () => !!lib && !lib.$("[data-chart]").hidden, run: on((l) => l.togglePhases()) });
-key({ keys: ["+"], label: t("library.key.addPlayer"), group: LIB, view: "library", run: on((l) => { l.steps.go("top"); l.players.open(); }) });
-key({ keys: ["u"], label: t("library.key.syncAll"), group: LIB, view: "library", when: () => !!lib?.players.list?.length, run: on((l) => l.players.syncAll()) });
 
 // The title page and the games in steps (a wide screen): the title page fills the window, pinned while the castling
 // plays over its run, and the games fill it after. Between the two, one turn of the wheel goes all the way: down, the

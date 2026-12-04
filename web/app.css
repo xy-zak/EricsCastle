@@ -12,8 +12,8 @@
 .lede { margin: 0 0 1.375rem; max-width: 62ch; color: var(--ink-2); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; margin: 0; }
 
-/* ── the library's title page: paper, the title heavy and round at the bottom, the players beside it ── */
-.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16.25rem, 30%); align-items: end; gap: 2rem 3.5rem;
+/* ── the library's title page: paper, the title heavy and round at the bottom ── */
+.hero { display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; gap: 2rem 3.5rem;
   min-height: calc(72svh - var(--top-h, 3.5rem)); padding: 8vh var(--gutter) 5vh; background: var(--fill);
   position: sticky; top: var(--hero-top, var(--bar-h)); overflow-x: clip; }  /* clip: a piece never makes the page scroll sideways */
 /* the title page stays pinned under the top bar for this much scrolling (the castling plays over it), then goes */
@@ -54,7 +54,6 @@
 .title .ch { display: inline-block; white-space: pre; }  /* pre: the space between words keeps its width */
 .sub { margin: 1rem 0 0; font-size: clamp(1.125rem, 2.2vw, 1.5rem); letter-spacing: -.01em; }
 .intro { margin: 0.5rem 0 0; color: var(--ink-2); }
-.players h2 { margin: 0 0 0.5rem; }
 .ruled { list-style: none; margin: 0 0 1rem; padding: 0; border-bottom: 0.0625rem solid var(--line-2); }
 .ruled li { padding: 0.5625rem 0; border-top: 0.0625rem solid var(--line-2); font-size: 0.9375rem; line-height: 1.4; }
 .empty-big { margin: 1.25rem 0 0.5rem; font-size: 1.625rem; font-weight: 450; letter-spacing: -.01em; }
@@ -107,7 +106,7 @@
   .set-row > p { grid-column: 2; }
 }
 @media (max-width: 560px) {
-  .hero { grid-template-columns: minmax(0, 1fr); padding: 7vh var(--gutter) 5vh; }
+  .hero { padding: 7vh var(--gutter) 5vh; }
   .title { white-space: normal; }
   .set-row { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
   .set-row > p { grid-column: auto; }

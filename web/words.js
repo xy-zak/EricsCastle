@@ -1,5 +1,5 @@
 // A game's values in words, shared by the views: sides, dates, results, time controls and clocks.
-import { t } from "./i18n/i18n.js";
+import { t, num } from "./i18n/i18n.js";
 
 export const colourName = (c) => t(c === "w" ? "app.white" : "app.black");  // "w" | "b"
 
@@ -12,6 +12,35 @@ export function longDate(d) {
   if (!/^\d\d$/.test(m || "") || +m < 1 || +m > 12) return y;
   const month = MONTHS[+m - 1];
   return /^\d\d$/.test(day || "") ? t("app.date.dmy", { d: +day, month, y }) : t("app.date.my", { month, y });
+}
+
+// a typed day: 2025 / 2025-03 / 2025-03-14 (dots and slashes too) → "2025-03-14"; a start fills in the first day,
+// an end (end = true) the last. "" stays ""; anything else → null.
+export function typedDate(v, end = false) {
+  v = String(v || "").trim();
+  if (!v) return "";
+  const m = /^(\d{4})(?:[-./](\d{1,2}))?(?:[-./](\d{1,2}))?$/.exec(v);
+  if (!m || (m[2] && (+m[2] < 1 || +m[2] > 12)) || (m[3] && (+m[3] < 1 || +m[3] > 31))) return null;
+  const y = m[1];
+  const mo = m[2] ? m[2].padStart(2, "0") : end ? "12" : "01";
+  const d = m[3] ? m[3].padStart(2, "0") : end ? String(new Date(+y, +mo, 0).getDate()) : "01";
+  return `${y}-${mo}-${d}`;
+}
+
+// an ISO time's day as the library writes dates: "2023-03-04T…" → "4 Mar 2023"
+export const isoDate = (iso) => longDate(String(iso || "").slice(0, 10).replace(/-/g, "."));
+
+// how long ago an ISO time was, in words: "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago", "on 4 Mar 2023"
+export function ago(iso) {
+  const at = Date.parse(iso || "");
+  if (!isFinite(at)) return "";
+  const s = Math.max(0, (Date.now() - at) / 1000);
+  if (s < 60) return t("app.ago.now");
+  if (s < 3600) return t("app.ago.min", { n: Math.floor(s / 60) });
+  if (s < 86400) return t("app.ago.h", { n: Math.floor(s / 3600) });
+  const d = Math.floor(s / 86400);
+  if (d < 30) return t("app.ago.d", { n: d, count: num(d) });
+  return t("app.ago.on", { date: isoDate(iso) });
 }
 
 // "1/2-1/2" → "½–½", with real dashes; anything unfinished → "*"

@@ -1,47 +1,47 @@
-// The Library's players (M5): the Lichess and Chess.com usernames whose games are synced into the library, in the
-// aside beside the title page. Lichess and Chess.com side by side (stacked when the aside is narrow), each player
-// with their title and name (a link to their page there), their main ratings, how many games their syncs added and
-// when they were last synced, [ Sync ] (or [ Stop ] while one runs) and − to remove them (asking first; their games
-// stay). While a sync runs, a progress line draws in under the player: "1,204 new · up to 4 Mar 2023", Chess.com's
-// "March 2023 · 14 of 40 months", or a countdown when a site asked us to slow down (429). + Player opens a small
-// form in place (site, name, It's me), and Sync all syncs everyone in turn.
+// The live sync (the Sync tab's second section, views/sync.js): the Lichess and Chess.com accounts whose games are
+// kept in step with the library. Lichess and Chess.com side by side (stacked when narrow), each account with its
+// title and name (a link to its page there), its main ratings, how many games its syncs added and when it was last
+// synced, "Sync when the app starts", [ Sync ] (or [ Stop ] while one runs) and − to remove it (asking first; its
+// games stay). While a sync runs, a progress line draws in under the account: "1,204 new · up to 4 Mar 2023",
+// Chess.com's "March 2023 · 14 of 40 months", a countdown when a site asked us to slow down (429), or "Paused for a
+// search" while a search of that site holds it. With no accounts yet the section leads with your own usernames, one
+// field per site; + Account opens a small form in place (site, name, It's me, Sync when the app starts), and Sync
+// all syncs everyone in turn.
 //
-// It follows the server: GET /api/players, then the socket's {t:"sync"} messages (at most 4 a second per player,
-// always with the last one). The library (views/library.js) owns it and is told when games arrive, so its table can
-// follow (at most every 2 s, and once at the end), and asks it for the summary's words.
+// It follows the server: GET /api/players, then the socket's {t:"sync"} messages (at most 4 a second per account,
+// always with the last one).
 import { S, app } from "../state.js";
 import { api, el, esc, toast, ask, dropdown, withKey } from "../ui.js";
-import { longDate } from "../words.js";
+import { ago, isoDate } from "../words.js";
 import { socket } from "../socket.js";
 import { t, th, num, LANG } from "../i18n/i18n.js";
 
 export const SITES = { lichess: "Lichess", chesscom: "Chess.com" };
-// the ratings a row shows, the first three a player has, in this order (Lichess: ultraBullet…correspondence;
+// the ratings a row shows, the first three an account has, in this order (Lichess: ultraBullet…correspondence;
 // Chess.com: bullet, blitz, rapid, daily)
 const SPEEDS = ["bullet", "blitz", "rapid", "classical", "daily", "correspondence", "ultraBullet"];
 const SHOWN = 3;
-const ACTIVE = new Set(["queued", "running", "waiting"]);
-const ENDED = new Set(["done", "error", "cancelled"]);
+export const ACTIVE = new Set(["queued", "running", "waiting"]);
+export const ENDED = new Set(["done", "error", "cancelled"]);
 const SITE_KEY = "ericscastle.addSite";  // the site the form last added from, remembered per browser
 
-const keyOf = (site, name) => site + "/" + String(name || "").toLowerCase();
+export const keyOf = (site, name) => site + "/" + String(name || "").toLowerCase();
 const path = (p) => `/api/players/${encodeURIComponent(p.site)}/${encodeURIComponent(p.name)}`;
-const speedWord = (s) => (s === "daily" ? t("library.pl.daily") : t("library.speed." + s.toLowerCase()));
+const speedWord = (s) => (s === "daily" ? t("sync.pl.daily") : t("library.speed." + s.toLowerCase()));
+const isMine = (name) => (S.settings.names || []).some((n) => n.toLowerCase() === String(name || "").toLowerCase());
 
-// how long ago an ISO time was, in words: "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago", "on 4 Mar 2023"
-export function ago(iso) {
-  const at = Date.parse(iso || "");
-  if (!isFinite(at)) return "";
-  const s = Math.max(0, (Date.now() - at) / 1000);
-  if (s < 60) return t("library.ago.now");
-  if (s < 3600) return t("library.ago.min", { n: Math.floor(s / 60) });
-  if (s < 86400) return t("library.ago.h", { n: Math.floor(s / 3600) });
-  const d = Math.floor(s / 86400);
-  if (d < 30) return t("library.ago.d", { n: d, count: num(d) });
-  return t("library.ago.on", { date: dateOf(iso) });
+// Games synced from an account in Live sync can't be deleted (the library and Analyse say so): "… Remove Z_sl and
+// erik from Live sync on the Sync tab first …". accounts: [{ site, name }]
+export function syncedWords(accounts) {
+  const names = [...new Set(accounts.map((a) => a.name).filter(Boolean))];
+  const list = names.length > 1 ? t("library.del.and", { list: names.slice(0, -1).join(", "), last: names.at(-1) }) : names[0] || "";
+  return t("library.del.synced", { names: list });
 }
-// an ISO time's day as the library writes dates: "4 Mar 2023"
-const dateOf = (iso) => longDate(String(iso || "").slice(0, 10).replace(/-/g, "."));
+// that, as a toast with Open Sync
+export function syncedToast(accounts) {
+  toast(syncedWords(accounts), { action: [t("library.del.openSync"), () => app.go("sync")] });
+}
+
 // "2023-03" → "March 2023", in the app's language
 const monthName = (ym) => {
   const [y, m] = String(ym || "").split("-").map(Number);
@@ -49,26 +49,26 @@ const monthName = (ym) => {
   return new Intl.DateTimeFormat(LANG, { month: "long", year: "numeric", timeZone: "UTC" }).format(Date.UTC(y, m - 1, 1));
 };
 // seconds left as "0:42", "1:05"
-const mmss = (ms) => {
+export const mmss = (ms) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 };
 
 export class Players {
-  // aside: the <aside class="players">; lib: the library (gamesChanged(final), summary())
-  constructor(aside, lib, signal) {
-    this.box = aside;
-    this.lib = lib;
+  // box: the section's body; signal: the view's
+  constructor(box, signal) {
+    this.box = box;
     this.signal = signal;
-    this.list = null;          // the players, in the order added (null until the server has answered)
+    this.list = null;          // the accounts, in the order added (null until the server has answered)
     this.syncs = new Map();    // site/name → the newest SyncState
     this.waits = new Map();    // site/name → { until, total }: a 429's wait, for its draining line
     this.seq = 0;
-    // the socket's messages, counted, and the count at each player's last one: an HTTP answer about a player is
-    // older than any message about them that came while it was on its way, and is dropped for it
+    // the socket's messages, counted, and the count at each account's last one: an HTTP answer about an account is
+    // older than any message about it that came while it was on its way, and is dropped for it
     this.heard = 0;
     this.heardOf = new Map();  // site/name → this.heard at its last message
     this.timers = {};
+    this.first = false;        // the first-run fields stay while one of them has something to say
     this.draw();
     this.bind();
     this.listen();
@@ -93,24 +93,20 @@ export class Players {
     }
     if (seq !== this.seq || this.signal.aborted) return;
     this.list = res.players || [];
-    let missed = false;  // a sync that ended while the socket was away: the table follows once
     for (const p of this.list) {
-      const k = keyOf(p.site, p.name), was = this.syncs.get(k);
+      const k = keyOf(p.site, p.name);
       if (this.isOld(k, mark)) continue;
       if (!p.sync) { this.syncs.delete(k); continue; }
-      if (was && ACTIVE.has(was.state) && ENDED.has(p.sync.state)) missed = true;
       this.track(k, p.sync);
     }
     this.drawList();
-    this.lib.summary();
-    if (missed) this.lib.gamesChanged(true);
   }
   later(ms = 300) {
     clearTimeout(this.timers.load);
     this.timers.load = setTimeout(() => this.load(), ms);
   }
 
-  // the socket: each sync's every change. A player we don't know (added in another window): the list again.
+  // the socket: each sync's every change. An account we don't know (added in another window): the list again.
   listen() {
     const offs = [
       socket.on("sync", (m) => {
@@ -138,14 +134,9 @@ export class Players {
     if (!p) return this.later();
     this.drawRow(p);
     this.counting();
-    // games arrived (more than this sync had added before): the table follows (the library spaces it out); at the
-    // end, once more, and the player's numbers
-    const before = was && was.started === st.started && !ENDED.has(was.state) ? was.added || 0 : 0;
-    if (ENDED.has(st.state)) {
-      if (!was || !ENDED.has(was.state) || was.started !== st.started) this.ended(p, st);  // not the same end twice
-    } else if ((st.added || 0) > before) this.lib.gamesChanged(false);
+    if (ENDED.has(st.state) && (!was || !ENDED.has(was.state) || was.started !== st.started)) this.ended(p, st);  // not the same end twice
   }
-  // a player's newest state; a wait's end and length (from when it was first seen), for its countdown
+  // an account's newest state; a wait's end and length (from when it was first seen), for its countdown
   track(k, st) {
     this.syncs.set(k, st);
     if (st.state === "waiting" && st.waitUntil) {
@@ -154,44 +145,53 @@ export class Players {
     } else this.waits.delete(k);
   }
   ended(p, st) {
-    this.lib.gamesChanged(true);
     this.later();
-    if (st.state === "done") toast(st.added ? t("library.sync.done", { name: p.name, n: st.added, count: num(st.added) }) : t("library.sync.nothing", { name: p.name }));
+    if (st.state === "done") toast(st.added ? t("sync.run.done", { name: p.name, n: st.added, count: num(st.added) }) : t("sync.run.nothing", { name: p.name }));
   }
 
   // ── drawing ──
   draw() {
+    const field = (site) => `<label class="sy-first-f"><span class="label faint">${th("sync.first." + site)}</span>
+      <input class="field" name="${site}" maxlength="50" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="sy-first-${site}">
+      <span class="plr-bad sy-first-bad" id="sy-first-${site}" role="alert" hidden></span></label>`;
     this.box.innerHTML = `
-      <h2 class="label faint" id="h-players">${th("library.players")}</h2>
+      <form class="sy-first" data-plr-first hidden autocomplete="off" novalidate>
+        <div class="sy-first-row">${field("lichess")}${field("chesscom")}
+          <p class="sy-first-go"><button class="do add" type="submit" data-tip="${esc(withKey(t("sync.first.addTip"), "Enter"))}">${th("sync.first.add")}</button></p></div>
+        <p class="faint sy-first-note">${th("sync.first.note")}</p>
+      </form>
       <div class="plr-sites" data-plr-sites hidden>
         ${Object.entries(SITES).map(([site, name]) => `<section class="plr-site" data-plr-site="${site}" aria-label="${esc(name)}">
           <h3 class="label plr-site-h">${esc(name)}</h3><ol class="ruled plr-list" data-plr-list></ol></section>`).join("")}
       </div>
-      <p class="plr-none faint" data-plr-none hidden>${th("library.playersNone")}</p>
       <form class="plr-form" data-plr-form hidden autocomplete="off" novalidate>
         <div class="plr-form-row"><span data-slot="site"></span>
           <input class="field" name="name" maxlength="50" spellcheck="false" autocapitalize="off" autocomplete="off"
-            aria-label="${esc(t("library.add.name"))}" placeholder="${esc(t("library.add.name"))}" data-tip="${esc(t("library.add.nameTip"))}"></div>
-        <label class="check plr-me" data-tip="${esc(t("library.add.meTip"))}"><input type="checkbox" name="me" checked> ${th("library.add.me")}</label>
-        <p class="row plr-form-acts"><button class="do add" type="submit" data-tip="${esc(withKey(t("library.add.addTip"), "Enter"))}">${th("library.add.add")}</button><button class="bk" type="button" data-plr-cancel data-tip="${esc(withKey(t("app.cancel"), "Escape"))}">${th("app.cancel")}</button></p>
+            aria-label="${esc(t("sync.add.name"))}" placeholder="${esc(t("sync.add.name"))}" data-tip="${esc(t("sync.add.nameTip"))}"></div>
+        <p class="plr-checks"><label class="check plr-me" data-tip="${esc(t("sync.add.meTip"))}"><input type="checkbox" name="me"> ${th("sync.add.me")}</label>
+          <label class="check plr-auto" data-tip="${esc(t("sync.add.autoTip"))}"><input type="checkbox" name="auto" checked> ${th("sync.add.auto")}</label></p>
+        <p class="row plr-form-acts"><button class="do add" type="submit" data-tip="${esc(withKey(t("sync.add.addTip"), "Enter"))}">${th("sync.add.add")}</button><button class="bk" type="button" data-plr-cancel data-tip="${esc(withKey(t("app.cancel"), "Escape"))}">${th("app.cancel")}</button></p>
         <p class="plr-say" data-plr-say role="status" hidden></p>
       </form>
-      <p class="row plr-acts"><button class="do add" type="button" data-plr-add data-tip="${esc(withKey(t("library.pl.addTip"), "+"))}">${th("library.addPlayer")}</button><button class="bk" type="button" data-plr-all hidden data-tip="${esc(withKey(t("library.pl.syncAllTip"), "u"))}">${th("library.pl.syncAll")}</button></p>`;
+      <p class="row plr-acts" data-plr-acts hidden><button class="do add" type="button" data-plr-add data-tip="${esc(withKey(t("sync.pl.addTip"), "+"))}">${th("sync.pl.add")}</button><button class="bk" type="button" data-plr-all data-tip="${esc(withKey(t("sync.pl.syncAllTip"), "u"))}">${th("sync.pl.syncAll")}</button></p>`;
     const $ = (s) => this.box.querySelector(s);
     this.form = $("[data-plr-form]");
+    this.firstForm = $("[data-plr-first]");
     this.nameIn = this.form.elements.name;
     let site = "lichess";
     try { if (SITES[localStorage.getItem(SITE_KEY)]) site = localStorage.getItem(SITE_KEY); } catch { /* the first */ }
-    this.site = dropdown(Object.entries(SITES).map(([value, text]) => ({ value, text })), site, { name: t("library.add.site"), cls: "plr-site-dd" });
-    this.site.dataset.tip = t("library.add.siteTip");
+    this.site = dropdown(Object.entries(SITES).map(([value, text]) => ({ value, text })), site, { name: t("sync.add.site"), cls: "plr-site-dd" });
+    this.site.dataset.tip = t("sync.add.siteTip");
     $('[data-slot="site"]').replaceWith(this.site);
   }
 
-  // the two lists from this.list: each player's row (a sync's line stays as it is when it's still the same kind)
+  // the two lists from this.list: each account's row (a sync's line stays as it is when it's still the same kind)
   drawList() {
     const list = this.list || [], $ = (s) => this.box.querySelector(s);
+    const none = this.list != null && !list.length;
+    this.firstForm.hidden = !(none || this.first) || !this.form.hidden;
     $("[data-plr-sites]").hidden = !list.length;
-    $("[data-plr-none]").hidden = !!list.length || !this.form.hidden;
+    $("[data-plr-acts]").hidden = !list.length || !this.form.hidden;
     $("[data-plr-all]").hidden = !list.length;
     for (const site of Object.keys(SITES)) {
       const ol = $(`[data-plr-site="${site}"] [data-plr-list]`), mine = list.filter((p) => p.site === site);
@@ -204,7 +204,7 @@ export class Players {
         this.fillRow(li, p);
         return li;
       });
-      if (!mine.length) rows.push(el("li", "faint plr-empty", t("library.pl.none")));
+      if (!mine.length) rows.push(el("li", "faint plr-empty", t("sync.pl.none")));
       ol.replaceChildren(...rows);
     }
     this.counting();
@@ -213,24 +213,25 @@ export class Players {
     const li = this.box.querySelector(`li[data-key="${CSS.escape(keyOf(p.site, p.name))}"]`);
     if (li) this.fillRow(li, p);
   }
-  // a player's row: its head (title, name, Sync or Stop, −), the ratings, what its syncs did, and the sync's line
+  // an account's row: the name with Sync or Stop and −, the ratings, what its syncs did with "Sync when the app
+  // starts", and the sync's line
   fillRow(li, p) {
     const k = keyOf(p.site, p.name), st = this.syncs.get(k), active = !!st && ACTIVE.has(st.state);
     const name = `${p.title ? `<span class="plr-title">${esc(p.title)}</span>` : ""}${esc(p.name)}`;
     const link = p.url
-      ? `<a class="plr-name" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" data-tip="${esc(t("library.pl.onSite", { name: p.name, site: SITES[p.site] || p.site }))}">${name}</a>`
+      ? `<a class="plr-name" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" data-tip="${esc(t("sync.pl.onSite", { name: p.name, site: SITES[p.site] || p.site }))}">${name}</a>`
       : `<span class="plr-name">${name}</span>`;
     const btn = active
-      ? `<button class="bk plr-btn" type="button" data-plr-stop data-tip="${esc(t("library.pl.stopTip", { name: p.name }))}">${th("library.pl.stop")}</button>`
-      : `<button class="bk plr-btn" type="button" data-plr-sync data-tip="${esc(t("library.pl.syncTip", { name: p.name }))}">${th("library.pl.sync")}</button>`;
-    const rm = `<button class="inl x plr-rm" type="button" data-plr-rm aria-label="${esc(t("library.pl.removeTip", { name: p.name }))}" data-tip="${esc(t("library.pl.removeTip", { name: p.name }))}">−</button>`;
+      ? `<button class="bk plr-btn" type="button" data-plr-stop data-tip="${esc(t("sync.pl.stopTip", { name: p.name }))}">${th("sync.pl.stop")}</button>`
+      : `<button class="bk plr-btn" type="button" data-plr-sync data-tip="${esc(t("sync.pl.syncTip", { name: p.name }))}">${th("sync.pl.sync")}</button>`;
+    const rm = `<button class="inl x plr-rm" type="button" data-plr-rm aria-label="${esc(t("sync.pl.removeTip", { name: p.name }))}" data-tip="${esc(t("sync.pl.removeTip", { name: p.name }))}">−</button>`;
     const r = p.ratings || {};
     const rates = SPEEDS.filter((s) => r[s]).slice(0, SHOWN).map((s) => `<span class="plr-r"><span class="faint">${esc(speedWord(s))}</span> ${esc(String(r[s]))}</span>`).join("");
-    // the name has the row's width (the columns are narrow); the actions end the line under the ratings
-    const head = `<p class="plr-head">${link}</p>` +
+    const auto = `<label class="check plr-auto-row" data-tip="${esc(t("sync.pl.autoTip", { name: p.name }))}"><input type="checkbox" data-plr-auto${p.auto ? " checked" : ""}> ${th("sync.pl.auto")}</label>`;
+    const head = `<div class="plr-headrow"><p class="plr-head">${link}</p><span class="plr-do">${btn}${rm}</span></div>` +
       (rates ? `<p class="plr-rates num">${rates}</p>` : "") +
-      `<div class="plr-foot"><span class="plr-when faint num">${this.whenHTML(p)}</span><span class="plr-do">${btn}${rm}</span></div>`;
-    // the head again only when it changed, so a button under the pointer (or focused) isn't swapped for nothing
+      `<div class="plr-foot"><span class="plr-when faint num">${this.whenHTML(p)}</span>${auto}</div>`;
+    // the head again only when it changed, so a control under the pointer (or focused) isn't swapped for nothing
     let top = li.querySelector(":scope > .plr-top");
     if (!top) {
       li.replaceChildren();
@@ -238,27 +239,27 @@ export class Players {
       li.append(top);
     }
     if (top.dataset.html !== head) {
-      const focused = top.contains(document.activeElement) ? document.activeElement.matches("[data-plr-sync], [data-plr-stop]") ? "btn" : "rm" : "";
+      const f = top.contains(document.activeElement) ? document.activeElement : null;
+      const focused = !f ? "" : f.matches("[data-plr-sync], [data-plr-stop]") ? ".plr-btn" : f.matches("[data-plr-auto]") ? "[data-plr-auto]" : ".plr-rm";
       top.innerHTML = head;
       top.dataset.html = head;
-      if (focused === "btn") top.querySelector(".plr-btn")?.focus();
-      if (focused === "rm") top.querySelector(".plr-rm")?.focus();
+      if (focused) top.querySelector(focused)?.focus();
     }
     this.fillLine(li, p, st);
   }
   whenHTML(p) {
     const parts = [];
-    if (p.games) parts.push(th("library.pl.games", { n: p.games, count: num(p.games) }));
-    parts.push(p.synced ? `<span data-ago="${esc(p.synced)}">${th("library.pl.synced", { when: ago(p.synced) })}</span>` : th("library.pl.never"));
+    if (p.games) parts.push(th("sync.pl.games", { n: p.games, count: num(p.games) }));
+    parts.push(p.synced ? `<span data-ago="${esc(p.synced)}">${th("sync.pl.synced", { when: ago(p.synced) })}</span>` : th("sync.pl.never"));
     return parts.join(" · ");
   }
 
-  // the sync's line under the row. Its kind (queued, a Lichess stream, Chess.com's months, a wait, an error) picks its
-  // look; the line draws in when it appears or changes kind, and otherwise only its words and its fill move.
+  // the sync's line under the row. Its kind (queued, paused, a Lichess stream, Chess.com's months, a wait, an error)
+  // picks its look; the line draws in when it appears or changes kind, and otherwise only its words and fill move.
   fillLine(li, p, st) {
     let line = li.querySelector(":scope > .plr-prog");
     const kind = !st ? "" : st.state === "error" ? "error" : !ACTIVE.has(st.state) ? "" :
-      st.state === "queued" ? "queued" : st.state === "waiting" ? "waiting" : p.site === "chesscom" && st.months ? "months" : "stream";
+      st.state === "queued" ? (st.paused ? "paused" : "queued") : st.state === "waiting" ? "waiting" : p.site === "chesscom" && st.months ? "months" : "stream";
     if (!kind) return line?.remove();
     if (!line || line.dataset.kind !== kind) {
       line?.remove();
@@ -268,29 +269,30 @@ export class Players {
         line.innerHTML = `<p class="plr-bad" role="alert"></p>`;
       } else {
         // not a live region: it changes up to 4 times a second (the end is a toast, which is said)
-        line.innerHTML = `<p class="plr-prog-t num"></p><div class="an-pbar" role="progressbar" aria-label="${esc(t("library.sync.label", { name: p.name }))}" aria-valuemin="0" aria-valuemax="100"><i></i></div>`;
+        line.innerHTML = `<p class="plr-prog-t num"></p><div class="an-pbar" role="progressbar" aria-label="${esc(t("sync.run.label", { name: p.name }))}" aria-valuemin="0" aria-valuemax="100"><i></i></div>`;
       }
       li.append(line);
     }
     const text = line.querySelector("p"), bar = line.querySelector(".an-pbar"), fill = bar?.querySelector("i");
-    if (kind === "error") return void (text.textContent = st.error || t("library.sync.failed"));
+    if (kind === "error") return void (text.textContent = st.error || t("sync.run.failed"));
     let words = "", p01 = null;
-    if (kind === "queued") words = t("library.sync.queued");
+    if (kind === "queued") words = t("sync.run.queued");
+    else if (kind === "paused") words = t("sync.run.paused");
     else if (kind === "waiting") {
       const w = this.waits.get(keyOf(p.site, p.name));
       const left = w ? w.until - Date.now() : 0;
-      words = t("library.sync.slow", { site: SITES[p.site] || p.site, time: mmss(left) });
+      words = t("sync.run.slow", { site: SITES[p.site] || p.site, time: mmss(left) });
       p01 = w ? Math.max(0, Math.min(1, left / w.total)) : 0;  // the line drains as the wait runs out
     } else {
       const bits = [];
       if (kind === "months") {
         const [done, total] = st.months;
-        bits.push(t("library.sync.month", { month: monthName(st.month) || "…", done: num(done), n: total, count: num(total) }));
+        bits.push(t("sync.run.month", { month: monthName(st.month) || "…", done: num(done), n: total, count: num(total) }));
         p01 = total ? Math.min(1, done / total) : 0;
       }
-      if (st.added || kind === "stream") bits.push(t("library.sync.new", { n: st.added || 0, count: num(st.added || 0) }));
-      if (st.latest && kind === "stream") bits.push(t("library.sync.upTo", { date: dateOf(st.latest) }));
-      words = st.added || st.latest || kind === "months" ? bits.join(" · ") : t("library.sync.start", { site: SITES[p.site] || p.site });
+      if (st.added || kind === "stream") bits.push(t("sync.run.new", { n: st.added || 0, count: num(st.added || 0) }));
+      if (st.latest && kind === "stream") bits.push(t("sync.run.upTo", { date: isoDate(st.latest) }));
+      words = st.added || st.latest || kind === "months" ? bits.join(" · ") : t("sync.run.start", { site: SITES[p.site] || p.site });
     }
     if (text.textContent !== words) text.textContent = words;
     if (p01 == null) bar.removeAttribute("aria-valuenow");
@@ -300,13 +302,12 @@ export class Players {
     }
   }
 
-  // the times in words again (every 30 s), and the summary's
+  // the times in words again (every 30 s)
   tick() {
     this.box.querySelectorAll("[data-ago]").forEach((s) => {
-      const words = t("library.pl.synced", { when: ago(s.dataset.ago) });
+      const words = t("sync.pl.synced", { when: ago(s.dataset.ago) });
       if (s.textContent !== words) s.textContent = words;
     });
-    this.lib.summary();
   }
   // a countdown on screen: tick every second until none is
   counting() {
@@ -322,24 +323,13 @@ export class Players {
     }
   }
 
-  // the summary's words: "3 players · last sync 2 h ago" (none: "no players yet"); [] until the server has answered
-  summaryParts() {
-    if (!this.list) return [];
-    const n = this.list.length;
-    if (!n) return [t("library.noPlayers")];
-    const parts = [t("library.playerCount", { n, count: num(n) })];
-    const last = this.list.map((p) => p.synced).filter(Boolean).sort().pop();
-    if (last) parts.push(t("library.lastSync", { when: ago(last) }));
-    return parts;
-  }
-
   // ── acting ──
   bind() {
     const signal = this.signal;
     this.box.addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b) return;
-      const li = b.closest("li[data-key]"), p = li && this.list?.find((x) => keyOf(x.site, x.name) === li.dataset.key);
+      const p = this.rowOf(b);
       if (b.matches("[data-plr-add]")) return this.open();
       if (b.matches("[data-plr-cancel]")) return this.close();
       if (b.matches("[data-plr-all]")) return this.syncAll();
@@ -348,36 +338,57 @@ export class Players {
       if (b.matches("[data-plr-stop]")) return this.stop(p);
       if (b.matches("[data-plr-rm]")) return this.remove(p);
     }, { signal });
+    this.box.addEventListener("change", (e) => {
+      if (!e.target.matches("[data-plr-auto]")) return;
+      const p = this.rowOf(e.target);
+      if (p) this.setAuto(p, e.target.checked, e.target);
+    }, { signal });
     this.form.addEventListener("submit", (e) => { e.preventDefault(); this.add(); }, { signal });
+    this.firstForm.addEventListener("submit", (e) => { e.preventDefault(); this.addFirst(); }, { signal });
     this.form.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !e.defaultPrevented && this.site.getAttribute("aria-expanded") !== "true") { e.preventDefault(); this.close(); }
     }, { signal });
     this.nameIn.addEventListener("input", () => this.say(""), { signal });
+    this.firstForm.addEventListener("input", (e) => this.sayFirst(e.target.name, ""), { signal });
     this.site.addEventListener("change", () => {
       this.say("");
+      this.form.elements.me.checked = !this.hasMine(this.site.value);
       try { localStorage.setItem(SITE_KEY, this.site.value); } catch { /* not kept */ }
     }, { signal });
   }
+  rowOf(node) {
+    const li = node.closest("li[data-key]");
+    return li && this.list?.find((x) => keyOf(x.site, x.name) === li.dataset.key);
+  }
+  // whether one of your names has an account on site already (It's me is then left unticked)
+  hasMine(site) {
+    return (this.list || []).some((p) => p.site === site && isMine(p.name));
+  }
 
-  // + Player: the form in place of the button
+  // + Account: the form in place of the buttons (with no accounts yet, your usernames' fields are there instead)
   open() {
+    if (this.list && !this.list.length && !this.firstForm.hidden) {
+      const f = this.firstForm.elements.lichess;
+      f.scrollIntoView({ block: "center", behavior: "instant" });
+      return f.focus();
+    }
     if (!this.form.hidden) return this.nameIn.focus();
     this.form.hidden = false;
-    this.box.querySelector("[data-plr-add]").hidden = true;
-    this.box.querySelector("[data-plr-none]").hidden = true;
+    this.box.querySelector("[data-plr-acts]").hidden = true;
+    this.firstForm.hidden = true;
     this.say("");
     this.nameIn.value = "";
-    this.form.elements.me.checked = true;
-    this.nameIn.focus({ preventScroll: true });  // a key may be gliding the page up to it
+    this.form.elements.me.checked = !this.hasMine(this.site.value);
+    this.form.elements.auto.checked = true;
+    this.form.scrollIntoView({ block: "nearest", behavior: "instant" });
+    this.nameIn.focus({ preventScroll: true });
   }
   close() {
     if (this.form.hidden) return;
     const back = this.form.contains(document.activeElement);
     this.form.hidden = true;
-    const add = this.box.querySelector("[data-plr-add]");
-    add.hidden = false;
-    this.box.querySelector("[data-plr-none]").hidden = !!this.list?.length;
-    if (back) add.focus();
+    this.drawList();
+    if (back) this.box.querySelector("[data-plr-add]")?.focus();
   }
   say(text, bad = false) {
     const p = this.box.querySelector("[data-plr-say]");
@@ -385,19 +396,36 @@ export class Players {
     p.textContent = text;
     p.classList.toggle("plr-bad", bad);
   }
+  sayFirst(site, text) {
+    const p = this.firstForm.querySelector(`#sy-first-${site}`);
+    if (!p) return;
+    p.hidden = !text;
+    p.textContent = text;
+    this.firstForm.elements[site].setAttribute("aria-invalid", String(!!text));
+  }
+
+  // POST /api/players; the account's view, or the server's sentence thrown
+  async post(site, name, auto) {
+    const mark = this.heard;
+    const p = await api("/api/players", { method: "POST", body: { site, name, auto } });
+    if (this.signal.aborted) return p;
+    // the site's spelling, from its answer; its first sync has started
+    if (this.list && !this.list.some((x) => keyOf(x.site, x.name) === keyOf(p.site, p.name))) this.list.push(p);
+    if (p.sync && !this.isOld(keyOf(p.site, p.name), mark)) this.track(keyOf(p.site, p.name), p.sync);
+    return p;
+  }
   async add() {
     if (this.adding) return;
-    const site = this.site.value, name = this.nameIn.value.trim(), me = this.form.elements.me.checked;
+    const site = this.site.value, name = this.nameIn.value.trim(), me = this.form.elements.me.checked, auto = this.form.elements.auto.checked;
     if (!name) {
-      this.say(t("library.add.typeName"), true);
+      this.say(t("sync.add.typeName"), true);
       return this.nameIn.focus();
     }
     this.adding = true;
-    this.say(t("library.add.checking", { site: SITES[site] }));
-    const mark = this.heard;
+    this.say(t("sync.add.checking", { site: SITES[site] }));
     let p;
     try {
-      p = await api("/api/players", { method: "POST", body: { site, name } });
+      p = await this.post(site, name, auto);
     } catch (err) {
       if (!this.signal.aborted) {
         this.say(err.message, true);
@@ -409,22 +437,63 @@ export class Players {
       this.adding = false;
     }
     if (this.signal.aborted) return;
-    // the site's spelling, from its answer; its first sync has started
-    if (this.list && !this.list.some((x) => keyOf(x.site, x.name) === keyOf(p.site, p.name))) this.list.push(p);
-    if (p.sync && !this.isOld(keyOf(p.site, p.name), mark)) this.track(keyOf(p.site, p.name), p.sync);
     this.close();
     this.drawList();
-    this.lib.summary();
-    toast(t("library.add.added", { name: p.name }));
+    toast(t("sync.add.added", { name: p.name }));
     if (me) await this.isMe(p.name);
+    this.later();
+  }
+  // the first run: your own usernames, each one yours and synced when the app starts
+  async addFirst() {
+    if (this.adding) return;
+    const f = this.firstForm.elements;
+    const wanted = Object.keys(SITES).map((site) => [site, f[site].value.trim()]).filter(([, n]) => n);
+    if (!wanted.length) {
+      this.sayFirst("lichess", t("sync.first.typeOne"));
+      return f.lichess.focus();
+    }
+    this.adding = true;
+    this.first = true;
+    const added = [];
+    let bad = null;
+    for (const [site, name] of wanted) {
+      this.sayFirst(site, "");
+      try {
+        added.push(await this.post(site, name, true));
+        f[site].value = "";
+      } catch (err) {
+        if (this.signal.aborted) return;
+        this.sayFirst(site, err.message);
+        bad = bad || f[site];
+      }
+    }
+    this.adding = false;
+    if (this.signal.aborted) return;
+    this.first = !!bad;
+    for (const p of added) await this.isMe(p.name);
+    this.drawList();
+    if (added.length) toast(t("sync.add.added", { name: added.map((p) => p.name).join(", ") }));
+    if (bad) { bad.focus(); bad.select(); }
     this.later();
   }
   // It's me: the name joins Settings → Your names (unless it's there already, in any case)
   async isMe(name) {
-    const names = S.settings.names || [];
-    if (names.some((n) => n.toLowerCase() === name.toLowerCase())) return;
-    await app.setSettings({ names: [...names, name] });
-    if (!this.signal.aborted) this.lib.names();
+    if (isMine(name)) return;
+    await app.setSettings({ names: [...(S.settings.names || []), name] });
+  }
+  // Sync when the app starts: PATCH, the box put back if it's refused
+  async setAuto(p, on, box) {
+    try {
+      const v = await api(path(p), { method: "PATCH", body: { auto: on } });
+      if (this.signal.aborted) return;
+      Object.assign(p, v || { auto: on });
+      toast(t(on ? "sync.pl.autoOn" : "sync.pl.autoOff", { name: p.name }));
+    } catch (err) {
+      if (this.signal.aborted) return;
+      box.checked = !on;
+      toast(err.message);
+    }
+    this.drawRow(p);
   }
 
   async sync(p) {
@@ -444,6 +513,7 @@ export class Players {
     }
   }
   async syncAll() {
+    if (!this.list?.length) return;
     const mark = this.heard;
     try {
       const res = await api("/api/sync", { method: "POST" });
@@ -454,7 +524,7 @@ export class Players {
   }
   // −: asks first; the games stay
   async remove(p) {
-    if (!(await ask(t("library.pl.removeTitle", { name: p.name }), t("library.pl.removeText"), t("library.pl.remove"), "do del"))) return;
+    if (!(await ask(t("sync.pl.removeTitle", { name: p.name }), t("sync.pl.removeText"), t("sync.pl.remove"), "do del"))) return;
     try {
       await api(path(p), { method: "DELETE" });
     } catch (err) {
@@ -466,7 +536,6 @@ export class Players {
     this.syncs.delete(k);
     this.waits.delete(k);
     this.drawList();
-    this.lib.summary();
-    toast(t("library.pl.removed", { name: p.name }));
+    toast(t("sync.pl.removed", { name: p.name }));
   }
 }

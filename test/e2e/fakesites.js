@@ -3,8 +3,11 @@
 // real sites. The answers are shaped like the real ones, made from the clients' own test data
 // (internal/lichess/testdata, internal/chesscom/testdata).
 //
-//   Lichess    GET /api/user/{name}          DrNykterstein, slowpoke; anyone else 404
-//              GET /api/games/user/{name}    NDJSON, oldest first, honouring since / max; slowpoke's first ask: 429
+//   Lichess    GET /api/user/{name}          DrNykterstein, Tactician, SlowStream, slowpoke; anyone else 404
+//              GET /api/games/user/{name}    NDJSON, honouring since / until / max / sort=dateDesc / vs / rated /
+//                                            perfType; slowpoke's first ask: 429. Tactician has 36 made-up games
+//                                            (speeds, ratings, openings, opponents, a month apart from Jan 2023);
+//                                            SlowStream 40, sent one every 300 ms
 //   Chess.com  GET /pub/player/{name}        erik; anyone else 404 (as do its stats and archives)
 //              …/stats, …/games/archives, …/games/{yyyy}/{mm}, /pub/match/{id}, /pub/tournament/{slug}
 //   control    GET /_fake/log                every request so far: { site, path, query, ua, status }
@@ -33,6 +36,53 @@ function liGame(id, i) {
   const clocks = [...body.matchAll(/%clk (\d+):(\d+):(\d+)/g)].map((m) => ((+m[1] * 60 + +m[2]) * 60 + +m[3]) * 100);
   return { ...LI_GAME, id, createdAt, lastMoveAt: createdAt + (LI_GAME.lastMoveAt - LI_GAME.createdAt), moves, clocks, pgn: pgn.trimEnd() + "\n\n\n" };
 }
+// made-up games for the search: the openings (SAN from the start), the speeds as Lichess names them (perf, its time
+// control), the opponents. Game i is played by name with White when i is even, and a month after game i − 1.
+const OPENINGS = [
+  "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6",   // Sicilian Defence: Najdorf Variation (B90)
+  "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6",           // Italian Game (C5x)
+  "d4 d5 c4 e6 Nc3 Nf6 Nf3 Be7",            // Queen's Gambit Declined
+  "e4 e6 d4 d5 Nc3 Nf6 Bg5 Be7",            // French Defence
+  "e4 c6 d4 d5 e5 Bf5 Nf3 e6",              // Caro-Kann Defence: Advance Variation
+  "Nf3 c5 e4 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6",   // the Najdorf again, by another move order
+];
+const PERFS = [["bullet", "60+0"], ["blitz", "180+2"], ["rapid", "600+5"], ["classical", "1800+20"], ["blitz", "300+0"], ["ultraBullet", "15+0"], ["correspondence", "-"]];
+const OPPONENTS = ["Rival", "Bobby", "Carla"];
+const MONTH = 30.5 * 24 * HOUR;
+function madeUser(name, ratings) {
+  const perfs = Object.fromEntries(Object.entries(ratings).map(([k, r]) => [k, { games: 40, rating: r, rd: 60, prog: 0 }]));
+  return { id: name.toLowerCase(), username: name, url: "https://lichess.org/@/" + name, perfs, createdAt: 1600000000000, count: { all: 40, rated: 30 } };
+}
+function madeGames(name, n, first) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const createdAt = first + Math.round(i * MONTH), d = new Date(createdAt);
+    const [perf, tc] = PERFS[i % PERFS.length], opp = OPPONENTS[i % OPPONENTS.length];
+    const rated = i % 3 !== 2, meWhite = i % 2 === 0;
+    const mine = 1500 + i * 20, theirs = 1400 + ((i * 37) % 600);
+    const [white, black] = meWhite ? [name, opp] : [opp, name];
+    const [wElo, bElo] = meWhite ? [mine, theirs] : [theirs, mine];
+    const winner = i % 4 === 3 ? "" : i % 4 === 1 ? "black" : "white";
+    const result = winner === "white" ? "1-0" : winner === "black" ? "0-1" : "1/2-1/2";
+    const id = (name.slice(0, 3) + String(i).padStart(5, "0")).slice(0, 8);
+    const sans = OPENINGS[i % OPENINGS.length].split(" ");
+    const text = sans.map((s, k) => (k % 2 ? s : `${k / 2 + 1}. ${s}`)).join(" ") + " " + result;
+    const day = d.toISOString().slice(0, 10).replace(/-/g, "."), time = d.toISOString().slice(11, 19);
+    const pgn = [
+      ["Event", `${rated ? "Rated" : "Casual"} ${perf} game`], ["Site", "https://lichess.org/" + id], ["Date", day], ["White", white], ["Black", black],
+      ["Result", result], ["GameId", id], ["UTCDate", day], ["UTCTime", time], ["WhiteElo", String(wElo)], ["BlackElo", String(bElo)],
+      ["Variant", "Standard"], ["TimeControl", tc], ["Termination", "Normal"],
+    ].map(([k, v]) => `[${k} "${v}"]`).join("\n") + "\n\n" + text + "\n\n\n";
+    out.push({
+      id, rated, variant: "standard", speed: perf === "ultraBullet" ? "ultraBullet" : perf, perf, createdAt, lastMoveAt: createdAt + 600e3,
+      status: winner ? "resign" : "draw", ...(winner ? { winner } : {}), source: "pool",
+      players: { white: { user: { name: white, id: white.toLowerCase() }, rating: wElo }, black: { user: { name: black, id: black.toLowerCase() }, rating: bElo } },
+      moves: sans.join(" "), pgn,
+    });
+  }
+  return out;
+}
+
 const LICHESS = {
   drnykterstein: {
     user: {
@@ -44,6 +94,11 @@ const LICHESS = {
     },
     games: LI_IDS.map(liGame),
   },
+  // the search's player: 36 games, one a month from Jan 2023, in every speed, rated and casual, against three
+  // opponents, in six openings (two of them the same Najdorf position by different move orders)
+  tactician: { user: madeUser("Tactician", { blitz: 1880, rapid: 1910 }), games: madeGames("Tactician", 36, Date.UTC(2023, 0, 5, 12)), every: 15 },
+  // a long, slow stream (a game every 300 ms): a sync of it is still running when a search starts
+  slowstream: { user: madeUser("SlowStream", { blitz: 1700 }), games: madeGames("SlowStream", 40, Date.UTC(2024, 0, 3, 9)), every: 300 },
   // asked us to slow down: its first ask for games is answered 429 (Lichess's rule: wait a minute)
   slowpoke: {
     user: { id: "slowpoke", username: "SlowPoke", url: "https://lichess.org/@/SlowPoke", perfs: { blitz: { games: 12, rating: 1503, rd: 80, prog: 0 } }, createdAt: 1700000000000, count: { all: 12, rated: 12 } },
@@ -67,8 +122,14 @@ function lichess(req, res, url, log) {
       p.slow--;
       return json(res, 429, { error: "Too many requests. Try again later." }, log);
     }
-    const since = +(url.searchParams.get("since") || 0), max = +(url.searchParams.get("max") || 0);
-    let games = p.games.filter((g) => g.createdAt >= since).sort((a, b) => a.createdAt - b.createdAt);
+    // Lichess's own filters: since / until (ms, inclusive), sort (dateAsc here unless dateDesc), vs (the opponent,
+    // any case), rated (true / false), perfType (a comma list), max (after the rest)
+    const q = url.searchParams, since = +(q.get("since") || 0), until = +(q.get("until") || 0), max = +(q.get("max") || 0);
+    const vs = (q.get("vs") || "").toLowerCase(), rated = q.get("rated"), perfs = (q.get("perfType") || "").split(",").filter(Boolean);
+    const side = (g, c) => g.players?.[c]?.user?.name?.toLowerCase() || "";
+    let games = p.games.filter((g) => g.createdAt >= since && (!until || g.createdAt <= until) &&
+      (!vs || side(g, "white") === vs || side(g, "black") === vs) && (rated == null || String(g.rated) === rated) && (!perfs.length || perfs.includes(g.perf)));
+    games.sort((a, b) => (q.get("sort") === "dateDesc" ? b.createdAt - a.createdAt : a.createdAt - b.createdAt));
     if (max) games = games.slice(0, max);
     log.status = 200;
     res.writeHead(200, { "Content-Type": "application/x-ndjson" });
@@ -76,8 +137,9 @@ function lichess(req, res, url, log) {
     let i = 0;
     const next = () => {
       if (i >= games.length) return res.end();
+      if (res.destroyed) return;  // the app stopped reading (a stopped search, a paused sync)
       res.write(JSON.stringify(games[i++]) + "\n");
-      setTimeout(next, 30);
+      setTimeout(next, p.every || 30);
     };
     return next();
   }

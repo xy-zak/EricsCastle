@@ -9,78 +9,17 @@
 export default {
   // ── the title page ──
   "library.sub": "A chess library and analysis room.",
-  "library.players": "Players",
-  "library.playersNone": "None yet. Add a Lichess or Chess.com username, and its games are synced into the library.",
-  "library.addPlayer": "+ Player",
-  // the summary under the title, its parts joined by " · ": "1,234 games · newest from 28 Nov 2026 · 3 players · last
-  // sync 2 h ago" (with none: "… · no players yet")
+  // the summary under the title, its parts joined by " · ": "1,234 games · newest from 28 Nov 2026 · 3 accounts ·
+  // last sync 2 h ago" (the accounts' part links to the Sync tab; with none: "… · sync from Lichess or Chess.com")
   "library.gameCount.one": "{count} game",
   "library.gameCount.other": "{count} games",
   "library.newest": "newest from {date}",
-  "library.noPlayers": "no players yet",
-  "library.playerCount.one": "{count} player",
-  "library.playerCount.other": "{count} players",
-  // {when} is one of library.ago below: "last sync 2 h ago"
+  "library.noAccounts": "sync from Lichess or Chess.com",
+  "library.accountCount.one": "{count} account",
+  "library.accountCount.other": "{count} accounts",
+  // {when} is one of app.ago: "last sync 2 h ago"
   "library.lastSync": "last sync {when}",
-
-  // ── the players (views/players.js): Lichess and Chess.com side by side, each player's row and its sync ──
-  "library.pl.none": "None yet.",
-  "library.pl.addTip": "Add a Lichess or Chess.com player",
-  "library.pl.syncAll": "Sync all",
-  "library.pl.syncAllTip": "Fetch every player's new games, one after another",
-  "library.pl.sync": "Sync",
-  "library.pl.syncTip": "Fetch {name}'s new games",
-  "library.pl.stop": "Stop",
-  "library.pl.stopTip": "Stop syncing {name}: what's synced stays, and the next sync goes on from there",
-  "library.pl.removeTip": "Remove {name} from the list (their games stay)",
-  "library.pl.removeTitle": "Remove {name}?",
-  "library.pl.removeText": "Their games stay in the library.",
-  "library.pl.remove": "− Remove",
-  "library.pl.removed": "{name} removed. Their games stay.",
-  // the name's tooltip: "Z_sl on Lichess"
-  "library.pl.onSite": "{name} on {site}",
-  // under the ratings: "1,204 games · synced 2 h ago"
-  "library.pl.games.one": "{count} game",
-  "library.pl.games.other": "{count} games",
-  "library.pl.synced": "synced {when}",
-  "library.pl.never": "not synced yet",
-  // Chess.com's correspondence games (Lichess's are library.speed.correspondence)
-  "library.pl.daily": "Daily",
-  // how long ago: "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago", then "on 4 Mar 2023"
-  "library.ago.now": "just now",
-  "library.ago.min": "{n} min ago",
-  "library.ago.h": "{n} h ago",
-  "library.ago.d.one": "yesterday",
-  "library.ago.d.other": "{count} days ago",
-  "library.ago.on": "on {date}",
-  // the line under a player while it syncs: "1,204 new · up to 4 Mar 2023"; Chess.com: "March 2023 · 14 of 40
-  // months · 12 new"; a site's wait: "Lichess asked us to slow down: going on in 0:42"
-  "library.sync.label": "Syncing {name}",
-  "library.sync.queued": "Waiting its turn",
-  "library.sync.start": "Asking {site}…",
-  "library.sync.new.one": "{count} new",
-  "library.sync.new.other": "{count} new",
-  "library.sync.upTo": "up to {date}",
-  "library.sync.month.one": "{month} · {done} of {count} month",
-  "library.sync.month.other": "{month} · {done} of {count} months",
-  "library.sync.slow": "{site} asked us to slow down: going on in {time}",
-  "library.sync.failed": "The sync stopped.",
-  // the toast when a sync ends
-  "library.sync.done.one": "{name}: {count} new game.",
-  "library.sync.done.other": "{name}: {count} new games.",
-  "library.sync.nothing": "{name}: nothing new.",
-  // + Player's form
-  "library.add.site": "Site",
-  "library.add.siteTip": "Lichess or Chess.com",
-  "library.add.name": "Username",
-  "library.add.nameTip": "Their username on the site, in any case",
-  "library.add.me": "It's me",
-  "library.add.meTip": "Also add the name to your names (Settings), so its games are yours",
-  "library.add.add": "+ Add",
-  "library.add.addTip": "Check the name with the site, then sync its games",
-  "library.add.checking": "Asking {site}…",
-  "library.add.typeName": "Type a username first.",
-  "library.add.added": "{name} added. Syncing their games…",
+  "library.syncTip": "The accounts kept in step, on the Sync tab",
 
   // ── the games' bar and the empty library ──
   "library.games": "Games",
@@ -264,8 +203,6 @@ export default {
   "library.queue.nothing": "Nothing to analyse here: every game is analysed or queued.",
   "library.key.analyseAll": "Analyse every game in the table that isn't analysed yet",
   "library.key.phases": "The accuracy chart's phase lines: all or none",
-  "library.key.addPlayer": "Add a Lichess or Chess.com player",
-  "library.key.syncAll": "Sync every player",
 
   // ── the accuracy chart: your games (the tab), or a player's (the filter) ──
   "library.chart.title": "Your accuracy over time",
@@ -322,4 +259,55 @@ export default {
   "library.fen.text": "A position to analyse, as FEN.",
   "library.fen.analyse": "Analyse",
   "library.fen.bad": "That isn't a position: {error}.",
+
+  // ── ticking games (the first column), the selection's bar, favourites and deleting ──
+  "library.tick": "Tick",
+  "library.sel.label": "Ticked games",
+  "library.tickTip": "Tick this game · Shift-click ticks every game from the last one ticked",
+  "library.tickPage": "Tick every game shown",
+  // the bar over the table: "12 selected · Select all 4,212 matching · ★ Favourite · ☆ Unfavourite · Delete · Clear"
+  "library.sel.count.one": "{count} selected",
+  "library.sel.count.other": "{count} selected",
+  "library.sel.all.one": "Select the {count} matching",
+  "library.sel.all.other": "Select all {count} matching",
+  "library.sel.allTip": "Every game the filters match, not only the ones shown",
+  "library.sel.fav": "★ Favourite",
+  "library.sel.favTip": "Make the ticked games favourites",
+  "library.sel.unfav": "☆ Unfavourite",
+  "library.sel.unfavTip": "The ticked games are no longer favourites",
+  "library.sel.delete": "− Delete",
+  "library.sel.deleteTip": "Delete the ticked games (asks first). Games synced from an account in Live sync stay.",
+  "library.sel.clear": "Clear",
+  "library.sel.clearTip": "Untick every game",
+  "library.sel.faved.one": "{count} game is a favourite.",
+  "library.sel.faved.other": "{count} games are favourites.",
+  "library.sel.unfaved.one": "{count} game is no longer a favourite.",
+  "library.sel.unfaved.other": "{count} games are no longer favourites.",
+  // deleting: asks first; games of an account in Live sync stay (protected)
+  "library.del.title.one": "Delete {count} game?",
+  "library.del.title.other": "Delete {count} games?",
+  "library.del.text": "Their files and analysis go. This can't be undone from here (a deleted game's file is in the data folder's trash).",
+  "library.del.kept.one": "{count} synced game will stay.",
+  "library.del.kept.other": "{count} synced games will stay.",
+  "library.del.button": "− Delete",
+  "library.del.done.one": "{count} game deleted.",
+  "library.del.done.other": "{count} games deleted.",
+  // {names}: "Z_sl", "Z_sl and erik", "Z_sl, erik and Bob"
+  "library.del.synced": "Synced games can't be deleted. Remove {names} from Live sync on the Sync tab first: their games stay, and can then be deleted.",
+  "library.del.and": "{list} and {last}",
+  "library.del.openSync": "Open Sync",
+  // the star: on each row, and in Analyse
+  "library.fav.on": "A favourite: click to unfavourite it",
+  "library.fav.off": "Make this game a favourite",
+  "library.fav.added": "A favourite now.",
+  "library.fav.removed": "No longer a favourite.",
+  "library.filter.favourite": "Favourites",
+  "library.favTip": "Only your favourite games",
+  // the keys
+  "library.key.tick": "Tick the game under the cursor",
+  "library.key.selectAll": "Select every game the filters match",
+  "library.key.fav": "Favourite the ticked games (or the one under the cursor), or unfavourite them",
+  "library.key.delete": "Delete the ticked games (asks first)",
+  "library.key.clearSel": "Untick every game",
+  "library.key.cancelQueue": "Stop analysing: the game running now and every queued one",
 };

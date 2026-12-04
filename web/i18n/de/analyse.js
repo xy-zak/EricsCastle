@@ -173,6 +173,7 @@ export default {
   "analyse.key.tab": "Buch oder Engine: der andere Tab",
   "analyse.key.back": "Aus einer Variante zurück zur Partie",
   "analyse.key.edit": "Diese Stellung im Brett-Editor bearbeiten",
+  "analyse.key.fav": "Diese Partie zum Favoriten machen, oder nicht mehr",
   "analyse.key.play": "Aus dieser Stellung spielen (freies Brett)",
 
   // ── die Zugbewertungen (analysis/labels.js): das Wort und was es bedeutet ──
