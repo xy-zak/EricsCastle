@@ -169,7 +169,9 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
     gap: 0 0.625rem; padding: 0.5rem 0.5rem 0.625rem; border-top: 0.0625rem solid var(--line); }
   .sy-table td { padding: 0; border: 0; font-size: 0.9375rem; }
   .sy-table td.c-pick { grid-area: pick; padding: 0.25rem 0 0; width: auto; }
-  .sy-table td.c-pick .sy-in { writing-mode: vertical-rl; transform: rotate(180deg); }
+  /* in the library already: a tick in its place (the word stays for a screen reader, and in the tip) */
+  .sy-table td.c-pick .sy-in { display: inline-block; width: 0.8125rem; padding: 0; border: 0; font-size: 0; text-align: center; }
+  .sy-table td.c-pick .sy-in::before { content: "\2713"; color: var(--faint); font-size: 0.875rem; }
   .sy-table td.c-date { grid-area: date; margin-top: 0.125rem; font-size: 0.8125rem; color: var(--faint); }
   .sy-table td.c-w { grid-area: white; max-width: none; }
   .sy-table td.c-b { grid-area: black; max-width: none; }

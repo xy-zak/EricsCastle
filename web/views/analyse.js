@@ -143,7 +143,7 @@ class Analysis {
           </div>
         </div>
         <div class="an-side">
-          <h2 class="an-h an-h-moves">${th("analyse.moves")}${g ? this.starHTML() : ""}</h2>
+          <div class="an-h-moves"><h2 class="an-h">${th("analyse.moves")}</h2>${g ? this.starHTML() : ""}</div>
           <p class="an-open" data-open aria-live="polite">&nbsp;</p>
           <div class="an-moves" data-moves></div>
           <p class="row an-var-row" data-varrow hidden><span class="faint">${th("analyse.exploring")}</span>

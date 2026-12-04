@@ -600,6 +600,9 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   await page.click('[data-tick-page]');
   ok(await ticked() === 100 && /^100 selected/.test(await selText()), 'the header\'s box: every row on screen (100)');
   ok(new RegExp(`Select all ${all} matching`).test(await selText()), `the bar offers "Select all ${all} matching"`);
+  await page.locator('[data-sel]').scrollIntoViewIfNeeded();
+  await wait(1800);  // the title page's step settles first
+  await page.locator('[data-sel]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: OUT + 'lib-selection.png' });
   await page.click('[data-sel-all]');
   await page.waitForFunction((n) => new RegExp('^' + n.toLocaleString('en') + ' selected').test(document.querySelector('[data-sel]')?.textContent || ''), all);
