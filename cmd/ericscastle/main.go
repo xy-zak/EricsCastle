@@ -178,6 +178,9 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 
 	errc := make(chan error, 1)
 	go func() { errc <- httpSrv.Serve(ln) }()
+	if err := srv.StartAutoSync(); err != nil { // the players synced when the app starts, now the index is loaded
+		fmt.Fprintf(os.Stderr, "  Couldn't start the syncs: %v\n", err)
+	}
 	if openBrowser {
 		go func() {
 			time.Sleep(300 * time.Millisecond)

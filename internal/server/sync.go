@@ -31,7 +31,10 @@ type Sites struct {
 // UseSites sets where the syncs go. Call it before serving.
 func (s *Server) UseSites(sites Sites) { s.sites = sites }
 
-var errWantPlayer = errExpected.With("example", `{"site": "lichess", "name": "DrNykterstein"}`)
+var (
+	errWantPlayer = errExpected.With("example", `{"site": "lichess", "name": "DrNykterstein"}`)
+	errWantAuto   = errExpected.With("example", `{"auto": true}`)
+)
 
 // newSyncer makes the server's syncer. Its clients are made per sync, so each request carries the contact address
 // as it is in the settings at the time.
@@ -116,11 +119,12 @@ func (s *Server) apiPlayers(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiAddPlayer lists a player after asking their site about them (they exist; their spelling and ratings), and
-// starts their first sync.
+// starts their first sync. auto (synced when the app starts) is true unless the body says otherwise.
 func (s *Server) apiAddPlayer(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Site string `json:"site"`
 		Name string `json:"name"`
+		Auto *bool  `json:"auto"`
 	}
 	if err := decodeBody(w, r, &body); err != nil {
 		s.bodyError(w, err, errWantPlayer)
@@ -139,10 +143,12 @@ func (s *Server) apiAddPlayer(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusBadGateway, err)
 		return
 	}
+	p.Auto = body.Auto == nil || *body.Auto
 	if err := s.store.AddPlayer(p); err != nil {
 		s.storeError(w, err)
 		return
 	}
+	s.index.LoadMeta() // their games (some may be here already) are synced now
 	if _, err := s.sync.Start(p.Site, p.Name); err != nil {
 		s.storeError(w, err)
 		return
@@ -176,7 +182,46 @@ func (s *Server) apiRemovePlayer(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
+	s.index.LoadMeta() // their games can be deleted now
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// apiPatchPlayer turns a player's sync when the app starts on or off: {"auto": bool}.
+func (s *Server) apiPatchPlayer(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.pathPlayer(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Auto *bool `json:"auto"`
+	}
+	if err := decodeBody(w, r, &body); err != nil || body.Auto == nil {
+		s.bodyError(w, err, errWantAuto)
+		return
+	}
+	p, err := s.store.UpdatePlayer(p.Site, p.Name, func(p *store.Player) { p.Auto = *body.Auto })
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.playerView(p))
+}
+
+// StartAutoSync queues the sync of every player whose games are synced when the app starts (Auto), in the list's
+// order. The program calls it once the index is loaded and the server is serving.
+func (s *Server) StartAutoSync() error {
+	players, err := s.store.Players()
+	if err != nil {
+		return err
+	}
+	for _, p := range players {
+		if p.Auto {
+			if _, err := s.sync.Start(p.Site, p.Name); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Server) apiSyncPlayer(w http.ResponseWriter, r *http.Request) {

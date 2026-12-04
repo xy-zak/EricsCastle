@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -24,8 +25,11 @@ type fakeLichess struct {
 	mu    sync.Mutex
 	down  bool
 	games []lichess.Synced
-	block chan struct{} // not nil: the stream holds after its first game until it's cancelled
+	block chan struct{} // not nil: the (first) sync's stream holds after its first game until it's cancelled
 	agent string        // the User-Agent the client was made with
+	opts  []lichess.GamesOptions
+	held  bool          // the first stream has held
+	wait  chan struct{} // not nil: a search's stream waits for it to close before its first game
 }
 
 func (f *fakeLichess) User(ctx context.Context, name string) (lichess.Profile, error) {
@@ -39,15 +43,34 @@ func (f *fakeLichess) User(ctx context.Context, name string) (lichess.Profile, e
 }
 
 func (f *fakeLichess) Games(ctx context.Context, user string, opt lichess.GamesOptions, fn func(lichess.Synced) error) error {
-	for _, g := range f.games {
+	f.mu.Lock()
+	f.opts = append(f.opts, opt)
+	games, block := f.games, f.block
+	if opt.Desc { // a search: newest first, and never held
+		games, block = slices.Clone(games), nil
+		slices.Reverse(games)
+		if f.wait != nil {
+			f.mu.Unlock()
+			<-f.wait
+			f.mu.Lock()
+		}
+	}
+	if block != nil {
+		if f.held {
+			block = nil // only the first stream holds
+		}
+		f.held = true
+	}
+	f.mu.Unlock()
+	for _, g := range games {
 		if g.CreatedAt < opt.Since {
 			continue
 		}
 		if err := fn(g); err != nil {
 			return err
 		}
-		if f.block != nil {
-			close(f.block)
+		if block != nil {
+			close(block)
 			<-ctx.Done()
 			return ctx.Err()
 		}
