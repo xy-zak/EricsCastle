@@ -115,6 +115,53 @@
 .lib-chart-head .num { font-size: 0.875rem; }
 .lib-chart-empty { margin: 0; font-size: 0.875rem; }
 
+/* ── the players beside the title page (views/players.js): Lichess and Chess.com side by side, one under the other
+   when the aside is narrow. A row: the title and name, the main ratings, then what its syncs did with [ Sync ] and −
+   at the end; while a sync runs, its progress line draws in under it (Analyse's hairline, .an-pbar). A long list
+   scrolls inside its column, so the title page keeps its height. ── */
+.players { min-width: 0; }
+.plr-sites { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr)); gap: 1rem 1.5rem; margin-bottom: 1rem; }
+.plr-site { min-width: 0; }
+.plr-site-h { margin: 0 0 0.25rem; color: var(--ink-2); font-size: 0.75rem; }
+.plr-list { margin: 0; max-height: max(14rem, calc(100svh - 19rem)); overflow-y: auto; overscroll-behavior: contain; }
+.plr-list li.plr { padding: 0.5rem 0 0.5625rem; }
+.plr-list .plr-empty { font-size: 0.875rem; }
+.plr-head { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plr-name { font-weight: 600; border-bottom: 0.0625rem solid transparent; transition: border-color .2s, --rond .3s var(--ease); }
+a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --rond: 100; }
+.plr-title { margin-right: 0.3em; color: var(--ink-2); font-size: 0.75rem; font-weight: 650; letter-spacing: .03em; }
+.plr-rates { display: flex; flex-wrap: wrap; gap: 0 0.75rem; margin: 0.0625rem 0 0; font-size: 0.875rem; }
+.plr-r .faint { font-size: 0.75rem; }
+.plr-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.125rem 0.75rem; margin-top: 0.125rem; }
+.plr-when { min-width: 0; font-size: 0.75rem; }
+.plr-do { display: inline-flex; align-items: baseline; gap: 0.5rem; margin-left: auto; }
+.plr-btn { font-size: 0.75rem; }
+.plr-rm { padding: 0 0.125rem; font-size: 1rem; line-height: 1; }
+/* the sync's line: its words, then the hairline, which draws in from the left as it appears; a Lichess stream (no
+   end known) has a stroke going to and fro, Chess.com's months fill it, a site's wait (429) drains it, and a queued
+   sync has the bare hairline */
+.plr-prog { margin-top: 0.375rem; }
+.plr-prog-t { margin: 0 0 0.25rem; color: var(--ink-2); font-size: 0.8125rem; animation: plr-in .35s var(--ease) both; }
+.plr-prog .an-pbar { transform: scaleX(0); transform-origin: left; animation: ink-in .8s var(--ease) .05s forwards; }
+.plr-queued .an-pbar i { visibility: hidden; }
+.plr-stream .an-pbar i { width: 25%; transform: none; animation: an-wait 1.6s var(--ease) infinite alternate; }
+.plr-waiting .an-pbar i { transition: transform 1s linear; }
+:root[data-motion="off"] .plr-stream .an-pbar i { animation: none; }
+@media (prefers-reduced-motion: reduce) { .plr-stream .an-pbar i { animation: none; } }
+@keyframes plr-in { from { opacity: 0; transform: translateY(0.25rem); } }
+.plr-bad { margin: 0; color: var(--del); font-size: 0.8125rem; }
+.plr-bad::before { content: "× "; font-weight: 650; }  /* the mark as well as the colour */
+.plr-none { margin: 0 0 1rem; max-width: 34ch; font-size: 0.9375rem; }
+/* + Player's form, in the button's place: the site and the name on one line, It's me, Add */
+.plr-form { display: grid; gap: 0.625rem; margin: 0 0 1rem; padding-top: 0.75rem; border-top: 0.0625rem solid var(--ink); animation: plr-in .35s var(--spring) both; }
+.plr-form-row { display: flex; align-items: baseline; gap: 0.75rem; }
+.plr-site-dd { flex: none; min-width: 6.5rem; }
+.plr-form .field { flex: 1; min-width: 0; border-bottom-color: var(--faint); }
+.plr-form-acts { gap: 0.75rem 1.25rem; }
+.plr-say { margin: 0; color: var(--ink-2); font-size: 0.875rem; }
+.plr-say.plr-bad { color: var(--del); }
+.plr-acts { gap: 0.75rem 1.25rem; }
+
 /* ── dropping files: a dashed teal outline over the page (Vopus's .step.drop) ── */
 .lib-drop { position: fixed; inset: 0.625rem; z-index: var(--z-toast); display: grid; place-items: center; border: 0.125rem dashed var(--add); background: color-mix(in srgb, var(--bg) 82%, transparent);
   pointer-events: none; opacity: 0; transform: scale(1.01); transition: opacity .2s var(--ease), transform .3s var(--spring); }
@@ -235,6 +282,7 @@
   [data-pvrow] { order: -1; }
 }
 @media (max-width: 560px) {
+  .plr-list { max-height: none; }  /* one column: the lists grow with the page, never a scroll inside a scroll */
   .lib-owner { gap: 0 1rem; }
   .lib-own { font-size: 0.9375rem; white-space: nowrap; }
   .lib-own .num { font-size: 0.8125rem; }

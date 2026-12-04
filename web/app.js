@@ -27,10 +27,12 @@ function apply(set) {
   else change();
 }
 
-app.setSettings = async (patch) => {
+// raise: a refusal is thrown (the caller says it in place, as Settings does under the contact email), not toasted
+app.setSettings = async (patch, { raise = false } = {}) => {
   try {
     S.settings = await api("/api/settings", { method: "PATCH", body: patch });
   } catch (err) {
+    if (raise) throw err;
     toast(err.message);
     return S.settings;
   }

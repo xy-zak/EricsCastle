@@ -96,6 +96,8 @@
 .set-check { margin-top: 0.375rem !important; }
 .set-eng-links { display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
 .set-link { white-space: nowrap; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 0.2em; }
+/* the contact email (Lichess and Chess.com): the field, and a refusal under it */
+.set-contact { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
 
 /* ── footer ── */
 .foot { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 3.75rem var(--gutter) var(--gutter); }
