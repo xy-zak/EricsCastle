@@ -3,7 +3,8 @@
 // ERICSCASTLE_STOCKFISH or the dev path). Covers: off the first time (no live.start), the toggle remembered, lines + eval
 // bar + arrows that follow the cursor (debounced), move numbers for either side, a mate in one (M1) and a mate on the
 // board, scores from White's view with Black to move, the free board, a variation, x keeping the engine's arrows,
-// previewing a line (click, ← →, Esc, the current move, a move made from it), turning it off (live.stop, no more
+// previewing a line (click, ← →, Esc, the current move, a move made from it), New analysis (z) to the free board's
+// start, turning it off (live.stop, no more
 // live.info), leaving the view, a second window taking the engine ("replaced") and taking it back, a missing engine
 // (the install offer, no download), motion off, and screenshots in light, dark and at 390 px.
 const fs = require('fs');
@@ -200,6 +201,9 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await page.waitForSelector('.movelist .ml-m');
   ok(await page.isChecked('[data-eng-toggle]'), 'after a reload the engine is still on');
   ok(await waitLines(), 'and analyses again');
+  const curPly = await page.evaluate(() => +(document.querySelector('.movelist .ml-m.cur')?.dataset.ply || 0));
+  ok(curPly === 12, `a reload keeps the game at its move (ply ${curPly})`);
+  await page.keyboard.press('Home');
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');  // after 2… Nc6
   ok(!!(await infoFor(plies[3].fen)), 'lines for 2… Nc6');
   await waitLines();
@@ -300,7 +304,11 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   ok(!(await bar()).flip, 'f flips the bar with the board');
 
   // ── the free board: a move made is analysed ──
+  // (#/analyse alone is the position shown last; New analysis, z, is the free board at the start)
   await page.goto(BASE + '#/analyse');
+  await page.waitForSelector('.board .pc');
+  await page.keyboard.press('z');
+  await page.waitForFunction(() => location.hash === '#/analyse' && !document.querySelector('.an-moves .ml-m'));
   await page.waitForSelector('.board .pc');
   ok(await waitLines(), 'the free board is analysed from the start');
   await click('e2'); await click('e4'); await wait(300);
