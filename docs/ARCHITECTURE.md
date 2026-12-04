@@ -131,20 +131,24 @@ web/                 the UI, embedded:
     analyse.js           the game viewer and the free board; exploring a variation; the live engine (toggle, eval
                          bar, lines, arrows, previewing a line); the Engine | Book tabs; delete; game analysis
                          (Analyse game and its progress, the labels, the summary per side, the eval graph, the better
-                         move on a slip, n / p, the annotated PGN's export)
+                         move on a slip, n / p, the annotated PGN's export) in one section under the board with the
+                         depth switch; its place kept across tabs and reloads (sessionStorage), New analysis; Explore
+                         other games from this position
     play.js              Play: a game against a friend or the bot (its moves, hints, takebacks to your move), clocks,
                          the result card
     playsetup.js         Play's setup sheet: opponent, the bot's strength and your colour, names, time, start, options
     editor.js            the board editor (no tab)
     guide.js
-    sync.js              the Sync tab: Lichess sign-in (a placeholder until M6), Live sync (players.js) with the
+    sync.js              the Explorer tab (#/explorer; #/sync goes there; #/explorer/position/<site>/<FEN> fills
+                         Other games with a position and searches at once): Lichess sign-in (a placeholder until M6), Live sync (players.js) with the
                          contact email, Other games (search.js)
     players.js           the Live sync accounts: Lichess and Chess.com side by side, ratings, Sync/Stop, remove, "Sync
                          when the app starts", the progress line (also "Paused for a search"), the first-run username
                          fields and + Account
     search.js            Other games: the search form (with a position board and opening suggestions), its progress
                          and Stop, the results table with ticks and Add, the preview
-    sync.css             the Sync tab
+    sync.css             the Explorer tab
+    progress.js          Progress: a placeholder for now (win rate, rating, accuracy trends, openings to come)
     settings.js          appearance, board, your names, analysis (auto-analyse, depth), data folder, the engine (state,
                          threads, hash, your own engine, licence)
     library.css          Library, import dialogs, Analyse (with its Engine tab), the guide's keys
@@ -268,7 +272,7 @@ All JSON. Errors are `{"error": "<a sentence>"}`.
 | GET | `/api/library/ids?<the library's filters and sort>` | `{ids: [id…], synced: n}`: every game matching, for "Select all matching"; `synced` is how many of them can't be deleted (below) |
 | POST | `/api/games/favourite` | `{ids: [id…], favourite: bool}` → `{changed: n}` (games whose mark changed; unknown ids skipped). 1 to 100000 ids, else 400 |
 | POST | `/api/games/delete` | `{ids: [id…]}` → `{deleted: n, kept: n, accounts: [{site, name}]}`: each as DELETE below; a game of an account in Live sync is kept (`row.synced`), and `accounts` names those accounts. 1 to 100000 ids, else 400 |
-| DELETE | `/api/games/{id}` | 204; 409 for a game of an account in Live sync ("remove {name} from Live sync on the Sync tab first"); the file (and its analysis) moves to `trash/<stamp>-<id>/`; a queued or running analysis of it ends |
+| DELETE | `/api/games/{id}` | 204; 409 for a game of an account in Live sync ("remove {name} from Live sync on the Explorer tab first"); the file (and its analysis) moves to `trash/<stamp>-<id>/`; a queued or running analysis of it ends |
 | GET | `/api/games/{id}/pgn[?annotated=1]` | `text/plain` with `Content-Disposition: attachment; filename="<id>.pgn"`: the file as saved, or annotated from its analysis (the tags plus `[Annotator "Eric's Castle, <engine>"]`, the accuracy in a comment first, NAGs $3 $1 $6 $2 $4 and a Miss as $2 with its word, `[%eval 0.24]` / `[%eval #-3]` on every move but a final mate, the game's clocks, and on each slip `{Mistake. Best was Nf3.}` with the best line as a variation; comments in the user's language). 404 "Game … hasn't been analysed yet.", 409 when its analysis is stale. |
 | POST | `/api/games/{id}/analyse` | `{preset?}` (quick, standard or deep; none: the settings') → 202 `{queued: true, position}`, position being how many jobs are ahead of it (0: it's running, or next). It goes to the front of the queue; a game queued or running with the same preset stays as it is; one running with another preset starts again with this one. 404 for a missing game, 400 for a bad preset, 409 when the engine can't be used (as bot-move). A finished analysis replaces the old one. |
 | DELETE | `/api/games/{id}/analyse` | 204: its queued or running analysis ends (also when there was none) |
