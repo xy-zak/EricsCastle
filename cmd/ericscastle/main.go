@@ -141,6 +141,7 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 	srv := server.New(st, idx, eng, version)
 	srv.AllowHosts(allow...)
 	srvp.Store(srv)
+	srv.AutoAnalyseAll() // every game without an analysis, newest first, if auto-analyse is on and the engine is ready
 	httpSrv := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -191,7 +192,7 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 	case <-ctx.Done():
 	}
 	fmt.Println("  Shutting down...")
-	srv.Close() // the WebSockets first: Shutdown doesn't wait for them
+	srv.Close() // the analysis queue and the WebSockets first: Shutdown doesn't wait for them
 	shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutCtx)

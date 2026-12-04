@@ -1,15 +1,16 @@
-// Settings: appearance (with the language), the board, the library (your names), the data folder, the engine,
-// Lichess (later), and about.
+// Settings: appearance (with the language), the board, the library (your names), analysis (auto-analyse and the
+// depth), the data folder, the engine, Lichess (later), and about.
 // The engine section follows the engine's status live (onEngine): its state (with the install dialog via
 // ensureEngine, the download's progress, or why it can't start), threads and hash (PATCH /api/settings), the user's
 // own engine (POST / DELETE /api/engine/custom), and Stockfish's licence and source.
-import { S, app, THEMES, MOTIONS, languages } from "../state.js";
+import { S, app, THEMES, MOTIONS, PRESETS, languages } from "../state.js";
 import { api, ask, dropdown, openDropdown, esc, key, toast, withKey } from "../ui.js";
 import { onEngine, ensureEngine, progressWords } from "../engine.js";
 import { t, th } from "../i18n/i18n.js";
 
 let live = null;  // the engine section's actions while Settings is on screen, for its keys
 let langDD = null;  // the language's dropdown while Settings is on screen
+let depthDD = null;  // the analysis depth's dropdown while Settings is on screen
 const SET = { group: t("app.view.settings"), view: "settings" };
 key({ ...SET, keys: ["o"], label: t("app.set.key.data"), run: () => app.revealData() });
 key({ ...SET, keys: ["i"], label: t("app.set.languageKey"), run: () => langDD && openDropdown(langDD) });
@@ -21,6 +22,8 @@ const flipSetting = (name) => app.setSettings({ [name]: !S.settings[name] });
 for (const [name, k] of BOARD) key({ ...SET, keys: [k], label: t(`app.set.${name}Box`), run: () => flipSetting(name) });
 
 key({ ...SET, keys: ["y"], label: t("app.set.key.names"), run: () => { const f = document.getElementById("set-names"); f?.focus(); f?.select(); } });
+key({ ...SET, keys: ["a"], label: t("app.set.autoAnalyseBox"), run: () => flipSetting("autoAnalyse") });
+key({ ...SET, keys: ["p"], label: t("app.set.key.depth"), run: () => depthDD && openDropdown(depthDD) });
 key({ ...SET, keys: ["d"], label: t("app.set.key.install"), when: () => !!live?.canInstall(), run: () => live.install() });
 key({ ...SET, keys: ["n"], label: t("app.set.key.threads"), run: () => live && openDropdown(live.threads) });
 key({ ...SET, keys: ["h"], label: t("app.set.key.hash"), run: () => live && openDropdown(live.hash) });
@@ -54,6 +57,11 @@ export default {
       <div class="pad set-rows">
         <div class="set-row"><label class="label faint" for="set-names">${th("app.set.names")}</label><input class="field" id="set-names" maxlength="2000" spellcheck="false" autocomplete="off"
           placeholder="${esc(t("app.set.namesPlaceholder"))}" data-tip="${esc(withKey(t("app.set.namesTip"), "y"))}"><p class="faint">${th("app.set.namesNote")}</p></div>
+      </div>
+      <h2 class="bar">${th("app.set.analysis")}</h2>
+      <div class="pad set-rows">
+        <div class="set-row"><span class="label faint">${th("app.set.autoAnalyse")}</span><label class="check" data-tip="${esc(withKey(t("app.set.autoAnalyseBox"), "a"))}"><input type="checkbox" data-set="autoAnalyse"> ${th("app.set.autoAnalyseBox")}</label><p class="faint">${th("app.set.autoAnalyseNote")}</p></div>
+        <div class="set-row"><span class="label faint" id="l-depth">${th("app.set.depth")}</span><span data-slot="depth"></span><p class="faint">${th("app.set.depthNote")}</p></div>
       </div>
       <h2 class="bar">${th("app.set.data")}</h2>
       <div class="pad set-rows">
@@ -96,6 +104,14 @@ export default {
     $('[data-slot="motion"]').replaceWith(mot);
     $('[data-slot="lang"]').replaceWith(lang);
     langDD = lang;
+    // the analysis depth: the preset Analyse game, Analyse all and auto-analyse use
+    const depth = dropdown(PRESETS, S.settings.analysisPreset || "standard", { name: t("app.set.depth") });
+    depth.setAttribute("aria-labelledby", "l-depth");
+    depth.id = "set-depth";
+    depth.dataset.tip = withKey(t("app.set.depthTip"), "p");
+    depth.addEventListener("change", () => app.setSettings({ analysisPreset: depth.value }).then(sync));
+    $('[data-slot="depth"]').replaceWith(depth);
+    depthDD = depth;
     $("[data-reveal]").addEventListener("click", () => app.revealData());
     // your names: typed with commas between, saved on leaving the field (or Enter); the server tidies them
     const namesEl = $("#set-names");
@@ -149,6 +165,7 @@ export default {
       if (document.activeElement !== namesEl) namesEl.value = namesText();
       mot.value = S.settings.motion;
       lang.value = S.settings.lang;
+      depth.value = S.settings.analysisPreset || "standard";
       boxes.forEach((b) => (b.checked = !!S.settings[b.dataset.set]));
       fillChoices(status?.cores);
     };
@@ -310,6 +327,7 @@ export default {
       dead = true;
       live = null;
       langDD = null;
+      depthDD = null;
       off();
       root.removeEventListener("click", onClick);
       document.removeEventListener("settings", sync);

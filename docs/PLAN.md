@@ -64,7 +64,7 @@ The Design Changelog page (`VopusGameDesign/Changelog/assets/changelog.css`) is 
 7. **Keyboard first.** Every action has a key, named in its tooltip. `?` lists them all, `/` searches, `Esc` closes the top-most thing, and `← →` step through moves.
 8. **Scaling.** Root font size grows on big screens (Vopus's `html { font-size: max(16px, …) }`). Breakpoints are MotherGoose's 560 / 900 px plus `pointer: coarse`.
 
-Vopus's M3-Expressive **point shapes** (sunburst, cookie, soft square, puffy diamond) also come across. They become the move-label marks on the eval graph (the move list and the board use plain dots and squares), so the tree's visual language carries into the analysis.
+**Label marks are dots, everywhere** (the owner's rule, M4; it replaces the plan to use Vopus's point shapes on the eval graph). Every move-label mark (the eval graph's line and legend, the move list, the board, the library, charts, hover cards, counts) is a round dot in its label's colour; Inaccuracy is a ring. The active mark (the current move, the hovered ply) grows into a rounded square with the glyph centred on it, the same square everywhere (`labelMark`). One shape everywhere matters more than shape variety: the label is told by its colour and, when active, its glyph, and wherever it's named, its word.
 
 ## Milestones
 
@@ -76,17 +76,18 @@ Each milestone ends with something usable.
 | M1 ✓ | **Board + local play** (done) | Animated board with drag and click to move, the motion settings, arrows, hotseat play with clocks, takebacks, auto-flip and the position editor. Finished games are saved as PGN. |
 | M2 ✓ | **Library + import** (done) | Paste/drop/file import, a dedupe-aware store, the library table with search and filters, a game viewer without engine, opening names and Book labels. |
 | M3 ✓ | **Engine** (done) | First-run download with a progress bar, the UCI process manager, the live engine panel (eval bar, top 3 lines, arrows), the bot at any Elo, hints. |
-| M4 | **Game analysis** | Analyse game / Analyse all, move labels, accuracy, the eval graph, labels on the board and in the move list, saved analysis. |
-| M5 | **Lichess + Chess.com** | OAuth sign-in, the username list, incremental streaming sync with progress, the explorer panel. Chess.com usernames beside the Lichess ones, synced a month at a time (`internal/chesscom`: the client and the mapping are built). |
-| M6 | **Polish + release** | Keys list, global search, the Guide tab, empty and error states, trash/undo, README and licences, a cross-platform smoke test, a GitHub release. |
+| M4 ✓ | **Game analysis** (done) | Analyse game / Analyse all, move labels, accuracy, the eval graph, labels on the board and in the move list, saved analysis. |
+| M5 | **Lichess + Chess.com sync** | The username list (Lichess and Chess.com side by side), incremental sync with progress: Lichess streamed anonymously, Chess.com a month at a time (`internal/chesscom`: the client and the mapping are built). No sign-in. |
+| M6 | **Lichess account + live play** | OAuth sign-in, playing rated and casual Lichess games live in the app through the Board API (seeks from 8+0, blitz by challenge or against the Lichess AI), bullet handed off to lichess.org, finished games saved and synced on their own, the explorer and the Book tab. See [Lichess account and live play](#lichess-account-and-live-play-m6). |
+| M7 | **Polish + release** | Keys list, global search, the Guide tab, empty and error states, trash/undo, README and licences, a cross-platform smoke test, a GitHub release. |
 
-**As built (M1–M3), where this plan and the code differ.** [ARCHITECTURE.md](ARCHITECTURE.md) describes what exists.
+**As built (M1–M4), where this plan and the code differ.** [ARCHITECTURE.md](ARCHITECTURE.md) describes what exists.
 - Go: there is no `internal/play` package; the game in progress lives in `store` (`play/current.json`). The dependency direction is `cmd → server → index → store → pgn`, with `openings → pgn`.
-- Web: the game viewer is `views/analyse.js` (not `game.js`), with `views/import.js` and `views/playsetup.js` as helper modules; shared chess and wording helpers are `web/position.js` and `web/words.js`. The move list carries one in-memory variation; saving it is still M6.
+- Web: the game viewer is `views/analyse.js` (not `game.js`), with `views/import.js` and `views/playsetup.js` as helper modules; shared chess and wording helpers are `web/position.js` and `web/words.js`. The move list carries one in-memory variation; saving it is still M7.
 - Game ids may be any `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` (minus Windows device names), so a PGN dropped into `games/` by hand under its own name shows up. The app still writes only `pl-`, `im-` and `li-` ids.
 - A Lichess game pasted or dropped in gets its `li-` id but source `import`; `lichess` is for synced games (M5).
 - `GET /api/play/current` answers 204 when no game is in progress. Settings are `GET`/`PATCH`. Import takes JSON (`{"pgn": …}`, up to 32 MiB), read in the browser from files; no multipart.
-- The index has no `positions` set yet (for "games reaching this position", later), and `library.json` doesn't exist yet (M5/M6).
+- The index has no `positions` set yet (for "games reaching this position", later), and `library.json` doesn't exist yet (M5).
 - The move spring is ζ 0.67, not 0.72: 0.72 overshoots only about 4%, and the ~6% overshoot was the point.
 - M3, Go: the dependency direction is `cmd → server → {index, engine} → store → pgn`, and `engine` imports no internal package. The engine owns `engine/` in the data folder (the store only names it). The engine package has no exported UCI client (`Start`, `SetOption`, `Go`…): the `Manager` offers `Analyse` (live, until stopped), `Hint` (live) and `Search` (work), each taking a `Request {FEN, Moves, Limits, MultiPV, Elo, NewGame}`. Each process sits in a slot held by one caller at a time rather than behind one goroutine. The fake engine is `internal/engine/enginetest`.
 - M3, the work queue: the work process is first come, first served. Nothing else uses it yet, so the bot never waits; letting a bot move jump ahead of game analysis is M4's (per-ply searches, so a bot search slips in between plies).
@@ -94,7 +95,9 @@ Each milestone ends with something usable.
 - M3, API: `GET /api/engine` is a Status `{state: missing | installing | ready | broken, name, path, custom, asset, progress, error, threads, hashMB, cores, licence, source, supported, version}`; your own engine is `POST`/`DELETE /api/engine/custom`. bot-move takes `{start, moves, elo, wtime, btime, winc, binc}` and hint `{start, moves}` → `{uci, san, pv}`. Install progress is the socket's `{t:"engine"}` message (the status), not `job`; the socket also has `hello` and `live.stopped` (replaced, missing, error), live.info carries no `wdl`, its scores are from White's point of view, and there is no `changed` message yet.
 - M3, the bot: its thinking time is always `movetime` (UCI's movetime overrides wtime/btime): 1–2 s untimed, and with clocks a 50th of its time left plus ¾ of the increment, capped at a quarter of what's left and at three times its untimed time (3–6 s). Its first move of a game sends `ucinewgame`. It declines draw offers (draws on the board still end the game), resigning against it is always yours, a takeback goes back to your move and counts once, and a hint is allowed once per position. The Bot tag reads `[Bot "Stockfish 19, Elo 1800"]`, with the bot side's Elo tag.
 - M3, Analyse: the engine is off the first time and remembered per browser. Keys: `e` the engine, `l` previews the best line (a click previews any move of a line; a move made from a preview explores from there), `b` switches Book and Engine, `r` takes the engine back from another window, `i` installs it; `a` and `n`/`p` wait for M4's labels. The live engine is one for every window: the newest window to ask has it.
-- Chess.com (decided after M3): `internal/chesscom` reads the public API, which has no stream and no "games since". A sync lists a player's months (`Archives`), fetches the ones after the last month it finished plus that month again (`ToFetch`), and dedupes by id; answers are cached on Chess.com's side ("at most once every 24 hours", its docs say), so a new game can show up to a day late. Requests go one at a time (parallel ones get 429), a 429 is waited out (Retry-After, else 2 s doubling, 3 tries), and every request names the app (`UserAgent`: the app and its version). Chess.com doesn't require a contact in it (one only means it tries to get in touch before blocking an app), and for now no personal information leaves the app: no username, email or other contact in any request. To be decided again in M5. The PGN has clocks, no evals. A game is mapped to the same tags as a Lichess one (`Variant`, `EricsCastleRated`, `EricsCastleEnding`, `EricsCastleTournament`: the tournament's name from its address, or a team match's, asked for once). Chess960 and other variants are refused, like every PGN.
+- Chess.com (decided after M3): `internal/chesscom` reads the public API, which has no stream and no "games since". A sync lists a player's months (`Archives`), fetches the ones after the last month it finished plus that month again (`ToFetch`), and dedupes by id; answers are cached on Chess.com's side ("at most once every 24 hours", its docs say), so a new game can show up to a day late. Requests go one at a time (parallel ones get 429), a 429 is waited out (Retry-After, else 2 s doubling, 3 tries), and every request names the app (`UserAgent`: the app and its version). Chess.com doesn't require a contact in it (one only means it tries to get in touch before blocking an app), and for now no personal information leaves the app: no username, email or other contact in any request. Decided in M5 planning: Lichess asks every request for "a User-Agent header with your app URL or contact", so from M5 the User-Agent carries the app's repository URL, plus a contact email when the user sets one in Settings (optional, explained there, empty by default); the same header goes to Chess.com. The PGN has clocks, no evals. A game is mapped to the same tags as a Lichess one (`Variant`, `EricsCastleRated`, `EricsCastleEnding`, `EricsCastleTournament`: the tournament's name from its address, or a team match's, asked for once). Chess960 and other variants are refused, like every PGN.
+- M4, analysis: `internal/analysis` (pass, Lichess win %/accuracy with its +1 uncertainty bonus, scalachess's Divider for the phases, labels, a performance estimate, annotated PGN, the queue). Accuracy is also given per phase (opening, middlegame, endgame) and a ≈ performance rating per side. Classify differs from the table below: Brilliant needs winBefore ≤ 90 (not 97) and counts a piece left en prise; Great needs a gap of 20 (not 10), winAfter ≤ 90, and is never a way out of check or an immediate recapture. A bot move stops the analysis search in flight (the position is searched again after), rather than waiting between plies. Auto-analyse is on by default. Games that can't be analysed (variants, broken files) are marked and left out of the counts.
+- M4, UI: every label mark is a dot everywhere (no Vopus shapes), opening into the glyph square when active. The eval graph sits in the board column under its controls, with phase bands (and their accuracy), a move-time chart and a Win % / Eval axis (`v`); there is no per-move accuracy strip. Edit position moved from `p` to `o` (`n`/`p` are the slips). The library has your accuracy over time, spaced by game rather than by date.
 
 ## Risks to settle early
 
@@ -363,7 +366,7 @@ The **Book panel** shows, for each move: games, White/draw/Black bars (three ink
 
 **OAuth PKCE.** Lichess accepts unregistered public clients.
 1. `/auth/lichess/login` creates a `code_verifier` (kept in memory for 10 minutes) and the S256 challenge.
-2. It redirects to `https://lichess.org/oauth?response_type=code&client_id=ericscastle&redirect_uri=http://localhost:<port>/auth/lichess/callback&code_challenge_method=S256&code_challenge=…&scope=` (empty scope: reading public games and using the explorer need none; check when M5 starts).
+2. It redirects to `https://lichess.org/oauth?response_type=code&client_id=ericscastle&redirect_uri=http://localhost:<port>/auth/lichess/callback&code_challenge_method=S256&code_challenge=…&scope=` (scopes in [Lichess account and live play](#lichess-account-and-live-play-m6)).
 3. The callback exchanges the code at `POST https://lichess.org/api/token`.
 4. The token is saved to `auth.json` (0600). Tokens last about a year and cannot be refreshed, so a 401 shows "Sign in again".
 5. Logout calls `DELETE /api/token` and removes the file.
@@ -376,21 +379,59 @@ The **Book panel** shows, for each move: games, White/draw/Black bars (three ink
 - A first sync of a big account (10k+ games) takes a few minutes, which is shown as a progress line drawing in under the user's row.
 - When the user is added, the app checks they exist (`GET /api/user/{name}`) and shows their ratings.
 
+## Lichess account and live play (M6)
+
+M5 syncs without signing in. M6 adds the account: sign-in, the explorer, and playing Lichess games live from the app. Facts below are from the Lichess OpenAPI spec (`lichess-org/api`, December 2026); check the ones marked *verify* against the live site first.
+
+**Sign-in.** OAuth PKCE as above, with scopes `board:play challenge:read challenge:write`. Lichess accepts unregistered clients ("choose any unique client id"), S256 only, tokens last about a year with no refresh, and `DELETE /api/token` revokes. *Verify:* that a `http://localhost:<port>` redirect is accepted, and that the explorer takes this token (it needs one now; which scope, if any, isn't in the spec). Signing in adds the account to the Lichess players and to Your names, and its syncs use the token (30 games/s, 60 for your own, against 20 anonymous).
+
+**What the Board API allows.** "Time controls: Rapid, Classical and Correspondence only. For direct challenges, games vs AI, and bulk pairing, Blitz is also possible." No bullet at all. And: "Engine assistance, or any kind of outside help, is forbidden."
+
+**Speeds.** Lichess names a game's speed from its estimated length, minutes × 60 + 40 × increment seconds: under 180 s bullet, under 480 s blitz, under 1500 s rapid, then classical (*verify* the boundaries). So 8+0, 7+2 and 5+5 are rapid and can be sought in the lobby, though they play like blitz. The Play setup shows the speed Lichess will give the chosen time and greys out what a route can't take, saying why.
+
+**Starting a game** (Play → opponent: Lichess). Three routes in the app, and one out of it:
+- **Seek** (`POST /api/board/seek`), rapid and slower only: presets 8+0, 7+2, 10+0, 10+5, 15+10, 30+0, 30+20, or custom (refused under 480 s); rated or casual, a rating range, colour; correspondence 1–14 days. The seek is held open while waiting (closing it cancels), shown as a waiting line with Cancel.
+- **Challenge a player** (`POST /api/challenge/{name}`), blitz and slower: presets 3+0, 3+2, 5+0, 5+3 beside the rapid ones, rated or casual, colour. A sent challenge waits as a line with Cancel; a decline shows its reason. Incoming challenges arrive on the event stream as a toast with Accept / Decline (a bullet one offers Accept on lichess.org instead). *Verify:* whether an open challenge (`POST /api/challenge/open`, a link anyone can join) counts as direct and so allows blitz; if it does, it's a fourth button, Copy link.
+- **The Lichess AI** (`POST /api/challenge/ai`), levels 1–8, blitz and slower.
+- **Bullet: Play on lichess.org.** The Board API can't play bullet, so the setup's bullet presets (1+0, 2+1) become one button that opens lichess.org in the browser, and the game is played there. The app follows it from the event stream and takes the game in when it ends (below). No other way is offered: a BOT account or the site's own socket would break Lichess's rules.
+- Games started elsewhere (lichess.org, the phone app) that the Board API may play show up in the app too, so a game can be picked up after a restart or moved from the site to the app.
+
+**Games played on lichess.org.** The event stream should send `gameStart` and `gameFinish` for every game of the account, wherever it's played (*verify* for website games; it decides how this works).
+- While one is in progress the fair-play lock below holds, as for a game in the app. The app shows a quiet line, "Playing on lichess.org · 1+0 vs …", and nothing else.
+- On `gameFinish` the PGN is fetched and saved (as below), with a toast: "Game saved · Analysing" and Open.
+- If website games turn out not to reach the event stream, the fallback is a sync of the signed-in account when the app's window gets focus back after a handoff, and every 2 minutes while it doesn't (own games export at 60 games/s, so this is cheap). The lock then can't know a website game is running: the Play on lichess.org button turns the engine off until the next sync finds the game, or for 15 minutes.
+
+**The server side** (`internal/lichess`, a `Live` part):
+- One **event stream** per token (`GET /api/stream/event`; a second one closes the first), held by the Go server while signed in, reconnecting with backoff. Its `gameStart`, `gameFinish` and `challenge…` events go to every browser window over the WebSocket.
+- One **game stream** per game in play (`GET /api/board/game/stream/{id}`): `gameFull` first, then `gameState` (moves, clocks, status, draw and takeback offers), `chatLine`, `opponentGone`.
+- Actions go straight through: move, resign, abort, draw offer/accept/decline, takeback offer/accept/decline, claim victory (when the opponent is gone long enough), claim draw. Berserk (arena only) and chat are left out at first.
+- Lichess's game is the truth: the board shows what the game stream says. A move made here is shown at once and taken back if Lichess refuses it.
+- When a game ends, its PGN is fetched (`/game/export/{id}`) and saved as `li-<id>.pgn`, source `lichess`, so it's in the library at once and auto-analysis takes it like a synced game.
+
+**The board in a live game** reuses the Play view: the clocks come from Lichess (`wtime`/`btime` with the time they were sent) and count down locally between updates, the low-time pulse as in M1, premoves held in the browser and sent when it's your turn, the opponent's name and rating on their strip, and Draw / Takeback / Resign (Abort in the first moves).
+
+**Fair play, enforced by the app.** While a Lichess game is in progress (correspondence included), the engine, hints, the explorer and Book labels are off in every window, and the server refuses live analysis and explorer requests: not just hidden in the UI. Analysis of other games in the queue waits too. Everything comes back when the game ends. This is Lichess's rule; breaking it can get the account closed.
+
+**Risks.** The localhost redirect (above). Lichess asks every request for "a User-Agent header with your app URL or contact": the app's repository URL would meet that without anything personal (decide with the M5 privacy question). Testing live play needs a real account: casual games against the Lichess AI are the safe way to test without touching anyone's rating.
+
+**Tests.** An `httptest` fake Lichess for the event and game streams (reconnects, refused moves, clocks, draw and takeback offers, a game ending while disconnected), the seek held open and cancelled, the speed rules per route, a website game's start and finish (lock on, game saved), and the fair-play lock; e2e for the Play setup and a scripted game against the fake.
+
 ## Frontend: views
 
 Plain ES modules and HTML-string views. Every data value goes through `esc()`. Each container has one delegated listener. There is one state object, as in MotherGoose.
 
 **Top bar** (sticky, blurred paper):
-- **Eric's Castle** on the left; it goes home to the Library.
-- `⌕ Search the games  / ` in the middle, in the Library only: the library's words search (players, opening, event, site). Elsewhere the middle is empty.
+- **Eric's Castle** on the left; it goes to the Library's title page. The **Library** tab goes to the games (on the Library already, both glide there and keep the filters).
+- The middle is empty: the library's words search sits at the head of the games.
 - Tabs on the right: **Library · Play · Analyse**, then a rule, then **Guide · Settings** (Vopus's set-apart tab).
 
 **Library**:
-- **Hero**: the big Allo title (heavy and round, thinning on scroll) and a one-line summary ("4,212 games · 3 players · last sync 2 h ago").
+- **Hero**: the title page, which fills the window on a wide screen (the games fill the next one). The big Allo title (heavy and round, thinning on scroll to wght 180 with a little letter spacing), with a big king (left) and rook (right) over it, each on its own framed square, that castle as you scroll: the title page stays pinned under the top bar for 45% of a screen while the king is picked up and dragged to the rook, the rook hops over it (the two tilting as they pass, motion lines trailing a fast piece), and the pair is put down in the middle. The pieces weigh what the title does: heavy, black with a frame as thick as the title's stems; thin, white with a hairline frame. On a wide screen one turn of the wheel (or a scrolling key) goes all the way: down, the title thins and the pieces castle on the way to the games; up from the games' top, back to the heavy title page, uncastling on the way (the scrollbar and touch go on the way they were going; a scroll nobody made is left alone; a list under the pointer keeps its wheel, and a trackpad still pushing after a step is never held). The app opens on the title page; coming back to the Library otherwise opens the games. Then a one-line summary ("4,212 games · 3 players · last sync 2 h ago").
 - **Players** list on the right, like Vopus's pillars: each Lichess user with ratings, `[ Sync ]` and the time of the last sync. A teal `+ Player` box adds a user and asks for sign-in if needed.
+- **The head of the games**: `⌕ Search the games  / ` (players, opening, event, site) and `+ Import ⌄`. No "Games" heading: the page says it.
 - **Tabs**: `All games · Your games · Other games`, with counts. Your games are the ones played here and any game with one of your names (Settings → Library → Your names) on a side no engine plays. Beside them: who you play as.
 - **Filter row**, in the table's column order, each a small label over its control: `DATE` from–to · `PLAYER` (a field suggesting the library's players as you type) · `COLOUR ⌄` · `RESULT ⌄` · `OPENING` (a field suggesting openings; empty, the main families) · `SPEED ⌄` · `SOURCE ⌄` (`ANALYSED ⌄` with M4), and Clear filters.
-- **Table** with Vopus's style (hairlines, uppercase faint headers, bold first column): Date · White · Rating · Black · Rating · Result · Opening (ECO) · Speed · Moves · Accuracy. Your games are tinted blue, paler against an engine; other games are plain, or grey with an engine. Your side's name is bold, an engine's is marked Bot. Every engine is one player (Stockfish, Lichess AI), its Elo or level in the rating.
+- **Table** with Vopus's style (hairlines, uppercase faint headers, bold first column): Date · White · Rating · Result · Black · Rating · Opening (ECO) · Speed · Moves · Accuracy. The result sits between the players as each side's score, in solid boxes: green won (1), red lost (0), grey drew (½); the names have no boxes. Your games are plain; everyone else's are grey. No dates or names are bold; an engine's name is marked Bot. Every engine is one player (Stockfish, Lichess AI), its Elo or level in the rating.
   - Accuracy shows as two small numbers, plus label dots when analysed.
   - Paged by 100 with `[ More ]`.
   - Clicking a row opens the game in Analyse. Keys `j/k` move, `Enter` opens.
@@ -403,7 +444,7 @@ Plain ES modules and HTML-string views. Every data value goes through `esc()`. E
   - the **move list**: two columns, the label glyph after each move, the current move rounded and inked, variations indented and faint;
   - a tab pair **Engine | Book**. Engine shows the top 3 lines with eval/depth, and clicking a line previews it. Book shows the explorer.
   - Below: the label counts per side and accuracy, with `[ Analyse game ]` (an action box) or a progress line while it runs.
-- **Under the board, full width**: the **eval graph**. It is a win % area chart that draws in left to right. Mistakes and blunders get Vopus shapes in their colours. Hovering previews a position, and clicking jumps to it.
+- **Under the board and the side column**, across the page: the **eval graph**, then Game analysis, then Game information, each a titled section. While an analysis runs the graph grows left to right with an animated … at its tip, and its labels appear only when it's done. It is a win % area chart that draws in left to right. The notable labels sit on the line as dots in their colours; the hovered and current move's dot opens into the glyph square. The phases are quiet bands with each side's accuracy; under it, a small move-time graph shares its moves and hover. Hovering previews a position, and clicking jumps to it.
 - **Keys**: `← →` step, `↑ ↓` or `Home`/`End` go to the start or end, `f` flips, `e` toggles the engine, `a` analyses, `b` opens Book, `n`/`p` jump to the next/previous labelled mistake, `x` turns arrows on/off.
 - **Exploring.** Moves made on the board from any position create a variation in memory. `[ Save variation ]` writes it into the PGN as a RAV.
 
@@ -461,14 +502,14 @@ Castling and en passant come out of this naturally.
 | Capture | captured piece pops (scale 1.15 → 0, opacity → 0, slight rotate) as the mover lands; a small 4-shard burst in faint ink | fade 150 ms | instant |
 | From/to squares | the highlight **wipes** in along the move's direction (clip-path inset), the old pair wipes out | crossfade | instant |
 | Check | the king's square fills with `--del` under the king, flooding out from the centre (a growing circle clip) | fill fades in | fill |
-| Label marks | every labelled move is a small dot in its label's colour (move list); the current move's dot grows into a rounded square with the glyph centred on it, in the move list and on the corner of its board square, and closes back into a dot as you move on | fades | static |
+| Label marks | every labelled move is a small dot in its label's colour (move list, eval graph, everywhere; Inaccuracy a ring); the active move's dot (current, or hovered on the graph) grows into a rounded square with the glyph centred on it, in the move list, on the corner of its board square and on the graph's line, and closes back into a dot as you move on | fades | static |
 | Arrows | drawn like a pen: the source piece's outline sweeps round behind a soft gradient front, from where the line leaves and back, then the line grows out to the head and the target ring pops; going, the ring goes, the line un-grows and the outline unwinds; a changed set takes the old arrows off first, then draws the new | shorter sweep, grow and shrink | static |
 | Legal-move dots | pop up in a chain out from the picked-up piece (34 ms a square, on the spring) | fade in, 16 ms a square | static |
 | Multi-ply jumps | all moves run together, staggered 25 ms by distance | together, no stagger | instant |
 | Drag | piece follows the pointer with a slight lag and tilts in the direction of travel (±8°), the target square shows a hairline frame; dropped pieces settle on the spring; illegal drops fly home | no tilt | — |
 | Selected piece | Allo-style "rounding": the piece's stroke-linejoin and radius soften and it scales 1.04 | scale only | outline |
 
-**Interruptible.** Holding `→` repeats fast. Each new `set()` cancels running animations, reads each piece's *current* transform with `getComputedStyle`, and starts from there. Durations shorten automatically when moves arrive faster than the animation (`duration = clamp(interval × 0.9, 90, 260)`), so stepping quickly still feels fluid and never lags behind.
+**Interruptible, and paced when scrolling fast.** A new `set()` cancels running animations, reads each piece's *current* transform with `getComputedStyle`, and starts from there. Durations shorten when moves arrive a little faster than the animation (`duration = clamp(interval × 0.9, 90, 260)`). Holding `→` repeats every 30–50 ms, though, and restarting every glide that often made the pieces flicker and jitter. So a position that comes less than 150 ms after the last one is drawn in **paced steps** of 90 ms: a step in flight is never interrupted, the newest position waits for it and is then drawn as one diff from where the pieces are (several plies at once if need be), eased with no overshoot, with no lift, pops, shards or wipes, and the badge without its pop. The last position is on the board at most one step after the key is let go; pressing, a key on the board, a move or a flip puts a waiting position down at once.
 
 **Input.**
 - Pointer events: drag, or click-click. Legal destinations come from chess.js (faint dots, rings on captures).
@@ -498,7 +539,7 @@ Drawing them is a design task inside M1: sketch, test at sizes, then iterate in 
 
 **Eval bar and graph.**
 - The bar is ink vs paper. Its height follows win % on the spring, and the number sits at the leading edge in tabular Allo.
-- The graph is SVG. The area is split at 50% in two ink tones. The current ply has a vertical hairline. Labelled moves sit on the line as the four Vopus shapes: Brilliant = sunburst, Great = cookie, Mistake/Miss = soft square, Blunder = puffy diamond.
+- The graph is SVG. The area is split at 50% in two ink tones. The current ply has a vertical hairline. Labelled moves sit on the line as dots in their label's colours (Inaccuracy a ring), and the hovered and current move's dot opens into the glyph square, as in the move list. Under it, a small graph of each side's time per move (square-root time axis) shares its x axis, hairlines and phase dividers.
 
 ## Tokens: dark theme
 

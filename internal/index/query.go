@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ericscastle/internal/analysis"
 	"ericscastle/internal/msg"
 )
 
@@ -23,13 +24,18 @@ type Query struct {
 	// "Queen's Gambit" (Accepted and Declined too)
 	Opening string
 	Source  string
-	Owner   string   // "", mine or others: games you play in (Mine), or the rest
-	Names   []string // your names, from the settings (the server fills it in, not the address)
-	From    string   // YYYY-MM-DD, inclusive
-	To      string   // YYYY-MM-DD, inclusive
-	Sort    string   // a sort key, "-" first for descending; default -date
-	Offset  int
-	Limit   int // default 100, at most MaxLimit
+	Owner   string // "", mine or others: games you play in (Mine), or the rest
+	// Analysed is "", yes or no (a stale analysis counts as none; a game that can't be analysed, Row.Unanalysable, is
+	// neither). Label is "" or a notable label the game has at least once, on the player's side when Player is set,
+	// else on your side in your games, else on either side.
+	Analysed string
+	Label    string
+	Names    []string // your names, from the settings (the server fills it in, not the address)
+	From     string   // YYYY-MM-DD, inclusive
+	To       string   // YYYY-MM-DD, inclusive
+	Sort     string   // a sort key, "-" first for descending; default -date
+	Offset   int
+	Limit    int // default 100, at most MaxLimit
 }
 
 // Facet is how many games (matching the other filters) have a value.
@@ -52,7 +58,7 @@ const (
 )
 
 var (
-	sortKeys = []string{"date", "white", "whiteElo", "black", "blackElo", "result", "opening", "speed", "plies"}
+	sortKeys = []string{"date", "white", "whiteElo", "black", "blackElo", "result", "opening", "speed", "plies", "accuracy"}
 	results  = []string{"win", "loss", "draw", "1-0", "0-1", "1/2-1/2"}
 	owners   = []string{"mine", "others"}
 	isoDate  = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
@@ -69,25 +75,29 @@ var (
 	errDate   = msg.New("server.index.date", "dates must look like 2026-12-03")
 	errSort   = msg.New("server.index.sort", "sort must be one of {list}, with - in front for descending")
 	errCount  = msg.New("server.index.count", "{name} must be a whole number, 0 or more")
+	errYesNo  = msg.New("server.index.analysed", "analysed must be yes or no")
+	errLabel  = msg.New("server.index.label", "label must be one of {list}")
 )
 
 // ParseQuery reads a query from URL parameters. Its errors are sentences (msg)
 // for the server to say.
 func ParseQuery(v url.Values) (Query, error) {
 	q := Query{
-		Q:       strings.TrimSpace(v.Get("q")),
-		Player:  strings.TrimSpace(v.Get("player")),
-		Colour:  v.Get("colour"),
-		Result:  v.Get("result"),
-		Speed:   v.Get("speed"),
-		ECO:     strings.ToUpper(strings.TrimSpace(v.Get("eco"))),
-		Source:  v.Get("source"),
-		Owner:   v.Get("owner"),
-		Opening: strings.TrimSpace(v.Get("opening")),
-		From:    v.Get("from"),
-		To:      v.Get("to"),
-		Sort:    v.Get("sort"),
-		Limit:   DefaultLimit,
+		Q:        strings.TrimSpace(v.Get("q")),
+		Player:   strings.TrimSpace(v.Get("player")),
+		Colour:   v.Get("colour"),
+		Result:   v.Get("result"),
+		Speed:    v.Get("speed"),
+		ECO:      strings.ToUpper(strings.TrimSpace(v.Get("eco"))),
+		Source:   v.Get("source"),
+		Owner:    v.Get("owner"),
+		Opening:  strings.TrimSpace(v.Get("opening")),
+		From:     v.Get("from"),
+		To:       v.Get("to"),
+		Sort:     v.Get("sort"),
+		Analysed: v.Get("analysed"),
+		Label:    v.Get("label"),
+		Limit:    DefaultLimit,
 	}
 	if q.Sort == "" {
 		q.Sort = "-date"
@@ -105,6 +115,10 @@ func ParseQuery(v url.Values) (Query, error) {
 		return q, errOwner.With()
 	case q.From != "" && !isoDate.MatchString(q.From), q.To != "" && !isoDate.MatchString(q.To):
 		return q, errDate.With()
+	case q.Analysed != "" && q.Analysed != "yes" && q.Analysed != "no":
+		return q, errYesNo.With()
+	case q.Label != "" && !slices.Contains(analysis.Notable, q.Label):
+		return q, errLabel.With("list", strings.Join(analysis.Notable, ", "))
 	case !slices.Contains(sortKeys, strings.TrimPrefix(q.Sort, "-")):
 		return q, errSort.With("list", strings.Join(sortKeys, ", "))
 	}
@@ -135,10 +149,13 @@ const (
 	dimSource
 	dimDate
 	dimOwner
+	dimAnalysed
+	dimLabel
 	dims
 )
 
-var facetDims = map[string]int{"player": dimPlayer, "result": dimResult, "speed": dimSpeed, "source": dimSource, "eco": dimECO, "owner": dimOwner}
+var facetDims = map[string]int{"player": dimPlayer, "result": dimResult, "speed": dimSpeed, "source": dimSource, "eco": dimECO,
+	"owner": dimOwner, "analysed": dimAnalysed, "label": dimLabel}
 
 // Query returns one page of matching rows, the number that match, and
 // facet counts. Each facet counts the games that match every filter except
@@ -171,8 +188,9 @@ func (x *Index) Query(q Query) Page {
 			}
 		}
 		if len(failed) == 0 {
-			h := hit{e.Row, e.Time}
+			h := hit{Row: e.Row, time: e.Time}
 			h.Mine = m.mine(&e.Row)
+			h.acc, h.hasAcc = m.accuracy(&e.Row)
 			hits = append(hits, h)
 		}
 		for name, ign := range ignore {
@@ -229,7 +247,80 @@ func countFacet(c map[string]int, name string, r Row, m *matcher) {
 		if r.ECO != "" {
 			c[r.ECO]++
 		}
+	case "analysed":
+		if r.Analysed {
+			c["yes"]++
+		} else if !r.Unanalysable {
+			c["no"]++
+		}
+	case "label":
+		for _, l := range analysis.Notable {
+			if m.hasLabel(&r, l) {
+				c[l]++
+			}
+		}
 	}
+}
+
+// sides are the sides of r that the label filter and the accuracy sort look at: the player's when the player
+// filter is set, else yours in your games, else both.
+func (m *matcher) sides(r *Row) (white, black bool) {
+	if p := m.q.Player; p != "" {
+		white, black = strings.EqualFold(r.White, p), strings.EqualFold(r.Black, p)
+		if m.q.Colour == "white" {
+			black = false
+		} else if m.q.Colour == "black" {
+			white = false
+		}
+		if white || black {
+			return
+		}
+	}
+	if m.mine(r) {
+		white, black = m.mySide(r)
+		if white || black {
+			return
+		}
+	}
+	return true, true
+}
+
+// mySide is which sides of r you play: in a game played here, every side no engine plays (both in a game
+// against a friend); otherwise the sides one of your names plays, if no engine plays them.
+func (m *matcher) mySide(r *Row) (white, black bool) {
+	if r.Source == "local" {
+		return !r.WhiteBot, !r.BlackBot
+	}
+	return !r.WhiteBot && m.names[strings.ToLower(r.White)], !r.BlackBot && m.names[strings.ToLower(r.Black)]
+}
+
+// hasLabel reports whether r has at least one move labelled label on the sides the filter looks at.
+func (m *matcher) hasLabel(r *Row, label string) bool {
+	if !r.Analysed || r.Counts == nil {
+		return false
+	}
+	white, black := m.sides(r)
+	return white && r.Counts.White.Get(label) > 0 || black && r.Counts.Black.Get(label) > 0
+}
+
+// accuracy is what the accuracy sort orders r by: the accuracy of the sides the filter looks at (their mean when
+// both); ok is false for a game that isn't analysed.
+func (m *matcher) accuracy(r *Row) (float64, bool) {
+	if !r.Analysed || r.Accuracy == nil {
+		return 0, false
+	}
+	white, black := m.sides(r)
+	sum, n := 0.0, 0
+	if white && r.Accuracy.White != nil {
+		sum, n = sum+*r.Accuracy.White, n+1
+	}
+	if black && r.Accuracy.Black != nil {
+		sum, n = sum+*r.Accuracy.Black, n+1
+	}
+	if n == 0 {
+		return 0, false
+	}
+	return sum / float64(n), true
 }
 
 func topOf(c map[string]int, limit bool) []Facet {
@@ -343,6 +434,10 @@ func (m *matcher) match(d int, e *entry) bool {
 		return q.Source == "" || r.Source == q.Source
 	case dimOwner:
 		return q.Owner == "" || (q.Owner == "mine") == m.mine(r)
+	case dimAnalysed:
+		return q.Analysed == "" || (q.Analysed == "yes") == r.Analysed && !r.Unanalysable
+	case dimLabel:
+		return q.Label == "" || m.hasLabel(r, q.Label)
 	case dimDate:
 		if m.from != "" && (r.Date == "" || r.Date < m.from) {
 			return false
@@ -371,10 +466,12 @@ func cmpRating(a, b int, desc bool) int {
 
 var resultOrder = map[string]int{"1-0": 0, "1/2-1/2": 1, "0-1": 2, "*": 3}
 
-// hit is a matching row and its UTCTime, which orders games on one day.
+// hit is a matching row, its UTCTime, which orders games on one day, and what the accuracy sort orders it by.
 type hit struct {
 	Row
-	time string
+	time   string
+	acc    float64
+	hasAcc bool
 }
 
 // sortHits sorts by key ("-" first for descending). Ties go newest first,
@@ -404,6 +501,19 @@ func sortHits(hits []hit, key string) {
 			c = cmp.Compare(speed(a.Speed), speed(b.Speed))
 		case "plies":
 			c = cmp.Compare(a.Plies, b.Plies)
+		case "accuracy":
+			switch {
+			case a.hasAcc != b.hasAcc:
+				c = 1 // the unanalysed one last…
+				if a.hasAcc {
+					c = -1
+				}
+				if desc {
+					c = -c // …also when flipped below
+				}
+			default:
+				c = cmp.Compare(a.acc, b.acc)
+			}
 		}
 		if desc {
 			c = -c

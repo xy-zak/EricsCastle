@@ -1,10 +1,9 @@
 /* The Library and Analyse views (web/views/library.js, import.js, analyse.js) and the guide's keys card.
    Shared components are in theme.css, the board and the move list in board/board.css. */
 
-/* Your games: a tint of the palette's blue, paler when an engine plays in them; the others' are plain, or a grey
-   paper with an engine. The tint is never alone (your side's name is bold, an engine's says Bot). */
-.lib { --mine: color-mix(in srgb, var(--blue) 11%, var(--bg)); --mine-bot: color-mix(in srgb, var(--blue) 5%, var(--bg));
-  --other-bot: color-mix(in srgb, var(--ink) 4%, var(--bg)); }
+/* Your games are plain paper; everyone else's are a grey paper (--others). The grey is never alone: the tabs split
+   them, and the rows' names say whose they are (an engine's says Bot). No dates or names are bold. */
+.lib { --others: color-mix(in srgb, var(--ink) 4%, var(--bg)); }
 
 /* ── the tabs: every game, yours, or the others' (a scope, so above the filters) ── */
 .lib-scope { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 1.5rem; border-bottom: 0.0625rem solid var(--line); }
@@ -15,7 +14,6 @@
 .lib-own::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 0.0625rem; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform .5s var(--ease); }
 .lib-own:hover, .lib-own.on { color: var(--ink); --rond: 100; }
 .lib-own.on::after { transform: none; }
-.lib-swatch { display: inline-block; width: 0.75rem; height: 0.75rem; background: var(--mine); box-shadow: inset 0 0 0 0.0625rem color-mix(in srgb, var(--blue) 45%, transparent); }
 .lib-names { margin: 0; padding-bottom: 0.375rem; font-size: 0.875rem; }
 .lib-names .inl { margin-left: 0.35em; }
 
@@ -35,7 +33,6 @@
 .lib-dates .field { width: 6.25rem; padding: 0 0 0.0625rem; border-bottom-color: var(--faint); }
 .lib-f-end { align-self: end; margin-left: auto; font-size: 0.875rem; }
 /* the Player and Opening fields' suggestions (the shared menu): you, engines, and whole opening families */
-.mi.mi-you > span:first-child, .mi.mi-fam > span:first-child { font-weight: 650; }
 .mi.mi-bot > span:first-child { color: var(--ink-2); }
 .mi.act.mi-bot > span:first-child { color: inherit; }
 
@@ -49,22 +46,23 @@
 .th-dir { display: inline-block; min-width: 0.75em; }
 .lib-table tbody tr { cursor: pointer; transition: background .15s; }
 .lib-table tbody tr:hover { background: var(--fill); }
-.lib-table tbody tr.r-bot { background: var(--other-bot); }
-.lib-table tbody tr.r-mine { background: var(--mine); }
-.lib-table tbody tr.r-mine.r-bot { background: var(--mine-bot); }
-.lib-table tbody tr.r-bot:hover { background: color-mix(in srgb, var(--ink) 6%, var(--bg)); }
-.lib-table tbody tr.r-mine:hover { background: color-mix(in srgb, var(--blue) 15%, var(--bg)); }
-.lib-table tbody tr.r-mine.r-bot:hover { background: color-mix(in srgb, var(--blue) 8%, var(--bg)); }
-.lib-table tbody tr.cur { box-shadow: inset 0.1875rem 0 0 var(--ink); }  /* the cursor: an ink edge, over the row's own tint */
-.lib-table tbody tr.cur:not(.r-mine, .r-bot) { background: var(--fill); }
-.you { font-weight: 650; }
-/* each name in a small box for how that side did: green won, red lost, white (paper) drew; an unfinished game has none */
-.pn { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; padding: 0 0.35em; border: 0.0625rem solid transparent; }
-.pn-win { background: color-mix(in srgb, var(--green) 16%, var(--bg)); border-color: color-mix(in srgb, var(--green) 50%, transparent); }
-.pn-loss { background: color-mix(in srgb, var(--del) 12%, var(--bg)); border-color: color-mix(in srgb, var(--del) 45%, transparent); }
-.pn-draw { background: var(--bg); border-color: var(--line-2); }
+.lib-table tbody tr:not(.r-mine) { background: var(--others); }
+.lib-table tbody tr:not(.r-mine):hover { background: color-mix(in srgb, var(--ink) 6%, var(--bg)); }
+.lib-table tbody tr.cur { box-shadow: inset 0.1875rem 0 0 var(--ink); }  /* the cursor: an ink edge, over the row's own paper */
+.lib-table tbody tr.cur.r-mine { background: var(--fill); }
+/* the names are plain; between them, each side's score in a solid box: green won, red lost, grey drew (the number
+   says it too); an unfinished game has a dash */
+.pn { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.lib-table .c-score { white-space: nowrap; }
+.lib-table th.c-score { text-align: center; }
+.c-score { text-align: center; }
+.sc { display: inline-block; min-width: 1.625em; padding: 0.0625rem 0.3em; font-weight: 600; text-align: center; line-height: 1.35; }
+.sc + .sc { margin-left: 0.25rem; }
+.sc-win { background: var(--green); color: var(--bg); }
+.sc-loss { background: var(--del); color: var(--bg); }
+.sc-draw { background: color-mix(in srgb, var(--ink) 22%, var(--bg)); color: var(--ink); }
 .lib-bot { margin-left: 0.15em; padding: 0 0.3em; border: 0.0625rem solid var(--line-2); color: var(--faint); font-size: 0.6875rem; font-weight: 450; text-transform: uppercase; letter-spacing: .03em; vertical-align: 0.1em; }
-.lib-table td:first-child { padding-left: 0.5rem; white-space: nowrap; }
+.lib-table td:first-child { padding-left: 0.5rem; white-space: nowrap; font-weight: inherit; }  /* the date: not bold */
 .lib-table th:first-child { padding-left: 0.5rem; }
 .lib-table td a { display: block; }
 .c-player { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -76,6 +74,46 @@
 .lib-more { margin-top: 1.25rem; }
 .lib-none { padding: 0.5rem 0 1rem; }
 .lib-none .empty-big { margin-top: 0.5rem; }
+
+/* ── analysis: the Accuracy cell, the queue's line with Analyse all, the accuracy chart ── */
+/* the cell: both accuracies (the side it speaks for inked and bold, like the names), then the notable labels as dots
+   (labels.js labelMark), a count after any but one. The row hovered or under the cursor opens them into their
+   rounded squares with the glyph (board.css .lab-mark.open), so a dot is never colour alone for long; the cell's
+   tooltip names them too. */
+.acc { display: inline-flex; align-items: center; gap: 0.5rem; }
+.acc-n { color: var(--ink-2); }
+.acc-n .you { color: var(--ink); font-weight: 650; }  /* the accuracy it speaks for */
+.acc-sep { margin: 0 0.3em; color: var(--faint); }
+.acc-mks { display: inline-flex; align-items: center; gap: 0.1875rem; }
+.acc-mk { display: inline-flex; align-items: center; }
+.acc-mk .lab-mark { font-size: 0.75rem; }
+.lib-table tbody tr:is(:hover, .cur) .acc-mk .lab-box { scale: 1; border-radius: 16%; }
+.lib-table tbody tr:is(:hover, .cur) .acc-mk .lab-outline .lab-box { box-shadow: inset 0 0 0 .12em var(--c); }
+.lib-table tbody tr:is(:hover, .cur) .acc-mk .lab-mark b { opacity: 1; scale: 1; transition: opacity .2s .1s, scale .35s .06s var(--spring); }
+.acc-mk .num { margin-left: 0.0625rem; color: var(--ink-2); font-size: 0.75rem; font-weight: 450; }
+.acc-run { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--ink-2); font-size: 0.8125rem; }
+.acc-bar, .lib-q-bar { flex: none; display: inline-block; width: 2.5rem; height: 0.375rem; border: 0.0625rem solid var(--ink); }
+.acc-bar i, .lib-q-bar i { display: block; height: 100%; width: 0; background: var(--ink); transition: width .25s var(--ease); }
+.acc-q { font-size: 0.8125rem; }
+/* under the filters: the queue's line (what's analysed now, how far, how many wait) and Analyse all */
+.lib-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; padding: 0 0 0.875rem; }
+.lib-queue { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.875rem; min-height: 1.5rem; margin: 0; font-size: 0.875rem; }
+.lib-queue .inl { font-size: 0.875rem; }
+.lib-q-game { border-bottom: 0.0625rem solid var(--line-2); transition: border-color .2s; }
+.lib-q-game:hover { border-bottom-color: var(--ink); }
+.lib-q-bar { width: 5rem; }
+/* the Label filter's choices: each label's dot before its word (the colours as labels.js gives them) */
+.mi.mi-lab > span:first-child::before { content: ""; display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: 0.5rem; border-radius: 50%; background: var(--c); vertical-align: 0.05em; }
+.mi.act.mi-lab > span:first-child::before { box-shadow: 0 0 0 0.0625rem var(--bg); }
+.mi-lab-brilliant { --c: var(--cyan); } .mi-lab-great { --c: var(--blue); } .mi-lab-mistake { --c: var(--orange); }
+.mi-lab-miss { --c: var(--pink); } .mi-lab-blunder { --c: var(--del); }
+.mi.mi-lab-inaccuracy > span:first-child::before { background: var(--bg); box-shadow: inset 0 0 0 0.125rem var(--orange); }
+/* the accuracy chart (analysis/accuracychart.js) for your games or a player's: a caption and its numbers over it */
+.lib-chart { margin-bottom: 1.25rem; padding-top: 0.75rem; border-top: 0.0625rem solid var(--line); }
+.lib-chart-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; margin-bottom: 0.5rem; }
+.lib-chart-head h3 { margin: 0; }
+.lib-chart-head .num { font-size: 0.875rem; }
+.lib-chart-empty { margin: 0; font-size: 0.875rem; }
 
 /* ── dropping files: a dashed teal outline over the page (Vopus's .step.drop) ── */
 .lib-drop { position: fixed; inset: 0.625rem; z-index: var(--z-toast); display: grid; place-items: center; border: 0.125rem dashed var(--add); background: color-mix(in srgb, var(--bg) 82%, transparent);
@@ -97,7 +135,9 @@
 .imp-errors td { font-size: 0.875rem; vertical-align: top; }
 .imp-errors td:first-child { font-weight: 600; }
 
-/* ── Analyse: the board on the left (eval bar, players, board, controls), the game on the right ── */
+/* ── Analyse: the board on the left (eval bar, players, board, controls), the moves and the engine on the right; under
+   both, across the page, the eval graph, Game analysis and Game information (.an-wide; analyse.css). Every section
+   has a heading (.an-h); the Engine | Book tabs are their section's heading ── */
 .an { --ebw: 1.375rem; --ebg: 0.625rem;  /* the eval bar's width, and its gap to the board */
   --bw: min(46rem, calc(100svh - var(--top-h, 3.5rem) - 8.5rem), calc(100vw - 2 * var(--gutter) - 25.75rem));
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 1.5rem 2.5rem; padding: 1.25rem var(--gutter) 1rem; }
@@ -122,8 +162,10 @@
 .an-ctl .bk { font-size: 0.875rem; }
 
 .an-side { min-width: 0; display: flex; flex-direction: column; gap: 0.75rem; }
-.an-open { min-height: 1.5em; margin: 0.375rem 0 0; font-size: 1.125rem; letter-spacing: -.01em; line-height: 1.3; }
-.an-moves { height: clamp(9rem, calc(var(--bw) * .42), 22rem); }
+.an-h { margin: 0; font-size: 1.25rem; font-weight: 550; letter-spacing: -.01em; line-height: 1.3; }
+.an-side > .an-h { margin-top: 0.375rem; }
+.an-open { min-height: 1.3em; margin: -0.5rem 0 0; color: var(--ink-2); font-size: 1rem; line-height: 1.3; }  /* the opening, under Moves */
+.an-moves { height: clamp(9rem, calc(var(--bw) * .5), 26rem); }
 .an-var-row { gap: 0.5rem 1rem; font-size: 0.875rem; }
 .an-note { margin: 0; padding: 0.5rem 0.75rem; background: var(--fill); color: var(--ink-2); font-size: 0.9375rem; white-space: pre-line; }
 
@@ -164,9 +206,10 @@
 .an-bk-name { font-weight: 600; }
 .an-eco { margin-right: 0.35em; padding: 0 0.3em; background: var(--fill); font-weight: 600; }
 .an-info { padding-top: 0.75rem; border-top: 0.0625rem solid var(--line); font-size: 0.9375rem; }
-.an-props { display: grid; grid-template-columns: max-content minmax(0, 1fr); margin: 0; }
-.an-props dt, .an-props dd { margin: 0; padding: 0.375rem 1.25rem 0.375rem 0; border-top: 0.0625rem solid var(--line); }
-.an-props dt:first-of-type, .an-props dt:first-of-type + dd { border-top: 0; }
+/* the headers: label and value pairs, in as many columns as fit across the page */
+.an-props { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); column-gap: 2.5rem; margin: 0; }
+.an-prop { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); align-items: baseline; border-top: 0.0625rem solid var(--line); }
+.an-props dt, .an-props dd { margin: 0; padding: 0.4375rem 1rem 0.4375rem 0; }
 .an-props dd { overflow-wrap: anywhere; }
 .an-link { border-bottom: 0.0625rem solid var(--line-2); transition: border-color .2s; }
 .an-link:hover { border-bottom-color: var(--ink); }
@@ -180,7 +223,7 @@
 .guide-keys dt kbd + kbd { margin-left: 0.25em; }
 
 @media (max-width: 900px) {
-  .lib-table .c-acc { display: none; }
+  .lib-table .c-moves { display: none; }  /* the accuracy matters more here than the number of moves */
   .an { --bw: min(100%, calc(100svh - var(--top-h, 3.5rem) - 9rem), 40rem); grid-template-columns: minmax(0, 1fr); }
   .an-left { justify-content: center; }
   .an-col { width: var(--bw); max-width: calc(100vw - 2 * var(--gutter) - var(--ebw) - var(--ebg)); }
@@ -207,19 +250,22 @@
   .lib-table thead tr { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding-bottom: 0.5rem; }
   .lib-table th { padding: 0; }
   .lib-table th:first-child { padding-left: 0; }
-  .lib-table .c-speed, .lib-table .c-moves, .lib-table .c-acc { display: none; }
+  .lib-table .c-speed, .lib-table .c-moves { display: none; }
   .lib-table th.c-elo { display: none; }  /* the ratings sit by the names; sort by them on a wider screen */
-  .lib-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "white welo res" "black belo date" "open open open";
-    gap: 0 0.75rem; padding: 0.5rem 0.5rem 0.625rem; border-top: 0.0625rem solid var(--line); }
+  /* each side's score beside its name, the two boxes stacked; the date under the opening, beside the accuracy */
+  .lib-table tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "res white welo" "res black belo" "open open open" "date date acc";
+    gap: 0 0.625rem; padding: 0.5rem 0.5rem 0.625rem; border-top: 0.0625rem solid var(--line); }
   .lib-table td { padding: 0; border: 0; font-size: 0.9375rem; }
-  .lib-table td:first-child { grid-area: date; justify-self: end; padding: 0; font-weight: 450; font-size: 0.8125rem; color: var(--faint); }
-  .lib-table td:nth-child(2) { grid-area: white; }
+  .lib-table td.c-date { grid-area: date; margin-top: 0.125rem; padding: 0; font-weight: 450; font-size: 0.8125rem; color: var(--faint); }
+  .lib-table td.c-w { grid-area: white; }
   .lib-table td.c-elo { width: auto; }
-  .lib-table td:nth-child(3) { grid-area: welo; justify-self: end; font-size: 0.875rem; }
-  .lib-table td:nth-child(4) { grid-area: black; }
-  .lib-table td:nth-child(5) { grid-area: belo; justify-self: end; font-size: 0.875rem; }
-  .lib-table td:nth-child(6) { grid-area: res; justify-self: end; font-weight: 600; }
-  .lib-table td:nth-child(7) { grid-area: open; margin-top: 0.25rem; color: var(--ink-2); font-size: 0.875rem; }
+  .lib-table td.c-welo { grid-area: welo; justify-self: end; font-size: 0.875rem; }
+  .lib-table td.c-b { grid-area: black; }
+  .lib-table td.c-belo { grid-area: belo; justify-self: end; font-size: 0.875rem; }
+  .lib-table td.c-score { grid-area: res; display: flex; flex-direction: column; justify-content: space-around; }
+  .lib-table td.c-score .sc + .sc { margin-left: 0; }
+  .lib-table td.c-open { grid-area: open; margin-top: 0.25rem; color: var(--ink-2); font-size: 0.875rem; }
+  .lib-table td.c-acc { grid-area: acc; justify-self: end; margin-top: 0.25rem; font-size: 0.875rem; }
   .c-player { max-width: none; }
   .lib-table td .faint { font-weight: 450; }
   .c-open { min-width: 0; }

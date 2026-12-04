@@ -94,8 +94,8 @@ func (s *Store) AddGame(id string, pgn []byte) error {
 	return writeAtomic(s.gamePath(id), pgn)
 }
 
-// DeleteGame moves game id to trash/<stamp>-<id>/, where it can be found
-// again by hand (the app's restore comes later).
+// DeleteGame moves game id (and its analysis, if any) to trash/<stamp>-<id>/,
+// where it can be found again by hand (the app's restore comes later).
 func (s *Store) DeleteGame(id string) error {
 	if err := checkID(id); err != nil {
 		return err
@@ -125,6 +125,10 @@ func (s *Store) DeleteGame(id string) error {
 		return err
 	}
 	syncDir(filepath.Dir(src))
+	// its analysis goes with it
+	if a := s.analysisPath(id); os.Rename(a, filepath.Join(dir, id+".json")) == nil {
+		syncDir(filepath.Dir(a))
+	}
 	syncDir(dir)
 	return nil
 }

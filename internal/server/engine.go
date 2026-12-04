@@ -249,6 +249,8 @@ func (s *Server) apiBotMove(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	// The bot's first move of a game (as White, or its reply to White's first) starts the engine on a new game.
 	newGame := len(body.Moves) < 2
+	s.bot.enter() // the analysis queue waits until the bot has its move
+	defer s.bot.exit()
 	res, err := s.engine.Search(ctx, engine.Request{FEN: start, Moves: body.Moves, Limits: limits, Elo: body.Elo, NewGame: newGame})
 	if err != nil {
 		s.searchError(w, r, err)

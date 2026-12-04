@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"ericscastle/internal/analysis"
 	"ericscastle/internal/msg"
 )
 
@@ -24,6 +25,10 @@ type Settings struct {
 	// The names you play under (your Lichess username, the name you import games as): a game with one of them
 	// on either side is yours in the library. Games played here are always yours.
 	Names []string `json:"names"`
+	// Game analysis: analyse new games in the background (when the engine is ready; it's never installed for this),
+	// and the depth Analyse game, Analyse all and auto-analyse use (analysis.PresetNames).
+	AutoAnalyse    bool   `json:"autoAnalyse"`
+	AnalysisPreset string `json:"analysisPreset"`
 }
 
 // SettingsPatch changes some settings: nil fields stay as they are.
@@ -39,6 +44,9 @@ type SettingsPatch struct {
 	EngineHash    *int `json:"engineHash"`
 
 	Names *[]string `json:"names"`
+
+	AutoAnalyse    *bool   `json:"autoAnalyse"`
+	AnalysisPreset *string `json:"analysisPreset"`
 }
 
 var (
@@ -63,7 +71,8 @@ func hashOK(n int) bool    { return n >= MinHash && n <= MaxHash }
 // DefaultSettings are used for anything config.json doesn't set, so a
 // config.json from an older version gains the new settings' defaults.
 func DefaultSettings() Settings {
-	return Settings{Theme: "system", Motion: "expressive", Lang: "en", Coords: true, LegalDots: true, AutoQueen: false, EngineHash: DefaultHash, Names: []string{}}
+	return Settings{Theme: "system", Motion: "expressive", Lang: "en", Coords: true, LegalDots: true, AutoQueen: false, EngineHash: DefaultHash, Names: []string{},
+		AutoAnalyse: true, AnalysisPreset: analysis.DefaultPreset}
 }
 
 // At most MaxNames names, each at most MaxNameLen characters.
@@ -121,6 +130,9 @@ func (s *Store) loadSettings() error {
 	} else {
 		set.Names = def.Names
 	}
+	if !slices.Contains(analysis.PresetNames, set.AnalysisPreset) {
+		set.AnalysisPreset = def.AnalysisPreset
+	}
 	s.settings = set
 	return nil
 }
@@ -140,6 +152,7 @@ var (
 	errThreads = msg.New("server.store.threads", "the engine's threads must be 0 (automatic) or 1 to {max}.")
 	errHash    = msg.New("server.store.hash", "the engine's hash must be {min} to {max} MB.")
 	errNames   = msg.New("server.store.names", "give at most {max} names, each at most {len} characters.")
+	errPreset  = msg.New("server.store.preset", "the analysis depth must be quick, standard or deep.")
 )
 
 // UpdateSettings checks and applies p, saves config.json and returns the
@@ -187,6 +200,13 @@ func (s *Store) UpdateSettings(p SettingsPatch) (Settings, error) {
 			return s.settings, invalid(errNames, "max", MaxNames, "len", MaxNameLen)
 		}
 		next.Names = names
+	}
+	setBool(&next.AutoAnalyse, p.AutoAnalyse)
+	if p.AnalysisPreset != nil {
+		if !slices.Contains(analysis.PresetNames, *p.AnalysisPreset) {
+			return s.settings, invalid(errPreset)
+		}
+		next.AnalysisPreset = *p.AnalysisPreset
 	}
 	if err := writeJSON(s.path(configFile), next); err != nil {
 		return s.settings, err

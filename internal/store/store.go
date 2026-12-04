@@ -2,10 +2,11 @@
 // goes through it. The server never opens a file in the data folder itself.
 //
 // It holds config.json (the settings), games/<id>.pgn (one game per file),
-// trash/ (deleted games), play/current.json (the game in progress) and
-// cache/ (files the app can rebuild, such as the library index). engine/ is
-// the engine package's (see EngineDir). Analysis
-// and the library's own metadata join it in later milestones (docs/PLAN.md).
+// trash/ (deleted games and their analysis), analysis/<id>.json (a game's
+// engine analysis), play/current.json (the game in progress) and cache/
+// (files the app can rebuild, such as the library index). engine/ is the
+// engine package's (see EngineDir). The library's own metadata joins it in a
+// later milestone (docs/PLAN.md).
 package store
 
 import (

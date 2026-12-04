@@ -151,11 +151,11 @@ const VIEWS = ['library', 'play', 'analyse', 'guide', 'settings', 'editor'];
   await page.reload();
   await page.waitForSelector('.view-library');
   await wait(600);
-  ok((await page.getAttribute('#top-mid input', 'placeholder').catch(() => '')) === 'Partien durchsuchen …', 'the top bar\'s search in German');
+  ok((await page.getAttribute('.lib-q input', 'placeholder').catch(() => '')) === 'Partien durchsuchen …', 'the games\' search in German');
   ok((await page.textContent('[data-owners]')).includes('Deine Partien'), 'the tabs in German: Deine Partien');
   await page.goto(BASE + '#/play');
   await wait(500);
-  ok(await page.evaluate(() => document.getElementById('top-mid').children.length === 0), 'no search in the top bar outside the library');
+  ok(await page.evaluate(() => !document.querySelector('.lib-q')), 'no search outside the library');
 
   // ── back to English from Settings ──
   await page.goto(BASE + '#/settings');

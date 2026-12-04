@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"ericscastle/internal/analysis"
 	"ericscastle/internal/pgn"
 	"ericscastle/internal/store"
 )
@@ -477,5 +478,246 @@ func TestDetails(t *testing.T) {
 		if got := variantKey(tag); got != want {
 			t.Errorf("variantKey(%q) = %q, want %q", tag, got, want)
 		}
+	}
+}
+
+// analyse saves a made-up analysis of game id: of its mainline (fresh) unless stale.
+func analyse(t *testing.T, st *store.Store, x *Index, id string, white, black float64, counts func(w, b *analysis.Counts), stale bool) {
+	t.Helper()
+	b, err := st.ReadGame(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	games, _ := pgn.Parse(string(b))
+	a := &analysis.Analysis{Version: analysis.Version, Moves: analysis.MovesHash(analysis.FromPGN(games[0]))}
+	if stale {
+		a.Moves = "another mainline"
+	}
+	a.Accuracy.White, a.Accuracy.Black = &white, &black
+	pw, pb := analysis.Perf(white), analysis.Perf(black)
+	a.Perf.White, a.Perf.Black = &pw, &pb
+	op := white - 5
+	a.PhaseAccuracy.White = &analysis.PhaseNumbers{Opening: &op}
+	a.PhaseAccuracy.Black = &analysis.PhaseNumbers{Middlegame: &black}
+	if counts != nil {
+		counts(&a.Counts.White, &a.Counts.Black)
+	}
+	if err := st.WriteAnalysis(id, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.Refresh(id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnalysedRows(t *testing.T) {
+	st, x := library(t)
+	analyse(t, st, x, "li-abcdEFGH", 90, 70, func(w, b *analysis.Counts) { w.Brilliant, b.Blunder, w.Book = 1, 2, 4 }, false)
+	analyse(t, st, x, "li-QwErTy12", 60, 95, func(w, b *analysis.Counts) { b.Mistake = 1 }, false)
+	analyse(t, st, x, "li-zzzzYYYY", 99, 99, nil, true) // of another mainline: stale, so not analysed
+
+	r, _ := x.Get("li-abcdEFGH")
+	if !r.Analysed || *r.Accuracy.White != 90 || *r.Accuracy.Black != 70 || *r.Perf.White != analysis.Perf(90) ||
+		r.Counts.White.Brilliant != 1 || r.Counts.Black.Blunder != 2 || r.Counts.White.Book != 4 {
+		t.Errorf("row %+v", r)
+	}
+	if r, _ := x.Get("li-zzzzYYYY"); r.Analysed || r.Accuracy != nil || r.Counts != nil {
+		t.Errorf("stale row %+v", r)
+	}
+	for params, want := range map[string][]string{
+		"analysed=yes&sort=date":                       {"li-abcdEFGH", "li-QwErTy12"},
+		"label=brilliant":                              {"li-abcdEFGH"},
+		"label=blunder&player=knightowl":               {"li-abcdEFGH"}, // knightowl's side has the blunders
+		"label=blunder&player=ericthered":              nil,
+		"label=mistake&player=ericthered":              {"li-QwErTy12"},
+		"label=mistake&player=ericthered&colour=white": nil,
+		"label=miss":                                   nil,
+		// the accuracy sort, on the player's side: 90 as White, 95 as Black, the rest unanalysed last either way
+		"player=ericthered&sort=accuracy&limit=2":  {"li-abcdEFGH", "li-QwErTy12"},
+		"player=ericthered&sort=-accuracy&limit=2": {"li-QwErTy12", "li-abcdEFGH"},
+	} {
+		if got := ids(query(t, x, params)); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", params, got, want)
+		}
+	}
+	if p := query(t, x, "analysed=no"); p.Total != 4 {
+		t.Errorf("analysed=no: %v", ids(p))
+	}
+	for _, sort := range []string{"sort=accuracy", "sort=-accuracy"} {
+		p := query(t, x, sort)
+		if p.Rows[0].Analysed != true || p.Rows[1].Analysed != true || p.Rows[2].Analysed {
+			t.Errorf("%s: unanalysed games not last: %v", sort, ids(p))
+		}
+	}
+	// No player: the mean of both sides (80 vs 77.5).
+	if got := ids(query(t, x, "sort=-accuracy&limit=2")); !slices.Equal(got, []string{"li-abcdEFGH", "li-QwErTy12"}) {
+		t.Errorf("-accuracy, both sides: %v", got)
+	}
+	// Your games: your side. ericthered played White (no blunders) in abcd.
+	v, _ := url.ParseQuery("label=blunder")
+	q, _ := ParseQuery(v)
+	q.Names = []string{"EricTheRed"}
+	if got := ids(x.Query(q)); len(got) != 0 {
+		t.Errorf("your blunders: %v", got)
+	}
+	q.Names = []string{"knightowl"}
+	if got := ids(x.Query(q)); !slices.Equal(got, []string{"li-abcdEFGH"}) {
+		t.Errorf("knightowl's blunders: %v", got)
+	}
+	// Facets: analysed, and the labels (each ignoring its own filter).
+	f := query(t, x, "analysed=yes&label=brilliant").Facets
+	if !slices.Equal(f["analysed"], []Facet{{"yes", 1}}) {
+		t.Errorf("analysed facet %v", f["analysed"]) // under label=brilliant only abcd is left
+	}
+	if !slices.Equal(f["label"], []Facet{{"blunder", 1}, {"brilliant", 1}, {"mistake", 1}}) {
+		t.Errorf("label facet %v", f["label"])
+	}
+	if f := query(t, x, "").Facets["analysed"]; !slices.Equal(f, []Facet{{"no", 4}, {"yes", 2}}) {
+		t.Errorf("analysed facet %v", f)
+	}
+	// Match: every row (no paging), in order.
+	if rows := x.Match(Query{Analysed: "no", Sort: "-date"}); len(rows) != 4 || rows[0].Date != "2026.12.03" {
+		t.Errorf("match %v", rows)
+	}
+}
+
+func TestAccuracyPoints(t *testing.T) {
+	st, x := library(t)
+	analyse(t, st, x, "li-QwErTy12", 60, 95, nil, false)
+	analyse(t, st, x, "li-abcdEFGH", 90, 70, nil, false)
+	pts := x.AccuracyPoints(Query{Player: "ericthered"})
+	if len(pts) != 2 {
+		t.Fatalf("points %+v", pts)
+	}
+	a, b := pts[0], pts[1]
+	if a.ID != "li-abcdEFGH" || a.Side != "white" || *a.Accuracy != 90 || a.Opponent != "knightowl" || a.Date != "2026.11.30" ||
+		a.Result != "1-0" || a.Speed == "" || *a.Perf != analysis.Perf(90) || a.Phases.Opening == nil || *a.Phases.Opening != 85 {
+		t.Errorf("first point %+v", a)
+	}
+	if b.ID != "li-QwErTy12" || b.Side != "black" || *b.Accuracy != 95 || b.Opponent != "knightowl" || *b.Phases.Middlegame != 95 {
+		t.Errorf("second point %+v", b)
+	}
+	// Your side, by your names; nothing for games that aren't yours.
+	if pts := x.AccuracyPoints(Query{}); len(pts) != 0 {
+		t.Errorf("no names: %+v", pts)
+	}
+	if pts := x.AccuracyPoints(Query{Names: []string{"knightowl"}}); len(pts) != 2 || pts[0].Side != "black" || pts[1].Side != "white" {
+		t.Errorf("knightowl: %+v", pts)
+	}
+}
+
+// Analysis files added, changed or removed by hand are found by the watcher, as games are; new games are told to
+// OnAdded.
+func TestAnalysisWatched(t *testing.T) {
+	st, x := library(t)
+	analyse(t, st, x, "li-abcdEFGH", 90, 70, nil, false)
+	var added []string
+	x.OnAdded(func(ids []string) { added = append(added, ids...) })
+	os.Remove(filepath.Join(st.Root(), "analysis", "li-abcdEFGH.json"))
+	if changed, err := x.Scan(); err != nil || !changed {
+		t.Fatalf("scan: %v %v", changed, err)
+	}
+	if r, _ := x.Get("li-abcdEFGH"); r.Analysed {
+		t.Error("removed analysis still shown")
+	}
+	b, _ := st.ReadGame("li-abcdEFGH")
+	games, _ := pgn.Parse(string(b))
+	a := &analysis.Analysis{Version: analysis.Version, Moves: analysis.MovesHash(analysis.FromPGN(games[0]))}
+	st.WriteAnalysis("li-abcdEFGH", a)
+	if changed, _ := x.Scan(); !changed {
+		t.Error("added analysis not seen")
+	}
+	if r, _ := x.Get("li-abcdEFGH"); !r.Analysed {
+		t.Error("added analysis not shown")
+	}
+	st.AddGame("im-aaaaaaaaaaaa", []byte("[White \"X\"]\n\n1. d4 *\n"))
+	x.Scan()
+	if !slices.Equal(added, []string{"im-aaaaaaaaaaaa"}) {
+		t.Errorf("added %v", added)
+	}
+	// The cache keeps analysed rows.
+	x.Save()
+	y := New(st)
+	y.Load()
+	if r, _ := y.Get("li-abcdEFGH"); !r.Analysed {
+		t.Error("analysis lost through the cache")
+	}
+}
+
+func TestAnalysisQueryErrors(t *testing.T) {
+	for _, params := range []string{"analysed=maybe", "label=good", "label=book", "sort=acc"} {
+		v, _ := url.ParseQuery(params)
+		if _, err := ParseQuery(v); err == nil {
+			t.Errorf("%s accepted", params)
+		}
+	}
+}
+
+// A game that can't be analysed: marked while its file stays the same (kept across a Refresh and in the cache), left
+// out of both sides of the analysed filter and facet, and unmarked when the file changes. A variant is never
+// analysable.
+func TestUnanalysable(t *testing.T) {
+	st, x := library(t)
+	const id = "li-QwErTy12"
+	f, err := st.StatGame(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := query(t, x, "").Facets["analysed"]
+	x.MarkUnanalysable(id, store.GameFile{ID: id, Size: f.Size + 1, ModTime: f.ModTime}) // another version: ignored
+	if r, _ := x.Get(id); r.Unanalysable {
+		t.Fatal("marked for another version of the file")
+	}
+	x.MarkUnanalysable(id, f)
+	if r, _ := x.Get(id); !r.Unanalysable {
+		t.Fatal("not marked")
+	}
+	x.Refresh(id)
+	if r, _ := x.Get(id); !r.Unanalysable {
+		t.Error("the mark went with a Refresh of the same file")
+	}
+	if p := query(t, x, "analysed=no"); slices.Contains(ids(p), id) {
+		t.Errorf("analysed=no lists it: %v", ids(p))
+	}
+	if p := query(t, x, "analysed=yes"); slices.Contains(ids(p), id) {
+		t.Errorf("analysed=yes lists it: %v", ids(p))
+	}
+	if p := query(t, x, ""); !slices.Contains(ids(p), id) {
+		t.Errorf("not listed at all: %v", ids(p))
+	}
+	after := query(t, x, "").Facets["analysed"]
+	if len(before) != 1 || len(after) != 1 || after[0].Value != "no" || after[0].Count != before[0].Count-1 {
+		t.Errorf("analysed facet %v, before %v", after, before)
+	}
+	// Kept in the cache.
+	if err := x.Save(); err != nil {
+		t.Fatal(err)
+	}
+	y := New(st)
+	if err := y.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := y.Get(id); !r.Unanalysable {
+		t.Error("the mark wasn't cached")
+	}
+	// The file changes: the mark goes.
+	b, _ := st.ReadGame(id)
+	later := time.Now().Add(time.Second)
+	path := filepath.Join(st.Root(), "games", id+".pgn")
+	os.WriteFile(path, append(b, '\n'), 0o644)
+	os.Chtimes(path, later, later)
+	y.Scan()
+	if r, _ := y.Get(id); r.Unanalysable {
+		t.Error("still marked after the file changed")
+	}
+	// Variants.
+	for v, want := range map[string]bool{"": true, "standard": true, "fromPosition": true, "chess960": false, "atomic": false} {
+		if Analysable(v) != want {
+			t.Errorf("Analysable(%q) = %v", v, !want)
+		}
+	}
+	g := &pgn.Game{Tags: pgn.Tags{{Name: "Variant", Value: "Chess960"}, {Name: "EricsCastleSource", Value: "lichess"}}, Result: "*"}
+	if r := BuildRow("li-x", g); r.Variant != "chess960" || !r.Unanalysable {
+		t.Errorf("chess960 row: variant %q, unanalysable %v", r.Variant, r.Unanalysable)
 	}
 }

@@ -1,0 +1,15 @@
+[Event "Casual Blitz game"]
+[Site "https://lichess.org/AnAlYs01"]
+[Date "2026.11.20"]
+[White "ericthered"]
+[Black "rookie"]
+[Result "1-0"]
+[WhiteElo "1500"]
+[BlackElo "1450"]
+[TimeControl "180+2"]
+[Termination "Normal"]
+
+1. e4 { [%clk 0:03:00] } 1... e5 { [%clk 0:03:00] } 2. Nf3 { [%clk 0:02:58] } 2... Nc6 { [%clk 0:02:57] }
+3. Bc4 { [%clk 0:02:55] } 3... h6 { [%clk 0:02:50] } 4. Bxf7+ { [%clk 0:02:40] } 4... Kxf7 { [%clk 0:02:45] }
+5. Nc3 { [%clk 0:02:30] } 5... Qg5 { [%clk 0:02:20] } 6. Nxg5+ { [%clk 0:02:28] } 6... hxg5 { [%clk 0:02:15] }
+7. d4 { [%clk 0:02:20] } 7... exd4 { [%clk 0:02:10] } 8. Nd5 { [%clk 0:02:15] } 1-0

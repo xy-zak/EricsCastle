@@ -279,7 +279,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const t0 = Date.now();
     await page.keyboard.press('n');
     await page.locator('.pl-game').waitFor();
-    let st = await current();
+    // the rematch is saved a moment after the board shows it: until then the server still has the finished game
+    let st;
+    for (const end = Date.now() + 3000; Date.now() < end; await page.waitForTimeout(50)) {
+      st = await current();
+      if (st && st.bot && st.bot.side === 'white') break;
+    }
     ok(st && st.bot.side === 'white' && st.white === 'Stockfish (1320)' && st.black === 'Tester' && st.hints === 0, 'rematch: the same bot, now White; you Black');
     await page.waitForTimeout(200);
     ok(await orientation() === 'black' && await text('.pl-strip[data-pos="bottom"] .pl-name') === 'Tester', 'board oriented to Black');

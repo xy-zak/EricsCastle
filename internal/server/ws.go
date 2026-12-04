@@ -25,6 +25,7 @@ import (
 //	                 {t:"engine", engine}              whenever the engine's status changes
 //	                 {t:"live.info", fen, depth, seldepth, nodes, nps, lines: [{multipv, depth, uci, san, cp?, mate?}]}
 //	                 {t:"live.stopped", fen, reason: "replaced" | "missing" | "error", error}
+//	                 {t:"analysis", …}, {t:"queue", …}   game analysis (analysis.go)
 //
 // There is one live engine: the newest live.start from any window takes it, and the window that had it is told
 // "replaced". A hint takes it too. Scores in live.info are from White's point of view, and SAN is made here. Each
@@ -68,6 +69,7 @@ type wsConn struct {
 	mu     sync.Mutex
 	out    [][]byte       // queued messages, sent in order
 	status *engine.Status // the newest engine status not yet sent
+	queue  []byte         // the newest analysis queue message not yet sent
 	info   *liveSnapshot  // the newest live snapshot not yet sent
 	gen    int            // this window's live analysis: bumped by every live.start and live.stop
 	stop   context.CancelFunc
@@ -124,6 +126,39 @@ func (h *hub) broadcast(st engine.Status) {
 	for c := range h.conns {
 		c.mu.Lock()
 		c.status = &st
+		c.mu.Unlock()
+		c.poke()
+	}
+}
+
+// broadcastJSON queues a message for every window, in order after the ones before it.
+func (h *hub) broadcastJSON(v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.conns {
+		c.mu.Lock()
+		c.out = append(c.out, b)
+		c.mu.Unlock()
+		c.poke()
+	}
+}
+
+// broadcastQueue gives every window the analysis queue's new state (only the newest is kept for a window that's
+// behind).
+func (h *hub) broadcastQueue(v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.conns {
+		c.mu.Lock()
+		c.queue = b
 		c.mu.Unlock()
 		c.poke()
 	}
@@ -320,6 +355,11 @@ func (c *wsConn) next(last time.Time) (*outMsg, time.Duration) {
 		c.status = nil
 		c.mu.Unlock()
 		b, _ := json.Marshal(map[string]any{"t": "engine", "engine": statusJSON(*st, c.hub.words())})
+		return &outMsg{data: b}, 0
+	}
+	if b := c.queue; b != nil {
+		c.queue = nil
+		c.mu.Unlock()
 		return &outMsg{data: b}, 0
 	}
 	snap := c.info

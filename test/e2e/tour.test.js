@@ -105,7 +105,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   await page.goto(BASE + '#/library');
   await shoot('library');
-  await page.evaluate(() => scrollTo(0, 700)); await wait(900);
+  await page.evaluate(() => document.getElementById('games').scrollIntoView({ behavior: 'instant' })); await wait(900);
   await page.screenshot({ path: OUT + 'library-table-dark.png' });
 
   // Play mid-game: a timed game, a few moves in

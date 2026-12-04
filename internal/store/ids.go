@@ -35,6 +35,9 @@ func ValidID(id string) bool {
 
 var errBadID = msg.New("server.store.badID", `"{id}" isn't a valid game id.`)
 
+// CheckID is nil for a valid id, else the sentence saying it isn't one (wrapping ErrInvalid).
+func CheckID(id string) error { return checkID(id) }
+
 func checkID(id string) error {
 	if !ValidID(id) {
 		return invalid(errBadID, "id", id)

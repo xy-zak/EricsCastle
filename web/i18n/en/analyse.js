@@ -48,6 +48,8 @@ export default {
   "analyse.setUp": "A set-up position",
 
   // ── the tabs ──
+  // the section headings: the move list (the tabs, Game analysis and the eval graph have their own words)
+  "analyse.moves": "Moves",
   "analyse.tabs": "Analysis",
   "analyse.tab.engine": "Engine",
   "analyse.tab.engineTip": "Engine: the best lines (Book again)",
@@ -95,7 +97,7 @@ export default {
   "analyse.eng.showProgressTip": "Show the download",
 
   // ── about the game: its headers ──
-  "analyse.about": "About this game",
+  "analyse.about": "Game information",
   "analyse.head.event": "Event",
   "analyse.head.round": "round {round}",
   "analyse.head.site": "Site",
@@ -201,4 +203,107 @@ export default {
   "analyse.labelNote.mistake": "a real loss",
   "analyse.labelNote.miss": "an opponent's error, not punished",
   "analyse.labelNote.blunder": "a game-changing loss",
+
+  // ── the eval graph (analysis/evalgraph.js) ──
+  "analyse.graph.name": "Eval graph",
+  // the chart as a screen reader hears it; {n} half-moves, {white} and {black} accuracies
+  "analyse.graph.summary.one": "White's chances over {n} half-move. Accuracy: White {white}, Black {black}.",
+  "analyse.graph.summary.other": "White's chances over {n} half-moves. Accuracy: White {white}, Black {black}.",
+  // {list}: the marks and how many of each, such as "Blunder 2, Mistake 1"
+  "analyse.graph.summaryLabels": "Marked: {list}.",
+  "analyse.graph.count": "{label} {n}",
+  "analyse.graph.empty": "No analysis yet",
+  // a live analysis, as a screen reader hears the growing line: {n} of the game's {total} half-moves so far
+  "analyse.graph.live": "White's chances so far: {n} of {total} half-moves analysed.",
+  "analyse.graph.legend": "The marks on the graph",
+  // the y axis: a dropdown with these two choices
+  "analyse.graph.axis": "Axis",
+  "analyse.graph.win": "Win %",
+  "analyse.graph.eval": "Eval",
+  "analyse.graph.modeTip": "White's chances as win % or as the engine's eval",
+  // the game's phases, over their bands, each with both sides' accuracy in it
+  "analyse.graph.opening": "Opening",
+  "analyse.graph.middlegame": "Middlegame",
+  "analyse.graph.endgame": "Endgame",
+  "analyse.graph.phaseAcc": "{phase}: White {white}, Black {black}",
+  "analyse.graph.noAcc": "no moves",
+  // the small graph under it: the time each move took, with its gridlines' times ("10s", "1m")
+  "analyse.graph.time": "Move time",
+  "analyse.graph.tickS": "{n}s",
+  "analyse.graph.tickM": "{n}m",
+  // the card for a hovered move
+  "analyse.graph.start": "Start position",
+  // {n}: the win chance the move lost, in percent ("8.3")
+  "analyse.graph.lost": "{n}% win chance lost",
+  // {move}: the engine's best move instead; {eval}: its score ("+0.31")
+  "analyse.graph.bestWas": "Best was {move} ({eval})",
+  "analyse.graph.acc": "Accuracy {n}",
+  // {time}: "4.2 s", "1:05"
+  "analyse.graph.took": "Took {time}",
+  "analyse.graph.seconds": "{n} s",
+
+  // ── game analysis (M4): the section under the tabs, its progress, the summary per side and the export ──
+  // {preset}: Quick, Standard or Deep (analyse.preset.*)
+  "analyse.review.none": "Not analysed yet. Stockfish looks at every position ({preset} depth) for the move labels, the accuracy and the eval graph.",
+  "analyse.review.stale": "The moves have changed since this game was analysed, so its analysis is out of date.",
+  "analyse.review.analyseTip": "Analyse every move with Stockfish",
+  "analyse.review.again": "Analyse again",
+  "analyse.review.againTip": "Analyse the game again, at a depth you choose",
+  "analyse.review.thisDepth": "this analysis",
+  "analyse.review.starting": "Starting…",
+  "analyse.review.queued.one": "Waiting for {n} other game to be analysed first.",
+  "analyse.review.queued.other": "Waiting for {n} other games to be analysed first.",
+  // {ply} of {plies}: how many moves are analysed so far; {preset}: its depth
+  "analyse.review.running": "Analysing… {ply} of {plies} moves · {preset}",
+  "analyse.review.stop": "Stop",
+  "analyse.review.stopTip": "Stop analysing this game",
+  "analyse.review.stopped": "Analysis stopped.",
+  "analyse.review.ready": "The analysis is ready.",
+  "analyse.review.tryAgain": "Try again",
+  "analyse.review.tryAgainTip": "Analyse the game again",
+  // under the summary: {engine} as it names itself, {preset} the depth, {date} when
+  "analyse.review.by": "{engine} · {preset} · {date}",
+  "analyse.review.accuracy": "Accuracy",
+  "analyse.review.accuracyTip": "How close the moves came to the engine's best, from 0 to 100 (Lichess's method)",
+  "analyse.review.perf": "Performance",
+  "analyse.review.perfTip": "An estimate of the rating these moves played like, from their accuracy: not a real rating",
+  // {n}: an estimated rating, "1850"
+  "analyse.review.perfValue": "≈{n}",
+  "analyse.review.phaseTip": "The accuracy in the {phase}",
+  // a label's count: {name} a player, {label} the label's word
+  "analyse.review.jumpTip": "{name}'s next move labelled {label}",
+  "analyse.review.download": "Download PGN",
+  "analyse.review.downloadTip": "Download the game as annotated PGN: the labels, the evals and the better moves",
+  "analyse.review.copy": "Copy PGN",
+  "analyse.review.copyTip": "Copy the annotated PGN",
+  "analyse.review.copied": "The annotated PGN is copied.",
+  "analyse.review.cantCopy": "The browser didn't allow copying.",
+  // {file}: "li-abcdEFGH.pgn"
+  "analyse.review.downloaded": "Downloading {file}.",
+  "analyse.preset.quick": "Quick",
+  "analyse.preset.standard": "Standard",
+  "analyse.preset.deep": "Deep",
+  "analyse.presetNote.quick": "the fastest",
+  "analyse.presetNote.standard": "the usual",
+  "analyse.presetNote.deep": "the slowest and most thorough",
+
+  // ── a slip (an inaccuracy, mistake, miss or blunder): the better move under the move list ──
+  // {move}: the engine's move instead ("Nf3"); {eval}: its score from White's side ("+1.20")
+  "analyse.slip.best": "Best was {move} ({eval}).",
+  "analyse.slip.line": "The better line: click a move to see it on the board",
+  "analyse.slip.noMore": "No more slips after this move.",
+  "analyse.slip.noEarlier": "No slips before this move.",
+  "analyse.slip.noneAtAll": "No slips in this game.",
+  "analyse.slip.notYet": "This game hasn't been analysed yet.",
+  // {move} is the move with its number: "12. Nf3", "12… Nf6"
+  "analyse.previewingBest": "Previewing the better line, after {move}. Move a piece to explore from here.",
+
+  // ── the keys for game analysis ──
+  "analyse.key.analyse": "Analyse the game (when analysed: again, at a depth you choose), or stop analysing",
+  "analyse.key.nextSlip": "Next slip: an inaccuracy, mistake, miss or blunder",
+  "analyse.key.prevSlip": "Previous slip",
+  "analyse.key.bestLine": "Preview the better line on a slip (← → walk it)",
+  "analyse.key.axis": "The eval graph: Win % or Eval",
+  "analyse.key.download": "Download the annotated PGN",
+  "analyse.key.copy": "Copy the annotated PGN",
 };
