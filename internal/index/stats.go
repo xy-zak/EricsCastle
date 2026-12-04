@@ -12,11 +12,12 @@ func (x *Index) Match(q Query) []Row {
 	m := newMatcher(q)
 	var hits []hit
 	x.mu.RLock()
+	m.fav = x.meta.favs
 	for _, e := range x.entries {
 		if e.Broken || !matchAll(m, e) {
 			continue
 		}
-		h := hit{Row: e.Row, time: e.Time}
+		h := hit{Row: x.withMeta(e.Row), time: e.Time}
 		h.Mine = m.mine(&e.Row)
 		h.acc, h.hasAcc = m.accuracy(&e.Row)
 		hits = append(hits, h)
@@ -63,6 +64,7 @@ func (x *Index) AccuracyPoints(q Query) []AccuracyPoint {
 	}
 	var pts []point
 	x.mu.RLock()
+	m.fav = x.meta.favs
 	for _, e := range x.entries {
 		r := &e.Row
 		if e.Broken || !r.Analysed || r.Accuracy == nil || !matchAll(m, e) {

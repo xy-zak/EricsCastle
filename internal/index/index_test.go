@@ -193,10 +193,67 @@ func TestFacets(t *testing.T) {
 	}
 }
 
+// Favourites and Live sync come from library.json (LoadMeta), not from the files: the favourite filter and facet,
+// Row.Favourite, and Row.Synced for a game whose account (EricsCastleSource) is a player now.
+func TestFavouritesAndSynced(t *testing.T) {
+	st, x := library(t)
+	synced := "[Event \"Rated blitz game\"]\n[Site \"https://lichess.org/zzzzQQQQ\"]\n[White \"Z_sl\"]\n[Black \"x\"]\n[Result \"1-0\"]\n" +
+		"[EricsCastleSource \"lichess:Z_SL\"]\n\n1. e4 e5 1-0\n"
+	if err := st.AddGame("li-zzzzQQQQ", []byte(synced)); err != nil {
+		t.Fatal(err)
+	}
+	x.Refresh("li-zzzzQQQQ")
+	r, _ := x.Get("li-zzzzQQQQ")
+	if r.Account != "lichess:z_sl" || r.Synced || r.Favourite {
+		t.Fatalf("before: %+v", r)
+	}
+	all := query(t, x, "").Rows
+	for _, r := range all {
+		if r.ID != "li-zzzzQQQQ" && r.Account != "" {
+			t.Errorf("%s: account %q", r.ID, r.Account)
+		}
+	}
+	st.SetFavourite([]string{"li-zzzzQQQQ", all[0].ID}, true)
+	st.AddPlayer(store.Player{Site: store.Lichess, Name: "Z_sl"})
+	if r, _ := x.Get("li-zzzzQQQQ"); r.Favourite || r.Synced {
+		t.Fatalf("before LoadMeta: %+v", r)
+	}
+	if err := x.LoadMeta(); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := x.Get("li-zzzzQQQQ"); !r.Favourite || !r.Synced {
+		t.Fatalf("after LoadMeta: %+v", r)
+	}
+	p := query(t, x, "favourite=yes")
+	if p.Total != 2 || !p.Rows[0].Favourite || !p.Rows[1].Favourite {
+		t.Fatalf("favourites: %+v", p.Rows)
+	}
+	if f := query(t, x, "speed=blitz").Facets["favourite"]; len(f) != 1 || f[0].Value != "yes" || f[0].Count < 1 {
+		t.Errorf("favourite facet: %v", f)
+	}
+	if rows := x.Match(Query{Favourite: "yes", Sort: "-date"}); len(rows) != 2 {
+		t.Errorf("Match: %d", len(rows))
+	}
+	st.RemovePlayer(store.Lichess, "z_sl")
+	x.LoadMeta()
+	if r, _ := x.Get("li-zzzzQQQQ"); r.Synced {
+		t.Errorf("the player removed: still synced")
+	}
+}
+
+func TestOpeningFilter(t *testing.T) {
+	r := Row{ECO: "B90", Opening: "Sicilian Defense: Najdorf Variation"}
+	for q, want := range map[string]bool{"": true, "b9": true, "B90": true, "C": false, "sicilian najdorf": true, "NAJDORF": true, "dragon": false} {
+		if got := OpeningFilter(q)(r); got != want {
+			t.Errorf("%q: %v", q, got)
+		}
+	}
+}
+
 func TestParseQueryErrors(t *testing.T) {
 	for _, params := range []string{
 		"colour=green", "result=won", "speed=hyper", "source=web", "from=2026/01/01", "to=yesterday",
-		"sort=elo", "sort=--date", "offset=-1", "limit=lots",
+		"sort=elo", "sort=--date", "offset=-1", "limit=lots", "favourite=no",
 	} {
 		v, _ := url.ParseQuery(params)
 		if _, err := ParseQuery(v); err == nil {

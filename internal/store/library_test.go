@@ -85,7 +85,8 @@ func TestPlayerJSON(t *testing.T) {
       "site": "lichess",
       "name": "Z_sl",
       "added": "2026-12-04T15:00:00Z",
-      "games": 0
+      "games": 0,
+      "auto": false
     }
   ]
 }
@@ -143,5 +144,59 @@ func TestContactSetting(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, configFile), []byte(`{"contact":"a@b; evil"}`), 0o644)
 	if again, _ := Open(dir); again.Settings().Contact != "" {
 		t.Fatalf("hand-edited contact kept: %q", again.Settings().Contact)
+	}
+}
+
+func TestPlayerAutoReadsAsFalse(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, libraryFile), []byte(`{"players":[{"site":"lichess","name":"Z_sl","added":"2026-11-01T00:00:00Z","games":0}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := Open(dir)
+	p, err := s.Player(Lichess, "z_sl")
+	if err != nil || p.Auto {
+		t.Fatalf("an old file: %+v %v", p, err)
+	}
+	if _, err := s.UpdatePlayer(Lichess, "z_sl", func(p *Player) { p.Auto = true }); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Player(Lichess, "z_sl"); !p.Auto {
+		t.Fatalf("auto on: %+v", p)
+	}
+}
+
+func TestFavourites(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	if err := s.SetFavourite([]string{"a", "b", "li-x"}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetFavourite([]string{"b"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := s.Favourites(); err != nil || len(f) != 2 || !f["a"] || !f["li-x"] {
+		t.Fatalf("favourites: %v %v", f, err)
+	}
+	if err := s.GamesDeleted([]string{"a", "zz"}); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := Open(dir)
+	if f, _ := again.Favourites(); len(f) != 1 || !f["li-x"] {
+		t.Errorf("a deleted game's metadata stayed: %v", f)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, libraryFile))
+	if !strings.Contains(string(b), `"games": {
+    "li-x": {
+      "favourite": true
+    }
+  }`) {
+		t.Errorf("library.json: %s", b)
+	}
+	os.Remove(filepath.Join(dir, libraryFile))
+	if err := s.GamesDeleted([]string{"zz"}); err != nil { // no metadata to drop: nothing written
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, libraryFile)); err == nil {
+		t.Errorf("dropping nothing wrote the file")
 	}
 }

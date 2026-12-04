@@ -44,6 +44,13 @@ type Row struct {
 	Perf     *analysis.Sides[int]     `json:"perf"`     // each side's performance estimate (null under 10 moves)
 	Counts   *Counts                  `json:"counts"`   // each side's notable labels
 	Mine     bool                     `json:"mine"`     // played here, or one of your names (the settings) plays in it: set by Query, not kept
+	// Account is the Lichess or Chess.com account the game was synced (or found by a search) for, as its
+	// EricsCastleSource tag says it, lower case: "lichess:z_sl", "chesscom:erik"; "" for any other game.
+	Account string `json:"account,omitempty"`
+	// Synced: Account is a player in Live sync now (library.json), so the game can't be deleted; Favourite: marked
+	// so in library.json. Both set from the library's metadata as rows are given out (Index.LoadMeta), not kept.
+	Synced    bool `json:"synced"`
+	Favourite bool `json:"favourite"`
 	// Unanalysable: the game can't be analysed as its file is now: a variant other than standard chess, or moves
 	// (or a start) the full PGN reader refuses, found when the queue tried (Index.MarkUnanalysable). Such a game
 	// counts as neither analysed nor not analysed (the analysed filter and facet leave it out), and auto-analyse
@@ -150,6 +157,11 @@ func BuildRow(id string, g *pgn.Game) Row {
 		Termination: t.Get("Termination"),
 		Event:       t.Get("Event"),
 		Site:        t.Get("Site"),
+	}
+	if r.Source == "lichess" || r.Source == "chesscom" {
+		if a := strings.ToLower(strings.TrimSpace(t.Get("EricsCastleSource"))); strings.HasPrefix(a, r.Source+":") {
+			r.Account = a
+		}
 	}
 	r.bots(t)
 	r.details(t, g)

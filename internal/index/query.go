@@ -28,14 +28,15 @@ type Query struct {
 	// Analysed is "", yes or no (a stale analysis counts as none; a game that can't be analysed, Row.Unanalysable, is
 	// neither). Label is "" or a notable label the game has at least once, on the player's side when Player is set,
 	// else on your side in your games, else on either side.
-	Analysed string
-	Label    string
-	Names    []string // your names, from the settings (the server fills it in, not the address)
-	From     string   // YYYY-MM-DD, inclusive
-	To       string   // YYYY-MM-DD, inclusive
-	Sort     string   // a sort key, "-" first for descending; default -date
-	Offset   int
-	Limit    int // default 100, at most MaxLimit
+	Analysed  string
+	Label     string
+	Favourite string   // "" or yes: only the favourites
+	Names     []string // your names, from the settings (the server fills it in, not the address)
+	From      string   // YYYY-MM-DD, inclusive
+	To        string   // YYYY-MM-DD, inclusive
+	Sort      string   // a sort key, "-" first for descending; default -date
+	Offset    int
+	Limit     int // default 100, at most MaxLimit
 }
 
 // Facet is how many games (matching the other filters) have a value.
@@ -77,27 +78,29 @@ var (
 	errCount  = msg.New("server.index.count", "{name} must be a whole number, 0 or more")
 	errYesNo  = msg.New("server.index.analysed", "analysed must be yes or no")
 	errLabel  = msg.New("server.index.label", "label must be one of {list}")
+	errFav    = msg.New("server.index.favourite", "favourite must be yes")
 )
 
 // ParseQuery reads a query from URL parameters. Its errors are sentences (msg)
 // for the server to say.
 func ParseQuery(v url.Values) (Query, error) {
 	q := Query{
-		Q:        strings.TrimSpace(v.Get("q")),
-		Player:   strings.TrimSpace(v.Get("player")),
-		Colour:   v.Get("colour"),
-		Result:   v.Get("result"),
-		Speed:    v.Get("speed"),
-		ECO:      strings.ToUpper(strings.TrimSpace(v.Get("eco"))),
-		Source:   v.Get("source"),
-		Owner:    v.Get("owner"),
-		Opening:  strings.TrimSpace(v.Get("opening")),
-		From:     v.Get("from"),
-		To:       v.Get("to"),
-		Sort:     v.Get("sort"),
-		Analysed: v.Get("analysed"),
-		Label:    v.Get("label"),
-		Limit:    DefaultLimit,
+		Q:         strings.TrimSpace(v.Get("q")),
+		Player:    strings.TrimSpace(v.Get("player")),
+		Colour:    v.Get("colour"),
+		Result:    v.Get("result"),
+		Speed:     v.Get("speed"),
+		ECO:       strings.ToUpper(strings.TrimSpace(v.Get("eco"))),
+		Source:    v.Get("source"),
+		Owner:     v.Get("owner"),
+		Opening:   strings.TrimSpace(v.Get("opening")),
+		From:      v.Get("from"),
+		To:        v.Get("to"),
+		Sort:      v.Get("sort"),
+		Analysed:  v.Get("analysed"),
+		Label:     v.Get("label"),
+		Favourite: v.Get("favourite"),
+		Limit:     DefaultLimit,
 	}
 	if q.Sort == "" {
 		q.Sort = "-date"
@@ -119,6 +122,8 @@ func ParseQuery(v url.Values) (Query, error) {
 		return q, errYesNo.With()
 	case q.Label != "" && !slices.Contains(analysis.Notable, q.Label):
 		return q, errLabel.With("list", strings.Join(analysis.Notable, ", "))
+	case q.Favourite != "" && q.Favourite != "yes":
+		return q, errFav.With()
 	case !slices.Contains(sortKeys, strings.TrimPrefix(q.Sort, "-")):
 		return q, errSort.With("list", strings.Join(sortKeys, ", "))
 	}
@@ -151,11 +156,12 @@ const (
 	dimOwner
 	dimAnalysed
 	dimLabel
+	dimFavourite
 	dims
 )
 
 var facetDims = map[string]int{"player": dimPlayer, "result": dimResult, "speed": dimSpeed, "source": dimSource, "eco": dimECO,
-	"owner": dimOwner, "analysed": dimAnalysed, "label": dimLabel}
+	"owner": dimOwner, "analysed": dimAnalysed, "label": dimLabel, "favourite": dimFavourite}
 
 // Query returns one page of matching rows, the number that match, and
 // facet counts. Each facet counts the games that match every filter except
@@ -177,6 +183,7 @@ func (x *Index) Query(q Query) Page {
 	}
 	var hits []hit
 	x.mu.RLock()
+	m.fav = x.meta.favs
 	for _, e := range x.entries {
 		if e.Broken {
 			continue
@@ -188,7 +195,7 @@ func (x *Index) Query(q Query) Page {
 			}
 		}
 		if len(failed) == 0 {
-			h := hit{Row: e.Row, time: e.Time}
+			h := hit{Row: x.withMeta(e.Row), time: e.Time}
 			h.Mine = m.mine(&e.Row)
 			h.acc, h.hasAcc = m.accuracy(&e.Row)
 			hits = append(hits, h)
@@ -258,6 +265,10 @@ func countFacet(c map[string]int, name string, r Row, m *matcher) {
 			if m.hasLabel(&r, l) {
 				c[l]++
 			}
+		}
+	case "favourite":
+		if m.fav[r.ID] {
+			c["yes"]++
 		}
 	}
 }
@@ -344,6 +355,7 @@ type matcher struct {
 	eco      string   // the Opening filter as an ECO prefix
 	opening  []string // or as words in the opening's name
 	names    map[string]bool
+	fav      map[string]bool // the favourites (Index.meta), for the favourite filter
 }
 
 func newMatcher(q Query) *matcher {
@@ -374,6 +386,13 @@ func (m *matcher) mine(r *Row) bool {
 // IsMine reports whether r is one of your games, as Query's Mine says, for your names.
 func IsMine(r Row, names []string) bool {
 	return newMatcher(Query{Names: names}).mine(&r)
+}
+
+// OpeningFilter is the Opening filter (Query.Opening: an ECO prefix, or words in the name) as a test of one row,
+// for rows that aren't in the index (the game search).
+func OpeningFilter(opening string) func(Row) bool {
+	m := newMatcher(Query{Opening: strings.TrimSpace(opening)})
+	return func(r Row) bool { return m.match(dimECO, &entry{Row: r}) }
 }
 
 // match reports whether e passes the filters of dimension d.
@@ -438,6 +457,8 @@ func (m *matcher) match(d int, e *entry) bool {
 		return q.Analysed == "" || (q.Analysed == "yes") == r.Analysed && !r.Unanalysable
 	case dimLabel:
 		return q.Label == "" || m.hasLabel(r, q.Label)
+	case dimFavourite:
+		return q.Favourite == "" || m.fav[r.ID]
 	case dimDate:
 		if m.from != "" && (r.Date == "" || r.Date < m.from) {
 			return false
