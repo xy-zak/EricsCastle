@@ -266,7 +266,7 @@ export default {
   "analyse.review.downloaded": "{file} wird heruntergeladen.",
   "analyse.preset.quick": "Schnell",
   "analyse.preset.standard": "Standard",
-  "analyse.preset.deep": "Ausführlich",
+  "analyse.preset.deep": "Gründlich",
   "analyse.presetNote.quick": "am schnellsten",
   "analyse.presetNote.standard": "die übliche",
   "analyse.presetNote.deep": "am langsamsten und genauesten",
@@ -285,7 +285,7 @@ export default {
 
   // ── die Tasten der Partieanalyse ──
   "analyse.key.analyse": "Die Partie (neu) analysieren, in der gewählten Tiefe, oder die Analyse abbrechen",
-  "analyse.key.depth": "Die Analysetiefe: Schnell, Standard oder Ausführlich",
+  "analyse.key.depth": "Die Analysetiefe: Schnell, Standard oder Gründlich",
   "analyse.key.nextSlip": "Nächster Fehlzug: Ungenauigkeit, Fehler, Verpasst oder Patzer",
   "analyse.key.prevSlip": "Voriger Fehlzug",
   "analyse.key.bestLine": "Bei einem Fehlzug die bessere Variante vorschauen (← → gehen sie ab)",
