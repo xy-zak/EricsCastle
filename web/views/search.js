@@ -20,7 +20,7 @@ import { Board } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
 import { START, checkPosition, checkSquare, pinned, startPly } from "../position.js";
-import { SITES, mmss } from "./players.js";
+import { SITES, mmss } from "../accounts.js";
 import { t, th, num, has } from "../i18n/i18n.js";
 
 const KEEP = "ericscastle.search";  // the form's last params, per browser
@@ -58,6 +58,7 @@ export class Search {
     this.signal = signal;
     this.state = null;        // the search's newest State (null: none since the app started)
     this.results = [];        // its results so far, newest first
+    this.resultsSeq = 0;      // the results list's generation: an older fetch's answer is dropped
     this.ticked = new Set();  // ids ticked to add
     this.pre = null;          // the game previewed: { id, game, ply }
     this.timers = {};
@@ -447,6 +448,7 @@ export class Search {
     // the same search, which the socket has said ended since this was asked: its end stays
     const keep = this.state && res.search.id === this.state.id && FINAL.has(this.state.state) && !FINAL.has(res.search.state);
     if (!keep) this.state = res.search;
+    this.resultsSeq++;
     this.results = res.results || [];
     this.ticked = new Set([...this.ticked].filter((id) => this.results.some((r) => r.id === id && !r.inLibrary)));
     this.drawState();
@@ -457,6 +459,7 @@ export class Search {
   fresh(st) {
     this.state = st;
     this.results = [];
+    this.resultsSeq++;
     this.ticked.clear();
     this.closePreview();
     this.drawState();
@@ -481,17 +484,18 @@ export class Search {
     if (this.fetching) return void (this.fetchAgain = true);
     this.fetching = true;
     this.lastFetch = Date.now();
-    const id = this.state?.id;
+    const id = this.state?.id, seq = this.resultsSeq, off = this.results.length;
     let res;
     try {
-      res = await api(`/api/search?offset=${this.results.length}`);
+      res = await api(`/api/search?offset=${off}`);
     } catch {
       res = null;
     } finally {
       this.fetching = false;
     }
     if (this.signal.aborted) return;
-    if (res?.search && res.search.id === id && id === this.state?.id && res.results?.length) {
+    // a load() or fresh() reset the list while this was in flight: its offset no longer matches
+    if (seq === this.resultsSeq && off === this.results.length && res?.search && res.search.id === id && id === this.state?.id && res.results?.length) {
       this.results.push(...res.results);
       this.drawRows(false, res.results);
     }
@@ -571,7 +575,7 @@ export class Search {
   rowHTML(r) {
     const sc = { "1-0": [["1", "win"], ["0", "loss"]], "0-1": [["0", "loss"], ["1", "win"]], "1/2-1/2": [["½", "draw"], ["½", "draw"]] }[r.result];
     const score = sc ? sc.map(([v, o]) => `<span class="sc sc-${o}" aria-hidden="true">${v}</span>`).join("") : `<span class="faint" aria-hidden="true">–</span>`;
-    const tc = tcText(r.timeControl), on = this.ticked.has(r.id), cur = this.pre?.id === r.id;
+    const tc = tcText(r.base, r.inc), on = this.ticked.has(r.id), cur = this.pre?.id === r.id;
     const pick = r.inLibrary
       ? `<span class="sy-in" data-tip="${esc(t("sync.res.inTip"))}">${th("sync.res.in")}</span>`
       : `<input type="checkbox" data-stick${on ? " checked" : ""} aria-label="${esc(t("sync.res.pickTip"))}">`;

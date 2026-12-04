@@ -151,7 +151,12 @@ class Game {
     this.lasts = [null];
     this.sans = [];
     for (const uci of this.st.moves) {
-      const m = this.chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+      let m;
+      try {
+        m = this.chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+      } catch {
+        throw new Error(t("play.unplayable"));  // a hand-edited or older saved game: the setup sheet is the way out
+      }
       this.fens.push(this.chess.fen());
       this.lasts.push([m.from, m.to]);
       this.sans.push(m.san);
@@ -385,7 +390,7 @@ class Game {
     try {
       res = await api("/api/play/bot-move", { method: "POST", body, signal: req.ac.signal });
       const rest = wait - (performance.now() - t0);
-      if (rest > 0) await new Promise((done) => { req.timer = setTimeout(done, rest); });
+      if (rest > 0) await new Promise((done) => { req.done = done; req.timer = setTimeout(done, rest); });
     } catch (err) {
       if (this.botReq !== req || this.dead) return;  // taken back, resigned, over or left: nobody wants the answer
       this.botReq = null;
@@ -417,6 +422,7 @@ class Game {
     if (!this.botReq) return;
     this.botReq.ac.abort();
     clearTimeout(this.botReq.timer);
+    this.botReq.done?.();  // the delay's promise settles even when its timer is cleared
     this.botReq = null;
   }
 
@@ -634,6 +640,7 @@ export default {
       setup(opts) { ctx.show(() => setupScreen(ctx, opts)); },
       // the game lives at #/play: from #/play/fen/… go there (the view draws again and picks the game up)
       resume(state) {
+        if (ctx.dead) return;
         if (location.hash === "#/play") ctx.game(state);
         else app.go("play");
       },
@@ -644,7 +651,7 @@ export default {
           const saved = await api("/api/play/current", { method: "PUT", body: state });
           ctx.resume(saved);
         } catch (err) {
-          toast(err.message);
+          if (!ctx.dead) toast(err.message);
         }
       },
     };
@@ -654,12 +661,17 @@ export default {
       try {
         current = await api("/api/play/current");
       } catch (err) {
-        toast(err.message);
+        if (!ctx.dead) toast(err.message);
       }
+      if (ctx.dead) return;
       if (args[0] === "fen") ctx.setup({ fen: args.slice(1).join("/"), current });  // a typed FEN may keep its slashes
       else if (current) ctx.game(current);
       else ctx.setup();
-    })();
+    })().catch((err) => {
+      if (ctx.dead) return;
+      toast(err.message);
+      ctx.setup();  // a saved game that can't be replayed: the setup sheet is the way out
+    });
     return () => {
       ctx.dead = true;
       shown?.destroy();

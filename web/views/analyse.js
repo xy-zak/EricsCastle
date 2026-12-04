@@ -21,18 +21,18 @@
 // annotated PGN.
 import { S, app, ANALYSE_PLACE } from "../state.js";
 import { api, esc, motion, toast, ask, key, withKey } from "../ui.js";
-import { Chess, validateFen } from "../vendor/chess.js";
+import { Chess } from "../vendor/chess.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
-import { EvalBar, winPct } from "../analysis/evalbar.js";
+import { EvalBar, winPct, evalScore } from "../analysis/evalbar.js";
 import { EnginePanel, numbered, scoreText } from "../analysis/enginepanel.js";
 import { EvalGraph } from "../analysis/evalgraph.js";
 import { LABELS, label as labelOf, labelMark } from "../analysis/labels.js";
 import { socket } from "../socket.js";
 import { engine, onEngine, ensureEngine } from "../engine.js";
-import { START, fullFen, startPly, checkSquare, pinned } from "../position.js";
+import { START, fullFen, startPly, checkSquare, pinned, checkPosition } from "../position.js";
 import { longDate, resultText, tcText, clockText, colourName } from "../words.js";
-import { syncedToast } from "./players.js";
+import { syncedToast } from "../accounts.js";
 import { t, th, has, num } from "../i18n/i18n.js";
 
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
@@ -146,6 +146,7 @@ class Analysis {
     this.offs = [];       // the socket's analysis and queue handlers (game mode)
     this.peeking = false; // the graph's hovered move is on the board (the cursor stays)
     this.qseen = "";      // the last queue message's shape, so the queue is asked again only when it changes
+    this.qseq = 0;        // the newest queue request: an older answer is dropped
   }
 
   // ── arriving ──
@@ -178,13 +179,16 @@ class Analysis {
 
   free(fen, k = null) {
     const f = fen ? fullFen(fen) : START;
-    const ok = validateFen(f);
-    if (!ok.ok) return this.missing(t("analyse.badFen", { error: ok.error.replace(/^Invalid FEN: /, "").replace(/\.$/, "") }));  // chess.js's words
+    const c = checkPosition(f);
+    // a free board may analyse an odd position (the side not to move in check), but castling rights and en passant
+    // must fit the pieces, as they must for Play's setup
+    const lenient = !c.ok && (c.error === t("play.pos.checkW") || c.error === t("play.pos.checkB"));
+    if (!c.ok && !lenient) return this.missing(t("analyse.badFen", { error: c.error.replace(/\.$/, "") }));
     this.mode = "free";
-    this.start = f;
-    if (k) this.main = lineMoves(f, k.main).map(blank);
+    this.start = c.ok ? c.fen : f;
+    if (k) this.main = lineMoves(this.start, k.main).map(blank);
     this.place(k);
-    this.build(k?.orientation ? (k.orientation === "black" ? "black" : "white") : f.split(" ")[1] === "b" ? "black" : "white");
+    this.build(k?.orientation ? (k.orientation === "black" ? "black" : "white") : this.start.split(" ")[1] === "b" ? "black" : "white");
   }
 
   // place(k): the cursor and the variation kept, on the mainline as it is now (a game edited meanwhile keeps as much
@@ -313,13 +317,14 @@ class Analysis {
     add(th("analyse.head.site"), link(!/^https?:\/\//i.test(v("Site")) && /^https?:\/\//i.test(v("Link")) ? v("Link") : v("Site")));
     add(th("analyse.head.date"), esc(longDate(g.row?.date || v("Date"))));
     // how it ended: the library's own word for a game played here or synced (row.ending), else the PGN's Termination
-    const ended = g.row?.ending ? t("analyse.ending." + g.row.ending) : v("Termination") ? terminationWord(v("Termination")) : "";
+    const ending = g.row?.ending;
+    const ended = ending ? (has("analyse.ending." + ending) ? t("analyse.ending." + ending) : ending) : v("Termination") ? terminationWord(v("Termination")) : "";
     add(th("analyse.head.result"), esc(resultText(g.result)) + (ended ? ` <span class="faint">${esc(ended)}</span>` : ""));
     // rated or casual, the variant and the tournament: known for games played here and synced from Lichess only
     if (g.row?.rated != null) add(th("analyse.head.rated"), th(g.row.rated ? "analyse.rated" : "analyse.casual"));
     if (g.row?.variant) add(th("analyse.head.variant"), esc(has("analyse.variant." + g.row.variant) ? t("analyse.variant." + g.row.variant) : g.row.variant));
     if (g.row?.tournament) add(th("analyse.head.tournament"), g.row.source === "local" ? th("analyse.thisApp") : link(g.row.tournament));
-    const tc = tcText(v("TimeControl"));
+    const tc = tcText(g.row?.base, g.row?.inc);
     add(th("analyse.head.timeControl"), tc ? `<span class="num">${esc(tc)}</span> <span class="faint">${esc(speedWord(g.row?.speed))}</span>` : esc(g.row?.speed === "correspondence" ? speedWord("correspondence") : ""));
     if (g.opening) add(th("analyse.head.opening"), `${esc(g.opening.name)} <span class="faint num">${esc(g.opening.eco)}</span>`);
     return `
@@ -611,8 +616,8 @@ class Analysis {
       const mover = k % 2 === 1 ? firstMover : firstMover === "w" ? "b" : "w";
       if (mover === side && this.main[k - 1].clock != null) return this.main[k - 1].clock;
     }
-    const base = /^(\d+)/.exec(this.game.headers.TimeControl || "");
-    return base ? +base[1] * 1000 : null;
+    const base = this.game.row?.base;
+    return base ? base * 1000 : null;
   }
 
   // the comment on the move just played (game mode), under the move list
@@ -760,7 +765,8 @@ class Analysis {
   send() {
     const e = this.eng;
     clearTimeout(e.timer);
-    if (!this.engOn || this.dead || e.at !== this.fen || e.state === "over") return;
+    // only [ Use it here ] (takeBack) clears "replaced": a replaced window never takes the engine back by itself
+    if (!this.engOn || this.dead || e.at !== this.fen || e.state === "over" || e.state === "replaced") return;
     if (document.visibilityState === "hidden") { e.paused = true; return; }  // asked again when the window is back
     e.state = "";
     if (socket.send({ t: "live.start", fen: e.at, multipv: 3 })) e.sent = e.at;
@@ -810,7 +816,12 @@ class Analysis {
     if (engine && info && this.engOn && info.fen === this.fen) {
       const lines = [...(info.lines || [])].sort((a, b) => a.multipv - b.multipv).filter((l) => l.uci?.[0]);
       const pov = info.fen.split(" ")[1] === "b" ? -1 : 1;
-      const win = (l) => winPct(pov * (l.mate != null ? (l.mate > 0 ? 1 : -1) * (100000 - Math.abs(l.mate) * 100) : l.cp || 0));
+      // a mate is a win or a loss however big the cp: winPct clamps at ±1000 cp, where a mate would tie a huge cp
+      const win = (l) => {
+        const s = evalScore(l), m = s?.mate;
+        if (m != null) return m === 0 ? (pov > 0 ? 0 : 100) : (m > 0) === (pov > 0) ? 100 : 0;
+        return winPct(pov * (s?.cp || 0));
+      };
       const eng = [], seen = new Set();
       let top = null, strength = 1;
       for (const l of lines) {
@@ -830,6 +841,7 @@ class Analysis {
   onStopped(m) {
     const e = this.eng;
     if (this.dead || !m || m.fen !== e.sent) return;
+    clearTimeout(e.timer);  // a position asked about before this answer must not send after it
     e.sent = null;
     if (m.reason === "replaced") {
       e.state = "replaced";
@@ -956,14 +968,15 @@ class Analysis {
     };
   }
 
-  // the time each move took, from the clocks after each move and the TimeControl: what the mover had after their
-  // previous move (or the base, for their first), minus what they have now, plus the increment. null where a clock is
-  // missing; null altogether without clocks or a TimeControl like "300+3" (the increment unknown, no time is right)
+  // the time each move took, from the clocks after each move and the game's clock (the row's base and inc, read
+  // from the TimeControl by the server): what the mover had after their previous move (or the base, for their
+  // first), minus what they have now, plus the increment. null where a clock is missing; null altogether without
+  // clocks or a clock the server can read (the increment unknown, no time is right)
   times() {
     if (!this.main.some((p) => p.clock != null)) return null;
-    const tc = /^(\d+)(?:\+(\d+))?$/.exec(this.game?.headers?.TimeControl || "");
-    if (!tc) return null;
-    const base = +tc[1] * 1000, inc = +(tc[2] || 0) * 1000, last = { w: base, b: base };
+    const row = this.game?.row;
+    if (!row?.base) return null;
+    const base = row.base * 1000, inc = (row.inc || 0) * 1000, last = { w: base, b: base };
     return this.main.map((p, i) => {
       const side = (this.startPly + i + 1) % 2 ? "w" : "b", before = last[side];
       last[side] = p.clock;
@@ -1011,14 +1024,14 @@ class Analysis {
     this.syncQueue();
   }
   async syncQueue() {
-    const id = this.game.id;
+    const id = this.game.id, seq = ++this.qseq;
     let q;
     try {
       q = await api("/api/analysis/queue");
     } catch {
       return;
     }
-    if (this.dead || this.game.id !== id) return;
+    if (this.dead || this.game.id !== id || seq !== this.qseq) return;
     const r = q.running, i = (q.queued || []).indexOf(id);
     if (r?.id === id) return this.setJob({ state: "running", ply: r.ply, plies: r.plies, preset: r.preset, points: r.points });
     if (i >= 0) return this.setJob({ state: "queued", position: i + (r ? 1 : 0), preset: this.job?.preset });
@@ -1343,13 +1356,15 @@ class Analysis {
     if (g.row?.synced) return this.syncedSay(g.row.account);
     const who = { white: h.White || t("app.white"), black: h.Black || t("app.black"), date: longDate(g.row?.date) };
     const yes = await ask(t("analyse.deleteTitle"), t(who.date ? "analyse.deleteText" : "analyse.deleteTextNoDate", who), t("analyse.delete"), "do del");
-    if (!yes || this.dead) return;
+    if (!yes || this.dead || this.game?.id !== g.id) return;
     try {
       await api("/api/games/" + encodeURIComponent(g.id), { method: "DELETE" });
     } catch (err) {
       toast(err.message);
       return;
     }
+    // the view may have moved to another game while the request was in flight
+    if (this.dead || this.game?.id !== g.id) return;
     toast(t("analyse.deleted"));
     keep(null);
     app.go("library");
@@ -1409,7 +1424,10 @@ class Analysis {
     document.addEventListener("visibilitychange", this.onVis);
     // A click or drag on the board focuses it, and a focused board keeps ← → for its own cursor. After a pointer
     // move, give the keys back to the view so ← → step again; a board reached with Tab keeps them.
-    this.onUp = () => setTimeout(() => { if (this.boardHost.contains(document.activeElement)) document.activeElement.blur(); });
+    this.onUp = () => {
+      clearTimeout(this.upT);
+      this.upT = setTimeout(() => { if (this.boardHost.contains(document.activeElement)) document.activeElement.blur(); });
+    };
     this.boardHost.addEventListener("pointerup", this.onUp);
     this.onSettings = () => {
       this.b.setOptions({ coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined });
@@ -1420,6 +1438,7 @@ class Analysis {
 
   destroy() {
     clearTimeout(this.bookT);
+    clearTimeout(this.upT);
     if (!this.b) { this.dead = true; return; }
     this.engineStop();  // live.stop, and every socket and status handler off
     this.dead = true;
@@ -1455,15 +1474,10 @@ const presetWord = (p) => PRESET_WORDS[p] || p || "";
 const presetNote = (p) => PRESET_NOTES[p] || "";
 // an analysis that fits the game's mainline (one ply each), else none
 const fits = (an, n) => (an && Array.isArray(an.plies) && an.plies.length === n ? an : null);
-// a saved eval from White's side in words: "+1.20", "−M3"; a mate written as cp (10000 − 10 × n) as a mate, the
-// final mate "#"
+// a saved eval from White's side in words: "+1.20", "−M3", "#" (a mate written as cp is read as a mate)
 function evalWords(e) {
-  if (!e) return "–";
-  if (e.mate != null) return scoreText(e);
-  const cp = e.cp || 0, a = Math.abs(cp);
-  if (a >= 9999) return "#";
-  if (a >= 9000) return scoreText({ mate: Math.sign(cp) * Math.round((10000 - a) / 10) });
-  return scoreText(e);
+  const s = evalScore(e);
+  return s ? scoreText(s) : "–";
 }
 // a line of UCI moves from fen, as far as it's legal: [{ san, uci, fen, from, to }]
 // a move of a line made a mainline move (as the server sends a game's), for a free board's line or a variation

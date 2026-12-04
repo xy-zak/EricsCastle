@@ -140,7 +140,6 @@ export default {
   "sync.pos.h": "Position",
   "sync.pos.note": "Games that reach this position, by any move order. Play the moves on the board, or paste a FEN.",
   "sync.pos.any": "Any position",
-  "sync.pos.start": "The start position",
   "sync.pos.notNamed": "Not a named opening",
   "sync.pos.fen": "FEN",
   "sync.pos.fenPlaceholder": "Paste a FEN",
@@ -168,7 +167,6 @@ export default {
   "sync.prog.cancelled": "Stopped.",
   "sync.prog.failed": "The search stopped.",
   // the results
-  "sync.res.h": "Found",
   "sync.res.pick": "Tick",
   "sync.res.pickTip": "Tick this game to add it",
   "sync.res.in": "In library",
@@ -209,6 +207,5 @@ export default {
   "sync.key.user": "Search: type the player's username",
   "sync.key.addTicked": "Add the ticked games to the library",
   "sync.key.stop": "Stop the search",
-  "sync.key.step": "The preview: back and forward a move",
   "sync.key.close": "Close the preview",
 };

@@ -46,12 +46,15 @@ app.setSettings = async (patch, { raise = false } = {}) => {
   return S.settings;
 };
 
-// the next value of a setting, round its list: T and M
+// the next value of a setting, round its list: T and M. setSettings returns the settings it has (the old ones on a
+// failed save, after its error toast), so only the new value means it saved.
 app.cycle = (name) => {
   const list = name === "theme" ? THEMES : MOTIONS;
   const i = list.findIndex((o) => o.value === S.settings[name]);
   const next = list[(i + 1) % list.length];
-  app.setSettings({ [name]: next.value }).then(() => toast(t(name === "theme" ? "app.themeIs" : "app.motionIs", { value: next.text })));
+  app.setSettings({ [name]: next.value }).then((set) => {
+    if (set[name] === next.value) toast(t(name === "theme" ? "app.themeIs" : "app.motionIs", { value: next.text }));
+  });
 };
 
 // A new language reloads the page: every module looks its words up as it loads (i18n.js), and the server writes
@@ -108,14 +111,25 @@ function show() {
   const key = id + "/" + args.join("/");
   if (key === shown) return;
   const same = id === S.view;
-  if (cleanup) cleanup();
+  if (cleanup) {
+    try { cleanup(); } catch (err) { console.error(err); }  // a half-destroyed view must not block the next one
+  }
   cleanup = null;
   shown = key;
   S.view = id;
   const v = VIEWS[id];
   main.replaceChildren();
   main.className = "view view-" + id;
-  cleanup = v.render(main, args) || null;
+  try {
+    cleanup = v.render(main, args) || null;
+  } catch (err) {
+    console.error(err);
+    shown = null;  // the same address can try again
+    const p = document.createElement("p");
+    p.className = "pad lede";
+    p.textContent = t("app.viewFailed", { error: String(err?.message || err) });
+    main.replaceChildren(p);
+  }
   document.title = id === "home" ? "Eric's Castle" : v.title + " · Eric's Castle";  // the name isn't translated
   document.querySelectorAll(".tab").forEach((t) => {
     if (t.dataset.view === id) t.setAttribute("aria-current", "page");

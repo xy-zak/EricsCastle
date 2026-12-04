@@ -1,6 +1,7 @@
 package index
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/url"
@@ -112,6 +113,12 @@ func TestFactsFromLichess(t *testing.T) {
 	}
 	if !near(f.Black.Spent[0], 5.0/60) {
 		t.Errorf("black clock %v", f.Black.Spent)
+	}
+	// Chess.com writes a control with no increment as "60", not "60+0": the same clock facts
+	g.tc = "60"
+	h, full = parsed(t, pgnOf(g))
+	if f60 := buildFacts(h, full, nil); !slices.Equal(f60.White.Spent, f.White.Spent) || f60.White.Low == nil || *f60.White.Low != *f.White.Low {
+		t.Errorf(`"60": white clock %v %v`, f60.White.Spent, f60.White.Low)
 	}
 	// the win %: the mate is White's 100; Black's costliest move is 3... Nf6, in the opening
 	if *f.End != 100 || *f.Win20 != 100 || *f.White.Hi != 100 || *f.Black.Lo != 0 || *f.Black.Hi > 50 {
@@ -349,6 +356,33 @@ func TestParseProgressQuery(t *testing.T) {
 	v, _ := url.ParseQuery("account=Lichess:Z_SL&tz=Europe/Amsterdam")
 	if q, _ := ParseProgressQuery(v); q.Account != "lichess:z_sl" || q.Loc.String() != "Europe/Amsterdam" {
 		t.Errorf("%+v", q)
+	}
+}
+
+// The clock bins index both sides' slices: one side having them isn't enough.
+func TestClockBinsNeedBothSides(t *testing.T) {
+	nb := len(ClockBins) + 1
+	g := &pgame{
+		r:  Row{ID: "g"},
+		f:  &Facts{},
+		me: &SideFacts{Spent: make([]float64, Stretches), ClockMoves: make([]int, nb), ClockErrs: make([]int, nb)},
+		op: &SideFacts{Spent: make([]float64, Stretches)},
+	}
+	p := &Progress{}
+	p.clock([]*pgame{g}) // must not panic on the opponent's missing bins
+	if !slices.Equal(p.Clock.Moves, make([]int, nb)) {
+		t.Errorf("moves %v", p.Clock.Moves)
+	}
+}
+
+// The year in review indexes the openings' table: with no opening family it is [] in the JSON, never null.
+func TestOpeningsTableIsEmptySlice(t *testing.T) {
+	b, err := json.Marshal(openingsOf(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"table":[]`) {
+		t.Errorf("openings JSON %s", b)
 	}
 }
 

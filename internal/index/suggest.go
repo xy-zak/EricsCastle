@@ -37,17 +37,19 @@ func (x *Index) SuggestPlayers(q string, names []string, limit int) []Suggestion
 		}
 		seen[k].count++
 	}
-	x.mu.RLock()
-	for _, e := range x.entries {
-		if e.Broken {
-			continue
+	func() {
+		x.mu.RLock()
+		defer x.mu.RUnlock()
+		for _, e := range x.entries {
+			if e.Broken {
+				continue
+			}
+			add(e.Row.White, e.Row.WhiteBot)
+			if !strings.EqualFold(e.Row.Black, e.Row.White) {
+				add(e.Row.Black, e.Row.BlackBot)
+			}
 		}
-		add(e.Row.White, e.Row.WhiteBot)
-		if !strings.EqualFold(e.Row.Black, e.Row.White) {
-			add(e.Row.Black, e.Row.BlackBot)
-		}
-	}
-	x.mu.RUnlock()
+	}()
 	mine := map[string]bool{}
 	for _, n := range names {
 		mine[strings.ToLower(n)] = true
@@ -67,18 +69,20 @@ func (x *Index) SuggestPlayers(q string, names []string, limit int) []Suggestion
 func (x *Index) SuggestOpenings(q string, limit int) []Suggestion {
 	words := strings.Fields(strings.ToLower(q))
 	fams, vars := map[string]int{}, map[string]int{}
-	x.mu.RLock()
-	for _, e := range x.entries {
-		if e.Broken || e.Row.Opening == "" {
-			continue
+	func() {
+		x.mu.RLock()
+		defer x.mu.RUnlock()
+		for _, e := range x.entries {
+			if e.Broken || e.Row.Opening == "" {
+				continue
+			}
+			fam, _, _ := strings.Cut(e.Row.Opening, ":")
+			fams[strings.TrimSpace(fam)]++
+			if fam != e.Row.Opening {
+				vars[e.Row.Opening]++
+			}
 		}
-		fam, _, _ := strings.Cut(e.Row.Opening, ":")
-		fams[strings.TrimSpace(fam)]++
-		if fam != e.Row.Opening {
-			vars[e.Row.Opening]++
-		}
-	}
-	x.mu.RUnlock()
+	}()
 	match := func(s string) bool {
 		s = strings.ToLower(s)
 		for _, w := range words {

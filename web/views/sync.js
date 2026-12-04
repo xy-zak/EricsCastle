@@ -5,7 +5,8 @@
 //   3. Other games: a search of any player's games, to pick from and add (search.js). Not a sync.
 import { S, app } from "../state.js";
 import { api, esc, key, toast, withKey } from "../ui.js";
-import { Players, SITES } from "./players.js";
+import { Players } from "./players.js";
+import { SITES } from "../accounts.js";
 import { Search } from "./search.js";
 import { t, th } from "../i18n/i18n.js";
 

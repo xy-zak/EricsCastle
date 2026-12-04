@@ -197,6 +197,21 @@ func TestGameBoundaries(t *testing.T) {
 	}
 }
 
+func TestResultTagAndMovetext(t *testing.T) {
+	cases := []struct{ text, want string }{
+		{"[Result \"*\"]\n\n1. e4 e5 1-0", "1-0"},
+		{"[Result \"*\"]\n\n1. e4 e5 1/2-1/2", "1/2-1/2"},
+		{"[Result \"*\"]\n\n1. e4 e5 *", "*"},
+		{"[Result \"0-1\"]\n\n1. e4 e5 1-0", "0-1"}, // a decisive tag still wins
+		{"1. e4 e5 0-1", "0-1"},
+	}
+	for _, c := range cases {
+		if g := parseOK(t, c.text)[0]; g.Result != c.want {
+			t.Errorf("Parse(%q).Result = %q, want %q", c.text, g.Result, c.want)
+		}
+	}
+}
+
 func TestParseHeadersSkipsReplay(t *testing.T) {
 	full := parseOK(t, readFixture(t, "lichess.pgn"))
 	fast, errs := ParseHeaders(readFixture(t, "lichess.pgn"))
@@ -358,6 +373,11 @@ func TestCheckFEN(t *testing.T) {
 		"4k3/8/8/8/8/8/8/3KK3 w - - 0 1":     false,
 		"P3k3/8/8/8/8/8/8/4K3 w - - 0 1":     false,
 		"4k3/4Q3/8/8/8/8/8/4K3 w - - 0 1":    false, // black, not to move, is in check
+		"2r5/8/8/8/8/4k3/2N5/2K5 w - - 0 1":  false, // the knight is pinned, but still checks
+		"4k3/8/8/7B/8/8/8/4K3 w - - 0 1":     false, // bishop check
+		"4k3/8/8/8/8/8/4R3/4K3 w - - 0 1":    false, // rook check
+		"8/8/8/4k3/3P4/8/8/4K3 w - - 0 1":    false, // pawn check
+		"4k3/8/8/8/8/8/4P3/K3R3 w - - 0 1":   true,  // the pawn blocks the rook
 		"4k3/8/8/8/8/8/8/4K3 x - - 0 1":      false,
 		"rubbish":                            false,
 		"4k3/8/8/8/8/8/8/4K3  w  -  -  0  1": true,

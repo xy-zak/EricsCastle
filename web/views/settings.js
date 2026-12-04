@@ -29,7 +29,7 @@ key({ ...SET, keys: ["d"], label: t("app.set.key.install"), when: () => !!live?.
 key({ ...SET, keys: ["n"], label: t("app.set.key.threads"), run: () => live && openDropdown(live.threads) });
 key({ ...SET, keys: ["h"], label: t("app.set.key.hash"), run: () => live && openDropdown(live.hash) });
 key({ ...SET, keys: ["u"], label: t("app.set.key.own"), run: () => live?.focusPath() });
-key({ ...SET, keys: ["x"], label: t("app.set.key.reset"), when: () => !!live?.status?.custom, run: () => live.reset() });
+key({ ...SET, keys: ["x"], label: t("app.set.key.reset"), when: () => !!live?.status?.custom && live.status.state !== "installing", run: () => live.reset() });
 key({ ...SET, keys: ["g"], label: t("app.set.key.licence"), when: () => !!live?.status?.licence, run: () => live.open("licence") });
 key({ ...SET, keys: ["s"], label: t("app.set.key.source"), when: () => !!live?.status?.source, run: () => live.open("source") });
 
@@ -237,10 +237,14 @@ export default {
         if (st.error) noteEl.append(para("set-bad", st.error));
         if (st.supported) noteEl.append(actionRow(t("app.engine.download"), "install", withKey(t("app.set.downloadTip"), "d")));
       }
-      // your own engine: Reset when it's in use
+      // your own engine: Reset when it's in use; neither Use nor Reset while an install owns the engine folder
       const reset = $('[data-eng="reset"]');
       if (st.custom && !reset) $(".set-path").append(action(t("app.set.reset"), "reset", withKey(t("app.set.resetTip"), "x")));
       if (!st.custom && reset) reset.remove();
+      const installing = st.state === "installing";
+      $('[data-eng="use"]').disabled = installing;
+      const resetNow = $('[data-eng="reset"]');
+      if (resetNow) resetNow.disabled = installing;
       if (st.custom && !pathEl.value && document.activeElement !== pathEl) pathEl.value = st.path || "";
       // licence and source
       const links = $(".set-eng-links");

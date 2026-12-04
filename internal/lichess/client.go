@@ -23,8 +23,9 @@ var (
 	ErrBusy     = errors.New("lichess: too many requests (429), still after waiting")
 )
 
-// Client asks Lichess's API, anonymously. Lichess asks for one request at a time; the sync keeps to that (one
-// stream for the whole app), so a Client doesn't lock: adding a player mustn't wait for a 10-minute stream.
+// Client asks Lichess's API, anonymously. Lichess asks for one request at a time; the syncer keeps to that (one
+// stream for the whole app, and a player look-up holds the site, pausing the stream while it asks), so a Client
+// doesn't lock itself.
 type Client struct {
 	BaseURL   string                                           // "" = https://lichess.org (tests and the e2e fake set this)
 	HTTP      *http.Client                                     // nil = a client with no overall timeout (the games stream can run for minutes)

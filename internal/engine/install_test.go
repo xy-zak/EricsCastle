@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -27,6 +28,7 @@ type entry struct {
 	data []byte
 	dir  bool
 	link string // a symlink's target
+	hard string // a hardlink's target
 }
 
 func tarGz(t *testing.T, entries []entry) []byte {
@@ -41,6 +43,8 @@ func tarGz(t *testing.T, entries []entry) []byte {
 			h.Typeflag, h.Size = tar.TypeDir, 0
 		case e.link != "":
 			h.Typeflag, h.Linkname, h.Size = tar.TypeSymlink, e.link, 0
+		case e.hard != "":
+			h.Typeflag, h.Linkname, h.Size = tar.TypeLink, e.hard, 0
 		}
 		if err := tw.WriteHeader(h); err != nil {
 			t.Fatal(err)
@@ -284,6 +288,7 @@ func TestInstallFailures(t *testing.T) {
 		{name: "no executable tar", asset: "a.tar.gz", body: tarGz(t, exe[:5]), want: errNoExecutable.Error()},
 		{name: "no executable zip", asset: "a.zip", body: zipped(t, exe[:5]), want: errNoExecutable.Error()},
 		{name: "symlink executable", asset: "a.tar.gz", body: tarGz(t, []entry{{name: "stockfish/stockfish-x", link: "/bin/sh"}}), want: errNoExecutable.Error()},
+		{name: "hardlink executable", asset: "a.tar.gz", body: tarGz(t, []entry{{name: "stockfish/stockfish-x", hard: "stockfish/stockfish-real"}}), want: errNoExecutable.Error()},
 		{name: "zip-slip tar", asset: "a.tar.gz", body: tarGz(t, append(exe, entry{name: "stockfish/../../evil", data: []byte("x")})), want: errUnsafeName.Error()},
 		{name: "zip-slip zip", asset: "a.zip", body: zipped(t, append([]entry{{name: "../evil", data: []byte("x")}}, exe...)), want: errUnsafeName.Error()},
 		{name: "absolute tar", asset: "a.tar.gz", body: tarGz(t, append(exe, entry{name: "/tmp/evil", data: []byte("x")})), want: errUnsafeName.Error()},
@@ -387,6 +392,102 @@ func TestInstallStalled(t *testing.T) {
 	defer m.Close()
 	if s := installAndWait(t, m); s.State != "missing" || s.Error != errStalled.Error() {
 		t.Errorf("status = %+v", s)
+	}
+}
+
+// An install stops a running work search before replacing the engine, and that search reports an error, not a move.
+func TestInstallStopsWorkSearch(t *testing.T) {
+	_, base := serve(t, "stockfish-test.tar.gz", tarGz(t, release(t, "stockfish-x")), nil)
+	m := fakeManager(t, Options{DownloadBase: base})
+	errS := make(chan error, 1)
+	go func() {
+		_, err := m.Search(context.Background(), Request{})
+		errS <- err
+	}()
+	waitFor(t, "the work search", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.work.p != nil && m.work.cancel != nil
+	})
+	if s := installAndWait(t, m); s.State != "ready" {
+		t.Fatalf("install: %+v", s)
+	}
+	select {
+	case err := <-errS:
+		if err == nil {
+			t.Error("the interrupted search reported success")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the interrupted search didn't end")
+	}
+}
+
+// A slot that can't be had in time keeps the working engine and drops the new download.
+func TestInstallKeepsEngineWhenBusy(t *testing.T) {
+	old := holdTimeout
+	holdTimeout = 100 * time.Millisecond
+	defer func() { holdTimeout = old }()
+	_, base := serve(t, "stockfish-test.tar.gz", tarGz(t, release(t, "stockfish-x")), nil)
+	dir := filepath.Join(t.TempDir(), "engine")
+	enginetest.Install(t, dir)
+	m := New(dir, Options{DownloadBase: base})
+	defer m.Close()
+	m.work.sem <- struct{}{}
+	defer func() { <-m.work.sem }()
+	s := installAndWait(t, m)
+	if s.State != "ready" || !s.Custom || !strings.Contains(s.Error, errReplaceOld.With().Error()) {
+		t.Errorf("status = %+v", s)
+	}
+	if _, err := os.Stat(filepath.Join(dir, installDir)); !os.IsNotExist(err) {
+		t.Errorf("%s was installed anyway", installDir)
+	}
+	noTemp(t, dir)
+}
+
+// UseCustom and ResetCustom refuse while an install owns engine/ (the server's documented 409).
+func TestUseResetBusyDuringInstall(t *testing.T) {
+	gate := make(chan struct{})
+	defer close(gate)
+	_, base := serve(t, "slow.tar.gz", nil, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		w.Write([]byte("x"))
+		w.(http.Flusher).Flush()
+		select {
+		case <-gate:
+		case <-r.Context().Done():
+		}
+	})
+	dir := filepath.Join(t.TempDir(), "engine")
+	enginetest.Install(t, dir) // a custom engine, so ResetCustom has something to reset
+	m := New(dir, Options{DownloadBase: base})
+	defer m.Close()
+	if err := m.Install(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "download progress", func() bool {
+		s := m.Status()
+		return s.Progress != nil && s.Progress.Done == 1
+	})
+	if _, err := m.UseCustom(ctxT(t), enginetest.Path()); !errors.Is(err, ErrBusy) {
+		t.Errorf("UseCustom during an install: %v", err)
+	}
+	if _, err := m.ResetCustom(); !errors.Is(err, ErrBusy) {
+		t.Errorf("ResetCustom during an install: %v", err)
+	}
+}
+
+// A crash between the two renames leaves the only engine in .old-*: it is put back, not deleted.
+func TestCleanTempRestoresOldEngine(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "engine")
+	os.MkdirAll(filepath.Join(dir, ".old-abc"), 0o755)
+	os.WriteFile(filepath.Join(dir, ".old-abc", "stockfish-x"), []byte("engine"), 0o755)
+	m := New(dir, Options{})
+	m.Close()
+	if b, err := os.ReadFile(filepath.Join(dir, installDir, "stockfish-x")); err != nil || string(b) != "engine" {
+		t.Errorf("the old engine wasn't restored: %v", err)
+	}
+	if matches, _ := filepath.Glob(filepath.Join(dir, ".old-*")); len(matches) != 0 {
+		t.Errorf("left behind: %q", matches)
 	}
 }
 

@@ -134,6 +134,7 @@ func TestAnalyseBadRequests(t *testing.T) {
 		{"POST", "/api/analyse-all", `{"ids":"x"}`, 400, "The ticked games must be a list of game ids."},
 		{"POST", "/api/analyse-all", `{"ids":[1]}`, 400, "The ticked games must be a list of game ids."},
 		{"POST", "/api/analyse-all", `{"preset":"huge"}`, 400, "The analysis depth must be quick, standard or deep."},
+		{"POST", "/api/analyse-all", `{"presett":"deep"}`, 400, "Presett must be a word or a number."},
 		{"GET", "/api/games/" + id + "/pgn?annotated=1", ``, 404, "Game " + id + " hasn't been analysed yet."},
 		{"GET", "/api/stats/accuracy?analysed=maybe", ``, 400, "Analysed must be yes or no"},
 		{"GET", "/api/library?label=good", ``, 400, "Label must be one of brilliant, great, miss, inaccuracy, mistake, blunder"},

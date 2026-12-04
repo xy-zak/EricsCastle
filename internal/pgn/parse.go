@@ -170,11 +170,17 @@ func (p *parser) finish() {
 	if p.failed {
 		return
 	}
-	if r := g.Tags.Get("Result"); slices.Contains(Results, r) {
-		g.Result = r
-	} else if r := strings.ReplaceAll(g.Result, "½", "1/2"); slices.Contains(Results, r) {
-		g.Result = r
-	} else {
+	// A stale [Result "*"] must not hide the movetext's finished result; a decisive tag still wins.
+	tag := g.Tags.Get("Result")
+	move := strings.ReplaceAll(g.Result, "½", "1/2")
+	switch {
+	case slices.Contains(Results, tag) && tag != "*":
+		g.Result = tag
+	case slices.Contains(Results, move):
+		g.Result = move
+	case slices.Contains(Results, tag):
+		g.Result = tag
+	default:
 		g.Result = "*"
 	}
 	g.Raw = strings.TrimSpace(p.text[p.start:p.end])

@@ -204,6 +204,8 @@ func TestSettingsErrors(t *testing.T) {
 		{`{"theme":"neon"}`, "application/json", http.StatusBadRequest},
 		{`{"colour":"red"}`, "application/json", http.StatusBadRequest},
 		{`{"theme":"dark"}`, "text/plain", http.StatusUnsupportedMediaType},
+		{`{"theme":"dark"}{"theme":"light"}`, "application/json", http.StatusBadRequest}, // trailing JSON
+		{`{"theme":"dark"} junk`, "application/json", http.StatusBadRequest},             // trailing junk
 	}
 	for _, c := range cases {
 		w := do(s, "PATCH", "/api/settings", c.body, map[string]string{"Content-Type": c.ctype, "Sec-Fetch-Site": "same-origin"})

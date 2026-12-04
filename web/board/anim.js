@@ -14,16 +14,17 @@ export function parseFen(fen) {
   const map = new Map();
   const rows = String(fen || "").trim().split(/\s+/)[0].split("/");
   if (rows.length !== 8) return map;
-  rows.forEach((row, i) => {
+  for (let i = 0; i < 8; i++) {
     let f = 0;
-    for (const ch of row) {
+    for (const ch of rows[i]) {
       if (ch >= "1" && ch <= "8") { f += +ch; continue; }
       const t = ch.toUpperCase();
-      if (!"KQRBNP".includes(t) || f > 7) return;
+      if (!"KQRBNP".includes(t) || f > 7) return new Map();
       map.set(sqName(f, 7 - i), (ch === t ? "w" : "b") + t);
       f++;
     }
-  });
+    if (f !== 8) return new Map();  // a row that doesn't add up to eight squares is not a position
+  }
   return map;
 }
 

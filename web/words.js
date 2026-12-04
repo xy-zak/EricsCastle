@@ -48,13 +48,12 @@ export function resultText(r) {
   return r === "1/2-1/2" ? "½–½" : r === "1-0" ? "1–0" : r === "0-1" ? "0–1" : "*";
 }
 
-// a PGN TimeControl: "300+3" → "5+3" (minutes + seconds), as players say it; "-" or anything else → ""
-export function tcText(tc) {
-  const m = /^(\d+)\+(\d+)$/.exec(tc || "");
-  if (!m) return "";
-  const base = +m[1];
+// a game's clock as players say it, minutes + seconds: base 300, inc 3 → "5+3". base and inc are the row's (the
+// server reads the TimeControl tag, index.ClockOf); no base (untimed, daily) → ""
+export function tcText(base, inc) {
+  if (!(base > 0)) return "";
   const min = { 15: "¼", 30: "½", 45: "¾" }[base] || (base % 60 ? (base / 60).toFixed(1) : String(base / 60));
-  return `${min}+${m[2]}`;
+  return `${min}+${inc || 0}`;
 }
 
 // a clock in ms: 298000 → "4:58"; under 10 s with tenths: "0:09.4"; an hour or more: "1:02:03"

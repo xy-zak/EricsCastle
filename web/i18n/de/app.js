@@ -37,6 +37,7 @@ export default {
   "app.home.lastSync": "zuletzt synchronisiert {when}",
   "app.home.syncTip": "Die Konten, die abgeglichen werden, auf dem Explorer-Tab",
 
+  "app.viewFailed": "Diese Seite konnte nicht angezeigt werden: {error}",
   "app.themeIs": "Farbschema: {value}",
   "app.motionIs": "Bewegung: {value}",
 

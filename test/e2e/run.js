@@ -2,7 +2,9 @@
 // time. `npm test` here (after `npm install`), or `node run.js board play` for some of them. Screenshots go to shots/.
 //
 // Each suite is a plain Node script: `node <name>.test.js <baseURL>`, printing "ok"/"FAIL" lines and exiting 1 on a
-// failure. Groups share one server: the tour looks at the games the library suite imported.
+// failure. The suites in one group share one server and one data folder: the tour runs on the library suite's
+// server (so it is prepended to the group when only tour is asked for), and the library suite's games are what it
+// looks at.
 const { spawn, execFileSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -65,10 +67,23 @@ async function useEngine(url) {
   await call("POST", "api/engine/custom", { path: STOCKFISH });
 }
 
+// A hung suite would hang the whole run: give each one a generous timeout (15 min unless E2E_SUITE_TIMEOUT_MS says
+// otherwise), kill it, and go on to the next.
+const SUITE_TIMEOUT = Number(process.env.E2E_SUITE_TIMEOUT_MS) || 15 * 60 * 1000;
+
 function run(suite, url, ...more) {
   return new Promise((resolve) => {
     const p = spawn(process.execPath, [path.join(__dirname, suite + ".test.js"), url, ...more], { stdio: "inherit" });
-    p.once("exit", (code) => resolve(code === 0));
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      console.log(`\n── ${suite}: still running after ${Math.round(SUITE_TIMEOUT / 1000)} s, killed ──`);
+      p.kill("SIGKILL");
+    }, SUITE_TIMEOUT);
+    p.once("exit", (code) => {
+      clearTimeout(timer);
+      resolve(!timedOut && code === 0);
+    });
   });
 }
 

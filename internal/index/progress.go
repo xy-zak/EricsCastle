@@ -556,9 +556,9 @@ func (x *Index) Progress(q ProgressQuery) *Progress {
 	p := &Progress{Today: dayNum(q.Now.In(q.Loc)), First: -1, Last: -1}
 
 	var games []*pgame
-	x.mu.RLock()
-	p.Accounts = x.accountChoices(m)
-	for _, e := range x.entries {
+	entries, meta := x.snapshot()
+	p.Accounts = accountChoices(m, entries, meta.accounts)
+	for _, e := range entries {
 		if e.Broken || e.Facts == nil {
 			continue
 		}
@@ -577,7 +577,6 @@ func (x *Index) Progress(q ProgressQuery) *Progress {
 		}
 		games = append(games, x.pgameOf(e, r, white, q.Loc))
 	}
-	x.mu.RUnlock()
 	slices.SortFunc(games, func(a, b *pgame) int {
 		return cmp.Or(cmp.Compare(a.day, b.day), a.at.Compare(b.at), cmp.Compare(a.time, b.time), cmp.Compare(a.r.ID, b.r.ID))
 	})
@@ -633,25 +632,26 @@ func (x *Index) pgameOf(e *entry, r Row, white bool, loc *time.Location) *pgame 
 	return g
 }
 
-// accountChoices are the players the tab can show, with x.mu held: you (when your names or games played here make
-// any game yours), each account that has games or is in Live sync, and the games played here.
-func (x *Index) accountChoices(m *matcher) []AccountChoice {
+// accountChoices are the players the tab can show: you (when your names or games played here make any game yours),
+// each account that has games or is in Live sync, and the games played here.
+func accountChoices(m *matcher, entries []*entry, synced map[string]bool) []AccountChoice {
 	mine, local := 0, 0
 	accounts := map[string]*AccountChoice{}
-	for key := range x.meta.accounts {
+	for key := range synced {
 		site, name, _ := strings.Cut(key, ":")
 		accounts[key] = &AccountChoice{Key: key, Site: site, Name: name, Synced: true, Mine: m.names[name]}
 	}
-	for _, e := range x.entries {
+	for _, e := range entries {
 		r := &e.Row
 		if e.Broken || r.Result == "*" || r.Ending == "aborted" || r.Ending == "noStart" {
 			continue
 		}
-		if m.mine(r) {
+		// counted as the tab's answer counts them (side): a game where you play both sides is in neither
+		if _, ok := (&ProgressQuery{}).side(m, r); ok {
 			mine++
-			if r.Source == "local" {
-				local++
-			}
+		}
+		if _, ok := (&ProgressQuery{Account: "local"}).side(m, r); ok {
+			local++
 		}
 		if r.Account == "" {
 			continue
@@ -1026,10 +1026,10 @@ func sessions(games []*pgame) Sessions {
 
 // duration is about how long g took: both clocks' time used, or with no clocks, most of both starting times.
 func duration(g *pgame) time.Duration {
-	base, _, ok := baseInc(g.r.TimeControl)
-	if !ok {
+	if g.r.Base == 0 {
 		return 0
 	}
+	base := float64(g.r.Base) * 1000
 	used := 1.2
 	if g.me.Spent != nil && g.op.Spent != nil {
 		used = 0
@@ -1057,7 +1057,7 @@ const (
 )
 
 func openingsOf(games []*pgame) Openings {
-	o := Openings{White: &Node{}, Black: &Node{}, Exits: make([]int, ExitMoves)}
+	o := Openings{White: &Node{}, Black: &Node{}, Table: []OpeningRow{}, Exits: make([]int, ExitMoves)}
 	fams := map[string]int{}
 	for _, g := range games {
 		root := o.Black
@@ -1592,7 +1592,8 @@ func (p *Progress) clock(games []*pgame) {
 		if g.me.Low != nil && *g.me.Low < ShortAt {
 			c.Short++
 		}
-		if g.me.ClockMoves != nil {
+		// the bins index both sides' slices, so both must have them (a cache is untrusted input)
+		if len(g.me.ClockMoves) == nb && len(g.me.ClockErrs) == nb && len(g.op.ClockMoves) == nb && len(g.op.ClockErrs) == nb {
 			for i := range nb {
 				c.Moves[i] += g.me.ClockMoves[i]
 				c.Errs[i] += g.me.ClockErrs[i]

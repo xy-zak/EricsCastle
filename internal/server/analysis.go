@@ -297,6 +297,15 @@ func (s *Server) apiCancelAnalyse(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// analyseAllKeys are the fields POST /api/analyse-all accepts: the library's filters (the names index.ParseQuery
+// reads), preset and ids. Keep them in step with index/query.go.
+var analyseAllKeys = map[string]bool{
+	"q": true, "player": true, "colour": true, "result": true, "speed": true, "eco": true,
+	"source": true, "owner": true, "opening": true, "from": true, "to": true, "sort": true,
+	"analysed": true, "label": true, "favourite": true, "limit": true, "offset": true,
+	"preset": true, "ids": true,
+}
+
 // apiAnalyseAll queues every game matching the library's filters (the body's, as GET /api/library takes them) that
 // has no analysis, or a stale one, in the table's order, leaving out games that can't be analysed: {queued: n}.
 // With ids (the games ticked in the table, a list of game ids), only those of them.
@@ -310,6 +319,10 @@ func (s *Server) apiAnalyseAll(w http.ResponseWriter, r *http.Request) {
 	preset := ""
 	var only map[string]bool // the ticked games, when the body names them
 	for k, val := range body {
+		if !analyseAllKeys[k] {
+			s.fail(w, http.StatusBadRequest, errAllParameter.With("name", k))
+			return
+		}
 		if k == "ids" {
 			list, ok := val.([]any)
 			if !ok {

@@ -130,7 +130,7 @@ class Progress {
         const v = typedDate(input.value, name === "to");
         if (v === null) { toast(t("progress.f.badDate")); input.value = this.f[name]; return; }
         input.value = v;
-        if (v !== this.f[name]) this.set(name, v);
+        if (v !== this.f[name]) this.set(name, v, { replace: true });
       };
       input.addEventListener("change", commit, { signal: this.signal });
       input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); if (e.key === "Escape") { input.value = this.f[name]; input.blur(); } }, { signal: this.signal });
@@ -221,7 +221,7 @@ class Progress {
     } catch (err) {
       if (req.signal.aborted || this.signal.aborted) return;
       this.root.classList.remove("pg-busy");
-      this.$("[data-body]").innerHTML = `<p class="pad lede">${esc(err.message)}</p>`;
+      this.failed(err.message);
       return;
     }
     if (req.signal.aborted || this.signal.aborted) return;
@@ -236,6 +236,22 @@ class Progress {
     this.coverage();
     this.armYears();
     this.fill();
+  }
+
+  // a failed load: nothing of the old answer stays (the filters do, so it can be tried again)
+  failed(message) {
+    this.p = null;
+    this.cmpReq?.abort();
+    for (const pn of this.panels.values()) { this.ro.unobserve(pn.host); pn.ac?.abort(); }
+    this.panels.clear();
+    this.io?.disconnect();
+    this.$("[data-accounts]").replaceChildren();
+    this.$("[data-scope]").hidden = true;
+    this.$("[data-whose]").hidden = true;
+    this.$("[data-cover]").innerHTML = "";
+    this.$("[data-yir-host]").replaceChildren();
+    this.yearButton();
+    this.$("[data-body]").innerHTML = `<p class="pad lede">${esc(message)}</p>`;
   }
 
   // ── whose games: tabs for you, each account and the games played here, when there's more than one ──
@@ -305,7 +321,7 @@ class Progress {
   // ── the sections ──
   fill() {
     const p = this.p, body = this.$("[data-body]");
-    for (const pn of this.panels.values()) this.ro.unobserve(pn.host);
+    for (const pn of this.panels.values()) { this.ro.unobserve(pn.host); pn.ac?.abort(); }
     this.panels.clear();
     if (!p.games) {
       const names = S.settings.names || [];
@@ -554,9 +570,11 @@ class Progress {
       if (req.signal.aborted || this.signal.aborted) return;
       box.innerHTML = `<p>${esc(err.message)}</p>`;
       return;
+    } finally {
+      // a newer request has the box now: it keeps its own busy state
+      if (this.cmpReq === req) box.classList.remove("pg-busy-box");
     }
     if (req.signal.aborted || this.signal.aborted) return;
-    box.classList.remove("pg-busy-box");
     box.innerHTML = res.then.games || res.now.games ? compareTable(res) : `<p class="faint">${esc(t("progress.cmp.none"))}</p>`;
   }
 

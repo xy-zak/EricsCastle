@@ -124,7 +124,6 @@ export default {
   "sync.pos.h": "Stellung",
   "sync.pos.note": "Partien, die diese Stellung erreichen, in beliebiger Zugfolge. Spiele die Züge auf dem Brett oder füge eine FEN ein.",
   "sync.pos.any": "Beliebige Stellung",
-  "sync.pos.start": "Die Grundstellung",
   "sync.pos.notNamed": "Keine benannte Eröffnung",
   "sync.pos.fen": "FEN",
   "sync.pos.fenPlaceholder": "Eine FEN einfügen",
@@ -150,7 +149,6 @@ export default {
   "sync.prog.none": "Keine Partien passen.",
   "sync.prog.cancelled": "Angehalten.",
   "sync.prog.failed": "Die Suche wurde abgebrochen.",
-  "sync.res.h": "Gefunden",
   "sync.res.pick": "Ankreuzen",
   "sync.res.pickTip": "Diese Partie zum Hinzufügen ankreuzen",
   "sync.res.in": "In der Bibliothek",
@@ -190,6 +188,5 @@ export default {
   "sync.key.user": "Suche: den Benutzernamen des Spielers eingeben",
   "sync.key.addTicked": "Die angekreuzten Partien zur Bibliothek hinzufügen",
   "sync.key.stop": "Die Suche anhalten",
-  "sync.key.step": "Die Vorschau: einen Zug zurück und vor",
   "sync.key.close": "Die Vorschau schließen",
 };

@@ -240,6 +240,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
       if (p.opponent === "bot" && !(await ensureEngine("bot"))) return;
       if (dead) return;
       if (current && !(await ask(t("play.setup.newTitle"), t("play.setup.newText", { white: current.white, black: current.black }), t("play.setup.go"), "do del"))) return;
+      if (dead) return;  // left while the question was open
       // the names left empty are the ones the fields show (in the app's language); they're saved with the game
       const state = {
         white: p.white || t("app.white"), black: p.black || t("app.black"), opponent: "friend", bot: null,

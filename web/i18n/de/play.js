@@ -103,6 +103,7 @@ export default {
 
   // ── die Partie (play.js) ──
   "play.loading": "Wird geladen…",
+  "play.unplayable": "Diese gespeicherte Partie lässt sich nicht nachspielen: Ein Zug ist hier nicht legal.",
   "play.clock": "Uhr von {colour}",
   "play.takeback": "Zurücknehmen",
   "play.takebackTip": "Den letzten Zug zurücknehmen",

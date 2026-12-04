@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -79,7 +80,7 @@ func TestRows(t *testing.T) {
 	}
 	want := Row{
 		ID: "li-abcdEFGH", Date: "2026.11.30", White: "ericthered", Black: "knightowl", WhiteElo: 1712, BlackElo: 1688,
-		Result: "1-0", Speed: "blitz", TimeControl: "180+2", ECO: "C57", Opening: "Italian Game: Two Knights Defense, Fried Liver Attack",
+		Result: "1-0", Speed: "blitz", TimeControl: "180+2", Base: 180, Inc: 2, ECO: "C57", Opening: "Italian Game: Two Knights Defense, Fried Liver Attack",
 		Source: "import", Plies: 25, Termination: "Normal", Event: "Rated Blitz game", Site: "https://lichess.org/abcdEFGH",
 	}
 	if r != want {
@@ -328,6 +329,141 @@ func TestCacheAndChanges(t *testing.T) {
 	}
 }
 
+// A cache is data on disk: an entry whose lengths don't fit is dropped and read again from its game file.
+func TestCacheValidation(t *testing.T) {
+	st, _ := library(t)
+	const id = "li-abcdEFGH"
+	f, err := st.StatGame(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := &entry{
+		Row: Row{ID: id, Plies: -1}, Size: f.Size, MTime: f.ModTime.UnixNano(),
+		Facts: &Facts{White: SideFacts{Spent: []float64{1}}, Black: SideFacts{Spent: []float64{1}}},
+	}
+	if err := st.WriteCache(cacheName, cacheFile{Version: cacheVersion, Entries: []*entry{bad}}); err != nil {
+		t.Fatal(err)
+	}
+	y := New(st)
+	if err := y.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if e := y.entries[id]; e == nil || e.Row.Plies < 0 {
+		t.Fatalf("the invalid cache entry was kept: %+v", e)
+	}
+	y.Progress(ProgressQuery{Names: []string{"ericthered"}}) // must not panic on a short Spent
+}
+
+// RefreshGame builds the same entry Refresh does for a game the caller has already parsed.
+func TestRefreshGame(t *testing.T) {
+	st, x := library(t)
+	const id = "li-abcdEFGH"
+	b, err := st.ReadGame(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	games, _ := pgn.Parse(string(b))
+	a := &analysis.Analysis{Version: analysis.Version, Moves: analysis.MovesHash(analysis.FromPGN(games[0]))}
+	w, bl := 80.0, 60.0
+	a.Accuracy.White, a.Accuracy.Black = &w, &bl
+	if err := st.WriteAnalysis(id, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.RefreshGame(id, games[0]); err != nil {
+		t.Fatal(err)
+	}
+	got := *x.entries[id]
+	if err := x.Refresh(id); err != nil {
+		t.Fatal(err)
+	}
+	if want := *x.entries[id]; !reflect.DeepEqual(got, want) {
+		t.Errorf("RefreshGame\n%+v\nwant Refresh\n%+v", got, want)
+	}
+
+	// As-written SAN (0-0) stays as written, as Refresh reads it.
+	const id2 = "im-cccccccccccc"
+	text := "[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. 0-0 *\n"
+	if err := st.AddGame(id2, []byte(text)); err != nil {
+		t.Fatal(err)
+	}
+	games, _ = pgn.Parse(text)
+	if err := x.RefreshGame(id2, games[0]); err != nil {
+		t.Fatal(err)
+	}
+	got = *x.entries[id2]
+	if err := x.Refresh(id2); err != nil {
+		t.Fatal(err)
+	}
+	if want := *x.entries[id2]; !reflect.DeepEqual(got, want) {
+		t.Errorf("RefreshGame with 0-0\n%+v\nwant Refresh\n%+v", got, want)
+	}
+}
+
+// The watcher saves once the index has been quiet, not on every 2 s tick.
+func TestRunDebouncesSave(t *testing.T) {
+	old := saveQuiet
+	saveQuiet = time.Hour
+	defer func() { saveQuiet = old }()
+	st, x := library(t)
+	if err := x.Save(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { x.Run(ctx, 5*time.Millisecond, nil); close(done) }()
+	st.AddGame("im-bbbbbbbbbbbb", []byte("[White \"Late\"]\n\n1. e4 *\n"))
+	time.Sleep(100 * time.Millisecond) // many ticks: scanned, but never quiet long enough to save
+	var c cacheFile
+	st.ReadCache(cacheName, &c)
+	early := false
+	for _, e := range c.Entries {
+		if e.Row.ID == "im-bbbbbbbbbbbb" {
+			early = true
+		}
+	}
+	cancel()
+	<-done
+	if early {
+		t.Error("saved before the index was quiet")
+	}
+	st.ReadCache(cacheName, &c)
+	saved := false
+	for _, e := range c.Entries {
+		if e.Row.ID == "im-bbbbbbbbbbbb" {
+			saved = true
+		}
+	}
+	if !saved {
+		t.Error("not saved when the watcher stopped")
+	}
+}
+
+// When analysis/ can't be listed, the analyses the cache knows are kept: they are not all taken for gone.
+func TestAnalysisListErrorKeepsCache(t *testing.T) {
+	st, x := library(t)
+	analyse(t, st, x, "li-abcdEFGH", 90, 70, nil, false)
+	dir := filepath.Join(st.Root(), "analysis")
+	if err := os.Rename(dir, dir+".bak"); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Rename(dir+".bak", dir)
+	if err := os.WriteFile(dir, []byte("not a folder"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(dir)
+	before := x.entries["li-abcdEFGH"]
+	changed, err := x.Scan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		t.Error("scan reported a change though the analyses couldn't be listed")
+	}
+	if x.entries["li-abcdEFGH"] != before {
+		t.Error("an analysed game was re-read though the analyses couldn't be listed")
+	}
+}
+
 func TestRefreshForgetAndRun(t *testing.T) {
 	st, x := library(t)
 	x.Save()
@@ -392,6 +528,36 @@ func TestSpeed(t *testing.T) {
 		if got := Speed(c.tc, c.lichess); got != c.want {
 			t.Errorf("Speed(%q, %v) = %s, want %s", c.tc, c.lichess, got, c.want)
 		}
+	}
+}
+
+func TestClockOf(t *testing.T) {
+	cases := []struct {
+		tc        string
+		base, inc int
+		ok        bool
+	}{
+		{"300+3", 300, 3, true},
+		{" 600+0 ", 600, 0, true},
+		{"600", 600, 0, true}, // Chess.com's 10+0
+		{"-", 0, 0, false},
+		{"?", 0, 0, false},
+		{"", 0, 0, false},
+		{"0+1", 0, 0, false},          // no start to share out
+		{"40/7200:3600", 0, 0, false}, // moves per period
+		{"1/86400", 0, 0, false},      // daily
+		{"86400", 0, 0, false},        // a day or more: correspondence
+		{"300+-1", 0, 0, false},
+		{"300.5+2", 0, 0, false},
+	}
+	for _, c := range cases {
+		if base, inc, ok := ClockOf(c.tc); base != c.base || inc != c.inc || ok != c.ok {
+			t.Errorf("ClockOf(%q) = %d, %d, %v, want %d, %d, %v", c.tc, base, inc, ok, c.base, c.inc, c.ok)
+		}
+	}
+	// the row carries it for the browser
+	if r := BuildRow("x", &pgn.Game{Tags: pgn.Tags{{Name: "TimeControl", Value: "600"}}, Result: "*"}); r.Base != 600 || r.Inc != 0 || r.Speed != "rapid" {
+		t.Errorf("row %d+%d %s", r.Base, r.Inc, r.Speed)
 	}
 }
 
@@ -776,5 +942,29 @@ func TestUnanalysable(t *testing.T) {
 	g := &pgn.Game{Tags: pgn.Tags{{Name: "Variant", Value: "Chess960"}, {Name: "EricsCastleSource", Value: "lichess"}}, Result: "*"}
 	if r := BuildRow("li-x", g); r.Variant != "chess960" || !r.Unanalysable {
 		t.Errorf("chess960 row: variant %q, unanalysable %v", r.Variant, r.Unanalysable)
+	}
+}
+
+// TestYou: the one rule for your side, as Row.You carries it to the library.
+func TestYou(t *testing.T) {
+	cases := []struct {
+		name string
+		r    Row
+		mine bool
+		you  string
+	}{
+		{"against the bot here", Row{Source: "local", White: "Guest", Black: "Stockfish", BlackBot: true}, true, "white"},
+		{"for two here, one of them you", Row{Source: "local", White: "friend", Black: "Me"}, true, "black"},
+		{"for two here, neither name yours", Row{Source: "local", White: "Anna", Black: "Ben"}, true, "both"},
+		{"synced, you as White", Row{Source: "lichess", White: "me", Black: "rival"}, true, "white"},
+		{"synced, someone else's", Row{Source: "lichess", White: "friend", Black: "rival"}, false, ""},
+		{"your name on an engine's side", Row{Source: "import", White: "me", WhiteBot: true, Black: "x"}, false, ""},
+	}
+	for _, c := range cases {
+		r := c.r
+		Mark(&r, []string{"me"})
+		if r.Mine != c.mine || r.You != c.you {
+			t.Errorf("%s: mine %v you %q, want %v %q", c.name, r.Mine, r.You, c.mine, c.you)
+		}
 	}
 }

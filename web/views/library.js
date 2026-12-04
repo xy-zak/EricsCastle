@@ -17,7 +17,7 @@ import { socket } from "../socket.js";
 import { ensureEngine } from "../engine.js";
 import { label as labelOf, labelMark } from "../analysis/labels.js";
 import { importFiles, pastePGN, pasteFEN } from "./import.js";
-import { ENDED, keyOf, syncedWords } from "./players.js";
+import { ENDED, keyOf, syncedWords } from "../accounts.js";
 import { t, th, num, has } from "../i18n/i18n.js";
 
 const PAGE = 100;
@@ -135,6 +135,7 @@ class Library {
     this.$ = (s) => root.querySelector(s);
     // the analysis queue as the socket tells it: the running job, how many wait (and which, from GET), auto or not
     this.queue = { running: null, queued: 0, ids: new Set(), auto: false };
+    this.queueSeq = 0;   // the newest queue answer: older ones are dropped
     this.games = new Map();  // id → "White – Black", for the queue's line
     this.timers = {};        // the debounced reloads: rows, queue
     this.facets = {};
@@ -234,6 +235,7 @@ class Library {
   async more() {
     if (this.loadingMore || this.rows.length >= this.total) return;
     this.loadingMore = true;
+    this.againSeq++;  // an again() on its way would replace the page this appends
     const seq = this.seq;
     try {
       const page = await this.fetchPage(this.rows.length);
@@ -599,7 +601,7 @@ class Library {
       return;
     }
     input.value = v;
-    this.setFilter(name, v);
+    this.setFilter(name, v, { typing: true });
   }
 
   // ── the row cursor: j/k move it, Enter opens its game ──
@@ -668,7 +670,10 @@ class Library {
     }, { signal });
     root.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && e.target.matches("[data-date]")) e.target.blur();  // change fires on blur
-      if (e.key === "Escape" && e.target.matches("[data-date]")) e.target.blur();
+      if (e.key === "Escape" && e.target.matches("[data-date]")) {
+        e.target.value = this.f[e.target.dataset.date];  // Escape discards the half-typed date
+        e.target.blur();
+      }
     }, { signal });
     const imp = this.$("[data-import]");
     menuButton(imp, [
@@ -758,13 +763,14 @@ class Library {
     this.timers[name] = setTimeout(fn, ms);
   }
   async loadQueue() {
+    const seq = ++this.queueSeq;
     let st;
     try {
       st = await api("/api/analysis/queue");
     } catch {
       return;
     }
-    if (this.ac.signal.aborted) return;
+    if (seq !== this.queueSeq || this.ac.signal.aborted) return;
     const was = this.queue;
     this.queue = { running: st.running, queued: st.queued.length, ids: new Set(st.queued), auto: st.auto };
     this.queueChanged(was, true);
@@ -940,16 +946,18 @@ class Library {
 
   // ── favourites: the ticked games (or one, its star) ──
   async favourite(on, ids = [...this.sel], words = true) {
-    if (!ids.length) return;
+    if (!ids.length) return false;
     try {
       await api("/api/games/favourite", { method: "POST", body: { ids, favourite: on } });
     } catch (err) {
-      return toast(err.message);
+      toast(err.message);
+      return false;
     }
-    if (this.ac.signal.aborted) return;
+    if (this.ac.signal.aborted) return false;
     for (const id of ids) { const r = this.known.get(id); if (r) r.favourite = on; }
     if (words) toast(t(on ? "library.sel.faved" : "library.sel.unfaved", { n: ids.length, count: num(ids.length) }));
     this.again();
+    return true;
   }
   // f: the ticked games, else the one under the cursor; favourites unless every one is already
   favKey() {
@@ -957,14 +965,20 @@ class Library {
     const ids = [...this.sel];
     this.favourite(!ids.every((id) => this.known.get(id)?.favourite), ids);
   }
-  // a row's star: that one game, at once (the server's answer redraws it)
+  // a row's star: that one game, at once (the server's answer redraws it, or puts it back on a failure)
   star(i) {
     const r = this.rows[i];
     if (!r) return;
-    const on = !r.favourite, b = this.root.querySelector(`.lib-table tbody tr[data-i="${i}"] [data-star]`);
+    const on = !r.favourite, sel = `.lib-table tbody tr[data-id="${CSS.escape(r.id)}"] [data-star]`;
+    const b = this.root.querySelector(sel), hadFocus = b && document.activeElement === b;
     if (b) b.outerHTML = starHTML({ ...r, favourite: on });
-    this.favourite(on, [r.id], false);
-    toast(t(on ? "library.fav.added" : "library.fav.removed"));
+    if (hadFocus) this.root.querySelector(sel)?.focus();
+    this.favourite(on, [r.id], false).then((ok) => {
+      if (this.ac.signal.aborted) return;
+      if (ok) return toast(t(on ? "library.fav.added" : "library.fav.removed"));
+      const back = this.root.querySelector(sel);  // failed: the error toast is the server's
+      if (back) back.outerHTML = starHTML(r);
+    });
   }
 
   // ── deleting the ticked games: asks first, unless every one is synced from an account in Live sync (those stay,
@@ -1022,11 +1036,9 @@ class Library {
 // Your games are plain (r-mine); everyone else's are grey. An engine's name is marked Bot (r-bot); your side's name
 // carries .you (not bold: nothing in a row is bold but the Accuracy it speaks for). Each name
 // is plain; between the two players, each side's score in a solid box: green won, red lost, grey drew.
-// your side: one of your names, or the person against the bot here (a game for two here has two of you)
+// your side, as the server says it (row.you: the one rule the filters and sorts use too)
 function yourSides(r) {
-  const names = new Set((S.settings.names || []).map((n) => n.toLowerCase()));
-  const you = (name, isBot, otherBot) => !isBot && (names.has(String(name || "").toLowerCase()) || (r.source === "local" && otherBot));
-  return { white: you(r.white, r.whiteBot, r.blackBot), black: you(r.black, r.blackBot, r.whiteBot) };
+  return { white: r.you === "white" || r.you === "both", black: r.you === "black" || r.you === "both" };
 }
 // the sides the Accuracy column speaks for (bold, and whose label marks it counts): the player filter's side when the
 // player is in the game, else yours; neither: both sides' marks, nothing bold (as the Label filter counts)
@@ -1049,7 +1061,7 @@ function rowHTML(r, i, ctx) {
   const sc = { "1-0": [["1", "win"], ["0", "loss"]], "0-1": [["0", "loss"], ["1", "win"]], "1/2-1/2": [["½", "draw"], ["½", "draw"]] }[r.result];
   const score = `<td class="c-score num" aria-label="${esc(resultText(r.result))}">` +
     (sc ? sc.map(([v, o]) => `<span class="sc sc-${o}" aria-hidden="true">${v}</span>`).join("") : `<span class="faint" aria-hidden="true">–</span>`) + `</td>`;
-  const tc = tcText(r.timeControl);
+  const tc = tcText(r.base, r.inc);
   const ticked = ctx.sel.has(r.id), here = ctx.here === r.id;
   const rc = (cls + (ticked ? " sel" : "") + (here ? " r-here" : "")).trim();
   return `<tr data-i="${i}" data-id="${esc(r.id)}"${rc ? ` class="${rc}"` : ""}${here ? ` aria-current="true"` : ""}>` +

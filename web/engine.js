@@ -104,7 +104,10 @@ function installDialog(why) {
       ? (st.error ? t("app.engine.brokenWhy", { error: st.error.replace(/\.$/, ""), why: reason("app.engine.why.here") }) : t("app.engine.broken", { why: reason("app.engine.why.here") }))
       : t("app.engine.missing", { why: reason("app.engine.why.this") });
     if (st.supported && st.asset) {
-      const licence = `<a class="inl" href="${esc(st.licence)}" target="_blank" rel="noopener noreferrer">${esc(t("app.engine.licence"))}</a>`;
+      // only a real https link: the URL comes from the server, and a javascript: one would run on click
+      const licence = /^https:/i.test(st.licence || "")
+        ? `<a class="inl" href="${esc(st.licence)}" target="_blank" rel="noopener noreferrer">${esc(t("app.engine.licence"))}</a>`
+        : esc(t("app.engine.licence"));
       offer.innerHTML = th("app.engine.offer", { version: st.version || "Stockfish", mb: Math.round(st.asset.size / 1048576), licence: { html: licence } });
     } else {
       offer.textContent = t("app.engine.noDownload");

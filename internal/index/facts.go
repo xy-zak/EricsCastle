@@ -133,8 +133,9 @@ func buildFacts(g *pgn.Game, full *pgn.Game, a *analysis.Analysis) *Facts {
 	}
 
 	// the clocks: what each move used (the clock before it, less the clock after, plus the increment)
-	base, inc, timed := baseInc(t.Get("TimeControl"))
-	var before [2]float64 // ms left before each side's next move, white first
+	b, i, timed := ClockOf(t.Get("TimeControl"))
+	base, inc := float64(b)*1000, float64(i)*1000 // ms
+	var before [2]float64                         // ms left before each side's next move, white first
 	var spent [2][]float64
 	var low [2]float64
 	clocks := timed
@@ -337,20 +338,6 @@ func lichessEval(s string) (int, bool) {
 		return 0, false
 	}
 	return int(math.Round(v * 100)), true
-}
-
-// baseInc reads a "base+inc" TimeControl (seconds) as milliseconds; ok is false for anything else (untimed, daily).
-func baseInc(tc string) (base, inc float64, ok bool) {
-	b, i, found := strings.Cut(strings.TrimSpace(tc), "+")
-	if !found {
-		return 0, 0, false
-	}
-	bs, err1 := strconv.Atoi(b)
-	is, err2 := strconv.Atoi(i)
-	if err1 != nil || err2 != nil || bs <= 0 || is < 0 || bs >= 86400 {
-		return 0, 0, false
-	}
-	return float64(bs) * 1000, float64(is) * 1000, true
 }
 
 func ptr[T any](v T) *T { return &v }

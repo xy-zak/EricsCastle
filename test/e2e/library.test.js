@@ -23,7 +23,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !(/status of 404/.test(m.text()) && /no-such-game/.test(m.location().url || ''))) errors.push(m.type() + ': ' + m.text()); });
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   const expected404 = /\/api\/games\/no-such-game/;
-  page.on('response', (r) => { if (r.status() === 404 && !expected404.test(r.url())) errors.push('404: ' + r.url()); });
+  page.on('response', (r) => { if (r.status() >= 400 && !(r.status() === 404 && expected404.test(r.url()))) errors.push(r.status() + ': ' + r.url()); });
   page.on('dialog', (d) => { errors.push('browser dialog: ' + d.message()); d.dismiss(); });
   const shot = (name, opts = {}) => page.screenshot({ path: OUT + name + '.png', ...opts });
   const wait = (ms) => page.waitForTimeout(ms);

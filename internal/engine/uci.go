@@ -304,7 +304,8 @@ func (p *proc) search(ctx context.Context, req Request, fn func(Info)) (Result, 
 			}
 			if best, ponder, ok := parseBestMove(l); ok {
 				res := Result{Best: best, Ponder: ponder, Info: snap.info()}
-				if stopWait != nil {
+				// Cancellation wins even when bestmove was already buffered: a cancelled search is never a success.
+				if stopWait != nil || ctx.Err() != nil {
 					return res, ctx.Err()
 				}
 				return res, nil

@@ -10,7 +10,7 @@ import { app } from "../state.js";
 import { api, esc, motion, key, withKey } from "../ui.js";
 import { longDate, ago } from "../words.js";
 import { socket } from "../socket.js";
-import { ENDED } from "./players.js";
+import { ENDED } from "../accounts.js";
 import { castle } from "./castle.js";
 import { t, th, num } from "../i18n/i18n.js";
 
@@ -49,21 +49,25 @@ export default {
     const follow = () => { title.kick(); pieces.kick(); };
     const ease = (x) => x * x * (3 - 2 * x);
     const wait = (ms, me) => new Promise((done) => setTimeout(() => done(me === run), ms));
+    let settle = null;  // the pending tween's done, so a newer play (or leaving) resolves it
     // p to `to` over ms, eased; false if a newer play (or leaving) took over
     const tween = (to, ms, me) => new Promise((done) => {
+      const finish = (ok) => { if (settle === finish) settle = null; done(ok); };
+      settle = finish;
       const from = p, t0 = performance.now();
       const frame = (now) => {
-        if (me !== run) return done(false);
+        if (me !== run) return finish(false);
         const x = Math.min(1, (now - t0) / Math.max(1, ms));
         p = from + (to - from) * ease(x);
         follow();
         if (x < 1) raf = requestAnimationFrame(frame);
-        else done(true);
+        else finish(true);
       };
       raf = requestAnimationFrame(frame);
     });
     async function play() {
       const me = ++run;
+      if (settle) settle(false);
       cancelAnimationFrame(raf);
       if (motion() === "off") { p = 1; return follow(); }
       if (p > 0) {
@@ -76,6 +80,7 @@ export default {
     summary(root.querySelector("[data-summary]"), ac.signal);
     return () => {
       run++;
+      if (settle) settle(false);
       cancelAnimationFrame(raf);
       ac.abort();
       title.stop();

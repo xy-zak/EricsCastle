@@ -182,9 +182,9 @@ func (x *Index) Query(q Query) Page {
 		ignore["player"] = append(ignore["player"], dimResult)
 	}
 	var hits []hit
-	x.mu.RLock()
-	m.fav = x.meta.favs
-	for _, e := range x.entries {
+	entries, meta := x.snapshot()
+	m.fav = meta.favs
+	for _, e := range entries {
 		if e.Broken {
 			continue
 		}
@@ -195,8 +195,8 @@ func (x *Index) Query(q Query) Page {
 			}
 		}
 		if len(failed) == 0 {
-			h := hit{Row: x.withMeta(e.Row), time: e.Time}
-			h.Mine = m.mine(&e.Row)
+			h := hit{Row: meta.with(e.Row), time: e.Time}
+			m.mark(&h.Row)
 			h.acc, h.hasAcc = m.accuracy(&e.Row)
 			hits = append(hits, h)
 		}
@@ -206,7 +206,6 @@ func (x *Index) Query(q Query) Page {
 			}
 		}
 	}
-	x.mu.RUnlock()
 
 	sortHits(hits, q.Sort)
 	page := Page{Total: len(hits), Facets: map[string][]Facet{}, Rows: []Row{}}
@@ -296,13 +295,32 @@ func (m *matcher) sides(r *Row) (white, black bool) {
 	return true, true
 }
 
-// mySide is which sides of r you play: in a game played here, every side no engine plays (both in a game
-// against a friend); otherwise the sides one of your names plays, if no engine plays them.
+// mySide is which sides of r you play: the sides one of your names plays, if no engine plays them; in a game played
+// here where neither name is yours, every side no engine plays (the person against the bot, both people in a game
+// for two). It is the one rule for "your side": the label filter, the accuracy sort, the accuracy chart, Progress
+// and the library's Accuracy column (through Row.You) all use it.
 func (m *matcher) mySide(r *Row) (white, black bool) {
-	if r.Source == "local" {
+	white, black = !r.WhiteBot && m.names[strings.ToLower(r.White)], !r.BlackBot && m.names[strings.ToLower(r.Black)]
+	if r.Source == "local" && !white && !black {
 		return !r.WhiteBot, !r.BlackBot
 	}
-	return !r.WhiteBot && m.names[strings.ToLower(r.White)], !r.BlackBot && m.names[strings.ToLower(r.Black)]
+	return white, black
+}
+
+// mark sets h's Mine and You for your names.
+func (m *matcher) mark(h *Row) {
+	h.Mine, h.You = m.mine(h), ""
+	if !h.Mine {
+		return
+	}
+	switch w, b := m.mySide(h); {
+	case w && b:
+		h.You = "both"
+	case w:
+		h.You = "white"
+	case b:
+		h.You = "black"
+	}
 }
 
 // hasLabel reports whether r has at least one move labelled label on the sides the filter looks at.
@@ -383,9 +401,9 @@ func (m *matcher) mine(r *Row) bool {
 	return r.Source == "local" || !r.WhiteBot && m.names[strings.ToLower(r.White)] || !r.BlackBot && m.names[strings.ToLower(r.Black)]
 }
 
-// IsMine reports whether r is one of your games, as Query's Mine says, for your names.
-func IsMine(r Row, names []string) bool {
-	return newMatcher(Query{Names: names}).mine(&r)
+// Mark sets r's Mine and You for your names, as Query does.
+func Mark(r *Row, names []string) {
+	newMatcher(Query{Names: names}).mark(r)
 }
 
 // OpeningFilter is the Opening filter (Query.Opening: an ECO prefix, or words in the name) as a test of one row,

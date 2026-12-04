@@ -142,6 +142,8 @@ func TestEngineCustomSameOriginOnly(t *testing.T) {
 	}
 	if w := do(s, "POST", "/api/engine/custom", body, map[string]string{"Content-Type": "application/json", "Host": "attacker.example"}); w.Code != http.StatusForbidden {
 		t.Errorf("foreign Host: %d", w.Code)
+	} else if w.Header().Get("X-Frame-Options") != "DENY" || w.Header().Get("Content-Security-Policy") == "" {
+		t.Errorf("foreign Host 403 without the security headers: %v", w.Header())
 	}
 	if st := decode[map[string]any](t, do(s, "GET", "/api/engine", "", nil).Body); st["state"] != "missing" {
 		t.Errorf("a refused request chose an engine: %v", st)

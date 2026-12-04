@@ -7,22 +7,21 @@ import (
 	"ericscastle/internal/analysis"
 )
 
-// Match is every row matching q's filters, in q's order (no paging), with Mine set: what Analyse all queues.
+// Match is every row matching q's filters, in q's order (no paging), with Mine and You set: what Analyse all queues.
 func (x *Index) Match(q Query) []Row {
 	m := newMatcher(q)
 	var hits []hit
-	x.mu.RLock()
-	m.fav = x.meta.favs
-	for _, e := range x.entries {
+	entries, meta := x.snapshot()
+	m.fav = meta.favs
+	for _, e := range entries {
 		if e.Broken || !matchAll(m, e) {
 			continue
 		}
-		h := hit{Row: x.withMeta(e.Row), time: e.Time}
-		h.Mine = m.mine(&e.Row)
+		h := hit{Row: meta.with(e.Row), time: e.Time}
+		m.mark(&h.Row)
 		h.acc, h.hasAcc = m.accuracy(&e.Row)
 		hits = append(hits, h)
 	}
-	x.mu.RUnlock()
 	sortHits(hits, q.Sort)
 	out := make([]Row, len(hits))
 	for i, h := range hits {
@@ -63,9 +62,9 @@ func (x *Index) AccuracyPoints(q Query) []AccuracyPoint {
 		time string
 	}
 	var pts []point
-	x.mu.RLock()
-	m.fav = x.meta.favs
-	for _, e := range x.entries {
+	entries, meta := x.snapshot()
+	m.fav = meta.favs
+	for _, e := range entries {
 		r := &e.Row
 		if e.Broken || !r.Analysed || r.Accuracy == nil || !matchAll(m, e) {
 			continue
@@ -103,7 +102,6 @@ func (x *Index) AccuracyPoints(q Query) []AccuracyPoint {
 		}
 		pts = append(pts, p)
 	}
-	x.mu.RUnlock()
 	slices.SortFunc(pts, func(a, b point) int {
 		return cmp.Or(cmp.Compare(a.Date, b.Date), cmp.Compare(a.time, b.time), cmp.Compare(a.ID, b.ID))
 	})

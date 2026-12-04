@@ -98,8 +98,9 @@ const REASONS = [
 ];
 
 // checkPosition(fen) → { ok: true, fen, chess, over } or { ok: false, error: "<a sentence>" }.
-// Legal here means what the server will accept as a start: chess.js's checks, castling rights that the pieces
-// allow, an en passant square behind a pawn, and the side not to move not in check. over: "checkmate" or
+// Legal here is deliberately stricter than the server about castling and en passant: Go drops rights the pieces
+// don't allow (pgn.tidyRights), while a start the user typed should be refused with a sentence rather than quietly
+// become a different position. It also checks that the side not to move isn't in check. over: "checkmate" or
 // "stalemate" when there is nothing left to play.
 export function checkPosition(raw) {
   const fen = fullFen(raw);

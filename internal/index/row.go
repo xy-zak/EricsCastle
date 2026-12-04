@@ -23,9 +23,11 @@ type Row struct {
 	BlackBot    bool   `json:"blackBot"`
 	WhiteLevel  int    `json:"whiteLevel,omitempty"` // a bot's level when it has one instead of an Elo (Lichess AI level 1–8)
 	BlackLevel  int    `json:"blackLevel,omitempty"`
-	Result      string `json:"result"`      // 1-0, 0-1, 1/2-1/2 or *
-	Speed       string `json:"speed"`       // one of Speeds
-	TimeControl string `json:"timeControl"` // "300+3" (seconds) or "-"
+	Result      string `json:"result"`         // 1-0, 0-1, 1/2-1/2 or *
+	Speed       string `json:"speed"`          // one of Speeds
+	TimeControl string `json:"timeControl"`    // "300+3" (seconds) or "-"
+	Base        int    `json:"base,omitempty"` // the clock's start and increment in seconds, when TimeControl is one (ClockOf); 0 otherwise
+	Inc         int    `json:"inc,omitempty"`
 	ECO         string `json:"eco"`
 	Opening     string `json:"opening"`
 	Source      string `json:"source"` // local, import, lichess or chesscom
@@ -44,6 +46,9 @@ type Row struct {
 	Perf     *analysis.Sides[int]     `json:"perf"`     // each side's performance estimate (null under 10 moves)
 	Counts   *Counts                  `json:"counts"`   // each side's notable labels
 	Mine     bool                     `json:"mine"`     // played here, or one of your names (the settings) plays in it: set by Query, not kept
+	// You is which side you play in one of your games, by the one rule for it (matcher.mySide): "white", "black",
+	// "both" (a game for two here, neither name yours) or "" (not your game). Set with Mine, not kept.
+	You string `json:"you,omitempty"`
 	// Account is the Lichess or Chess.com account the game was synced (or found by a search) for, as its
 	// EricsCastleSource tag says it, lower case: "lichess:z_sl", "chesscom:erik"; "" for any other game.
 	Account string `json:"account,omitempty"`
@@ -171,6 +176,9 @@ func BuildRow(id string, g *pgn.Game) Row {
 	}
 	lichess := r.Source == "lichess" || strings.Contains(r.Site, "lichess.org")
 	r.Speed = Speed(r.TimeControl, lichess)
+	if base, inc, ok := ClockOf(r.TimeControl); ok {
+		r.Base, r.Inc = base, inc
+	}
 
 	if name := t.Get("Opening"); name != "" && name != "?" {
 		r.ECO, r.Opening = t.Get("ECO"), name
@@ -372,6 +380,24 @@ func source(id, tag string) string {
 		return "local"
 	}
 	return "import"
+}
+
+// ClockOf reads a TimeControl tag as a clock that runs down: its start and increment in seconds, for one sudden-death
+// period of under a day ("300+3", or Chess.com's "600" with no increment). ok is false for anything else: "-", a
+// period of so many moves ("40/7200:3600"), a daily game ("1/86400"). Every clock fact, and the browser (through
+// Row.Base and Row.Inc), reads the tag through ClockOf, so they agree on which games have a clock.
+func ClockOf(tc string) (base, inc int, ok bool) {
+	b, i, hasInc := strings.Cut(strings.TrimSpace(tc), "+")
+	base, err := strconv.Atoi(b)
+	if err != nil || base <= 0 || base >= 86400 {
+		return 0, 0, false
+	}
+	if hasInc {
+		if inc, err = strconv.Atoi(i); err != nil || inc < 0 {
+			return 0, 0, false
+		}
+	}
+	return base, inc, true
 }
 
 // Speed names a TimeControl tag the way Lichess does, from the estimated

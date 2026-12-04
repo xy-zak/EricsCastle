@@ -53,7 +53,13 @@ func (s *Server) newSyncer() *syncer.Syncer {
 			Lichess:  func(w func(time.Duration)) syncer.Lichess { return s.newLichess(w) },
 			ChessCom: func(w func(time.Duration)) syncer.ChessCom { return s.newChessCom(w) },
 		},
-		Added:   func(id string) { s.index.Refresh(id) },
+		Added: func(id, text string) {
+			if g, err := parseFirst([]byte(text)); err == nil {
+				s.index.RefreshGame(id, g)
+			} else {
+				s.index.Refresh(id)
+			}
+		},
 		Analyse: s.autoAnalyse,
 		OnState: func(st syncer.State) { s.syncSends.put(st.Site+"/"+st.Name, st, st.Final()) },
 	})
@@ -148,7 +154,10 @@ func (s *Server) apiAddPlayer(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
-	s.index.LoadMeta() // their games (some may be here already) are synced now
+	if err := s.index.LoadMeta(); err != nil { // their games (some may be here already) are synced now
+		s.storeError(w, err)
+		return
+	}
 	if _, err := s.sync.Start(p.Site, p.Name); err != nil {
 		s.storeError(w, err)
 		return
@@ -182,7 +191,10 @@ func (s *Server) apiRemovePlayer(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
-	s.index.LoadMeta() // their games can be deleted now
+	if err := s.index.LoadMeta(); err != nil { // their games can be deleted now
+		s.storeError(w, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -273,6 +285,8 @@ type throttle struct {
 	gap  time.Duration
 	send func(v any)
 
+	// send runs with mu held (and, for a put, the syncer's lock): sync states and the search's words go out in the
+	// order they happened, which the UI and the tests rely on. send must not call back into the syncer.
 	mu   sync.Mutex
 	keys map[string]*throttled
 }

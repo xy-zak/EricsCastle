@@ -181,7 +181,7 @@ export default {
   "library.import.duplicates.other": "{count} Duplikate",
   "library.import.unread": "{count} nicht lesbar",
   "library.import.none": "Keine Partien gefunden",
-  "library.import.one": "1 Partie hinzugefügt. Hier ist sie.",
+  "library.import.single": "1 Partie hinzugefügt. Hier ist sie.",
   "library.import.unreadTitle.one": "1 Partie ließ sich nicht lesen",
   "library.import.unreadTitle.other": "{n} Partien ließen sich nicht lesen",
   "library.import.leftOut.one": "Diese Partie wurde ausgelassen; die übrigen wurden importiert.",

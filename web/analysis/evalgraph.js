@@ -29,6 +29,7 @@
 import { esc, motion, dropdown, withKey } from "../ui.js";
 import { label as labelOf, labelMark } from "./labels.js";
 import { scoreText } from "./enginepanel.js";
+import { winCp, evalScore } from "./evalbar.js";
 import { t, th, num } from "../i18n/i18n.js";
 
 // the labels drawn on the line, and which wins when two crowd one spot (the other shrinks to a dot)
@@ -36,10 +37,9 @@ const NOTABLE = ["book", "brilliant", "great", "miss", "inaccuracy", "mistake", 
 const RANK = { blunder: 7, brilliant: 6, mistake: 5, miss: 4, great: 3, inaccuracy: 2, book: 1 };
 const LEGEND = ["book", "brilliant", "great", "inaccuracy", "mistake", "miss", "blunder"];  // best to worst
 // the eval axis: pawns through asinh (linear near 0, logarithmic further out), ±10 at 90% of the half height, a mate
-// at the edge. MATE_CP: a cp this big is a mate written as cp (the spec's 10000 − 10 × n)
-const EVAL_SOFT = 1.5, EVAL_CAP = 10, EVAL_EDGE = 0.9, MATE_CP = 9000;
+// at the edge
+const EVAL_SOFT = 1.5, EVAL_CAP = 10, EVAL_EDGE = 0.9;
 const EVAL_TICKS = [10, 3, 0, -3, -10], WIN_TICKS = [100, 50, 0];
-const WIN_K = 0.00368208;  // Lichess's win % curve (evalbar.js winPct)
 // the time graph: the square root of the time, capped at 1.6 × the 90th percentile so one long think doesn't flatten
 // the rest (a capped move gets a ring at the top). TIME_TICKS: the gridlines it may label (ms)
 const TIME_Q = 0.9, TIME_OVER = 1.6, TIME_FLOOR = 1000;
@@ -63,21 +63,19 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // where an eval or a win % sits, from −1 (Black's edge) to 1 (White's)
 const unitWin = (w) => clamp(((w ?? 50) - 50) / 50, -1, 1);
 function unitEval(e, w) {
-  if (e && e.mate != null) return e.mate > 0 ? 1 : e.mate < 0 ? -1 : (w ?? 50) >= 50 ? 1 : -1;  // mate 0: mated on the board
-  let cp = e?.cp;
+  const s = evalScore(e), mate = s?.mate;
+  if (mate != null) return mate > 0 ? 1 : mate < 0 ? -1 : (w ?? 50) >= 50 ? 1 : -1;  // mate 0: mated on the board
+  let cp = s?.cp;
   if (cp == null) {  // no eval: Lichess's curve backwards from the win %
     const p = clamp(w ?? 50, 0.1, 99.9) / 100;
-    cp = Math.log(p / (1 - p)) / WIN_K;
+    cp = winCp(p);
   }
-  if (Math.abs(cp) >= MATE_CP) return Math.sign(cp);
   return (EVAL_EDGE * Math.asinh(clamp(cp / 100, -EVAL_CAP, EVAL_CAP) / EVAL_SOFT)) / Math.asinh(EVAL_CAP / EVAL_SOFT);
 }
 // an eval in words: "+0.34", "−1.20", "+M3", "#"
-function evalText(e, w) {
-  if (!e) return "";
-  if (e.mate === 0 || (e.cp != null && Math.abs(e.cp) >= 9999)) return "#";
-  if (e.cp != null && Math.abs(e.cp) >= MATE_CP) return scoreText({ mate: Math.sign(e.cp) * Math.round((10000 - Math.abs(e.cp)) / 10) });
-  return scoreText(e);
+function evalText(e) {
+  const s = evalScore(e);
+  return s ? scoreText(s) : "";
 }
 const tickText = (v) => (v > 0 ? "+" + v : v < 0 ? "−" + -v : "0");
 
@@ -481,7 +479,9 @@ export class EvalGraph {
 
   bandXs() {
     const g = this.g, N = this.d.N, X = (pos) => g.padX + (pos / N) * (g.W - 2 * g.padX);
-    return this.d.bands.map((b) => ({ ...b, x0: b.s === 0 ? 0 : clamp(X(b.s + 0.5), 0, g.W), x1: b.e >= N ? g.W : clamp(X(b.e + 0.5), 0, g.W) }));
+    // xs[k] is the position after move k, and a move belongs to the phase of the position it was played from, so a
+    // band [s, e) starts at xs[s], not half a ply later (the hover card finds bands by k - 1 the same way)
+    return this.d.bands.map((b) => ({ ...b, x0: b.s === 0 ? 0 : clamp(X(b.s), 0, g.W), x1: b.e >= N ? g.W : clamp(X(b.e), 0, g.W) }));
   }
 
   // the phases' names and both sides' accuracy in each, over its band (shortened when the band is narrow)
@@ -670,12 +670,12 @@ export class EvalGraph {
   cardHTML(k) {
     const d = this.d, p = d.pts[k];
     if (!k) {
-      return `<p class="eg-c-head"><b>${esc(t("analyse.graph.start"))}</b></p><p class="eg-c-ev"><b class="num">${esc(evalText(p.eval, p.win) || "0.00")}</b></p>`;
+      return `<p class="eg-c-head"><b>${esc(t("analyse.graph.start"))}</b></p><p class="eg-c-ev"><b class="num">${esc(evalText(p.eval) || "0.00")}</b></p>`;
     }
     const l = p.label && labelOf(p.label);
     let h = `<p class="eg-c-head"><b class="num">${esc(p.no + (p.side === "w" ? ". " : "… ") + p.san)}</b>` +
       (l ? `<span class="eg-c-lab">${labelMark(l.id, "open")}${esc(l.word)}</span>` : "") + `</p>`;
-    h += `<p class="eg-c-ev"><b class="num">${esc(evalText(p.eval, p.win))}</b>` +
+    h += `<p class="eg-c-ev"><b class="num">${esc(evalText(p.eval))}</b>` +
       (p.loss != null && p.loss >= 0.05 ? `<span class="faint">${esc(t("analyse.graph.lost", { n: num(f1(p.loss), 1) }))}</span>` : "") + `</p>`;
     const best = p.best?.san?.[0];
     if (best && best !== p.san && p.label !== "book") {

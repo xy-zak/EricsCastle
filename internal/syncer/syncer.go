@@ -7,9 +7,9 @@
 // (chesscom.ToFetch); the month is saved as each is finished. A game already in the library is "seen", not added,
 // and a game the library can't keep (a variant) is "skipped": both still move the cursor on.
 //
-// A search of a site's games (internal/search) holds the site (Hold): a sync of it running then is paused, as a
-// cancel stops it, and goes back to the front of the queue, to resume when the hold is released; meanwhile the
-// other site's syncs may run.
+// A search of a site's games (internal/search) or a look-up (adding a player) holds the site (Hold): a sync of it
+// running then is paused, as a cancel stops it, and goes back to the front of the queue, to resume when the hold is
+// released; meanwhile the other site's syncs may run.
 //
 // The syncer doesn't know the index, the analysis queue or the WebSocket: Options connects it to them.
 package syncer
@@ -54,8 +54,9 @@ type Clients struct {
 type Options struct {
 	Store   *store.Store
 	Clients Clients
-	// Added is told of each game a sync adds, as soon as it's saved (the server re-reads it into the index).
-	Added func(id string)
+	// Added is told of each game a sync adds, as soon as it's saved, with the PGN text it was saved as (the server
+	// puts it in the index without reading it back).
+	Added func(id, pgn string)
 	// Analyse is given the games a player's sync added, newest first and at most MaxAnalyse of them, when the sync
 	// ends (not when it's paused); never on the player's first sync, which may bring ten thousand games. It's
 	// called with the syncer's lock held and must not call the syncer.
@@ -124,14 +125,15 @@ var (
 type Syncer struct {
 	opt Options
 
-	mu      sync.Mutex
-	states  map[string]*State // each player's newest state since the app started, by key
-	queue   []*job
-	running *job
-	held    map[string]int // sites held by searches (Hold), and by how many
-	working bool           // the worker goroutine is running
-	closed  bool
-	wg      sync.WaitGroup
+	mu       sync.Mutex
+	lookupMu sync.Mutex        // one look-up at a time, so two adds can't ask a site at once
+	states   map[string]*State // each player's newest state since the app started, by key
+	queue    []*job
+	running  *job
+	held     map[string]int // sites held by searches (Hold) and look-ups, and by how many
+	working  bool           // the worker goroutine is running
+	closed   bool
+	wg       sync.WaitGroup
 }
 
 type job struct {
@@ -184,7 +186,13 @@ func (m *Syncer) Start(site, name string) (State, error) {
 	k := key(p.Site, p.Name)
 	// (one running but cancelled is on its way out: a new one queues behind it; one being paused comes back)
 	if r := m.running; r != nil && r.key == k && (r.ctx.Err() == nil || r.paused) || slices.ContainsFunc(m.queue, func(j *job) bool { return j.key == k }) {
-		return *m.states[k], nil
+		if st := m.states[k]; st != nil {
+			return *st, nil
+		}
+		// A job without its state (shouldn't happen): keep the one-job invariant rather than panic.
+		st := &State{Site: p.Site, Name: p.Name, State: StateQueued}
+		m.states[k] = st
+		return *st, nil
 	}
 	m.queue = append(m.queue, newJob(k, p.Site))
 	st := &State{Site: p.Site, Name: p.Name, State: StateQueued}
@@ -294,11 +302,12 @@ func (m *Syncer) cancel(k string, forget bool) bool {
 	}
 	m.queue[i].cancel()
 	m.queue = slices.Delete(m.queue, i, i+1)
-	st := m.states[k]
-	st.State, st.Finished = StateCancelled, now()
-	m.emit(st)
-	if forget {
-		delete(m.states, k)
+	if st := m.states[k]; st != nil {
+		st.State, st.Finished = StateCancelled, now()
+		m.emit(st)
+		if forget {
+			delete(m.states, k)
+		}
 	}
 	return true
 }
@@ -332,6 +341,11 @@ func (m *Syncer) work() {
 		m.queue = slices.Delete(m.queue, i, i+1)
 		m.running = j
 		st := m.states[j.key]
+		if st == nil {
+			// A job without its state (shouldn't happen): give the run somewhere to write rather than panic.
+			st = &State{Site: j.site, Name: strings.TrimPrefix(j.key, j.site+"/"), State: StateQueued}
+			m.states[j.key] = st
+		}
 		if st.State = StateRunning; !st.Paused { // a paused sync resumed keeps its start and its counts
 			st.Started = now()
 		}
@@ -365,11 +379,12 @@ type run struct {
 	wake  *time.Timer
 }
 
-// update changes the run's state with fn and tells OnState.
+// update changes the run's state with fn and tells OnState. A run whose state has been replaced (a new sync
+// queued for the same player after this one was cancelled) says nothing more: the newest request wins.
 func (r *run) update(fn func(*State)) {
 	r.m.mu.Lock()
 	defer r.m.mu.Unlock()
-	if r.ended {
+	if r.ended || r.m.states[r.job.key] != r.st {
 		return
 	}
 	fn(r.st)
@@ -450,7 +465,9 @@ func (r *run) run() {
 	default:
 		st.State = StateDone
 	}
-	m.emit(st)
+	if m.states[r.job.key] == st { // not a sync queued since (the player cancelled and started again)
+		m.emit(st)
+	}
 	r.ended = true
 	if r.job.forget && m.states[r.job.key] == st { // not a sync queued since (the player added again)
 		delete(m.states, r.job.key)
@@ -484,7 +501,7 @@ func (r *run) add(id, pgn string, t time.Time) error {
 	default:
 		r.added = append(r.added, id)
 		if r.m.opt.Added != nil {
-			r.m.opt.Added(id)
+			r.m.opt.Added(id, pgn)
 		}
 		r.progress(&r.st.Added, t)
 	}
@@ -534,6 +551,13 @@ func ratings[R any](in map[string]R, rating func(R) int) map[string]int {
 // spelling of the name. Its errors are sentences that wrap ErrNoPlayer (no such player) or ErrUnreachable.
 func (m *Syncer) Lookup(ctx context.Context, site, name string) (store.Player, error) {
 	p := store.Player{Site: site, Name: name}
+	m.lookupMu.Lock() // two look-ups at once would be two requests to the site
+	defer m.lookupMu.Unlock()
+	release, err := m.Hold(ctx, site) // and a running sync of the site pauses (saving its cursor) while we ask
+	if err != nil {
+		return p, err
+	}
+	defer release()
 	switch site {
 	case store.Lichess:
 		prof, err := m.opt.Clients.Lichess(nil).User(ctx, name)

@@ -15,43 +15,23 @@ import { api, el, esc, toast, ask, dropdown, withKey } from "../ui.js";
 import { ago, isoDate } from "../words.js";
 import { socket } from "../socket.js";
 import { t, th, num, LANG } from "../i18n/i18n.js";
+import { SITES, ACTIVE, ENDED, keyOf, mmss } from "../accounts.js";
 
-export const SITES = { lichess: "Lichess", chesscom: "Chess.com" };
 // the ratings a row shows, the first three an account has, in this order (Lichess: ultraBullet…correspondence;
 // Chess.com: bullet, blitz, rapid, daily)
 const SPEEDS = ["bullet", "blitz", "rapid", "classical", "daily", "correspondence", "ultraBullet"];
 const SHOWN = 3;
-export const ACTIVE = new Set(["queued", "running", "waiting"]);
-export const ENDED = new Set(["done", "error", "cancelled"]);
 const SITE_KEY = "ericscastle.addSite";  // the site the form last added from, remembered per browser
 
-export const keyOf = (site, name) => site + "/" + String(name || "").toLowerCase();
 const path = (p) => `/api/players/${encodeURIComponent(p.site)}/${encodeURIComponent(p.name)}`;
 const speedWord = (s) => (s === "daily" ? t("sync.pl.daily") : t("library.speed." + s.toLowerCase()));
 const isMine = (name) => (S.settings.names || []).some((n) => n.toLowerCase() === String(name || "").toLowerCase());
-
-// Games synced from an account in Live sync can't be deleted (the library and Analyse say so): "… Remove Z_sl and
-// erik from Live sync on the Explorer tab first …". accounts: [{ site, name }]
-export function syncedWords(accounts) {
-  const names = [...new Set(accounts.map((a) => a.name).filter(Boolean))];
-  const list = names.length > 1 ? t("library.del.and", { list: names.slice(0, -1).join(", "), last: names.at(-1) }) : names[0] || "";
-  return t("library.del.synced", { names: list });
-}
-// that, as a toast with Open the Explorer
-export function syncedToast(accounts) {
-  toast(syncedWords(accounts), { action: [t("library.del.openSync"), () => app.go("explorer")] });
-}
 
 // "2023-03" → "March 2023", in the app's language
 const monthName = (ym) => {
   const [y, m] = String(ym || "").split("-").map(Number);
   if (!y || !m) return "";
   return new Intl.DateTimeFormat(LANG, { month: "long", year: "numeric", timeZone: "UTC" }).format(Date.UTC(y, m - 1, 1));
-};
-// seconds left as "0:42", "1:05"
-export const mmss = (ms) => {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 };
 
 export class Players {

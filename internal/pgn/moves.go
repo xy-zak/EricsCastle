@@ -117,14 +117,79 @@ func CheckFEN(fen string) (*chess.Position, error) {
 	if kings[chess.White] != 1 || kings[chess.Black] != 1 {
 		return nil, errKings.With()
 	}
-	// If the side to move could take the other king, the position is
-	// impossible: the side that just moved left its king in check.
-	for _, m := range pos.ValidMovesUnsafe() {
-		if pos.Board().Piece(m.S2()).Type() == chess.King {
+	// If the side to move attacks the other king, the position is impossible: the side that just moved left
+	// its king in check. Attacks are judged without pins: a pinned piece still gives check.
+	board := pos.Board()
+	for sq, p := range board.SquareMap() {
+		if p.Type() == chess.King && p.Color() != pos.Turn() && attacked(board, sq, pos.Turn()) {
 			return nil, errInCheck.With()
 		}
 	}
 	return pos, nil
+}
+
+// attacked reports whether a piece of color attacks sq by its movement alone, ignoring pins.
+func attacked(board *chess.Board, sq chess.Square, color chess.Color) bool {
+	file, rank := int(sq.File()), int(sq.Rank())
+	at := func(f, r int) (chess.Piece, bool) {
+		if f < 0 || f > 7 || r < 0 || r > 7 {
+			return chess.NoPiece, false
+		}
+		return board.Piece(chess.NewSquare(chess.File(f), chess.Rank(r))), true
+	}
+	// pawns attack one square diagonally forward
+	pawnRank := rank - 1
+	if color == chess.Black {
+		pawnRank = rank + 1
+	}
+	for _, df := range []int{-1, 1} {
+		if p, ok := at(file+df, pawnRank); ok && p.Type() == chess.Pawn && p.Color() == color {
+			return true
+		}
+	}
+	for _, d := range [][2]int{{1, 2}, {2, 1}, {-1, 2}, {-2, 1}, {1, -2}, {2, -1}, {-1, -2}, {-2, -1}} {
+		if p, ok := at(file+d[0], rank+d[1]); ok && p.Type() == chess.Knight && p.Color() == color {
+			return true
+		}
+	}
+	for df := -1; df <= 1; df++ {
+		for dr := -1; dr <= 1; dr++ {
+			if df == 0 && dr == 0 {
+				continue
+			}
+			if p, ok := at(file+df, rank+dr); ok && p.Type() == chess.King && p.Color() == color {
+				return true
+			}
+		}
+	}
+	for _, d := range [][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}} {
+		straight := d[0] == 0 || d[1] == 0
+		for f, r := file+d[0], rank+d[1]; ; f, r = f+d[0], r+d[1] {
+			p, ok := at(f, r)
+			if !ok {
+				break
+			}
+			if p == chess.NoPiece {
+				continue
+			}
+			if p.Color() == color {
+				switch p.Type() {
+				case chess.Queen:
+					return true
+				case chess.Rook:
+					if straight {
+						return true
+					}
+				case chess.Bishop:
+					if !straight {
+						return true
+					}
+				}
+			}
+			break
+		}
+	}
+	return false
 }
 
 // FEN writes pos as a FEN, giving the en-passant square only when a pawn

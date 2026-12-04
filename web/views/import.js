@@ -3,8 +3,7 @@
 // board. lib: the library on screen, refreshed after games are added (null is fine).
 import { app } from "../state.js";
 import { api, el, toast, dialog } from "../ui.js";
-import { validateFen } from "../vendor/chess.js";
-import { fullFen } from "../position.js";
+import { fullFen, checkPosition } from "../position.js";
 import { t, num } from "../i18n/i18n.js";
 
 // items: [{ name, text }]; name is the file's, or "" for pasted text
@@ -42,7 +41,7 @@ function report(lib, { added, duplicates, errors }, byFile) {
   if (errors.length) parts.push(t("library.import.unread", { count: errors.length }));
   if (!parts.length) parts.push(t("library.import.none"));
   if (added.length === 1 && !duplicates.length && !errors.length) {
-    toast(t("library.import.one"));
+    toast(t("library.import.single"));
     app.go("analyse", added[0]);
     return;
   }
@@ -108,8 +107,8 @@ export async function pasteFEN(text = "", problem = "") {
   if (!(await go)) return;
   const fen = fullFen(input.value);
   if (!fen) return;
-  const ok = validateFen(fen);
-  // chess.js says what's wrong in English
-  if (!ok.ok) return pasteFEN(input.value, t("library.fen.bad", { error: ok.error.replace(/^Invalid FEN: /, "").replace(/\.?$/, "") }));
+  // the same check as Play's setup: the pieces must allow the castling rights and en passant the FEN claims
+  const c = checkPosition(fen);
+  if (!c.ok) return pasteFEN(input.value, t("library.fen.bad", { error: c.error.replace(/\.$/, "") }));
   app.go("analyse", "fen", fen);
 }

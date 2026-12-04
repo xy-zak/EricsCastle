@@ -116,7 +116,12 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	<-done
 	h.mu.Lock()
 	delete(h.conns, c)
+	goingAway := h.closed
 	h.mu.Unlock()
+	// The hub already closed it with 1001 when the app is shutting down; closing again here would race that.
+	if goingAway {
+		return
+	}
 	ws.Close(websocket.StatusNormalClosure, "")
 }
 

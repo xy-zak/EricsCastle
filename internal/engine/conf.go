@@ -120,9 +120,27 @@ func findDownloaded(dir string) (string, bool) {
 	return "", false
 }
 
-// cleanTemp removes what an interrupted install left in engine/.
+// cleanTemp removes what an interrupted install left in engine/. An .old-* with no stockfish-19/ is the only good
+// engine (the app died mid-swap), so it is put back rather than deleted.
 func cleanTemp(dir string) {
+	final := filepath.Join(dir, installDir)
+	if _, err := os.Stat(final); errors.Is(err, fs.ErrNotExist) {
+		if olds, _ := filepath.Glob(filepath.Join(dir, ".old-*")); len(olds) > 0 {
+			newest, newestTime := olds[0], time.Time{}
+			for _, old := range olds {
+				if fi, err := os.Stat(old); err == nil && fi.ModTime().After(newestTime) {
+					newest, newestTime = old, fi.ModTime()
+				}
+			}
+			os.Rename(newest, final)
+		}
+	}
 	for _, pat := range []string{".download-*", ".install-*", ".old-*"} {
+		if pat == ".old-*" {
+			if _, err := os.Stat(final); err != nil {
+				continue // an .old-* is still the only engine
+			}
+		}
 		matches, _ := filepath.Glob(filepath.Join(dir, pat))
 		for _, m := range matches {
 			os.RemoveAll(m)

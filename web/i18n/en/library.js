@@ -201,7 +201,7 @@ export default {
   "library.import.duplicates.other": "{count} duplicates",
   "library.import.unread": "{count} couldn't be read",
   "library.import.none": "No games found",
-  "library.import.one": "1 game added. Here it is.",
+  "library.import.single": "1 game added. Here it is.",
   // the list of games that couldn't be read
   "library.import.unreadTitle.one": "1 game couldn't be read",
   "library.import.unreadTitle.other": "{n} games couldn't be read",

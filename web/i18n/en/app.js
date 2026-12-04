@@ -43,6 +43,7 @@ export default {
   "app.home.syncTip": "The accounts kept in step, on the Explorer tab",
 
   // a setting and its value: the toast after T and M
+  "app.viewFailed": "This page couldn't be shown: {error}",
   "app.themeIs": "Theme: {value}",
   "app.motionIs": "Motion: {value}",
 

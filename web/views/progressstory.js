@@ -18,12 +18,12 @@ function yearCards(p, year) {
     const busiest = p.days.reduce((a, d) => (d[1] > a[1] ? d : a));
     cards.push([t("progress.yir.days"), num(p.days.length), t("progress.yir.daysWords", { month: monthText(bm), n: num(bn), date: dayText(busiest[0]), most: num(busiest[1]) })]);
   }
-  for (const s of p.ratings.slice(0, 2)) {
+  for (const s of (p.ratings || []).slice(0, 2)) {
     if (s.points.length < 2) continue;
     const a = s.points[0][1], b = s.current;
     cards.push([seriesName(s), `${num(a)} → ${num(b)}`, t("progress.yir.ratingWords", { change: signed(b - a), peak: num(s.peak.rating), date: dayText(s.peak.day) })]);
   }
-  const top = p.openings.table[0];
+  const top = (p.openings.table || [])[0];
   if (top) cards.push([t("progress.yir.opening"), top.name, t("progress.yir.openingWords", { n: num(top.g), score: pct(scoreOf(top.g, top.w + top.d / 2)) })]);
   const best = p.upsets.best[0];
   if (best) cards.push([t("progress.yir.bestWin"), best.opp, t("progress.yir.bestWinWords", { elo: num(best.oppElo), gap: signed(best.oppElo - best.elo), date: dayText(best.day) }), "", best.id]);
@@ -33,7 +33,7 @@ function yearCards(p, year) {
   let bw = 0, bh = 0, bg = 0;
   p.punch.forEach((row, w) => row.forEach((c, h) => { if (c.g > bg) { bg = c.g; bw = w; bh = h; } }));
   if (bg) cards.push([t("progress.yir.hour"), `${String(bh).padStart(2, "0")}:00`, t("progress.yir.hourWords", { day: t("progress.weekdaysLong").split(" ")[bw], n: num(bg) })]);
-  const acc = p.accuracy;
+  const acc = p.accuracy || [];
   if (acc.length) {
     const n = acc.reduce((s, m) => s + m.n, 0), med = acc.reduce((s, m) => s + m.q[1] * m.n, 0) / n;
     cards.push([t("progress.yir.accuracy"), f1(med), t("progress.yir.accuracyWords", { n: num(n) })]);

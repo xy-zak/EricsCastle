@@ -11,7 +11,25 @@
 // The height moves with a CSS transition on --spring, so motion off (and calm) are the stylesheet's (theme.css
 // zeroes every duration); nothing here starts an animation.
 
-export const winPct = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+const WIN_K = 0.00368208;  // Lichess's win % curve
+const MATE_CP = 10000;     // analysis.MateCP: a mate n is written as ±(10000 − 10n)
+
+// Lichess's win %, as analysis.Win: cp clamped to ±1000 first
+export const winPct = (cp) => {
+  const c = Math.max(-1000, Math.min(1000, cp));
+  return 50 + 50 * (2 / (1 + Math.exp(-WIN_K * c)) - 1);
+};
+// the cp at a win %, the curve above backwards (for placing a win % on the eval axis)
+export const winCp = (p) => Math.log(p / (1 - p)) / WIN_K;
+// A saved eval as {cp} | {mate}: newer data already says {mate}; an older file writes a mate as cp, ±(10000 − 10n), the
+// final mate 10000. From 9000 up (a mate in 100) it is read as a mate, as the old decoders did.
+export function evalScore(e) {
+  if (!e) return null;
+  if (e.mate != null) return e;
+  const cp = e.cp || 0, a = Math.abs(cp);
+  if (a < MATE_CP - 1000) return e;
+  return { mate: Math.sign(cp) * Math.round((MATE_CP - a) / 10) || 0 };
+}
 
 // White's win % for a score, and the number to show
 export function barValue(score, turn) {

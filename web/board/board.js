@@ -74,6 +74,7 @@ export class Board {
     this.rapid = false;            // the last set() came while scrolling fast
     this.paced = null;             // scrolling fast: { until, timer, next } — the step in flight, the position waiting
     this.drag = null; this.rdrag = null; this.rarm = null; this.promo = null; this.raf = 0;
+    this.trySeq = 0;               // the latest tryMove: a slow answer from an older one is ignored
     this.dead = false;
 
     const root = (this.root = document.createElement("div"));
@@ -462,6 +463,7 @@ export class Board {
     this.unpace();
     const pc = this.pos.get(from);
     if (!pc) return;
+    const seq = ++this.trySeq;  // a later move wins over this one's slow answer
     const p = preset(motion());
     const colour = pc.code[0];
     const promo = pc.code[1] === "P" && sqFR(to)[1] === (colour === "w" ? 7 : 0);
@@ -481,7 +483,7 @@ export class Board {
     if (promo && this.o.promote !== null) {
       const ask = typeof this.o.promote === "function" ? this.o.promote : (sq, c) => this.askPromotion(sq, c);
       piece = await ask(to, colour === "w" ? "white" : "black");
-      if (this.dead) return;
+      if (this.dead || seq !== this.trySeq) return;
       if (!piece) { this.revert(); return; }
     }
     let ok;
@@ -491,7 +493,7 @@ export class Board {
       ok = false;
       console.error(err);
     }
-    if (ok === false && !this.dead) this.revert();
+    if (ok === false && !this.dead && seq === this.trySeq) this.revert();
   }
 
   revert() {
@@ -823,9 +825,10 @@ export class Board {
     d.pc.el.classList.add("origin");
     this.root.classList.add("dragging");
     this.root.style.cursor = "grabbing";
-    // the ghost chases the pointer a little behind it, and leans into the direction it travels (±8°)
+    // the ghost chases the pointer a little behind it, and leans into the direction it travels (±8°). The preset is
+    // read once: it costs a getComputedStyle, and it only changes with the motion setting or the theme.
+    const p = preset(motion());
     const step = () => {
-      const p = preset(motion());
       const k = !p ? 1 : p.mode === "expressive" ? 0.4 : 0.65;
       const lift = d.touch ? d.sq * 0.45 : 0;  // under a finger, show the piece above it
       const px = d.cx;

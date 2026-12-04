@@ -253,6 +253,36 @@ func TestBadRequest(t *testing.T) {
 	if _, err := m.Search(ctxT(t), Request{Moves: []string{"e2e4 quit"}}); !errors.Is(err, errBadMoves) {
 		t.Errorf("bad move: %v", err)
 	}
+	for _, fen := range []string{
+		"8/8/8/8/8/8/8/8 w - - 0 1 moves e2e4", // a UCI clause smuggled after the FEN
+		"8/8/8/8/8/8/8/8 w - - 0 1 x",          // seven fields
+		"8/8/8/8/8/8/8/8 w - - 0",              // five fields
+		"8/8/8/8/8/8/8/8 x - - 0 1",            // not a side to move
+		"8/8/8/8/8/8/8/8 w - z9 0 1",           // not an en-passant square
+	} {
+		if _, err := m.Search(ctxT(t), Request{FEN: fen, Limits: Limits{Nodes: 1}}); !errors.Is(err, errBadPosition) {
+			t.Errorf("FEN %q: %v", fen, err)
+		}
+	}
+}
+
+type nopWriteCloser struct{}
+
+func (nopWriteCloser) Write(p []byte) (int, error) { return len(p), nil }
+func (nopWriteCloser) Close() error                { return nil }
+
+// A bestmove already buffered when the context is cancelled must not turn into a successful search.
+func TestSearchCancelWins(t *testing.T) {
+	for range 50 {
+		lines := make(chan string, 1)
+		lines <- "bestmove e2e4"
+		p := &proc{stdin: nopWriteCloser{}, lines: lines}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if _, err := p.search(ctx, Request{}, nil); !errors.Is(err, context.Canceled) {
+			t.Fatalf("a cancelled search returned %v", err)
+		}
+	}
 }
 
 func TestEloOptions(t *testing.T) {
