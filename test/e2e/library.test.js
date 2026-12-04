@@ -293,6 +293,45 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   ok(page.url().includes('#/analyse/'), 'a click on a row opens its game');
   ok(await page.evaluate(() => !document.querySelector('.lib-q')), 'the search is the library\'s alone');
 
+  // ── the library keeps its place: left for another view and come back to (the tab, its key), the same filters,
+  //    rows (More's too), cursor and scroll; a reload starts again ──
+  {
+    await lib('#/library/sort=white');
+    await page.click('[data-more-btn]');
+    await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 139);
+    await page.evaluate(() => document.activeElement.blur());
+    for (let i = 0; i < 3; i++) await page.keyboard.press('j');
+    await wait(500);
+    await page.evaluate(() => document.querySelector('.lib-table tbody tr[data-i="120"]').scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await wait(300);
+    const where = () => page.evaluate(() => ({ y: Math.round(scrollY), rows: document.querySelectorAll('.lib-table tbody tr').length, cur: document.querySelector('.lib-table tbody tr.cur')?.dataset.id || '', hash: location.hash, mid: document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('tr')?.dataset.i }));
+    const left = await where();
+    ok(left.rows === 139 && left.cur && left.y > 2000, `the place: ${JSON.stringify(left)}`);
+    await page.keyboard.press('4');  // not a click on the tab: Playwright's click scrolls the page first (the bar is sticky)
+    await page.waitForSelector('.view-play');
+    await wait(400);
+    await page.click('.tab[data-view="library"]');
+    await page.waitForSelector('.view-library .lib-table tbody tr');
+    await wait(200);
+    let back = await where();
+    ok(back.hash === '#/library/sort=white' && back.rows === 139 && back.cur === left.cur && back.mid === left.mid && Math.abs(back.y - left.y) < 2, `4 to Play, then the Library tab: the same filters, rows, cursor and place at once: ${JSON.stringify(back)}`);
+    await wait(1500);  // then fetched fresh, the place kept
+    back = await where();
+    ok(back.rows === 139 && back.cur === left.cur && Math.abs(back.y - left.y) < 2, `and still, once fetched fresh: ${JSON.stringify(back)}`);
+    await page.keyboard.press('7');
+    await page.waitForSelector('.view-settings');
+    await page.keyboard.press('2');
+    await page.waitForSelector('.view-library .lib-table tbody tr');
+    await wait(200);
+    back = await where();
+    ok(back.hash === '#/library/sort=white' && back.rows === 139 && back.cur === left.cur && Math.abs(back.y - left.y) < 2, `7 then 2: the same: ${JSON.stringify(back)}`);
+    await page.reload();
+    await page.waitForSelector('.view-library .lib-table tbody tr');
+    await wait(900);
+    back = await where();
+    ok(back.hash === '#/library/sort=white' && back.rows === 100 && !back.cur, `a reload: the filters (the address's), the first rows, no cursor: ${JSON.stringify(back)}`);
+  }
+
   // ── your games and the others', engines as one player, ratings ──
   const call = (method, route, body) => page.evaluate(([m, r, b]) => fetch(r, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then((x) => x.json().catch(() => null)), [method, route, body]);
   const BOTS = [
@@ -576,7 +615,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   await shot('an-delete');
   await page.click('dialog.ask .do.del');
   await wait(1100);
-  ok(page.url().endsWith('#/library') && /deleted/.test(await toast()), 'delete: back to the library with a toast');
+  ok(/#\/library(\/|$)/.test(page.url()) && /deleted/.test(await toast()), 'delete: back to the library with a toast');
   ok((await page.textContent('[data-summary]')).startsWith('139 games'), 'delete: the game is gone (139 again)');
 
   // ── ticking games: a click, a shift-click's range, x, the header's box, Select all matching, Ctrl+A, Esc ──

@@ -399,7 +399,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.mouse.down();
     for (let i = 1; i <= 5; i++) await page.mouse.move(q.x + q.width / 2 + i * 12, q.y + q.height / 2 - i * 8);
     ok(await page.locator('.ed-ghost').count() === 1, 'a palette drag shows the piece under the pointer');
-    await page.keyboard.press('1');  // to the library, mid-drag
+    await page.keyboard.press('2');  // to the library, mid-drag
     await page.waitForTimeout(500);
     ok(await page.locator('.ed-ghost').count() === 0 && !page.url().includes('#/editor'), 'leaving the editor mid-drag takes the dragged piece away');
     await page.mouse.up();
