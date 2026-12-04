@@ -86,11 +86,18 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+	until, _ := strconv.ParseInt(r.URL.Query().Get("until"), 10, 64)
 	max, _ := strconv.Atoi(r.URL.Query().Get("max"))
+	games := f.games
+	if r.URL.Query().Get("sort") == "dateDesc" {
+		games = slices.Clone(games)
+		slices.Reverse(games)
+	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	sent := 0
-	for _, g := range f.games {
-		if g["createdAt"].(int64) < since || max > 0 && sent >= max {
+	for _, g := range games {
+		at := g["createdAt"].(int64)
+		if at < since || until > 0 && at > until || max > 0 && sent >= max {
 			continue
 		}
 		b, _ := json.Marshal(g)
@@ -195,6 +202,38 @@ func TestGames(t *testing.T) {
 	got, err = collect(t, c, GamesOptions{Since: 3000, Max: 2})
 	if err != nil || !slices.Equal(ids(got), []string{"game0002", "game0003"}) || f.query(1, "since") != "3000" || f.query(1, "max") != "2" {
 		t.Errorf("Since 3000, Max 2: %v %v (since %s max %s)", ids(got), err, f.query(1, "since"), f.query(1, "max"))
+	}
+}
+
+// Newest first: sort=dateDesc with until, vs, rated and perfType as asked; a 429 and a broken stream resume from
+// the last game's createdAt as until, passing over the games given in that millisecond.
+func TestGamesDesc(t *testing.T) {
+	f := &fake{t: t, games: fakeGames(t), turns: []string{"429", "break3", ""}}
+	c, waits, _ := client(t, f)
+	rated := true
+	got, err := collect(t, c, GamesOptions{Since: 1500, Until: 5500, Desc: true, Vs: "Eric", Rated: &rated, Perfs: []string{"blitz", "ultraBullet"}})
+	// game0005 (5000) down to game0001 (2000); game0002 and game0003 share 3000 ms, and the break comes after game0003
+	want := []string{"game0005", "game0004", "game0003", "game0002", "game0001"}
+	if err != nil || !slices.Equal(ids(got), want) {
+		t.Fatalf("Games: %v %v", ids(got), err)
+	}
+	q := f.req(1).URL.Query()
+	if q.Get("sort") != "dateDesc" || q.Get("since") != "1500" || q.Get("until") != "5500" || q.Get("vs") != "Eric" || q.Get("rated") != "true" ||
+		q.Get("perfType") != "blitz,ultraBullet" {
+		t.Errorf("asked for %s", f.req(1).URL)
+	}
+	if q := f.req(2).URL.Query(); q.Get("until") != "3000" || q.Get("since") != "1500" || q.Get("sort") != "dateDesc" || q.Get("vs") != "Eric" {
+		t.Errorf("resumed with %s", f.req(2).URL)
+	}
+	if len(*waits) != 2 {
+		t.Errorf("waited %v", *waits)
+	}
+	// casual only, all perfs: rated=false, no perfType
+	f = &fake{t: t, games: fakeGames(t)}
+	c, _, _ = client(t, f)
+	casual := false
+	if _, err := collect(t, c, GamesOptions{Rated: &casual}); err != nil || f.query(0, "rated") != "false" || f.req(0).URL.Query().Has("perfType") || f.req(0).URL.Query().Has("until") {
+		t.Errorf("casual: %s %v", f.req(0).URL, err)
 	}
 }
 

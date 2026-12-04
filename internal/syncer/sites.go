@@ -27,7 +27,7 @@ func (r *run) lichess(ctx context.Context) error {
 	if r.p.Cursor > 0 {
 		since = r.p.Cursor + 1 // Since is inclusive: the game at the cursor has been handled
 	}
-	cursor, saved, n := r.p.Cursor, 0, 0
+	cursor, saved, n := r.p.Cursor, len(r.added), 0 // (a resumed sync's games before its pause are saved)
 	save := func() error {
 		if cursor == r.p.Cursor && saved == len(r.added) {
 			return nil
@@ -86,7 +86,7 @@ func (r *run) chesscom(ctx context.Context) error {
 	todo := chesscom.ToFetch(months, last)
 	r.update(func(st *State) { st.Months = [2]int{0, len(todo)} })
 	events := map[string]string{} // a tournament's or match's name, asked for once a sync
-	saved := 0
+	saved := len(r.added)
 	for i, mo := range todo {
 		r.update(func(st *State) { st.Month = formatMonth(mo) })
 		games, err := cl.Games(ctx, r.p.Name, mo)

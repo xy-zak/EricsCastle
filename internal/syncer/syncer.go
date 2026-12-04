@@ -7,6 +7,10 @@
 // (chesscom.ToFetch); the month is saved as each is finished. A game already in the library is "seen", not added,
 // and a game the library can't keep (a variant) is "skipped": both still move the cursor on.
 //
+// A search of a site's games (internal/search) holds the site (Hold): a sync of it running then is paused, as a
+// cancel stops it, and goes back to the front of the queue, to resume when the hold is released; meanwhile the
+// other site's syncs may run.
+//
 // The syncer doesn't know the index, the analysis queue or the WebSocket: Options connects it to them.
 package syncer
 
@@ -53,7 +57,8 @@ type Options struct {
 	// Added is told of each game a sync adds, as soon as it's saved (the server re-reads it into the index).
 	Added func(id string)
 	// Analyse is given the games a player's sync added, newest first and at most MaxAnalyse of them, when the sync
-	// ends; never on the player's first sync, which may bring ten thousand games.
+	// ends (not when it's paused); never on the player's first sync, which may bring ten thousand games. It's
+	// called with the syncer's lock held and must not call the syncer.
 	Analyse func(ids []string)
 	// OnState is told every change of a sync's state. It's called with the syncer's lock held (so states arrive in
 	// order) and must not call the syncer.
@@ -89,6 +94,7 @@ type State struct {
 	Month     string    `json:"month,omitempty"` // Chess.com: the month being fetched, "2023-03"
 	Months    [2]int    `json:"months,omitzero"` // Chess.com: the months fetched so far, of how many
 	WaitUntil time.Time `json:"waitUntil,omitzero"`
+	Paused    bool      `json:"paused,omitempty"` // queued again after a search of its site paused it (Hold)
 	Err       error     `json:"-"`
 	Started   time.Time `json:"started,omitzero"`
 	Finished  time.Time `json:"finished,omitzero"`
@@ -122,21 +128,32 @@ type Syncer struct {
 	states  map[string]*State // each player's newest state since the app started, by key
 	queue   []*job
 	running *job
-	working bool // the worker goroutine is running
+	held    map[string]int // sites held by searches (Hold), and by how many
+	working bool           // the worker goroutine is running
 	closed  bool
 	wg      sync.WaitGroup
 }
 
 type job struct {
-	key    string
-	ctx    context.Context
-	cancel context.CancelFunc
-	forget bool // the player was removed: their state goes when the sync ends
+	key, site string
+	ctx       context.Context
+	cancel    context.CancelFunc
+	forget    bool          // the player was removed: their state goes when the sync ends
+	paused    bool          // a Hold stopped it: it goes back to the queue's front
+	finishing bool          // its work is over: a Hold waits for it rather than pausing it
+	stopped   chan struct{} // closed once it has run
+	added     []string      // a paused sync's games added before, carried into its resumption (auto-analyse)
+}
+
+func newJob(k, site string) *job {
+	j := &job{key: k, site: site, stopped: make(chan struct{})}
+	j.ctx, j.cancel = context.WithCancel(context.Background())
+	return j
 }
 
 // New makes the syncer. Nothing runs until a sync is started.
 func New(opt Options) *Syncer {
-	return &Syncer{opt: opt, states: map[string]*State{}}
+	return &Syncer{opt: opt, states: map[string]*State{}, held: map[string]int{}}
 }
 
 func key(site, name string) string { return site + "/" + strings.ToLower(name) }
@@ -165,22 +182,83 @@ func (m *Syncer) Start(site, name string) (State, error) {
 		return State{}, errShutdown.With()
 	}
 	k := key(p.Site, p.Name)
-	// (one running but cancelled is on its way out: a new one queues behind it)
-	if m.running != nil && m.running.key == k && m.running.ctx.Err() == nil || slices.ContainsFunc(m.queue, func(j *job) bool { return j.key == k }) {
+	// (one running but cancelled is on its way out: a new one queues behind it; one being paused comes back)
+	if r := m.running; r != nil && r.key == k && (r.ctx.Err() == nil || r.paused) || slices.ContainsFunc(m.queue, func(j *job) bool { return j.key == k }) {
 		return *m.states[k], nil
 	}
-	j := &job{key: k}
-	j.ctx, j.cancel = context.WithCancel(context.Background())
-	m.queue = append(m.queue, j)
+	m.queue = append(m.queue, newJob(k, p.Site))
 	st := &State{Site: p.Site, Name: p.Name, State: StateQueued}
 	m.states[k] = st
 	m.emit(st)
-	if !m.working {
-		m.working = true
-		m.wg.Add(1)
-		go m.work()
-	}
+	m.kick()
 	return *st, nil
+}
+
+// kick starts the worker, with m.mu held, if it isn't running and there's a sync it may run.
+func (m *Syncer) kick() {
+	if m.working || m.closed || slices.IndexFunc(m.queue, m.runnable) < 0 {
+		return
+	}
+	m.working = true
+	m.wg.Add(1)
+	go m.work()
+}
+
+// runnable is whether j may run now: its site isn't held. With m.mu held.
+func (m *Syncer) runnable(j *job) bool { return m.held[j.site] == 0 }
+
+// Hold keeps site's syncs from running until release is called: one running is paused (stopped as a cancel stops
+// it, so it saves where it got to) and put back at the front of the queue, queued with Paused set, and Hold
+// returns once it has stopped. The other site's syncs go on meanwhile. Holds can overlap; release may be called
+// more than once. ctx ends the wait (the hold is then released, and ctx's error returned).
+func (m *Syncer) Hold(ctx context.Context, site string) (release func(), err error) {
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return nil, errShutdown.With()
+	}
+	m.held[site]++
+	var once sync.Once
+	release = func() {
+		once.Do(func() {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if m.held[site]--; m.held[site] <= 0 {
+				delete(m.held, site)
+			}
+			m.kick()
+		})
+	}
+	var stopped chan struct{}
+	if j := m.running; j != nil && j.site == site {
+		if !j.finishing && j.ctx.Err() == nil {
+			j.paused = true
+			j.cancel()
+		}
+		stopped = j.stopped
+	}
+	m.mu.Unlock()
+	if stopped != nil {
+		select {
+		case <-stopped:
+		case <-ctx.Done():
+			release()
+			return nil, ctx.Err()
+		}
+	}
+	return release, nil
+}
+
+// Paused is the name of site's player whose sync a Hold paused and is waiting to resume, or "".
+func (m *Syncer) Paused(site string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, j := range m.queue {
+		if st := m.states[j.key]; j.site == site && st != nil && st.Paused {
+			return st.Name
+		}
+	}
+	return ""
 }
 
 // Cancel ends site's player name's sync, queued or running (a running one saves where it got to first). It is
@@ -204,8 +282,9 @@ func (m *Syncer) Forget(site, name string) {
 // cancel cancels job k with m.mu held. A queued job ends here; a running one ends in its goroutine.
 func (m *Syncer) cancel(k string, forget bool) bool {
 	found := false
-	if j := m.running; j != nil && j.key == k && j.ctx.Err() == nil {
+	if j := m.running; j != nil && j.key == k && (j.ctx.Err() == nil || j.paused) {
 		j.forget = forget
+		j.paused = false // being paused, it ends cancelled instead
 		j.cancel()
 		found = true
 	}
@@ -243,21 +322,26 @@ func (m *Syncer) work() {
 	defer m.wg.Done()
 	for {
 		m.mu.Lock()
-		if len(m.queue) == 0 {
+		i := slices.IndexFunc(m.queue, m.runnable)
+		if i < 0 {
 			m.running, m.working = nil, false
 			m.mu.Unlock()
 			return
 		}
-		j := m.queue[0]
-		m.queue = m.queue[1:]
+		j := m.queue[i]
+		m.queue = slices.Delete(m.queue, i, i+1)
 		m.running = j
 		st := m.states[j.key]
-		st.State, st.Started = StateRunning, now()
-		r := &run{m: m, job: j, st: st}
+		if st.State = StateRunning; !st.Paused { // a paused sync resumed keeps its start and its counts
+			st.Started = now()
+		}
+		st.Paused = false
+		r := &run{m: m, job: j, st: st, added: j.added}
 		m.emit(st)
 		m.mu.Unlock()
 		r.run()
 		j.cancel()
+		close(j.stopped)
 	}
 }
 
@@ -276,7 +360,7 @@ type run struct {
 	job   *job
 	st    *State // m.states' entry: read and changed with m.mu held
 	p     store.Player
-	added []string // the games added, oldest first
+	added []string // the games added, oldest first (a paused sync's before it was paused too)
 	ended bool     // the sync's final state is out: a late timer says nothing
 	wake  *time.Timer
 }
@@ -313,10 +397,12 @@ func (r *run) waiting(d time.Duration) {
 
 func (r *run) run() {
 	ctx := r.job.ctx
-	p, err := r.m.opt.Store.Player(r.st.Site, r.st.Name)
+	m := r.m
+	first := false
+	p, err := m.opt.Store.Player(r.st.Site, r.st.Name)
 	if err == nil {
 		r.p = p
-		first := p.Synced.IsZero()
+		first = p.Synced.IsZero()
 		switch p.Site {
 		case store.Lichess:
 			err = r.lichess(ctx)
@@ -325,24 +411,37 @@ func (r *run) run() {
 		default:
 			err = fmt.Errorf("syncer: no site %q", p.Site)
 		}
-		if err == nil && ctx.Err() == nil {
-			_, err = r.m.opt.Store.UpdatePlayer(p.Site, p.Name, func(p *store.Player) { p.Synced = time.Now().UTC() })
-		}
-		if !first && len(r.added) > 0 && r.m.opt.Analyse != nil {
-			ids := slices.Clone(r.added[max(0, len(r.added)-MaxAnalyse):])
-			slices.Reverse(ids)
-			r.m.opt.Analyse(ids)
-		}
+	}
+	m.mu.Lock()
+	r.job.finishing = true
+	m.mu.Unlock()
+	if p.Site != "" && err == nil && ctx.Err() == nil {
+		_, err = m.opt.Store.UpdatePlayer(p.Site, p.Name, func(p *store.Player) { p.Synced = time.Now().UTC() })
 	}
 
-	m := r.m
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r.wake != nil {
 		r.wake.Stop()
 	}
 	st := r.st
-	st.WaitUntil, st.Finished = time.Time{}, now()
+	st.WaitUntil = time.Time{}
+	if r.job.paused && !m.closed {
+		// back to the front of the queue, to go on from where it saved when the hold is released
+		j := newJob(r.job.key, r.job.site)
+		j.added = r.added
+		m.queue = slices.Insert(m.queue, 0, j)
+		st.State, st.Paused = StateQueued, true
+		m.emit(st)
+		r.ended = true
+		return
+	}
+	if !first && len(r.added) > 0 && m.opt.Analyse != nil {
+		ids := slices.Clone(r.added[max(0, len(r.added)-MaxAnalyse):])
+		slices.Reverse(ids)
+		m.opt.Analyse(ids)
+	}
+	st.Finished = now()
 	switch {
 	case ctx.Err() != nil:
 		st.State = StateCancelled
@@ -395,6 +494,12 @@ func (r *run) add(id, pgn string, t time.Time) error {
 // siteError is err from a site's client as a sentence; ctx's own error and our sentences stay as they are.
 func (r *run) siteError(ctx context.Context, err error, closed bool) error {
 	return siteError(ctx, err, r.p.Site, r.p.Name, closed)
+}
+
+// SiteError is err from a site's client (asked about site's player name) as the sync says it: a sentence wrapping
+// ErrNoPlayer or ErrUnreachable. ctx's own error and errors that are sentences already stay as they are.
+func SiteError(ctx context.Context, err error, site, name string) error {
+	return siteError(ctx, err, site, name, false)
 }
 
 func siteError(ctx context.Context, err error, site, name string, closed bool) error {

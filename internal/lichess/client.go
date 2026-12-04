@@ -52,13 +52,18 @@ type Profile struct {
 	Closed  bool              // disabled or tosViolation
 }
 
-// GamesOptions narrow a Games stream.
+// GamesOptions narrow a Games stream. The zero value is every game, oldest first.
 type GamesOptions struct {
-	Since int64 // ms since epoch, inclusive (the caller passes cursor+1); 0 = from the start
-	Max   int   // 0 = all
+	Since int64    // ms since epoch, inclusive (the caller passes cursor+1); 0 = from the start
+	Until int64    // ms, inclusive; 0 = up to now
+	Max   int      // 0 = all
+	Desc  bool     // newest first (sort=dateDesc), for a search going back in time
+	Vs    string   // only games against this player
+	Rated *bool    // only rated (true) or casual (false) games; nil = both
+	Perfs []string // perfType: ultraBullet, bullet, blitz, rapid, classical, correspondence; nil = all
 }
 
-// Synced is one game of the stream, in the order Lichess sends them (oldest first).
+// Synced is one game of the stream, in the order Lichess sends them (oldest first, or newest first with Desc).
 type Synced struct {
 	ID        string // Lichess's game id (8 chars); the library id is "li-" + ID
 	CreatedAt int64  // ms; the caller's cursor
@@ -142,23 +147,28 @@ type record struct {
 //
 // A stream that breaks off (the connection drops, or nothing comes for a while) is asked for again the same way.
 // It resumes from the last accepted game's createdAt itself, not one ms after it, and passes over the games
-// already given: two games can share a millisecond (a simul's), and neither may be lost.
+// already given: two games can share a millisecond (a simul's), and neither may be lost. Newest first (Desc), the
+// stream asked for again ends at that createdAt (until) rather than starting there.
 func (c *Client) Games(ctx context.Context, user string, opt GamesOptions, fn func(Synced) error) error {
 	source := "lichess:" + strings.ToLower(user)
 	done := 0                  // games fn accepted
-	var last int64             // their newest createdAt
+	var last int64             // the createdAt of the last of them
 	given := map[string]bool{} // the ids accepted at last
 	fails := 0
 	for {
-		since, max := opt.Since, opt.Max
+		req := opt
 		if done > 0 {
-			since = last
-			if max > 0 {
-				max = max - done + len(given)
+			if opt.Desc {
+				req.Until = last
+			} else {
+				req.Since = last
+			}
+			if req.Max > 0 {
+				req.Max = opt.Max - done + len(given)
 			}
 		}
 		before := done
-		err := c.stream(ctx, user, since, max, func(r record) error {
+		err := c.stream(ctx, user, req, func(r record) error {
 			if done > 0 && r.CreatedAt == last && given[r.ID] {
 				return nil // given before the stream was asked for again
 			}
@@ -237,14 +247,8 @@ var (
 )
 
 // stream asks for one games stream and hands each line to each, until the stream ends, breaks, or each fails.
-func (c *Client) stream(ctx context.Context, user string, since int64, max int, each func(record) error) error {
-	q := url.Values{"sort": {"dateAsc"}, "pgnInJson": {"true"}, "clocks": {"true"}, "evals": {"true"}, "opening": {"true"}}
-	if since > 0 {
-		q.Set("since", strconv.FormatInt(since, 10))
-	}
-	if max > 0 {
-		q.Set("max", strconv.Itoa(max))
-	}
+func (c *Client) stream(ctx context.Context, user string, opt GamesOptions, each func(record) error) error {
+	q := gamesQuery(opt)
 	path := "/api/games/user/" + url.PathEscape(user)
 
 	// a stalled stream (the connection open, nothing coming) is cancelled, so the sync isn't stuck for good
@@ -319,6 +323,34 @@ func (c *Client) get(ctx context.Context, path, accept string) (*http.Response, 
 		hc = defaultHTTP
 	}
 	return hc.Do(req)
+}
+
+// gamesQuery is the games stream's address query for opt.
+func gamesQuery(opt GamesOptions) url.Values {
+	sort := "dateAsc"
+	if opt.Desc {
+		sort = "dateDesc"
+	}
+	q := url.Values{"sort": {sort}, "pgnInJson": {"true"}, "clocks": {"true"}, "evals": {"true"}, "opening": {"true"}}
+	if opt.Since > 0 {
+		q.Set("since", strconv.FormatInt(opt.Since, 10))
+	}
+	if opt.Until > 0 {
+		q.Set("until", strconv.FormatInt(opt.Until, 10))
+	}
+	if opt.Max > 0 {
+		q.Set("max", strconv.Itoa(opt.Max))
+	}
+	if opt.Vs != "" {
+		q.Set("vs", opt.Vs)
+	}
+	if opt.Rated != nil {
+		q.Set("rated", strconv.FormatBool(*opt.Rated))
+	}
+	if len(opt.Perfs) > 0 {
+		q.Set("perfType", strings.Join(opt.Perfs, ","))
+	}
+	return q
 }
 
 // defaultHTTP has no overall timeout (a stream runs for minutes), but an answer must begin within a minute.

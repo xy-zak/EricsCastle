@@ -488,3 +488,80 @@ func TestOneAtATime(t *testing.T) {
 		t.Fatalf("then: %+v", st)
 	}
 }
+
+// A hold on Lichess (a search) pauses its running sync, which saves where it got to and goes back to the front of
+// the queue; Chess.com's sync runs meanwhile; released, the Lichess sync goes on from its cursor.
+func TestHoldPausesAndResumes(t *testing.T) {
+	h := newHarness(t)
+	h.add(t, store.Lichess, "Z_sl")
+	h.add(t, store.ChessCom, "eric")
+	h.st.UpdatePlayer(store.Lichess, "Z_sl", func(p *store.Player) { p.Synced = time.Now() }) // not a first sync: auto-analyse
+	h.li.games = lichessGames(0, 10)
+	h.li.block = make(chan struct{})
+	nov := chesscom.Month{Year: 2026, Month: 11}
+	h.cc.months = map[chesscom.Month][]chesscom.Game{nov: {ccGame(1, nov, "chess", "")}}
+	h.m.Start(store.Lichess, "Z_sl")
+	<-h.li.block
+	started, _ := h.m.State(store.Lichess, "Z_sl")
+
+	release, err := h.m.Hold(context.Background(), store.Lichess)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := h.m.State(store.Lichess, "Z_sl")
+	if st.State != StateQueued || !st.Paused || st.Added != 1 || !st.Finished.IsZero() || h.m.Paused(store.Lichess) != "Z_sl" {
+		t.Fatalf("paused: %+v", st)
+	}
+	if p := h.player(t, store.Lichess, "Z_sl"); p.Cursor != h.li.games[0].CreatedAt || p.Games != 1 {
+		t.Errorf("player when paused: %+v", p)
+	}
+	if again, _ := h.m.Start(store.Lichess, "Z_sl"); again.State != StateQueued || !again.Paused {
+		t.Errorf("started again while paused: %+v", again)
+	}
+	h.m.Start(store.ChessCom, "eric")
+	if st := h.wait(t); st.Site != store.ChessCom || st.State != StateDone {
+		t.Fatalf("Chess.com while Lichess is held: %+v", st)
+	}
+	if st, _ := h.m.State(store.Lichess, "Z_sl"); st.State != StateQueued {
+		t.Fatalf("Lichess still held: %+v", st)
+	}
+
+	h.li.block = nil
+	release()
+	release() // twice is harmless
+	st = h.wait(t)
+	if st.Site != store.Lichess || st.State != StateDone || st.Added != 10 || st.Paused || !st.Started.Equal(started.Started) {
+		t.Fatalf("resumed: %+v", st)
+	}
+	if h.li.since[1] != h.li.games[0].CreatedAt+1 {
+		t.Errorf("resumed since %v", h.li.since)
+	}
+	if p := h.player(t, store.Lichess, "Z_sl"); p.Games != 10 {
+		t.Errorf("player: %+v", p)
+	}
+	// auto-analyse once, at the end, with the games from before the pause too
+	if len(h.queued) != 1 || len(h.queued[0]) != 10 || h.queued[0][9] != "li-g0000000" {
+		t.Errorf("auto-analysed %v", h.queued)
+	}
+	if h.m.Paused(store.Lichess) != "" {
+		t.Error("still paused")
+	}
+
+	// nothing running: at once; a stop while paused ends it cancelled
+	release, err = h.m.Hold(context.Background(), store.ChessCom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.m.Start(store.ChessCom, "eric")
+	if !h.m.Cancel(store.ChessCom, "eric") {
+		t.Fatal("a held sync can't be cancelled")
+	}
+	if st := h.wait(t); st.State != StateCancelled {
+		t.Fatalf("held, cancelled: %+v", st)
+	}
+	release()
+	h.m.Close()
+	if _, err := h.m.Hold(context.Background(), store.Lichess); err == nil {
+		t.Error("held after Close")
+	}
+}
