@@ -12,6 +12,9 @@ export default {
   "analyse.badFen": "That position can't be set up: {error}.",
   "analyse.freeBoard": "Free board",
   "analyse.freeTip": "Analyse from the start position",
+  // in the top bar: start again, forgetting the game or the moves on show
+  "analyse.new": "New analysis",
+  "analyse.newTip": "A new analysis: the free board at the start position",
 
   // ── the board's controls ──
   "analyse.evalTip": "The eval bar: White's chances, by the engine",
@@ -163,6 +166,9 @@ export default {
   "analyse.playTip": "Play from this position",
   "analyse.edit": "Edit position",
   "analyse.editTip": "Set this position up in the board editor",
+  // beside the export (and on the free board): the Explorer's Other games, searched from the position on the board
+  "analyse.explore": "Explore other games from this position",
+  "analyse.exploreTip": "Search the Explorer's other games for this position",
   "analyse.delete": "− Delete",
   "analyse.deleteTip": "Delete this game",
   "analyse.deleteTitle": "Delete this game?",
@@ -182,6 +188,8 @@ export default {
   "analyse.key.edit": "Edit this position in the board editor",
   "analyse.key.fav": "Make this game a favourite, or not",
   "analyse.key.play": "Play from this position (free board)",
+  "analyse.key.new": "New analysis: the free board at the start position",
+  "analyse.key.explore": "Explore other games from this position",
 
   // ── the move labels (analysis/labels.js): the word, and what it means ──
   "analyse.label.brilliant": "Brilliant",
@@ -243,14 +251,12 @@ export default {
   "analyse.graph.took": "Took {time}",
   "analyse.graph.seconds": "{n} s",
 
-  // ── game analysis (M4): the section under the tabs, its progress, the summary per side and the export ──
-  // {preset}: Quick, Standard or Deep (analyse.preset.*)
-  "analyse.review.none": "Not analysed yet. Stockfish looks at every position ({preset} depth) for the move labels, the accuracy and the eval graph.",
+  // ── game analysis (M4): the section under the board, its depth, its progress, the summary per side, the export ──
+  "analyse.review.none": "Not analysed yet. Stockfish looks at every position for the move labels, the accuracy and the eval graph.",
   "analyse.review.stale": "The moves have changed since this game was analysed, so its analysis is out of date.",
   "analyse.review.analyseTip": "Analyse every move with Stockfish",
   "analyse.review.again": "Analyse again",
-  "analyse.review.againTip": "Analyse the game again, at a depth you choose",
-  "analyse.review.thisDepth": "this analysis",
+  "analyse.review.againTip": "Analyse the game again, at the depth beside it",
   "analyse.review.starting": "Starting…",
   "analyse.review.queued.one": "Waiting for {n} other game to be analysed first.",
   "analyse.review.queued.other": "Waiting for {n} other games to be analysed first.",
@@ -283,10 +289,15 @@ export default {
   "analyse.review.downloaded": "Downloading {file}.",
   "analyse.preset.quick": "Quick",
   "analyse.preset.standard": "Standard",
-  "analyse.preset.deep": "Deep",
+  "analyse.preset.deep": "Extensive",
   "analyse.presetNote.quick": "the fastest",
   "analyse.presetNote.standard": "the usual",
   "analyse.presetNote.deep": "the slowest and most thorough",
+  // the depth switch in the section's head: it is the Settings' analysis depth, so Analyse all and auto-analyse use it
+  "analyse.depth": "Analysis depth",
+  // {preset}: Quick, Standard or Extensive; {note}: its analyse.presetNote
+  "analyse.depthTip": "{preset}: {note}. The depth for every analysis, in Settings too",
+  "analyse.depthIs": "Analysis depth: {preset}",
 
   // ── a slip (an inaccuracy, mistake, miss or blunder): the better move under the move list ──
   // {move}: the engine's move instead ("Nf3"); {eval}: its score from White's side ("+1.20")
@@ -300,7 +311,8 @@ export default {
   "analyse.previewingBest": "Previewing the better line, after {move}. Move a piece to explore from here.",
 
   // ── the keys for game analysis ──
-  "analyse.key.analyse": "Analyse the game (when analysed: again, at a depth you choose), or stop analysing",
+  "analyse.key.analyse": "Analyse the game (again) at the depth chosen, or stop analysing",
+  "analyse.key.depth": "The analysis depth: Quick, Standard or Extensive",
   "analyse.key.nextSlip": "Next slip: an inaccuracy, mistake, miss or blunder",
   "analyse.key.prevSlip": "Previous slip",
   "analyse.key.bestLine": "Preview the better line on a slip (← → walk it)",
