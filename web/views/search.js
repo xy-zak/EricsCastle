@@ -162,7 +162,7 @@ export class Search {
               <span class="sy-chips" role="group" aria-labelledby="sy-l-top-ratings" data-top-ratings></span></div>
             <div data-top-signin hidden></div>
           </div>
-          <p class="sy-go"><button class="do" type="submit" data-sgo data-tip="${esc(withKey(t("sync.find.goTip"), "Enter"))}">${th("sync.find.go")}</button>
+          <p class="sy-go"><button class="do go" type="submit" data-sgo data-tip="${esc(withKey(t("sync.find.goTip"), "Enter"))}">${th("sync.find.go")}</button>
             <span class="faint sy-slow" data-slow></span></p>
           <p class="plr-bad sy-say" data-ssay role="alert" hidden></p>
         </div>
@@ -819,7 +819,7 @@ export class Search {
     bar.innerHTML = `<span class="sy-res-sel"><button class="inl" type="button" data-sall ${open ? "" : "disabled"} data-tip="${esc(withKey(t("sync.res.allTip"), "*"))}">${th("sync.res.all")}</button>` +
       `<button class="inl" type="button" data-snone ${n ? "" : "disabled"} data-tip="${esc(withKey(t("sync.res.noneTip"), "n"))}">${th("sync.res.none")}</button>` +
       `<span class="faint num">${th("sync.res.ticked", { n, count: num(n) })}</span></span>` +
-      `<button class="do add" type="button" data-sadd ${n ? "" : "disabled"} data-tip="${esc(withKey(t("sync.res.addTip"), "a"))}">${n ? th("sync.res.add", { n, count: num(n) }) : th("sync.res.addNone")}</button>`;
+      `<button class="do go" type="button" data-sadd ${n ? "" : "disabled"} data-tip="${esc(withKey(t("sync.res.addTip"), "a"))}">${n ? th("sync.res.add", { n, count: num(n) }) : th("sync.res.addNone")}</button>`;
   }
   tickAll(on) {
     this.ticked = new Set(on ? this.results.filter((r) => !r.inLibrary).map((r) => r.id) : []);
@@ -885,7 +885,7 @@ export class Search {
     const side = (name, elo) => `<span class="sy-pre-pl"><span class="pn">${esc(name || "?")}</span>${elo ? ` <span class="faint num">${elo}</span>` : ""}</span>`;
     const act = r.inLibrary
       ? `<span class="faint">${th("sync.pre.inLibrary")}</span><a class="bk" href="#/analyse/${encodeURIComponent(pr.id)}" data-tip="${esc(t("sync.pre.openTip"))}">${th("sync.pre.open")}</a>`
-      : `<button class="do add" type="button" data-pre-add data-tip="${esc(withKey(t("sync.pre.addOneTip"), "p"))}">${th("sync.pre.addOne")}</button>`;
+      : `<button class="do go" type="button" data-pre-add data-tip="${esc(withKey(t("sync.pre.addOneTip"), "p"))}">${th("sync.pre.addOne")}</button>`;
     const head = `<div class="sy-pre-head"><h3 class="label" id="sy-pre-h">${th("sync.pre.h")}</h3><button class="bk" type="button" data-pre-close data-tip="${esc(withKey(t("sync.pre.closeTip"), "Escape"))}">${th("sync.pre.close")}</button></div>
       <p class="sy-pre-who">${side(r.white, r.whiteElo)}<span class="num sy-pre-res">${esc(resultText(r.result))}</span>${side(r.black, r.blackElo)}</p>
       <p class="faint sy-pre-meta">${esc([longDate(r.date), r.opening].filter(Boolean).join(" · "))}</p>`;

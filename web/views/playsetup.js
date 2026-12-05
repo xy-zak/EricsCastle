@@ -94,7 +94,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
       <aside class="pl-side">
         <p class="label faint">${th("app.view.play")}</p>
         <h1 class="pl-h">${th("play.setup.title")}</h1>
-        ${current ? `<p class="pl-note">${th("play.setup.inProgress", { white: current.white, black: current.black, n: current.moves.length })} <button class="bk" type="button" data-act="resume" data-tip="${esc(withKey(t("play.setup.resumeTip"), "c"))}">${th("play.setup.resume")}</button></p>` : ""}
+        ${current ? `<p class="pl-note">${th("play.setup.inProgress", { white: current.white, black: current.black, n: current.moves.length })} <button class="do go" type="button" data-act="resume" data-tip="${esc(withKey(t("play.setup.resumeTip"), "c"))}">${th("play.setup.resume")}</button></p>` : ""}
         <p class="pl-fair-line" id="pl-fair" hidden></p>
         <div class="pl-form">
           <div class="pl-row"><span class="label faint" id="pl-l-opp">${th("play.setup.opponent")}</span><span class="pl-cell"><span data-slot="opp"></span></span></div>
@@ -121,7 +121,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
             <label class="check" data-for="friend" data-tip="${esc(withKey(t("play.setup.autoFlipTip"), "f"))}"><input type="checkbox" id="pl-autoflip"${pref.autoFlip ? " checked" : ""}> ${th("play.setup.autoFlip")}</label></span></div>
         </div>
         <p class="pl-check-line" id="pl-fen-check" role="status" hidden></p>
-        <p class="row"><button class="do" type="button" data-act="start" data-tip="${esc(withKey(t("play.setup.goTip"), "s"))}">${th("play.setup.go")}</button>
+        <p class="row" data-for-not="lichess"><button class="do go" type="button" data-act="start" data-tip="${esc(withKey(t("play.setup.goTip"), "s"))}">${th("play.setup.go")}</button>
           <span class="faint pl-small" id="pl-clocks">${th("play.setup.clocks", { colour: colourName("w") })}</span></p>
       </aside>
     </section>`;
@@ -274,7 +274,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
     try {
       if (p.opponent === "bot" && !(await ensureEngine("bot"))) return;
       if (dead) return;
-      if (current && !(await ask(t("play.setup.newTitle"), t("play.setup.newText", { white: current.white, black: current.black }), t("play.setup.go"), "do del"))) return;
+      if (current && !(await ask(t("play.setup.newTitle"), t("play.setup.newText", { white: current.white, black: current.black }), t("play.setup.go"), "do stop"))) return;
       if (dead) return;  // left while the question was open
       // the names left empty are the ones the fields show (in the app's language); they're saved with the game
       const state = {

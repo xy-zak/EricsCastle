@@ -95,7 +95,6 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
 .sy-chip[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--bg); --rond: 100; }
 .sy-chip[aria-pressed="true"]::before { content: "\2713"; font-size: 0.75em; }
 .sy-go { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1.25rem; margin: 0.25rem 0 0; }
-.sy-go .do { padding: 0.25rem 1rem; font-size: 0.875rem; }
 .sy-slow { font-size: 0.8125rem; max-width: 52ch; }
 .sy-say { font-size: 0.875rem; }
 /* the position: a small board, its opening's name, the FEN, Take back and Clear */

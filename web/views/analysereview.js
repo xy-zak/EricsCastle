@@ -275,9 +275,9 @@ export class Review {
     const j = this.job, a = this.an, busy = j && j.state !== "error";
     const go = (cls, act, word, tip) => `<button class="${cls}" type="button" data-go="${act}" data-tip="${esc(withKey(t(tip), "a"))}">${th(word)}</button>`;
     $("[data-r-go]").innerHTML = busy ? go("bk", "stop", "analyse.review.stop", "analyse.review.stopTip")
-      : j ? go("do", "analyse", "analyse.review.tryAgain", "analyse.review.tryAgainTip")
-      : a ? go("bk", "analyse", "analyse.review.again", "analyse.review.againTip")
-      : go("do", "analyse", this.stale ? "analyse.review.again" : "analyse.analyseGame", "analyse.review.analyseTip");
+      : j ? go("do go", "analyse", "analyse.review.tryAgain", "analyse.review.tryAgainTip")
+      : a ? go("do go", "analyse", "analyse.review.again", "analyse.review.againTip")
+      : go("do go", "analyse", this.stale ? "analyse.review.again" : "analyse.analyseGame", "analyse.review.analyseTip");
     const now = $("[data-r-now]");
     now.innerHTML = j?.state === "error" ? `<p class="an-r-err">${esc(j.error)}</p>`
       : this.paused === "fairplay" ? `<p class="an-r-text">${th("analyse.review.fairplayWait")}</p>`

@@ -92,13 +92,13 @@ class Editor {
           </div>
           <p class="pl-check-line" id="ed-check" role="status"></p>
           <p class="row ed-quiet">
-            <button class="bk" type="button" data-act="clear" data-tip="${esc(withKey(t("play.editor.clearTip"), "x"))}">${th("play.editor.clear")}</button>
-            <button class="bk" type="button" data-act="start" data-tip="${esc(withKey(t("play.editor.startPos"), "i"))}">${th("play.editor.startPos")}</button>
+            <button class="do stop" type="button" data-act="clear" data-tip="${esc(withKey(t("play.editor.clearTip"), "x"))}">${th("play.editor.clear")}</button>
+            <button class="do" type="button" data-act="start" data-tip="${esc(withKey(t("play.editor.startPos"), "i"))}">${th("play.editor.startPos")}</button>
             <button class="bk" type="button" data-act="flip" data-tip="${esc(withKey(t("play.flipBoard"), "f"))}">${th("play.flip")}</button>
           </p>
           <p class="row">
-            <button class="do" type="button" data-act="play" data-tip="${esc(withKey(t("play.editor.playHere"), "g"))}">${th("play.editor.playHere")}</button>
-            <button class="do" type="button" data-act="analyse" data-tip="${esc(withKey(t("play.editor.analyseTip"), "a"))}">${th("play.analyse")}</button>
+            <button class="do go" type="button" data-act="play" data-tip="${esc(withKey(t("play.editor.playHere"), "g"))}">${th("play.editor.playHere")}</button>
+            <button class="do go" type="button" data-act="analyse" data-tip="${esc(withKey(t("play.editor.analyseTip"), "a"))}">${th("play.analyse")}</button>
           </p>
         </aside>
       </section>`;

@@ -94,11 +94,11 @@ class LiveGame {
           </div>
           <div class="pl-result" hidden></div>
           <p class="row pl-ctrl">
-            <button class="bk" type="button" data-act="resign" data-tip="${esc(withKey(t("play.resign"), "r"))}">${th("play.resign")}</button>
-            <button class="bk" type="button" data-act="draw" data-tip="${esc(withKey(t("play.drawTip"), "d"))}">${th("play.draw")}</button>
-            <button class="bk" type="button" data-act="takeback" data-tip="${esc(withKey(t("play.takebackTip"), "u"))}">${th("play.takeback")}</button>
-            <button class="bk" type="button" data-act="claim-victory" hidden>${th("play.live.claimVictory")}</button>
-            <button class="bk" type="button" data-act="claim-draw" hidden>${th("play.live.claimDraw")}</button>
+            <button class="do" type="button" data-act="draw" data-tip="${esc(withKey(t("play.drawTip"), "d"))}">${th("play.draw")}</button>
+            <button class="do" type="button" data-act="takeback" data-tip="${esc(withKey(t("play.takebackTip"), "u"))}">${th("play.takeback")}</button>
+            <button class="do" type="button" data-act="claim-victory" hidden>${th("play.live.claimVictory")}</button>
+            <button class="do" type="button" data-act="claim-draw" hidden>${th("play.live.claimDraw")}</button>
+            <button class="do stop" type="button" data-act="resign" data-tip="${esc(withKey(t("play.resign"), "r"))}">${th("play.resign")}</button>
           </p>
           <div class="pl-moves"></div>
         </aside>
@@ -347,11 +347,11 @@ class LiveGame {
     }
     const drawOffer = offerColour(this.v.drawOffer), takebackOffer = offerColour(this.v.takebackOffer);
     if (drawOffer === this.opponentColour()) {
-      s.append(t("play.live.offersDraw", { name: this.opponentName() }), btn(t("play.live.accept"), "draw-accept", "do"), btn(t("play.live.decline"), "draw-decline"));
+      s.append(t("play.live.offersDraw", { name: this.opponentName() }), btn(t("play.live.accept"), "draw-accept", "do go"), btn(t("play.live.decline"), "draw-decline", "do stop"));
       return;
     }
     if (takebackOffer === this.opponentColour()) {
-      s.append(t("play.live.asksTakeback", { name: this.opponentName() }), btn(t("play.live.accept"), "takeback-accept", "do"), btn(t("play.live.decline"), "takeback-decline"));
+      s.append(t("play.live.asksTakeback", { name: this.opponentName() }), btn(t("play.live.accept"), "takeback-accept", "do go"), btn(t("play.live.decline"), "takeback-decline", "do stop"));
       return;
     }
     if (drawOffer === this.our()) { s.append(t("play.live.drawOffered")); return; }
@@ -418,9 +418,9 @@ class LiveGame {
       : `<p class="pl-res-why faint">${esc(t("play.live.saving"))}</p>`;
     // a rematch: offered (to the AI or the same person), waiting for an answer, and what came of it
     const rematch = this.canRematch()
-      ? `<button class="bk" type="button" data-act="rematch" data-tip="${esc(withKey(t("play.result.rematchTip"), "n"))}">${th("play.result.rematch")}</button>` : "";
+      ? `<button class="do go" type="button" data-act="rematch" data-tip="${esc(withKey(t("play.result.rematchTip"), "n"))}">${th("play.result.rematch")}</button>` : "";
     const wanted = rc
-      ? `<p class="pl-res-rematch">${th("play.lichess.rematchWants", { name: rc.challenger?.name || this.opponentName() })} <button class="do" type="button" data-act="rematch-accept">${th("play.live.accept")}</button> <button class="bk" type="button" data-act="rematch-decline">${th("play.live.decline")}</button></p>` : "";
+      ? `<p class="pl-res-rematch">${th("play.lichess.rematchWants", { name: rc.challenger?.name || this.opponentName() })} <button class="do go" type="button" data-act="rematch-accept">${th("play.live.accept")}</button> <button class="do stop" type="button" data-act="rematch-decline">${th("play.live.decline")}</button></p>` : "";
     box.innerHTML = `
       <p class="label faint">${th("play.result.over")} · <span class="num">${esc(score)}</span></p>
       <h2 class="pl-res-h">${esc(head)}</h2>
@@ -429,10 +429,10 @@ class LiveGame {
       ${this.rematchLine()}
       ${wanted}
       <p class="row pl-res-acts">
-        ${v.saved && !quiet ? `<button class="do" type="button" data-act="analyse" data-tip="${esc(withKey(t("play.result.analyseTip"), "a"))}">${th("play.analyse")}</button>` : ""}
+        ${v.saved && !quiet ? `<button class="do go" type="button" data-act="analyse" data-tip="${esc(withKey(t("play.result.analyseTip"), "a"))}">${th("play.analyse")}</button>` : ""}
         <a class="bk" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">${esc(t("app.fair.open"))}</a>
         ${rematch}
-        <button class="bk" type="button" data-act="setup">${th("play.result.newGame")}</button>
+        <button class="do go" type="button" data-act="setup">${th("play.result.newGame")}</button>
         <button class="bk" type="button" data-act="library">${th("app.view.library")}</button>
       </p>`;
     box.hidden = false;
@@ -519,7 +519,7 @@ class LiveGame {
     const c = this.rematchId && S.challenges.get(this.rematchId);
     if (!c) return "";
     const secs = Math.max(0, Math.floor((Date.now() - (c.since || Date.now())) / 1000));
-    return `<p class="pl-res-why">${esc(t("play.lichess.rematchOffered", { name: this.opponentName() }))} · <span class="num" data-rematch-clock>${esc(clockText(secs * 1000))}</span> <button class="bk" type="button" data-act="rematch-cancel">${th("play.lichess.cancel")}</button></p>`;
+    return `<p class="pl-res-why">${esc(t("play.lichess.rematchOffered", { name: this.opponentName() }))} · <span class="num" data-rematch-clock>${esc(clockText(secs * 1000))}</span> <button class="do stop" type="button" data-act="rematch-cancel">${th("play.lichess.cancel")}</button></p>`;
   }
   challengesChanged(d) {
     if (this.dead) return;
@@ -622,7 +622,7 @@ class LiveGame {
     if (this.sans.length < 2) return this.action("abort");
     const ok = await ask(t("play.resignAsk"),
       t("play.resignAskText", { name: this.nameOf(this.our()), colour: colourName(this.our()), winner: this.opponentName() }),
-      t("play.resign"));
+      t("play.resign"), "do stop");
     if (ok && !this.dead && this.playing()) this.action("resign");
   }
 

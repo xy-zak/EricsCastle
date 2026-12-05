@@ -176,10 +176,10 @@ class Game {
           </div>
           <div class="pl-result" hidden></div>
           <p class="row pl-ctrl">
-            ${o.takebacks ? `<button class="bk" type="button" data-act="takeback" data-tip="${esc(withKey(t(this.bot ? "play.takebackTipBot" : "play.takebackTip"), "u"))}">${th("play.takeback")}</button>` : ""}
+            ${o.takebacks ? `<button class="do" type="button" data-act="takeback" data-tip="${esc(withKey(t(this.bot ? "play.takebackTipBot" : "play.takebackTip"), "u"))}">${th("play.takeback")}</button>` : ""}
             ${this.bot && o.hints ? `<button class="bk" type="button" data-act="hint" data-tip="${esc(withKey(t("play.hintTip"), "h"))}">${th("play.hint")}</button>` : ""}
-            <button class="bk" type="button" data-act="draw" data-tip="${esc(withKey(t(this.bot ? "play.drawTipBot" : "play.drawTip"), "d"))}">${th("play.draw")}</button>
-            <button class="bk" type="button" data-act="resign" data-tip="${esc(withKey(t("play.resign"), "r"))}">${th("play.resign")}</button>
+            <button class="do" type="button" data-act="draw" data-tip="${esc(withKey(t(this.bot ? "play.drawTipBot" : "play.drawTip"), "d"))}">${th("play.draw")}</button>
+            <button class="do stop" type="button" data-act="resign" data-tip="${esc(withKey(t("play.resign"), "r"))}">${th("play.resign")}</button>
           </p>
           <div class="pl-moves"></div>
         </aside>
@@ -562,7 +562,7 @@ class Game {
     const c = this.you || this.chess.turn(), name = this.nameOf(c), winner = this.nameOf(other(c));
     const args = { name, colour: colourName(c), winner };
     const text = isYou(name) ? t("play.resignAskTextYou", args) : isYou(winner) ? t("play.resignAskTextYouWin", args) : t("play.resignAskText", args);
-    if (await ask(t("play.resignAsk"), text, t("play.resign"))) {
+    if (await ask(t("play.resignAsk"), text, t("play.resign"), "do stop")) {
       if (this.playing()) this.finish({ result: c === "w" ? "0-1" : "1-0", termination: "resignation" });
     }
   }
@@ -617,9 +617,9 @@ class Game {
         ? `<p class="pl-res-why bad"><span class="pl-glyph">×</span>${th("play.result.notSaved", { error: failed })}</p>
            <p class="row"><button class="do" type="button" data-act="retry" data-tip="${esc(withKey(t("play.result.tryAgainTip"), "w"))}">${th("play.result.tryAgain")}</button></p>`
         : `<p class="row pl-res-acts">
-            <button class="do" type="button" data-act="analyse" data-tip="${esc(withKey(t("play.result.analyseTip"), "a"))}">${th("play.analyse")}</button>
-            <button class="bk" type="button" data-act="rematch" data-tip="${esc(withKey(t("play.result.rematchTip"), "n"))}">${th("play.result.rematch")}</button>
-            <button class="bk" type="button" data-act="setup" data-tip="${esc(withKey(t("play.result.newGameTip"), "g"))}">${th("play.result.newGame")}</button>
+            <button class="do go" type="button" data-act="analyse" data-tip="${esc(withKey(t("play.result.analyseTip"), "a"))}">${th("play.analyse")}</button>
+            <button class="do go" type="button" data-act="rematch" data-tip="${esc(withKey(t("play.result.rematchTip"), "n"))}">${th("play.result.rematch")}</button>
+            <button class="do go" type="button" data-act="setup" data-tip="${esc(withKey(t("play.result.newGameTip"), "g"))}">${th("play.result.newGame")}</button>
             <button class="bk" type="button" data-act="library" data-tip="${esc(withKey(t("play.result.libraryTip"), "l"))}">${th("app.view.library")}</button>
           </p>`}`;
     box.hidden = false;

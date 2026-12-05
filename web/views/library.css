@@ -110,8 +110,6 @@
 .lib-sel .bk { color: var(--bg); }
 .lib-sel .bk::before, .lib-sel .bk::after { color: color-mix(in srgb, var(--bg) 50%, var(--ink)); }
 .lib-sel .bk:hover::before, .lib-sel .bk:hover::after, .lib-sel .bk:focus-visible::before, .lib-sel .bk:focus-visible::after { color: var(--bg); }
-.lib-sel .do.del { background: var(--ink); }
-.lib-sel .do.del:hover, .lib-sel .do.del:focus-visible { background: var(--del); color: var(--bg); }
 .lib-sel :focus-visible { outline-color: var(--bg); }
 /* the Favourites filter: a box and the star, with how many */
 .lib-fav { padding-bottom: 0.0625rem; color: var(--ink-2); }

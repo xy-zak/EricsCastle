@@ -56,7 +56,7 @@ export default {
               <p class="sy-card-what">${th("sync.in.what")}</p>
               <ul class="sy-gains"><li>${th("sync.in.faster")}</li><li>${th("sync.in.explorer")}</li><li>${th("sync.in.play")}</li></ul>
             </div>
-            <div class="sy-card-go"><button class="bk" type="button" data-signin-go>${th("sync.in.button")}</button></div>
+            <div class="sy-card-go"><button class="do go" type="button" data-signin-go>${th("sync.in.button")}</button></div>
           </div>`;
         return;
       }
@@ -64,7 +64,7 @@ export default {
         signin.innerHTML = `
           <div class="sy-card">
             <div class="sy-card-t"><p class="sy-card-what">${th("sync.in.invalid")}</p></div>
-            <div class="sy-card-go"><button class="bk" type="button" data-signin-go>${th("sync.in.again")}</button></div>
+            <div class="sy-card-go"><button class="do go" type="button" data-signin-go>${th("sync.in.again")}</button></div>
           </div>`;
         return;
       }
@@ -75,7 +75,7 @@ export default {
             ${a.expires ? `<p class="faint">${th("sync.in.validUntil", { date: isoDate(a.expires) })}</p>` : ""}
             <p class="faint">${th("sync.in.note")}</p>
           </div>
-          <div class="sy-card-go"><button class="bk" type="button" data-signin-out>${th("sync.in.signOut")}</button></div>
+          <div class="sy-card-go"><button class="do stop" type="button" data-signin-out>${th("sync.in.signOut")}</button></div>
         </div>`;
     };
     const loadSignin = async () => {

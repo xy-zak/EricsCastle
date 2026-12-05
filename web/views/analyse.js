@@ -116,7 +116,7 @@ function newAnalysis(root) {
 }
 function newButton(root) {
   const b = document.createElement("button");
-  b.className = "do an-new";  // an outlined box: starting afresh is a thing to do, not a quiet aside
+  b.className = "do go an-new";  // an outlined box: starting afresh is a thing to do, not a quiet aside
   b.type = "button";
   b.textContent = t("analyse.new");
   b.dataset.tip = withKey(t("analyse.newTip"), "z");
@@ -328,7 +328,7 @@ class Analysis {
         <h2 class="an-h" id="an-h-info">${th("analyse.about")}</h2>
         <dl class="an-props">${rows.join("")}</dl>
         ${g.comment ? `<p class="an-comment">${esc(g.comment)}</p>` : ""}
-        <p class="row an-end"><button class="bk" type="button" data-go="edit" data-tip="${esc(withKey(t("analyse.editTip"), "o"))}">${th("analyse.edit")}</button><button class="do del" type="button" data-go="delete" data-tip="${esc(withKey(t("analyse.deleteTip"), "Delete"))}">${th("analyse.delete")}</button></p>
+        <p class="row an-end"><button class="bk" type="button" data-go="edit" data-tip="${esc(withKey(t("analyse.editTip"), "o"))}">${th("analyse.edit")}</button><button class="do stop" type="button" data-go="delete" data-tip="${esc(withKey(t("analyse.deleteTip"), "Delete"))}">${th("analyse.delete")}</button></p>
       </section>`;
   }
 
@@ -931,7 +931,7 @@ class Analysis {
     // a game synced from an account in Live sync stays: the toast says how to let it go (no question first)
     if (g.row?.synced) return this.syncedSay(g.row.account);
     const who = { white: h.White || t("app.white"), black: h.Black || t("app.black"), date: longDate(g.row?.date) };
-    const yes = await ask(t("analyse.deleteTitle"), t(who.date ? "analyse.deleteText" : "analyse.deleteTextNoDate", who), t("analyse.delete"), "do del");
+    const yes = await ask(t("analyse.deleteTitle"), t(who.date ? "analyse.deleteText" : "analyse.deleteTextNoDate", who), t("analyse.delete"), "do stop");
     if (!yes || this.dead || this.game?.id !== g.id) return;
     try {
       await api("/api/games/" + encodeURIComponent(g.id), { method: "DELETE" });

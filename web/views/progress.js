@@ -15,7 +15,7 @@
 // again when that changes; hovering a mark shows our card, and a mark for a game opens it in Analyse.
 import { S, app } from "../state.js";
 import { api, el, esc, toast, ask, dropdown, key, withKey, openDropdown, menuButton, motion, stored } from "../ui.js";
-import { typedDate } from "../words.js";
+import { rangeSlider, monthOfDay, nowMonth } from "../range.js";
 import { ensureEngine } from "../engine.js";
 import { t, th, num } from "../i18n/i18n.js";
 import { Cards, dayYear, moveHist } from "./progresskit.js";
@@ -128,27 +128,24 @@ class Progress {
     dd("speed", t("library.filter.speed"), SPEEDS.map((s) => ({ value: s, text: speedName(s) })), withKey(t("progress.f.speedTip"), "s"));
     dd("colour", t("progress.f.side"), [{ value: "white", text: t("progress.asWhite") }, { value: "black", text: t("progress.asBlack") }], withKey(t("progress.f.sideTip"), "o"));
     dd("rated", t("progress.f.rated"), [{ value: "yes", text: t("progress.f.ratedOnly") }, { value: "no", text: t("progress.f.casualOnly") }], withKey(t("progress.f.ratedTip"), "r"));
+    // the date range: a slider over the months the games span, with typed fields (the same strings as before in the
+    // address: a full date, or nothing for no limit)
     const dates = el("span", "lib-dates");
-    for (const [name, label] of [["from", t("library.from")], ["to", t("library.to")]]) {
-      const input = el("input", "field num");
-      input.value = this.f[name];
-      input.placeholder = t("library.datePlaceholder");
-      input.inputMode = "numeric";
-      input.autocomplete = "off";
-      input.dataset.date = name;
-      input.dataset.tip = t(name === "from" ? "library.fromTip" : "library.toTip");
-      input.setAttribute("aria-label", label);
-      const commit = () => {
-        const v = typedDate(input.value, name === "to");
-        if (v === null) { toast(t("progress.f.badDate")); input.value = this.f[name]; return; }
-        input.value = v;
-        if (v !== this.f[name]) this.set(name, v, { replace: true });
-      };
-      input.addEventListener("change", commit, { signal: this.signal });
-      input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); if (e.key === "Escape") { input.value = this.f[name]; input.blur(); } }, { signal: this.signal });
-      dates.appendChild(input);
-      if (name === "from") dates.appendChild(el("span", "faint", "–"));
-    }
+    this.dateRange = rangeSlider({
+      kind: "date", min: nowMonth() - 12, max: nowMonth(), openEnds: true, typed: true,
+      lo: this.f.from || null, hi: this.f.to || null, label: t("library.filter.date"),
+    });
+    this.dateRange.dataset.tip = t("library.fromTip");
+    this.dateRange.addEventListener("change", () => {
+      const v = this.dateRange.value;
+      const from = v.lo || "", to = v.hi || "";
+      if (from === this.f.from && to === this.f.to) return;
+      this.f.from = from; this.f.to = to;
+      app.setArgs(this.address() ? [this.address()] : [], { replace: true });
+      this.showFilters();
+      this.load();
+    });
+    dates.appendChild(this.dateRange);
     slot(t("library.filter.date"), dates, "lib-f-date");
     const end = el("div", "lib-f lib-f-end");
     end.innerHTML = `<button class="inl" type="button" data-clear data-tip="${esc(withKey(t("library.clear"), "c"))}">${th("library.clear")}</button>`;
@@ -158,7 +155,7 @@ class Progress {
   }
   showFilters() {
     for (const [k, d] of Object.entries(this.dd)) { d.value = this.f[k]; d.classList.toggle("on", !!this.f[k]); }
-    this.root.querySelectorAll("[data-date]").forEach((i) => { i.value = this.f[i.dataset.date]; i.classList.toggle("on", !!this.f[i.dataset.date]); });
+    this.dateRange?.set(this.f.from || null, this.f.to || null);
   }
 
   // the year in review's button: a menu of the years with games, newest first
@@ -241,6 +238,9 @@ class Progress {
     // you have no games of your own (no names in Settings, nothing played here): the first account instead
     if (!this.f.account && !p.accounts.some((a) => a.key === "") && p.accounts.length) return this.set("account", p.accounts[0].key, { replace: true });
     this.p = p;
+    // the date slider spans the months the games do (the first day with a game), up to this month
+    const firstDay = p.first >= 0 ? p.first : (p.days[0]?.[0] ?? p.ratings[0]?.points?.[0]?.[0]);
+    this.dateRange.setDomain(firstDay != null ? monthOfDay(firstDay) : nowMonth() - 12, nowMonth());
     if (!p.ratings.some((s) => s.key === this.sel)) this.sel = p.ratings[0]?.key || "";
     const years = this.years();
     if (!years.includes(this.year)) this.year = years[0] ?? new Date().getFullYear();
@@ -303,7 +303,7 @@ class Progress {
     if (!n) { box.innerHTML = ""; return; }
     box.innerHTML = `<span>${esc(t("progress.cover.analysed", { n: num(c.analysed), of: num(n) }))}</span>` +
       (c.lichess ? `<span>${esc(t("progress.cover.lichess", { n: num(c.lichess) }))}</span>` : "") +
-      (c.unanalysed ? ` <button class="bk" type="button" data-rest data-tip="${esc(withKey(t("progress.cover.restTip"), "a"))}">${esc(t("progress.cover.rest", { n: c.unanalysed, count: num(c.unanalysed) }))}</button>` : "");
+      (c.unanalysed ? ` <button class="do go" type="button" data-rest data-tip="${esc(withKey(t("progress.cover.restTip"), "a"))}">${esc(t("progress.cover.rest", { n: c.unanalysed, count: num(c.unanalysed) }))}</button>` : "");
     box.querySelector("[data-rest]")?.addEventListener("click", () => this.analyseRest(), { signal: this.signal });
   }
   // Analyse the rest: Analyse all with the library's filters nearest to these (your games, or the account's player on
@@ -311,7 +311,7 @@ class Progress {
   async analyseRest(again = false) {
     const n = this.p?.coverage.unanalysed || 0;
     if (!n) return;
-    if (!again && n > 100 && !(await ask(t("progress.cover.askTitle", { n, count: num(n) }), t("progress.cover.ask"), t("progress.cover.askYes")))) return;
+    if (!again && n > 100 && !(await ask(t("progress.cover.askTitle", { n, count: num(n) }), t("progress.cover.ask"), t("progress.cover.askYes"), "do go"))) return;
     const body = { analysed: "no", sort: "-date" };
     const a = this.f.account;
     if (!a) body.owner = "mine";

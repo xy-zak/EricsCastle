@@ -75,6 +75,7 @@
    lines (a held seek, an open challenge's link, the challenges sent) ── */
 .pl-li-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5em; margin: 0; padding: 0.25rem 0 0.5rem; font-size: 0.875rem; color: var(--ink-2); }
 .pl-li-what.bad { color: var(--ink); }
+.pl-li-range .rng { flex: 1 1 14rem; max-width: 24rem; }
 .pl-li-range .field { width: 4.5rem; text-align: right; }
 .pl-li-signin { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; margin: 0; padding: 0.5rem 0; font-size: 0.9375rem; }
 .pl-li-wait:empty { display: none; }

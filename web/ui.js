@@ -7,7 +7,7 @@ export function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
-// el("button", "do add", "+ Import"): text is set as text, never as HTML.
+// el("button", "do go", "+ Import"): text is set as text, never as HTML.
 export function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -76,21 +76,43 @@ export function handoff(kind) {
 
 // ── tooltips: anything with data-tip shows it in the app's own type after a short pause, never the browser's ──
 export function initTips() {
+  // A manual popover, so a tip is in the browser's top layer: above an open menu and above a modal dialog, which
+  // z-index alone can't reach. It is shown again on every appearance, so it is always the top-most of them.
   const tip = el("div", "tip");
   tip.setAttribute("role", "tooltip");
+  tip.setAttribute("popover", "manual");
   document.body.appendChild(tip);
   let timer, owner = null;
   function show(t) {
     owner = t;
     tip.textContent = t.dataset.tip;
+    if (tip.matches(":popover-open")) tip.hidePopover();
+    tip.showPopover();
     tip.classList.add("on");
     const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
-    let y = r.bottom + 6;
-    if (y + h > innerHeight - 8) y = r.top - h - 6;
-    tip.style.left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8)) + "px";
-    tip.style.top = y + "px";
+    const clampX = (x) => Math.max(8, Math.min(x, innerWidth - w - 8));
+    const clampY = (y) => Math.max(8, Math.min(y, innerHeight - h - 8));
+    const menu = t.closest(".menu");
+    if (menu) {
+      // an option in the open menu: beside the menu (right, or left when there's no room), level with the option,
+      // so the tip never covers the other choices
+      const m = menu.getBoundingClientRect();
+      const x = m.right + 8 + w <= innerWidth - 8 ? m.right + 8 : m.left - w - 8;
+      tip.style.left = clampX(x) + "px";
+      tip.style.top = clampY(r.top + r.height / 2 - h / 2) + "px";
+    } else {
+      let y = r.bottom + 6;
+      if (y + h > innerHeight - 8) y = r.top - h - 6;
+      tip.style.left = clampX(r.left + r.width / 2 - w / 2) + "px";
+      tip.style.top = clampY(y) + "px";
+    }
   }
-  function hide() { clearTimeout(timer); owner = null; tip.classList.remove("on"); }
+  function hide() {
+    clearTimeout(timer);
+    owner = null;
+    tip.classList.remove("on");
+    if (tip.matches(":popover-open")) tip.hidePopover();
+  }
   function at(t, wait) {
     if (t === owner) return;
     hide();
@@ -103,7 +125,11 @@ export function initTips() {
   });
   document.addEventListener("focusout", hide);
   document.addEventListener("pointerdown", hide);
-  addEventListener("scroll", hide, { passive: true, capture: true });
+  // a scroll hides the tip, except the open menu's own scrollIntoView under a tip that points into that menu
+  addEventListener("scroll", (e) => {
+    if (owner && e.target instanceof Element && e.target.matches(".menu") && e.target.contains(owner)) return;
+    hide();
+  }, { passive: true, capture: true });
 }
 
 // ── not built yet: a control with data-soon="Importing PGN" says so when pressed ──

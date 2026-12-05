@@ -7,6 +7,7 @@ import { api, esc, el, toast, dropdown, openDropdown, withKey, handoff } from ".
 import { DAYS, routeCheck } from "./lichessrules.js";
 import { colourWord, expectGame, speedWord } from "../challenges.js";
 import { clockText, tcText } from "../words.js";
+import { rangeSlider } from "../range.js";
 import { t, th } from "../i18n/i18n.js";
 
 // The account the sheet plays as, asked for once when the sheet opens (the token stays on the server).
@@ -59,14 +60,11 @@ export function lichessRows() {
       <div class="pl-row" data-li="seek challenge open"><span class="label faint">${th("play.lichess.rated")}</span><span class="pl-cell"><label class="check"><input type="checkbox" id="pl-li-rated"> ${th("play.lichess.ratedBox")}</label></span></div>
       <div class="pl-row" data-li="ai"><span class="label faint">${th("play.lichess.rated")}</span><span class="pl-cell faint">${th("play.lichess.aiNeverRated")}</span></div>
       <div class="pl-row"><span class="label faint" id="pl-l-li-colour">${th("play.setup.youPlay")}</span><span class="pl-cell"><span data-li-slot="colour"></span><span class="faint pl-small" data-li="seek">${th("play.lichess.randomBest")}</span></span></div>
-      <div class="pl-row" data-li="seek"><span class="label faint">${th("play.lichess.rating")}</span><span class="pl-cell pl-li-range">
-        <input class="field num" id="pl-li-low" inputmode="numeric" maxlength="4" aria-label="${esc(t("play.lichess.ratingFrom"))}" placeholder="${esc(t("play.lichess.ratingFrom"))}">
-        <span class="faint">–</span>
-        <input class="field num" id="pl-li-high" inputmode="numeric" maxlength="4" aria-label="${esc(t("play.lichess.ratingTo"))}" placeholder="${esc(t("play.lichess.ratingTo"))}"></span></div>
-      <p class="pl-li-signin" hidden>${th("play.lichess.signInLine")} <button class="bk" type="button" data-li-signin>${th("sync.in.button")}</button></p>
+      <div class="pl-row" data-li="seek"><span class="label faint">${th("play.lichess.rating")}</span><span class="pl-cell pl-li-range" data-li-range></span></div>
+      <p class="pl-li-signin" hidden>${th("play.lichess.signInLine")} <button class="do go" type="button" data-li-signin>${th("sync.in.button")}</button></p>
       <div class="pl-row"><span class="label faint">${th("play.lichess.start")}</span><span class="pl-cell">
-        <button class="do" type="button" data-li-start data-tip="${esc(withKey(t("play.lichess.startTip"), "s"))}">${th("play.lichess.seek")}</button>
-        <a class="do" data-li-web data-li-handoff="bullet" target="_blank" rel="noopener noreferrer" hidden>${th("play.lichess.playWeb")}</a>
+        <button class="do go" type="button" data-li-start data-tip="${esc(withKey(t("play.lichess.startTip"), "s"))}">${th("play.lichess.seek")}</button>
+        <a class="do go" data-li-web data-li-handoff="bullet" target="_blank" rel="noopener noreferrer" hidden>${th("play.lichess.playWeb")}</a>
       </span></div>
       <div class="pl-li-wait" role="status" aria-live="polite"></div>
     </div>`;
@@ -106,8 +104,16 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
   $("#pl-li-min").value = pref.lichessMinutes || "10";
   $("#pl-li-inc").value = pref.lichessInc || "5";
   $("#pl-li-rated").checked = !!pref.lichessRated;
-  $("#pl-li-low").value = pref.lichessRangeLow || "";
-  $("#pl-li-high").value = pref.lichessRangeHigh || "";
+
+  // the seek's rating range: the slider, with its typed fields keeping the ids the sheet reads
+  const rating = rangeSlider({
+    kind: "rating", min: 400, max: 3000, step: 50, openEnds: true, typed: true,
+    lo: pref.lichessRangeLow || null, hi: pref.lichessRangeHigh || null, label: t("play.lichess.rating"),
+  });
+  const [lowField, highField] = rating.querySelectorAll(".rng-typed input");
+  lowField.id = "pl-li-low"; highField.id = "pl-li-high";
+  lowField.maxLength = highField.maxLength = 4;
+  $("[data-li-range]").appendChild(rating);
 
   // ── the time: one dropdown, rebuilt when the route changes which choices it can take ──
   const optionTC = (o) => {
@@ -209,8 +215,8 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     p.append(...nodes);
     return p;
   }
-  function action(label, act, id, tip = "") {
-    const b = el("button", "bk", label);
+  function action(label, act, id, tip = "", cls = "bk") {
+    const b = el("button", cls, label);
     b.type = "button";
     b.dataset.liAct = act;
     if (id) b.dataset.id = id;
@@ -226,7 +232,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
       const s = S.seek, secs = Math.max(0, Math.floor((Date.now() - (s.since || Date.now())) / 1000));
       rows.push(line(
         t("play.lichess.seeking", { rated: s.rated ? t("analyse.rated") : t("analyse.casual"), time: timeText({ limit: s.limit, inc: s.increment }) }),
-        " · ", el("span", "num", clockText(secs * 1000)), " ", action(t("play.lichess.cancel"), "cancel-seek")));
+        " · ", el("span", "num", clockText(secs * 1000)), " ", action(t("play.lichess.cancel"), "cancel-seek", null, "", "do stop")));
     }
     if (postedSeek) {
       const a = el("a", "inl add", t("play.lichess.openLobby"));
@@ -239,7 +245,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
       const secs = Math.max(0, Math.floor((Date.now() - (c.since || Date.now())) / 1000));
       rows.push(line(
         t("play.lichess.challengeTo", { name: c.destUser?.name || "?", rating: c.destUser?.rating ? ` (${c.destUser.rating})` : "", time: timeWords(c), mode: c.rated ? t("analyse.rated") : t("analyse.casual") }),
-        " · ", el("span", "num", clockText(secs * 1000)), " ", action(t("play.lichess.cancel"), "cancel", c.id)));
+        " · ", el("span", "num", clockText(secs * 1000)), " ", action(t("play.lichess.cancel"), "cancel", c.id, "", "do stop")));
     }
     for (const c of openOnes()) {
       const link = el("span", "pl-li-link", c.link || "");
@@ -247,7 +253,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
       rows.push(line(
         t("play.lichess.openLine", { time: timeWords(c), mode: c.rated ? t("analyse.rated") : t("analyse.casual"), colour: colourWord(c.finalColor || c.color) }),
         " · ", link, " ", action(t("play.lichess.copy"), "copy", c.id, withKey(t("play.lichess.copy"), "x")), " ",
-        action(t("play.lichess.cancel"), "cancel", c.id)));
+        action(t("play.lichess.cancel"), "cancel", c.id, "", "do stop")));
     }
     for (const [id, g] of gone) {
       const name = g.challenge.destUser?.name || "?";
@@ -296,11 +302,13 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     p.textContent = text || "";
     $("#pl-li-name").setAttribute("aria-invalid", String(!!text));
   }
+  // Lichess's seek takes "low-high": an end left open is the slider's own end (400 or 3000), and both empty is no range
   function range() {
     const lo = $("#pl-li-low").value.trim(), hi = $("#pl-li-high").value.trim();
     if (!lo && !hi) return { ok: true, value: "" };
-    if (!/^\d{1,4}$/.test(lo) || !/^\d{1,4}$/.test(hi) || Number(lo) > Number(hi)) return { ok: false };
-    return { ok: true, value: lo + "-" + hi };
+    const low = lo || "400", high = hi || "3000";
+    if (!/^\d{1,4}$/.test(low) || !/^\d{1,4}$/.test(high) || Number(low) > Number(high)) return { ok: false };
+    return { ok: true, value: low + "-" + high };
   }
   async function start() {
     if (starting) return;
@@ -358,7 +366,8 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
   $("#pl-li-rated").addEventListener("change", save);
   $("#pl-li-name").addEventListener("input", () => { sayName(""); save(); });
   for (const id of ["#pl-li-min", "#pl-li-inc"]) $(id).addEventListener("input", () => { showTime(); save(); });
-  for (const id of ["#pl-li-low", "#pl-li-high"]) $(id).addEventListener("input", save);
+  rating.addEventListener("input", save);
+  rating.addEventListener("change", save);
 
   const onClick = async (e) => {
     const sign = e.target.closest("[data-li-signin]");

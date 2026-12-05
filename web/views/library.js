@@ -57,7 +57,7 @@ export default {
     root.innerHTML = `
       <section class="db" id="games" aria-labelledby="h-games">
       <div class="bar cur lib-bar"><h1 class="sr" id="h-games">${th("library.games")} <span data-count></span></h1><span class="lib-qhost" data-qhost></span>
-        <span class="bar-end"><button class="do add" type="button" data-import data-tip="${esc(withKey(t("library.importTip"), "i"))}">${th("library.importButton")}</button></span>
+        <span class="bar-end"><button class="do go" type="button" data-import data-tip="${esc(withKey(t("library.importTip"), "i"))}">${th("library.importButton")}</button></span>
       </div>
       <input type="file" accept=".pgn,application/x-chess-pgn" multiple hidden data-files>
       <section class="pad lib" data-lib hidden>
@@ -70,7 +70,7 @@ export default {
         </div>
         <div class="lib-act">
           <p class="lib-queue" data-queue role="status" aria-live="polite"></p>
-          <button class="do" type="button" data-analyse-all data-tip="${esc(withKey(t("library.analyseAllTip"), "a"))}">${th("library.analyseAll")}</button>
+          <button class="do go" type="button" data-analyse-all data-tip="${esc(withKey(t("library.analyseAllTip"), "a"))}">${th("library.analyseAll")}</button>
         </div>
         <div class="lib-sel" data-sel role="region" aria-label="${esc(t("library.sel.label"))}" hidden></div>
         <div data-body></div>
@@ -79,7 +79,7 @@ export default {
       <section class="pad empty" data-empty hidden>
         <p class="empty-big">${th("library.empty")}</p>
         <p class="lede">${th("library.emptyText")}</p>
-        <p class="row"><button class="do add" type="button" data-paste data-tip="${esc(withKey(t("library.pasteTip"), "i"))}">${th("library.pasteButton")}</button><button class="bk" type="button" data-choose data-tip="${esc(withKey(t("library.chooseTip"), "i"))}">${th("library.choose")}</button><a class="bk" href="#/play" data-tip="${esc(withKey(t("app.view.play"), "4"))}">${th("library.playGame")}</a><a class="bk" href="#/guide" data-tip="${esc(withKey(t("app.view.guide"), "6"))}">${th("library.howItWorks")}</a></p>
+        <p class="row"><button class="do go" type="button" data-paste data-tip="${esc(withKey(t("library.pasteTip"), "i"))}">${th("library.pasteButton")}</button><button class="bk" type="button" data-choose data-tip="${esc(withKey(t("library.chooseTip"), "i"))}">${th("library.choose")}</button><a class="bk" href="#/play" data-tip="${esc(withKey(t("app.view.play"), "4"))}">${th("library.playGame")}</a><a class="bk" href="#/guide" data-tip="${esc(withKey(t("app.view.guide"), "6"))}">${th("library.howItWorks")}</a></p>
       </section>
       </section>`;
     // Back from another view: the bare #/library (the tab, its key, a link) is the library as it was left, its
@@ -948,11 +948,11 @@ class Library {
     bar.dataset.shape = shape;
     bar.innerHTML = `<span class="lib-sel-n num">${th("library.sel.count", { n, count: num(n) })}</span>` +
       (this.total > n ? `<button class="inl add" type="button" data-sel-all data-tip="${esc(withKey(t("library.sel.allTip"), "*"))}">${th("library.sel.all", { n: this.total, count: num(this.total) })}</button>` : "") +
-      `<span class="lib-sel-do"><button class="bk" type="button" data-sel-analyse data-tip="${esc(withKey(t("library.sel.analyseTip"), "a"))}">${th("library.sel.analyse")}</button>` +
-      `<button class="bk" type="button" data-sel-fav data-tip="${esc(withKey(t("library.sel.favTip"), "f"))}">${th("library.sel.fav")}</button>` +
-      `<button class="bk" type="button" data-sel-unfav data-tip="${esc(withKey(t("library.sel.unfavTip"), "u"))}">${th("library.sel.unfav")}</button>` +
-      `<button class="bk" type="button" data-sel-clear data-tip="${esc(withKey(t("library.sel.clearTip"), "Escape"))}">${th("library.sel.clear")}</button>` +
-      `<button class="do del" type="button" data-sel-del data-tip="${esc(withKey(t("library.sel.deleteTip"), "Delete"))}">${th("library.sel.delete")}</button></span>`;
+      `<span class="lib-sel-do"><button class="inl" type="button" data-sel-analyse data-tip="${esc(withKey(t("library.sel.analyseTip"), "a"))}">${th("library.sel.analyse")}</button>` +
+      `<button class="inl" type="button" data-sel-fav data-tip="${esc(withKey(t("library.sel.favTip"), "f"))}">${th("library.sel.fav")}</button>` +
+      `<button class="inl" type="button" data-sel-unfav data-tip="${esc(withKey(t("library.sel.unfavTip"), "u"))}">${th("library.sel.unfav")}</button>` +
+      `<button class="inl" type="button" data-sel-clear data-tip="${esc(withKey(t("library.sel.clearTip"), "Escape"))}">${th("library.sel.clear")}</button>` +
+      `<button class="do stop" type="button" data-sel-del data-tip="${esc(withKey(t("library.sel.deleteTip"), "Delete"))}">${th("library.sel.delete")}</button></span>`;
   }
 
   // ── favourites: the ticked games (or one, its star) ──
@@ -1001,7 +1001,7 @@ class Library {
     if (kept.exact && kept.n === ids.length) return this.deleteNow(ids);  // nothing would go: the server says whose they are
     const go = ids.length - kept.n;
     const text = kept.n ? t("library.del.textKept", { n: kept.n, count: num(kept.n) }) : t("library.del.text");
-    if (!(await ask(t("library.del.title", { n: go, count: num(go) }), text, t("library.del.button"), "do del"))) return;
+    if (!(await ask(t("library.del.title", { n: go, count: num(go) }), text, t("library.del.button"), "do stop"))) return;
     this.deleteNow(ids);
   }
   // how many of ids are synced (protected), and whether that's known for each of them

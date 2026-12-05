@@ -111,9 +111,9 @@ function card(c, isNewest) {
     <p class="ch-meta"><span class="num">${esc(timeWords(c.timeControl))}</span> ${esc(speedWord(c.speed))} · ${esc(c.rated ? t("analyse.rated") : t("analyse.casual"))} · ${th("play.lichess.youPlay", { colour: esc(colourWord(c.finalColor || c.color)) })}</p>
     <p class="ch-acts">
       ${c.board
-        ? `<button class="do" type="button" data-ch="${esc(c.id)}" data-act="accept" data-tip="${esc(acceptTip)}">${th("play.lichess.accept")}</button>`
-        : `<a class="do" href="${esc(c.url)}" data-handoff="challenge" target="_blank" rel="noopener noreferrer">${th("play.lichess.acceptWeb")}</a>`}
-      <button class="bk" type="button" data-ch="${esc(c.id)}" data-act="decline" data-tip="${esc(declineTip)}">${th("play.lichess.decline")}</button>
+        ? `<button class="do go" type="button" data-ch="${esc(c.id)}" data-act="accept" data-tip="${esc(acceptTip)}">${th("play.lichess.accept")}</button>`
+        : `<a class="do go" href="${esc(c.url)}" data-handoff="challenge" target="_blank" rel="noopener noreferrer">${th("play.lichess.acceptWeb")}</a>`}
+      <button class="do stop" type="button" data-ch="${esc(c.id)}" data-act="decline" data-tip="${esc(declineTip)}">${th("play.lichess.decline")}</button>
       <span data-reason="${esc(c.id)}"></span>
     </p>
     ${c.board ? "" : `<p class="ch-why">${th("play.lichess.webWhy")}</p>`}`;

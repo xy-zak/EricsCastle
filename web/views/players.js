@@ -137,7 +137,7 @@ export class Players {
     this.box.innerHTML = `
       <form class="sy-first" data-plr-first hidden autocomplete="off" novalidate>
         <div class="sy-first-row">${field("lichess")}${field("chesscom")}
-          <p class="sy-first-go"><button class="do add" type="submit" data-tip="${esc(withKey(t("sync.first.addTip"), "Enter"))}">${th("sync.first.add")}</button></p></div>
+          <p class="sy-first-go"><button class="do go" type="submit" data-tip="${esc(withKey(t("sync.first.addTip"), "Enter"))}">${th("sync.first.add")}</button></p></div>
         <p class="faint sy-first-note">${th("sync.first.note")}</p>
       </form>
       <div class="plr-sites" data-plr-sites hidden>
@@ -150,10 +150,10 @@ export class Players {
             aria-label="${esc(t("sync.add.name"))}" placeholder="${esc(t("sync.add.name"))}" data-tip="${esc(t("sync.add.nameTip"))}"></div>
         <p class="plr-checks"><label class="check plr-me" data-tip="${esc(t("sync.add.meTip"))}"><input type="checkbox" name="me"> ${th("sync.add.me")}</label>
           <label class="check plr-auto" data-tip="${esc(t("sync.add.autoTip"))}"><input type="checkbox" name="auto" checked> ${th("sync.add.auto")}</label></p>
-        <p class="row plr-form-acts"><button class="do add" type="submit" data-tip="${esc(withKey(t("sync.add.addTip"), "Enter"))}">${th("sync.add.add")}</button><button class="bk" type="button" data-plr-cancel data-tip="${esc(withKey(t("app.cancel"), "Escape"))}">${th("app.cancel")}</button></p>
+        <p class="row plr-form-acts"><button class="do go" type="submit" data-tip="${esc(withKey(t("sync.add.addTip"), "Enter"))}">${th("sync.add.add")}</button><button class="bk" type="button" data-plr-cancel data-tip="${esc(withKey(t("app.cancel"), "Escape"))}">${th("app.cancel")}</button></p>
         <p class="plr-say" data-plr-say role="status" hidden></p>
       </form>
-      <p class="row plr-acts" data-plr-acts hidden><button class="do add" type="button" data-plr-add data-tip="${esc(withKey(t("sync.pl.addTip"), "+"))}">${th("sync.pl.add")}</button><button class="bk" type="button" data-plr-all data-tip="${esc(withKey(t("sync.pl.syncAllTip"), "u"))}">${th("sync.pl.syncAll")}</button></p>`;
+      <p class="row plr-acts" data-plr-acts hidden><button class="do go" type="button" data-plr-add data-tip="${esc(withKey(t("sync.pl.addTip"), "+"))}">${th("sync.pl.add")}</button><button class="bk" type="button" data-plr-all data-tip="${esc(withKey(t("sync.pl.syncAllTip"), "u"))}">${th("sync.pl.syncAll")}</button></p>`;
     const $ = (s) => this.box.querySelector(s);
     this.form = $("[data-plr-form]");
     this.firstForm = $("[data-plr-first]");
@@ -505,7 +505,7 @@ export class Players {
   }
   // −: asks first; the games stay
   async remove(p) {
-    if (!(await ask(t("sync.pl.removeTitle", { name: p.name }), t("sync.pl.removeText"), t("sync.pl.remove"), "do del"))) return;
+    if (!(await ask(t("sync.pl.removeTitle", { name: p.name }), t("sync.pl.removeText"), t("sync.pl.remove"), "do stop"))) return;
     try {
       await api(path(p), { method: "DELETE" });
     } catch (err) {

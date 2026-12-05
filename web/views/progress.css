@@ -11,6 +11,7 @@
 .pg-head { padding-top: 0; padding-bottom: 0.25rem; }
 .pg-whose { margin: 0.5rem 0 0; font-size: 0.875rem; }
 .pg-filters { padding-bottom: 0.75rem; }
+.pg-filters .lib-dates .rng { min-width: 16rem; }
 .pg-cover { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1.25rem; margin: 0; color: var(--ink-2); font-size: 0.875rem; }
 .pg-busy .pg-body, .pg-busy-box { opacity: .45; transition: opacity .2s; }
 .pg-body { transition: opacity .25s; }
