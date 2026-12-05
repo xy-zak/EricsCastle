@@ -16,7 +16,7 @@ import { START, startPly, checkSquare, pinned, replayLine } from "../position.js
 import { clockText, colourName } from "../words.js";
 import { setupScreen } from "./playsetup.js";
 import { liveScreen } from "./playlive.js";
-import { LOW, other, side, stripHTML, statusButton, lookingBack, premovePosition, Premove } from "./playkit.js";
+import { LOW, other, side, stripHTML, statusButton, lookingBack, premoveDests, Premove } from "./playkit.js";
 import { t, th } from "../i18n/i18n.js";
 
 // the bot's feel comes from the server (/api/info): the wait before its move shows, and the share of its clock that
@@ -123,8 +123,8 @@ class Game {
     this.draw();
     this.board = new Board(this.root.querySelector(".pl-board"), {
       orientation: this.bot ? side(this.you) : this.st.options.autoFlip ? side(this.chess.turn()) : "white",
-      dests: (sq) => { const c = this.inputChess(); return c ? [...new Set(c.moves({ square: sq, verbose: true }).map((m) => m.to))] : []; },
-      pinned: (sq) => { const c = this.inputChess(); return !!c && pinned(c, sq); },
+      dests: (sq) => this.dests(sq),
+      pinned: (sq) => !this.premoving() && pinned(this.chess, sq),  // a premove may move a pinned piece
       onMove: (from, to, promotion) => this.move(from, to, promotion),
       ...this.boardPrefs(),
     });
@@ -330,17 +330,19 @@ class Game {
       !this.hintReq && this.shownHint?.ply !== this.sans.length;
   }
 
-  // the position the board's destinations come from: the live one on a move of yours, the premove one on the bot's
-  inputChess() {
-    if (!this.bot || this.chess.turn() === this.you) return this.chess;
-    return premovePosition(this.chess, this.you);
+  // against the bot, on its move: a move of yours is a premove
+  premoving() { return !!this.bot && this.chess.turn() !== this.you; }
+  // where a picked piece may go: its legal moves; on the bot's move, its premoves (legal or not: that's for later)
+  dests(sq) {
+    if (this.premoving()) return premoveDests(this.chess, sq, this.you);
+    return [...new Set(this.chess.moves({ square: sq, verbose: true }).map((m) => m.to))];
   }
 
   // a move made on the board (against the bot, on its move: a premove)
   move(from, to, promotion) {
     if (!this.playing() || this.viewing !== null) return false;
-    if (this.bot && this.chess.turn() !== this.you) {
-      this.premove.pick(premovePosition(this.chess, this.you), from, to);
+    if (this.premoving()) {
+      this.premove.pick(this.chess, from, to, this.you, promotion);
       return false;  // the board takes its piece back: a premove is a highlight, not a move
     }
     let m;

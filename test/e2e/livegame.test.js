@@ -93,6 +93,14 @@ const PGN = `[Event "Live game"]
     await page.waitForFunction(() => !!document.querySelector('.pl-board .board .hl-sel, .pl-board .board .hl-dot, .pl-board .board .hl-cap'));
     await page.mouse.click(x1, y1);
   };
+  // drag a piece (a click on a square of our own would pick that piece instead)
+  const dragSq = async (from, to) => {
+    const [x0, y0] = await sqXY(from), [x1, y1] = await sqXY(to);
+    await page.mouse.move(x0, y0);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i++) await page.mouse.move(x0 + (x1 - x0) * i / 8, y0 + (y1 - y0) * i / 8);
+    await page.mouse.up();
+  };
 
   await wait(2200);  // past the 2 s after a socket connection, when a new game is news
   await control('_fake/lichess/game/start', {
@@ -187,6 +195,32 @@ const PGN = `[Event "Live game"]
   await page.locator('.pl-result [data-act="analyse"]').click();
   await page.waitForFunction((id) => location.hash === '#/analyse/' + id, 'li-' + UI_GAME);
   ok(page.url().endsWith('#/analyse/li-' + UI_GAME), 'Analyse opens #/analyse/li-<id>');
+
+  // ── premoves ignore checks, pins and own pieces until the turn comes (Lichess's rule) ──
+  // black to move and in check from our queen on h5; our knight on d2 pinned to our king by the bishop on b4
+  const PIN_GAME = 'live0003';
+  await control('_fake/lichess/game/start', {
+    gameId: PIN_GAME, color: 'white', speed: 'rapid', perf: 'rapid', rated: false, fen: '4k3/8/8/7Q/1b6/8/3N4/4K3 b - - 0 1',
+    clock: { initial: 600000, increment: 0 }, opponent: { id: 'rival', username: 'Rival', rating: 1800 },
+  });
+  await page.evaluate((id) => { location.hash = '#/play/lichess/' + id; }, PIN_GAME);
+  await page.waitForFunction(() => document.querySelectorAll('.pl-board .board .pc').length === 5);
+  const movesOf = async () => (((await pageApi(page, '/api/lichess/games')).body?.games || []).find((g) => g.id === PIN_GAME)?.moves || '');
+  const pres = () => page.locator('.pl-board .board .hl-pre').count();
+  await clickSq('h5', 'h1');
+  ok(await pres() === 2, 'a premove while the opponent is in check');
+  await control('_fake/lichess/game/state', { gameId: PIN_GAME, opponentMove: 'e8d8' });
+  ok(await until(async () => (await movesOf()) === 'e8d8 h5h1', 10000), 'it is played after the reply: ' + (await movesOf()));
+  await clickSq('d2', 'f3');
+  ok(await pres() === 2, 'a premove of a pinned piece');
+  await control('_fake/lichess/game/state', { gameId: PIN_GAME, opponentMove: 'b4c5' });
+  ok(await until(async () => (await movesOf()) === 'e8d8 h5h1 b4c5 d2f3', 10000), 'the pin gone, it is played: ' + (await movesOf()));
+  await dragSq('h1', 'f3');
+  ok(await pres() === 2, 'a premove onto a square of our own (the opponent might take there)');
+  await control('_fake/lichess/game/state', { gameId: PIN_GAME, opponentMove: 'c5d6' });
+  await until(async () => (await movesOf()).endsWith('c5d6'), 10000);
+  await wait(600);
+  ok((await movesOf()) === 'e8d8 h5h1 b4c5 d2f3 c5d6' && await pres() === 0, 'still not legal after the reply: dropped quietly');
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();

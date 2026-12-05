@@ -3,7 +3,6 @@
 // and in a Lichess game).
 import { el, withKey } from "../ui.js";
 import { th, t } from "../i18n/i18n.js";
-import { Chess } from "../vendor/chess.js";
 
 export const LOW = 20000;  // under 20 s a clock turns red and pulses
 export const other = (c) => (c === "w" ? "b" : "w");
@@ -44,19 +43,53 @@ export function uciOf(chess, from, to, promotion) {
   return from + to + (m.promotion || "");
 }
 
-// The position our premoves come from while it's the other side's turn in `chess`: the same with `us` to move and no
-// en passant (the other side's last move may not make sense for us). Null when that can't be a position: the game is
-// over, or the side to move is in check.
-export function premovePosition(chess, us) {
-  if (chess.isGameOver() || chess.inCheck()) return null;
-  const parts = chess.fen().split(" ");
-  parts[1] = us;
-  parts[3] = "-";
-  try { return new Chess(parts.join(" ")); } catch { return null; }
+// Where the piece of ours (`us`) on `sq` could go next move by how it moves alone, as Lichess offers premoves: a
+// slider along its lines through any piece, a knight its jumps, a pawn one square ahead (two from its start) and both
+// diagonals, the king a step or castling while the right is still there. Checks, pins, blockers and whose piece
+// stands on the square are left to when the turn comes (Premove.take), since the other side's move can change any of
+// them.
+export function premoveDests(chess, sq, us) {
+  const piece = chess.get(sq);
+  if (!piece || piece.color !== us) return [];
+  const f = sq.charCodeAt(0) - 97, r = +sq[1] - 1;
+  const out = [];
+  const add = (df, dr) => {
+    const nf = f + df, nr = r + dr;
+    if (nf >= 0 && nf < 8 && nr >= 0 && nr < 8) out.push(String.fromCharCode(97 + nf) + (nr + 1));
+  };
+  const lines = (dirs) => { for (const [df, dr] of dirs) for (let k = 1; k < 8; k++) add(df * k, dr * k); };
+  const STRAIGHT = [[1, 0], [-1, 0], [0, 1], [0, -1]], DIAGONAL = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+  switch (piece.type) {
+    case "p": {
+      const ahead = us === "w" ? 1 : -1;
+      add(0, ahead);
+      if (r === (us === "w" ? 1 : 6)) add(0, 2 * ahead);
+      add(-1, ahead);
+      add(1, ahead);
+      break;
+    }
+    case "n":
+      for (const [df, dr] of [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]]) add(df, dr);
+      break;
+    case "b": lines(DIAGONAL); break;
+    case "r": lines(STRAIGHT); break;
+    case "q": lines([...STRAIGHT, ...DIAGONAL]); break;
+    case "k": {
+      for (const [df, dr] of [...STRAIGHT, ...DIAGONAL]) add(df, dr);
+      const rights = chess.fen().split(" ")[2], home = us === "w" ? "1" : "8";
+      if (sq === "e" + home) {
+        if (rights.includes(us === "w" ? "K" : "k")) add(2, 0);
+        if (rights.includes(us === "w" ? "Q" : "q")) add(-2, 0);
+      }
+      break;
+    }
+  }
+  return out;
 }
 
-// One premove, as on Lichess: a move picked while it's the other side's turn, shown on the board (Board.premove) and
-// played as soon as the turn comes, if it is legal then; one at a time, a new one replacing it. Esc, a right-click or
+// One premove, as on Lichess: a move picked while it's the other side's turn (anywhere premoveDests allows), shown on
+// the board (Board.premove) and played as soon as the turn comes if it is legal then, dropped quietly if not; one at
+// a time, a new one replacing it. Esc, a right-click or
 // a press on an empty square takes it back. The screen calls pick() for a move made on the other side's turn, take()
 // when its own turn comes, clear() on a takeback or the end, and draw() after redrawing the board.
 export class Premove {
@@ -76,12 +109,13 @@ export class Premove {
     host.addEventListener("pointerdown", this.onDown, true);
     document.addEventListener("keydown", this.onKey);
   }
-  // pick(position, from, to): from–to in premovePosition's position as the premove (a promotion is a queen: there's
-  // no time to ask); false when it isn't a move there
-  pick(position, from, to) {
-    const uci = position && uciOf(position, from, to);
-    if (!uci) return false;
-    this.move = { from, to, uci };
+  // pick(chess, from, to, us, promotion?): from–to as the premove, if premoveDests allows it in chess (the other side
+  // to move); a pawn reaching the last rank promotes to the piece the board asked for, else a queen. False when it
+  // isn't allowed.
+  pick(chess, from, to, us, promotion) {
+    if (!premoveDests(chess, from, us).includes(to)) return false;
+    const promotes = chess.get(from).type === "p" && to[1] === (us === "w" ? "8" : "1");
+    this.move = { from, to, uci: from + to + (promotes ? promotion || "q" : "") };
     this.draw();
     return true;
   }

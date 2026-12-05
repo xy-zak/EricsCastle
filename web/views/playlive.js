@@ -11,7 +11,7 @@ import { Chess } from "../vendor/chess.js";
 import { START, startPly, checkSquare, pinned, replayLine } from "../position.js";
 import { clockText, colourName, speedName, tcText } from "../words.js";
 import { t, th } from "../i18n/i18n.js";
-import { LOW, other, side, stripHTML, statusButton, lookingBack, uciOf, premovePosition, Premove } from "./playkit.js";
+import { LOW, other, side, stripHTML, statusButton, lookingBack, uciOf, premoveDests, Premove } from "./playkit.js";
 
 const offerColour = (o) => (o === "white" ? "w" : o === "black" ? "b" : null);
 
@@ -198,22 +198,20 @@ class LiveGame {
       }
     }
     this.chess = chess;
-    this.pre = chess.turn() === this.our() ? null : premovePosition(chess, this.our());
   }
 
-  // the position the board's destinations come from: ours to move, or (on the opponent's turn, our pending move
-  // included) the premove one
-  inputChess() {
-    if (!this.chess || this.viewing !== null || !this.playing()) return null;
-    return this.chess.turn() === this.our() ? this.chess : this.pre;
-  }
+  // on the opponent's turn (our pending move included) a move of ours is a premove
+  premoving() { return this.chess.turn() !== this.our(); }
+  // where a picked piece may go: its legal moves; on the opponent's turn, its premoves (legal or not: that's for
+  // when our turn comes)
   dests(sq) {
-    const c = this.inputChess();
-    return c ? [...new Set(c.moves({ square: sq, verbose: true }).map((m) => m.to))] : [];
+    if (!this.chess || this.viewing !== null || !this.playing()) return [];
+    if (this.premoving()) return premoveDests(this.chess, sq, this.our());
+    return [...new Set(this.chess.moves({ square: sq, verbose: true }).map((m) => m.to))];
   }
+  // a pinned piece won't lift on our move; a premove may move it
   pinnedAt(sq) {
-    const c = this.inputChess();
-    return c ? pinned(c, sq) : false;
+    return !!this.chess && !this.premoving() && pinned(this.chess, sq);
   }
 
   // ── clocks: Lichess's times, aged by the view's "age", counted down locally ──
@@ -428,8 +426,8 @@ class LiveGame {
   // a move made on the board: ours, or (on the opponent's turn) a premove
   move(from, to, promotion) {
     if (!this.playing() || this.viewing !== null) return false;
-    if (this.chess.turn() !== this.our()) {
-      this.premove.pick(this.pre, from, to);
+    if (this.premoving()) {
+      this.premove.pick(this.chess, from, to, this.our(), promotion);
       return false;  // the board takes its piece back: a premove is a highlight, not a move
     }
     const uci = uciOf(this.chess, from, to, promotion);

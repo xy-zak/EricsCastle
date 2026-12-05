@@ -269,7 +269,9 @@ function liFakeGame(body = {}) {
 const LI_START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 // whose turn it is: white starts, and each move changes it
-const liTurn = (g) => (g.moves.length % 2 === 0 ? "white" : "black");
+// whose move it is: the start position's side to move (a game may start from a FEN), then turn about
+const liFirst = (g) => (g.initialFen !== "startpos" && g.initialFen.split(" ")[1] === "b" ? "black" : "white");
+const liTurn = (g) => (g.moves.length % 2 === 0 ? liFirst(g) : liFirst(g) === "white" ? "black" : "white");
 const liOver = (g) => g.status && g.status !== "started" && g.status !== "created";
 const liStatusID = (name) => ({ created: 10, started: 20, aborted: 25, noStart: 26, timeout: 30, resign: 31, outoftime: 32, mate: 33, draw: 34 }[name] || 30);
 
