@@ -194,8 +194,15 @@ func TestDeleteGame(t *testing.T) {
 	s := newTestServer(t)
 	importPGN(t, s, fixture(t, "lichess.pgn"))
 	w := do(s, "DELETE", "/api/games/li-QwErTy12", "", map[string]string{"Sec-Fetch-Site": "same-origin"})
-	if w.Code != http.StatusNoContent {
+	if w.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	var ans struct {
+		Trash string `json:"trash"`
+	}
+	json.NewDecoder(w.Body).Decode(&ans)
+	if ans.Trash == "" {
+		t.Fatalf("delete answered no trash key: %s", w.Body)
 	}
 	if w := do(s, "GET", "/api/games/li-QwErTy12", "", nil); w.Code != http.StatusNotFound {
 		t.Errorf("after delete: %d", w.Code)
@@ -203,7 +210,7 @@ func TestDeleteGame(t *testing.T) {
 	if _, ok := s.index.Get("li-QwErTy12"); ok {
 		t.Error("deleted game still in the library")
 	}
-	trash, _ := filepath.Glob(filepath.Join(s.store.Root(), "trash", "*-li-QwErTy12", "li-QwErTy12.pgn"))
+	trash, _ := filepath.Glob(filepath.Join(s.store.Root(), "trash", ans.Trash, "li-QwErTy12.pgn"))
 	if len(trash) != 1 {
 		t.Errorf("trash = %v", trash)
 	}

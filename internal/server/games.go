@@ -198,7 +198,8 @@ func (s *Server) apiDeleteGame(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusConflict, errSyncedGame.With("name", p.Name, "site", store.SiteName(p.Site)))
 		return
 	}
-	if err := s.deleteGame(id); err != nil {
+	trash, err := s.deleteGame(id)
+	if err != nil {
 		s.storeError(w, err)
 		return
 	}
@@ -210,18 +211,19 @@ func (s *Server) apiDeleteGame(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, map[string]string{"trash": trash})
 }
 
-// deleteGame moves game id to the trash, and stops its analysis and drops it from the index. Its metadata in
-// library.json is the caller's (store.GamesDeleted, once for many games).
-func (s *Server) deleteGame(id string) error {
-	if err := s.store.DeleteGame(id); err != nil {
-		return err
+// deleteGame moves game id to the trash (its trash key is returned), and stops its analysis and drops it from the
+// index. Its metadata in library.json is the caller's (store.GamesDeleted, once for many games).
+func (s *Server) deleteGame(id string) (string, error) {
+	key, err := s.store.DeleteGame(id)
+	if err != nil {
+		return "", err
 	}
 	s.queue.Cancel(id) // a pass that ends anyway can't save: the store refuses an analysis without its game
 	s.index.Forget(id)
-	return nil
+	return key, nil
 }
 
 var errSyncedGame = msg.New("server.games.synced",
@@ -319,7 +321,7 @@ func (s *Server) apiDeleteGames(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	keeping := map[string]bool{}
-	var deleted []string
+	deleted, trash := []string{}, []string{}
 	kept := 0
 	var failed error
 	for _, id := range s.known(body.IDs) {
@@ -328,13 +330,15 @@ func (s *Server) apiDeleteGames(w http.ResponseWriter, r *http.Request) {
 			kept++
 			continue
 		}
-		if err := s.deleteGame(id); errors.Is(err, store.ErrNotFound) {
+		key, err := s.deleteGame(id)
+		if errors.Is(err, store.ErrNotFound) {
 			continue // gone meanwhile
 		} else if err != nil {
 			failed = err
 			break
 		}
 		deleted = append(deleted, id)
+		trash = append(trash, key)
 	}
 	if err := s.store.GamesDeleted(deleted); err != nil && failed == nil {
 		failed = err
@@ -357,7 +361,7 @@ func (s *Server) apiDeleteGames(w http.ResponseWriter, r *http.Request) {
 			out = append(out, account{p.Site, p.Name})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": len(deleted), "kept": kept, "accounts": out})
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": len(deleted), "kept": kept, "accounts": out, "trash": trash})
 }
 
 // apiFavourite marks games favourite, or not. Unknown ids are passed over; changed counts the games whose mark

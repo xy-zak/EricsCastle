@@ -56,7 +56,7 @@ func TestAnalysisFiles(t *testing.T) {
 	if err := s.WriteAnalysis("im-000000000001", a); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteGame("im-000000000001"); err != nil {
+	if _, err := s.DeleteGame("im-000000000001"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

@@ -335,7 +335,7 @@ func TestDeleteDuringPass(t *testing.T) {
 	id := importOne(t, s, longGame)
 	do(s, "POST", "/api/games/"+id+"/analyse", `{"preset":"quick"}`, jsonHdr)
 	until(t, "running", func() bool { q := queueOf(t, s); return q.Running != nil && q.Running.Ply > 2 })
-	if w := do(s, "DELETE", "/api/games/"+id, "", nil); w.Code != 204 {
+	if w := do(s, "DELETE", "/api/games/"+id, "", nil); w.Code != 200 {
 		t.Fatalf("delete: %d", w.Code)
 	}
 	until(t, "idle", func() bool { return idle(s) })

@@ -375,8 +375,12 @@ All JSON. Errors are `{"error": "<a sentence>"}`.
 | POST | `/api/games/import` | `{"pgn": "<one or many games>"}` (up to 32 MiB) → `{added: [id], duplicates: [id], errors: [{game, line, message}]}`, errors in game order. 400 if there are no games at all. Each game is saved as soon as it is read (`pgn.Each`), so a big file holds one game's plies at a time. |
 | GET | `/api/library/ids?<the library's filters and sort>` | `{ids: [id…], synced: n}`: every game matching, for "Select all matching"; `synced` is how many of them can't be deleted (below) |
 | POST | `/api/games/favourite` | `{ids: [id…], favourite: bool}` → `{changed: n}` (games whose mark changed; unknown ids skipped). 1 to 100000 ids, else 400 |
-| POST | `/api/games/delete` | `{ids: [id…]}` → `{deleted: n, kept: n, accounts: [{site, name}]}`: each as DELETE below; a game of an account in Live sync is kept (`row.synced`), and `accounts` names those accounts. 1 to 100000 ids, else 400 |
-| DELETE | `/api/games/{id}` | 204; 409 for a game of an account in Live sync ("remove {name} from Live sync on the Explorer tab first"); the file (and its analysis) moves to `trash/<stamp>-<id>/`; a queued or running analysis of it ends |
+| POST | `/api/games/delete` | `{ids: [id…]}` → `{deleted: n, kept: n, accounts: [{site, name}], trash: [key…]}`: each as DELETE below; a game of an account in Live sync is kept (`row.synced`), and `accounts` names those accounts. 1 to 100000 ids, else 400 |
+| DELETE | `/api/games/{id}` | 200 `{"trash": "<key>"}`; 409 for a game of an account in Live sync ("remove {name} from Live sync on the Explorer tab first"); the file (and its analysis) moves to `trash/<stamp>-<id>[-n]/`; a queued or running analysis of it ends |
+| GET | `/api/trash` | `{items: [{key, id, deleted (RFC 3339), white, black, date, result, analysed}]}`, newest first |
+| POST | `/api/trash/restore` | `{keys: [key…]}` → `{restored: [id], failed: [{key, message}]}`; each game is back in the library and the index. 1 to 100000 keys, else 400 |
+| DELETE | `/api/trash` | 204: empties the trash |
+| DELETE | `/api/trash/{key}` | 204: one deleted game, for good; 400 for a bad key, 404 for a missing one |
 | GET | `/api/games/{id}/pgn[?annotated=1]` | `text/plain` with `Content-Disposition: attachment; filename="<id>.pgn"`: the file as saved, or annotated from its analysis (the tags plus `[Annotator "Eric's Castle, <engine>"]`, the accuracy in a comment first, NAGs $3 $1 $6 $2 $4 and a Miss as $2 with its word, `[%eval 0.24]` / `[%eval #-3]` on every move but a final mate, the game's clocks, and on each slip `{Mistake. Best was Nf3.}` with the best line as a variation; comments in the user's language). 404 "Game … hasn't been analysed yet.", 409 when its analysis is stale. |
 | POST | `/api/games/{id}/variations` | `{at, moves: [uci…]}` → the game payload (as GET): a variation saved into the game's PGN as a RAV after mainline move `at+1`, its moves legal from the position after ply `at` (0 = before the first move). 400 for no `at`, an `at` past the game's moves, no moves, an illegal one, or one whose first move is the mainline's; 409 when that variation is saved already. The analysis stays (it is of the mainline). |
 | DELETE | `/api/games/{id}/variations/{n}` | → the game payload: the n-th (1-based, file order) top-level variation removed from the PGN, the rest of the text unchanged. 400 for a bad n, 404 when there is none. |
@@ -508,7 +512,7 @@ data/
                           added, synced? (the last sync that finished without error), cursor? (Lichess: createdAt in
                           ms of the newest game handled), month? (Chess.com: "2026-11", the newest month fetched in
                           full), games (added by its syncs), auto (sync when the app starts)}],
-                          "games": {"<id>": {favourite}} (only games with metadata; a deleted game's goes)}. Changed only through updateLibrary (read, change,
+                          "games": {"<id>": {favourite}} (only games with metadata; a deleted game's goes to its trash entry)}. Changed only through updateLibrary (read, change,
                           write atomically, under a mutex); one that won't parse is set aside (.broken-<time>)
   auth.json               the Lichess sign-in: {"id", "username", "title?", "token", "scopes?", "expires?", "created?",
                           "invalid?"}, mode 0600 (the token is a secret, and never reaches the browser). A broken one is
@@ -530,8 +534,8 @@ data/
                           up to 8 plies) the engine's lines from the position before it (second null when there was
                           one legal move). One that won't parse is set aside (.broken-<time>); another version, or
                           one with another number of plies than the game, is left alone and counts as none.
-  trash/<stamp>-<id>/     deleted games (<id>.pgn, with <id>.json, its analysis), stamp yyyymmdd-hhmmss UTC; restoring
-                          them is M7
+  trash/<stamp>-<id>[-n]/     deleted games (<id>.pgn, with <id>.json, its analysis, and <id>.meta.json, its library.json
+                          entry), stamp yyyymmdd-hhmmss UTC; kept 30 days, restored from Settings
   play/current.json       the local game in progress (PlayState)
   cache/index.json        the library index: {version, entries: [{row, time, size, mtime, broken, asize, amtime,
                           phaseAcc, facts}]} (the analysis file's size and time, its phase accuracy, and Progress's
