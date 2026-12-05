@@ -74,7 +74,7 @@ if (!FAKE) {
   await page.waitForSelector('.an-bk-row[data-uci="e7e5"]');
   ok(await page.getAttribute('[data-db="lichess"]', 'aria-pressed') === 'true', 'the Lichess choice is still on');
   ok(/Recent games/.test(await text('.an-book')), 'signed in: Lichess\'s table, with recent games');
-  ok(!!(await page.$('.an-book a[href^="https://lichess.org/"]')), 'a Lichess game links to the site');
+  ok(!!(await page.$('.an-book a[href^="#/explorer/top/lichess/"]')), 'a Lichess game opens in Other games');
   ok((await total()).replace(/\s+/g, ' ').trim() === '4,380', 'Lichess\'s own numbers (3× masters): ' + (await total()).trim());
   await still(page);
   await shot('book-lichess-light');

@@ -1,12 +1,17 @@
-// Package search finds games of any Lichess or Chess.com player, to pick some and add them to the library (the
-// Explorer's Other games): not a sync, no cursor, nothing saved until asked. One search at a time for the whole app;
-// a new one stops the one before, whose results go. Results stay in memory until the next search.
+// Package search finds games of any Lichess or Chess.com player, or the opening explorer's top games from a
+// position, to pick some and add them to the library (the Explorer's Other games): not a sync, no cursor, nothing
+// saved until asked. One search at a time for the whole app; a new one stops the one before, whose results go.
+// Results stay in memory until the next search.
 //
-// A search goes back in time, newest first, and stops at MaxResults. Lichess narrows its one stream on its side
-// (dates, speeds as perfType, rated, the opponent); the rest (opening, position, ratings) is checked here on each
-// parsed game. Chess.com has no filters: the months in the date range are fetched newest first, one request at a
-// time, and every filter is checked here. Each game is made exactly as a sync makes it (the same PGN, tags and id),
+// A player search goes back in time, newest first, and stops at MaxResults. Lichess narrows its one stream on its
+// side (dates, speeds as perfType, rated, the opponent); the rest (opening, position, ratings) is checked here on
+// each parsed game. Chess.com has no filters: the months in the date range are fetched newest first, one request at
+// a time, and every filter is checked here. Each game is made exactly as a sync makes it (the same PGN, tags and id),
 // so a game added from a search is the game a sync would have added.
+//
+// A top search asks the explorer for the games that reached a position, then fetches their PGNs (masters one at a
+// time through the explorer's cache; Lichess's in one batch by id), in the order the explorer lists them. A masters
+// game is kept as an import; a Lichess game as a sync would keep it, under "li-<id>".
 //
 // While a search runs it holds its site (syncer.Hold): a sync of that site pauses, and resumes when it ends.
 package search
@@ -15,11 +20,13 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"ericscastle/internal/chesscom"
+	"ericscastle/internal/explorer"
 	"ericscastle/internal/index"
 	"ericscastle/internal/lichess"
 	"ericscastle/internal/msg"
@@ -34,17 +41,26 @@ type Range struct {
 	Max int `json:"max"`
 }
 
+// The kinds of search.
+const (
+	KindPlayer = ""    // a player's games (Site, User and the filters)
+	KindTop    = "top" // the explorer's top games from a position (DB, FEN, Speeds and Ratings)
+)
+
 // Params are what a search looks for.
 type Params struct {
+	Kind      string   `json:"kind"`     // "" = a player's games; top = the explorer's games from a position
+	DB        string   `json:"db"`       // masters | lichess, for top
+	Ratings   []int    `json:"ratings"`  // the explorer's rating bands, for Lichess top; empty = all
 	Site      string   `json:"site"`     // lichess | chesscom
-	User      string   `json:"user"`     // required
+	User      string   `json:"user"`     // required for a player search
 	From      string   `json:"from"`     // YYYY-MM-DD, inclusive, UTC; "" = no bound
 	To        string   `json:"to"`       // YYYY-MM-DD, inclusive, UTC; "" = no bound
 	Speeds    []string `json:"speeds"`   // index.Speeds words (Chess.com daily = correspondence); empty = all
 	Rated     string   `json:"rated"`    // "", rated, casual
 	Opponent  string   `json:"opponent"` // only games against this player
 	Opening   string   `json:"opening"`  // as the library's Opening filter: an ECO prefix, or words in the name
-	FEN       string   `json:"fen"`      // games that reach this position at any ply (transpositions included)
+	FEN       string   `json:"fen"`      // games that reach this position at any ply (transpositions included); required for top
 	Rating    Range    `json:"rating"`   // the searched player's rating in the game
 	OppRating Range    `json:"oppRating"`
 }
@@ -53,10 +69,12 @@ type Params struct {
 const MaxResults = 1000
 
 // Result is a game found: its library row (from its PGN, as the library would list it), and whether the library
-// has it already.
+// has it already. For a top search, Ref is the explorer's game id and List the list it came from.
 type Result struct {
 	index.Row
-	InLibrary bool `json:"inLibrary"`
+	InLibrary bool   `json:"inLibrary"`
+	Ref       string `json:"ref,omitempty"`
+	List      string `json:"list,omitempty"` // top | recent
 }
 
 // The states of a search.
@@ -98,6 +116,11 @@ type Options struct {
 	// Hold and Paused are the syncer's (syncer.Syncer.Hold, Paused): the search's site is held while it runs.
 	Hold   func(ctx context.Context, site string) (release func(), err error)
 	Paused func(site string) string
+	// Explorer asks the opening explorer for a position's games (a top search): the server's, with the sign-in, the
+	// fair-play lock and the cache.
+	Explorer func(ctx context.Context, q explorer.Query) (explorer.Result, error)
+	// MastersPGN is a masters game's PGN by its explorer id (the server's: the explorer's cache).
+	MastersPGN func(ctx context.Context, id string) (string, error)
 	// OnState is told every change of the newest search's state, with the searcher's lock held (so states arrive in
 	// order); it must not call the searcher.
 	OnState func(State)
@@ -118,18 +141,41 @@ type Searcher struct {
 func New(opt Options) *Searcher { return &Searcher{opt: opt} }
 
 var (
-	errDate     = msg.New("server.search.date", "Dates must look like 2026-12-03.")
-	errDates    = msg.New("server.search.dates", "The From date is after the To date.")
-	errSpeed    = msg.New("server.search.speed", "Speeds must be some of {list}.")
-	errRated    = msg.New("server.search.rated", "Rated must be rated, casual or nothing.")
-	errOpponent = msg.New("server.search.opponent", "An opponent's name has only letters, digits, _ and -.")
-	errRange    = msg.New("server.search.range", "A rating range goes from the lower rating to the higher one, each 0 or more.")
-	errFEN      = msg.New("server.search.fen", "That position can't be searched for: {why}")
-	errClosed   = msg.New("server.search.closed", "Eric's Castle is shutting down.")
+	errKind      = msg.New("server.search.kind", "A search is a player's games or the top games from a position.")
+	errTopOnly   = msg.New("server.search.top", "Top games are searched by database and position: leave out the player, dates, opponent, opening and rating ranges.")
+	errDB        = msg.New("server.search.db", "The database must be masters or lichess.")
+	errTopPos    = msg.New("server.search.topPosition", "Top games need a position to start from.")
+	errTopSpeed  = msg.New("server.search.topSpeed", "Speeds must be some of {list}.")
+	errTopRating = msg.New("server.search.topRating", "Ratings must be some of {list}.")
+	errDate      = msg.New("server.search.date", "Dates must look like 2026-12-03.")
+	errDates     = msg.New("server.search.dates", "The From date is after the To date.")
+	errSpeed     = msg.New("server.search.speed", "Speeds must be some of {list}.")
+	errRated     = msg.New("server.search.rated", "Rated must be rated, casual or nothing.")
+	errOpponent  = msg.New("server.search.opponent", "An opponent's name has only letters, digits, _ and -.")
+	errRange     = msg.New("server.search.range", "A rating range goes from the lower rating to the higher one, each 0 or more.")
+	errFEN       = msg.New("server.search.fen", "That position can't be searched for: {why}")
+	errClosed    = msg.New("server.search.closed", "Eric's Castle is shutting down.")
 )
+
+// explorerSpeed maps the library's speed word (index.Speeds) to the explorer's.
+var explorerSpeed = map[string]string{
+	"ultrabullet": "ultraBullet", "bullet": "bullet", "blitz": "blitz", "rapid": "rapid",
+	"classical": "classical", "correspondence": "correspondence",
+}
+
+// topSpeeds are the speeds a top search takes, as the library spells them.
+var topSpeeds = []string{"ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence"}
 
 // Check tidies p (spaces, case) and checks it, with a sentence (wrapping store.ErrInvalid) for what's wrong.
 func Check(p Params) (Params, error) {
+	p.Kind = strings.ToLower(strings.TrimSpace(p.Kind))
+	switch p.Kind {
+	case KindPlayer:
+	case KindTop:
+		return checkTop(p)
+	default:
+		return p, errKind.Wrap(store.ErrInvalid)
+	}
 	p.User, p.Opponent = strings.TrimSpace(p.User), strings.TrimSpace(p.Opponent)
 	p.Opening, p.FEN = strings.TrimSpace(p.Opening), strings.TrimSpace(p.FEN)
 	if err := store.CheckPlayerName(p.Site, p.User); err != nil {
@@ -165,6 +211,50 @@ func Check(p Params) (Params, error) {
 			return p, errFEN.Wrap(store.ErrInvalid, "why", err)
 		}
 	}
+	return p, nil
+}
+
+// checkTop checks a top search: a database, a position (the start is a position) and, for Lichess, its speeds and
+// rating bands. It has no player, dates, opponent, opening or rating ranges.
+func checkTop(p Params) (Params, error) {
+	p.FEN = strings.TrimSpace(p.FEN)
+	switch {
+	case p.User != "" || p.From != "" || p.To != "" || p.Opponent != "" || p.Opening != "" ||
+		p.Rating != (Range{}) || p.OppRating != (Range{}):
+		return p, errTopOnly.Wrap(store.ErrInvalid)
+	case p.DB != "masters" && p.DB != "lichess":
+		return p, errDB.Wrap(store.ErrInvalid)
+	case p.FEN == "":
+		return p, errTopPos.Wrap(store.ErrInvalid)
+	}
+	if _, err := pgn.CheckFEN(p.FEN); err != nil {
+		return p, errFEN.Wrap(store.ErrInvalid, "why", err)
+	}
+	speeds := []string{}
+	for _, s := range p.Speeds {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if !slices.Contains(topSpeeds, s) {
+			return p, errTopSpeed.Wrap(store.ErrInvalid, "list", strings.Join(topSpeeds, ", "))
+		}
+		if !slices.Contains(speeds, s) {
+			speeds = append(speeds, s)
+		}
+	}
+	p.Speeds = speeds
+	ratings := []int{}
+	for _, n := range p.Ratings {
+		if !slices.Contains(explorer.Ratings, n) {
+			list := make([]string, len(explorer.Ratings))
+			for i, r := range explorer.Ratings {
+				list[i] = strconv.Itoa(r)
+			}
+			return p, errTopRating.Wrap(store.ErrInvalid, "list", strings.Join(list, ", "))
+		}
+		if !slices.Contains(ratings, n) {
+			ratings = append(ratings, n)
+		}
+	}
+	p.Ratings = ratings
 	return p, nil
 }
 
@@ -341,20 +431,35 @@ var errCapped = errors.New("search: MaxResults found")
 func (r *run) run() {
 	defer close(r.done)
 	defer r.cancel()
-	ctx, site := r.ctx, r.p.Site
-	release, err := r.s.opt.Hold(ctx, site)
-	if err == nil {
-		defer release() // after the final state: a sync resumed doesn't wait on this one's words
-		if name := r.s.opt.Paused(site); name != "" {
-			r.update(func(st *State) { st.Paused = name })
+	ctx, top := r.ctx, r.p.Kind == KindTop
+	site := r.p.Site
+	if top { // only Lichess's games are fetched from the site; the explorer is the cache's to keep polite
+		site = ""
+		if r.p.DB == "lichess" {
+			site = store.Lichess
 		}
-		switch site {
-		case store.Lichess:
+	}
+	var err error
+	if site != "" {
+		var release func()
+		release, err = r.s.opt.Hold(ctx, site)
+		if err == nil {
+			defer release() // after the final state: a sync resumed doesn't wait on this one's words
+			if name := r.s.opt.Paused(site); name != "" {
+				r.update(func(st *State) { st.Paused = name })
+			}
+		}
+	}
+	if err == nil {
+		switch {
+		case top:
+			err = r.top(ctx)
+		case site == store.Lichess:
 			err = r.lichess(ctx)
-		case store.ChessCom:
+		case site == store.ChessCom:
 			err = r.chesscom(ctx)
 		}
-		if err != nil && err != errCapped {
+		if !top && err != nil && err != errCapped {
 			err = syncer.SiteError(ctx, err, site, r.p.User)
 		}
 	}
@@ -404,7 +509,7 @@ func (r *run) looked(t time.Time, found *Result, text string) error {
 	capped := false
 	r.update(func(st *State) {
 		st.Scanned++
-		if st.Reached.IsZero() || t.Before(st.Reached) {
+		if !t.IsZero() && (st.Reached.IsZero() || t.Before(st.Reached)) {
 			st.Reached = t.UTC().Truncate(time.Second)
 		}
 		if st.State == StateWaiting {
@@ -482,6 +587,111 @@ func reaches(g *pgn.Game, key string) bool {
 func (r *run) inLibrary(id string) bool {
 	_, err := r.s.opt.Store.StatGame(id)
 	return err == nil
+}
+
+// top searches the explorer's games from a position: the games it lists, in its order (masters top games;
+// Lichess top then recent, a game in both only once), each made as an import would make it.
+func (r *run) top(ctx context.Context) error {
+	p := r.p
+	q := explorer.Query{DB: p.DB, FEN: p.FEN}
+	if p.DB == "masters" {
+		q.TopGames = 15
+	} else {
+		q.Speeds, q.Ratings = explorerSpeedsOf(p.Speeds), p.Ratings
+		q.TopGames, q.RecentGames = 4, 4
+	}
+	res, err := r.s.opt.Explorer(ctx, q)
+	if err != nil {
+		return err
+	}
+	type ref struct{ id, list string }
+	var refs []ref
+	seen := map[string]bool{}
+	add := func(games []explorer.Game, list string) {
+		for _, g := range games {
+			if g.ID == "" || seen[g.ID] {
+				continue
+			}
+			seen[g.ID] = true
+			refs = append(refs, ref{g.ID, list})
+		}
+	}
+	add(res.TopGames, "top")
+	if p.DB == "lichess" {
+		add(res.RecentGames, "recent")
+	}
+	if p.DB == "masters" {
+		for _, rf := range refs {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			text, err := r.s.opt.MastersPGN(ctx, rf.id)
+			if err != nil && (ctx.Err() != nil || errors.Is(err, explorer.ErrBusy)) {
+				return err // cancelled, or the explorer asked us to wait: the rest would fail too
+			}
+			games, _ := pgn.Parse(text) // a game the explorer couldn't give (err) parses as none: passed over
+			if err != nil || len(games) == 0 {
+				if err := r.looked(time.Time{}, nil, ""); err != nil {
+					return err
+				}
+				continue
+			}
+			id := games[0].ID()
+			row := index.BuildRow(id, games[0])
+			if err := r.looked(time.Time{}, &Result{Row: row, InLibrary: r.inLibrary(id), Ref: rf.id, List: rf.list}, text); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	ids := make([]string, len(refs))
+	for i, rf := range refs {
+		ids[i] = rf.id
+	}
+	byID := map[string]lichess.Synced{}
+	cl := r.s.opt.Clients.Lichess(r.waiting)
+	if err := cl.ExportIDs(ctx, ids, func(g lichess.Synced) error {
+		byID[g.ID] = g
+		return nil
+	}); err != nil {
+		return syncer.SiteError(ctx, err, store.Lichess, "")
+	}
+	for _, rf := range refs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		g, ok := byID[rf.id]
+		if !ok || g.Skip != "" {
+			if err := r.looked(time.Time{}, nil, ""); err != nil {
+				return err
+			}
+			continue
+		}
+		id := "li-" + g.ID
+		games, _ := pgn.Parse(g.PGN)
+		if len(games) == 0 {
+			if err := r.looked(time.Time{}, nil, ""); err != nil {
+				return err
+			}
+			continue
+		}
+		row := index.BuildRow(id, games[0])
+		if err := r.looked(time.Time{}, &Result{Row: row, InLibrary: r.inLibrary(id), Ref: rf.id, List: rf.list}, g.PGN); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// explorerSpeedsOf maps the library's speed words to the explorer's.
+func explorerSpeedsOf(words []string) []string {
+	var out []string
+	for _, s := range words {
+		if e, ok := explorerSpeed[s]; ok {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // lichessPerfs are the speeds as Lichess's perfTypes; untimed has none.

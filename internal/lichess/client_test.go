@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -202,6 +203,64 @@ func TestGames(t *testing.T) {
 	got, err = collect(t, c, GamesOptions{Since: 3000, Max: 2})
 	if err != nil || !slices.Equal(ids(got), []string{"game0002", "game0003"}) || f.query(1, "since") != "3000" || f.query(1, "max") != "2" {
 		t.Errorf("Since 3000, Max 2: %v %v (since %s max %s)", ids(got), err, f.query(1, "since"), f.query(1, "max"))
+	}
+}
+
+// ExportIDs asks for games by id: one POST with a plain-text body, the query, the Accept and the bearer. Lichess
+// answers in its own order, so fn is called in the order asked for, and an id Lichess doesn't know is passed over.
+func TestExportIDs(t *testing.T) {
+	rec := func(id string) map[string]any {
+		return map[string]any{"id": id, "createdAt": 1000, "variant": "standard", "rated": true, "status": "resign", "winner": "white",
+			"pgn": "[Event \"Test\"]\n[Site \"https://lichess.org/" + id + "\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n"}
+	}
+	// out of order, and one of them twice
+	records := []map[string]any{rec("cccccccc"), rec("aaaaaaaa"), rec("bbbbbbbb"), rec("aaaaaaaa")}
+	var req *http.Request
+	var body string
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req = r
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		for _, r := range records {
+			json.NewEncoder(w).Encode(r)
+		}
+	}))
+	defer hs.Close()
+	c := &Client{BaseURL: hs.URL, UserAgent: "EricsCastle/test", Token: "secret"}
+	var got []Synced
+	err := c.ExportIDs(context.Background(), []string{"aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd"}, func(s Synced) error {
+		got = append(got, s)
+		return nil
+	})
+	if err != nil || !slices.Equal(ids(got), []string{"aaaaaaaa", "bbbbbbbb", "cccccccc"}) {
+		t.Fatalf("ExportIDs: %v %v", ids(got), err)
+	}
+	if req.Method != http.MethodPost || req.URL.Path != "/api/games/export/_ids" {
+		t.Errorf("asked %s %s", req.Method, req.URL.Path)
+	}
+	q := req.URL.Query()
+	if q.Get("pgnInJson") != "true" || q.Get("clocks") != "true" || q.Get("evals") != "true" || q.Get("opening") != "true" {
+		t.Errorf("query = %v", q)
+	}
+	if req.Header.Get("Accept") != "application/x-ndjson" || req.Header.Get("Authorization") != "Bearer secret" ||
+		req.Header.Get("Content-Type") != "text/plain" || req.Header.Get("User-Agent") != "EricsCastle/test" {
+		t.Errorf("headers = %v", req.Header)
+	}
+	if body != "aaaaaaaa,bbbbbbbb,cccccccc,dddddddd" {
+		t.Errorf("body = %q", body)
+	}
+	games, _ := pgn.Parse(got[0].PGN)
+	if len(games) != 1 || games[0].ID() != "li-aaaaaaaa" || games[0].Tags.Get("EricsCastleSource") != "lichess" {
+		t.Errorf("the game made: %v", games)
+	}
+
+	// a refused token
+	hs2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer hs2.Close()
+	c2 := &Client{BaseURL: hs2.URL, UserAgent: "EricsCastle/test", Token: "secret"}
+	if err := c2.ExportIDs(context.Background(), []string{"aaaaaaaa"}, func(Synced) error { return nil }); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("a 401 with a token: %v, want ErrUnauthorized", err)
 	}
 }
 

@@ -1,12 +1,15 @@
-// Other games (the Explorer's third section): a search of any player's games on Lichess or Chess.com, to pick some
-// and add them to the library. Not a sync: nothing is kept in step, and only the games ticked are saved.
+// Other games (the Explorer's third section): a search of any player's games on Lichess or Chess.com, or the opening
+// explorer's top games from a position, to pick some and add them to the library. Not a sync: nothing is kept in
+// step, and only the games ticked are saved.
 //
-// The form: the site, the username (needed), the dates, the speeds (chips; none = all), rated or casual, the
-// opponent, the opening (the whole openings table suggested as you type, /api/openings/suggest), a position (a small
-// board to play moves on from the start, or a pasted FEN, with its opening's name) and both players' rating ranges.
-// Its last params are kept per browser. One search runs at a time for the whole app (POST /api/search); the socket's
-// {t:"search"} messages say how far it's got, and the results are fetched in steps (GET /api/search?offset=n, at most
-// every 500 ms while it runs, and once at the end). The results come from the server, so they're there on arrival.
+// The form has two modes (remembered): a player's games (the site, the username (needed), the dates, the speeds
+// (chips; none = all), rated or casual, the opponent, the opening (the whole openings table suggested as you type,
+// /api/openings/suggest) and both players' rating ranges), or top games from a position (the database, and for
+// Lichess its speeds and rating bands, shared with the Book tab). Both have a position (a small board to play moves
+// on from the start, or a pasted FEN, with its opening's name). Its last params are kept per browser. One search runs
+// at a time for the whole app (POST /api/search); the socket's {t:"search"} messages say how far it's got, and the
+// results are fetched in steps (GET /api/search?offset=n, at most every 500 ms while it runs, and once at the end).
+// The results come from the server, so they're there on arrival.
 //
 // The results: a table like the library's, a checkbox on each row (a game in the library already says so and can't
 // be ticked), Select all / None, and + Add 12 games to the library (POST /api/search/add). Clicking a row previews
@@ -29,6 +32,12 @@ const SPEEDS = {
   lichess: ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence"],
   chesscom: ["bullet", "blitz", "rapid", "correspondence"],  // Chess.com's daily is the speed word correspondence
 };
+// top games share the Book tab's Lichess filters, remembered under its keys
+const BOOK_SPEEDS = "ericscastle.analyse.book.speeds";
+const BOOK_RATINGS = "ericscastle.analyse.book.ratings";
+const RATINGS = [0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500];
+const SPEEDS_DEFAULT = ["bullet", "blitz", "rapid", "classical"];
+const RATINGS_DEFAULT = [1600, 1800, 2000, 2200, 2500];
 const RUNNING = new Set(["running", "waiting"]);
 const FINAL = new Set(["done", "error", "cancelled"]);
 const FETCH_MS = 500;   // while a search runs, its results are fetched at most this often
@@ -36,6 +45,8 @@ const SUGGEST = 20;     // openings suggested as you type
 
 const speedWord = (s, site) => speedName(s, site) || s;
 const num0 = (v) => { const n = parseInt(String(v || "").trim(), 10); return isFinite(n) && n > 0 ? n : 0; };
+// a FEN without its halfmove and fullmove counters (the explorer ignores them)
+const fenKey = (fen) => String(fen || "").trim().split(/\s+/).slice(0, 4).join(" ");
 // "Mar 2023": the oldest game's month the search has looked at
 const monthYear = (iso) => {
   const d = new Date(iso || "");
@@ -46,6 +57,12 @@ const monthYear = (iso) => {
 function loadKept() {
   const p = stored.get(KEEP, null);
   return p && typeof p === "object" ? p : {};
+}
+
+// a remembered filter list (the Book tab's speeds, ratings): only the known values, and never empty
+function storedList(key, fallback, all) {
+  const got = stored.text(key, fallback.join(",")).split(",").map((v) => v.trim()).filter((v) => all.includes(v));
+  return got.length ? got : fallback.slice();
 }
 
 export class Search {
@@ -60,13 +77,18 @@ export class Search {
     this.timers = {};
     this.fetching = false;
     this.lastFetch = 0;
+    this.account = null;      // the Lichess account (null: not read yet)
+    this.wantRef = "";        // the explorer game id to preview as soon as it arrives (a #/explorer/top/… address)
     const kept = loadKept();
     this.p = {
+      kind: kept.kind === "top" ? "top" : "", db: kept.db === "lichess" ? "lichess" : "masters",
       site: SITES[kept.site] ? kept.site : "lichess", user: kept.user || "", from: kept.from || "", to: kept.to || "",
       speeds: Array.isArray(kept.speeds) ? kept.speeds : [], rated: ["", "rated", "casual"].includes(kept.rated) ? kept.rated : "",
       opponent: kept.opponent || "", opening: kept.opening || "",
       rating: { min: kept.rating?.min || 0, max: kept.rating?.max || 0 }, oppRating: { min: kept.oppRating?.min || 0, max: kept.oppRating?.max || 0 },
     };
+    this.topSpeeds = storedList(BOOK_SPEEDS, SPEEDS_DEFAULT, SPEEDS.lichess);
+    this.topRatings = storedList(BOOK_RATINGS, RATINGS_DEFAULT.map(String), RATINGS.map(String)).map(Number);
     // the position: a start (the start position, or a pasted FEN) and the moves played on from it
     this.pos = { base: START, moves: [], names: [] };
     if (kept.pos?.base) {
@@ -80,7 +102,9 @@ export class Search {
     this.draw();
     this.bind();
     this.listen();
+    this.watchAccount();
     this.load();
+    this.accountP = this.loadAccount();
     signal.addEventListener("abort", () => {
       for (const k in this.timers) { clearTimeout(this.timers[k]); clearInterval(this.timers[k]); }
       this.board?.destroy();
@@ -96,28 +120,47 @@ export class Search {
     const range = (name, label, tip) => `<div class="lib-f sy-f sy-f-range" data-tip="${esc(t(tip))}"><span class="label faint lib-f-l">${th(label)}</span>
       <span class="lib-dates"><input class="field num" name="${name}Min" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="${esc(t("sync.find.min"))}" aria-label="${esc(t(label) + " · " + t("sync.find.min"))}">
       <span class="faint">–</span><input class="field num" name="${name}Max" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="${esc(t("sync.find.max"))}" aria-label="${esc(t(label) + " · " + t("sync.find.max"))}"></span></div>`;
+    const top = this.p.kind === "top";
     this.box.innerHTML = `
       <p class="lede sy-note">${th("sync.find.note")}</p>
       <form class="sy-form" data-sform autocomplete="off" novalidate>
         <div class="sy-fields">
-          <div class="sy-row">
-            <div class="lib-f sy-f"><span class="label faint lib-f-l" id="sy-l-site">${th("sync.find.site")}</span><span data-slot="site"></span></div>
-            ${fld("user", "sync.find.user", "sync.find.userPlaceholder", "sync.find.userTip", "sy-f-user")}
-            <div class="lib-f sy-f sy-f-date"><span class="label faint lib-f-l">${th("sync.find.dates")}</span><span class="lib-dates">
-              <input class="field num" name="from" inputmode="numeric" autocomplete="off" placeholder="${esc(t("library.datePlaceholder"))}" aria-label="${esc(t("sync.find.from"))}" data-tip="${esc(t("sync.find.fromTip"))}">
-              <span class="faint">–</span>
-              <input class="field num" name="to" inputmode="numeric" autocomplete="off" placeholder="${esc(t("library.datePlaceholder"))}" aria-label="${esc(t("sync.find.to"))}" data-tip="${esc(t("sync.find.toTip"))}"></span></div>
+          <div class="sy-modes an-bk-dbs" role="group" aria-label="${esc(t("sync.find.mode"))}">
+            <button class="an-bk-db" type="button" data-mode-btn="player" aria-pressed="${!top}">${th("sync.find.modePlayer")}</button>
+            <button class="an-bk-db" type="button" data-mode-btn="top" aria-pressed="${top}">${th("sync.find.modeTop")}</button>
           </div>
-          <div class="lib-f sy-f sy-f-speeds"><span class="label faint lib-f-l" id="sy-l-speeds">${th("sync.find.speeds")}</span>
-            <span class="sy-chips" role="group" aria-labelledby="sy-l-speeds" data-tip="${esc(withKey(t("sync.find.speedsTip"), "f"))}" data-chips></span></div>
-          <div class="sy-row">
-            <div class="lib-f sy-f"><span class="label faint lib-f-l" id="sy-l-rated">${th("sync.find.rated")}</span><span data-slot="rated"></span></div>
-            ${fld("opponent", "sync.find.opponent", "sync.find.opponentPlaceholder", "sync.find.opponentTip")}
-            ${fld("opening", "sync.find.opening", "sync.find.openingPlaceholder", "sync.find.openingTip", "sy-f-opening")}
+          <div class="sy-mode-fields" data-mode-player ${top ? "hidden" : ""}>
+            <div class="sy-row">
+              <div class="lib-f sy-f"><span class="label faint lib-f-l" id="sy-l-site">${th("sync.find.site")}</span><span data-slot="site"></span></div>
+              ${fld("user", "sync.find.user", "sync.find.userPlaceholder", "sync.find.userTip", "sy-f-user")}
+              <div class="lib-f sy-f sy-f-date"><span class="label faint lib-f-l">${th("sync.find.dates")}</span><span class="lib-dates">
+                <input class="field num" name="from" inputmode="numeric" autocomplete="off" placeholder="${esc(t("library.datePlaceholder"))}" aria-label="${esc(t("sync.find.from"))}" data-tip="${esc(t("sync.find.fromTip"))}">
+                <span class="faint">–</span>
+                <input class="field num" name="to" inputmode="numeric" autocomplete="off" placeholder="${esc(t("library.datePlaceholder"))}" aria-label="${esc(t("sync.find.to"))}" data-tip="${esc(t("sync.find.toTip"))}"></span></div>
+            </div>
+            <div class="lib-f sy-f sy-f-speeds"><span class="label faint lib-f-l" id="sy-l-speeds">${th("sync.find.speeds")}</span>
+              <span class="sy-chips" role="group" aria-labelledby="sy-l-speeds" data-tip="${esc(withKey(t("sync.find.speedsTip"), "f"))}" data-chips></span></div>
+            <div class="sy-row">
+              <div class="lib-f sy-f"><span class="label faint lib-f-l" id="sy-l-rated">${th("sync.find.rated")}</span><span data-slot="rated"></span></div>
+              ${fld("opponent", "sync.find.opponent", "sync.find.opponentPlaceholder", "sync.find.opponentTip")}
+              ${fld("opening", "sync.find.opening", "sync.find.openingPlaceholder", "sync.find.openingTip", "sy-f-opening")}
+            </div>
+            <div class="sy-row">
+              ${range("rating", "sync.find.rating", "sync.find.ratingTip")}
+              ${range("oppRating", "sync.find.oppRating", "sync.find.oppRatingTip")}
+            </div>
           </div>
-          <div class="sy-row">
-            ${range("rating", "sync.find.rating", "sync.find.ratingTip")}
-            ${range("oppRating", "sync.find.oppRating", "sync.find.oppRatingTip")}
+          <div class="sy-mode-fields" data-mode-top ${top ? "" : "hidden"}>
+            <div class="lib-f sy-f"><span class="label faint lib-f-l" id="sy-l-db">${th("sync.find.database")}</span>
+              <span class="an-bk-dbs" role="group" aria-labelledby="sy-l-db">
+                <button class="an-bk-db" type="button" data-db="masters" aria-pressed="${this.p.db === "masters"}">${th("analyse.book.masters")}</button>
+                <button class="an-bk-db" type="button" data-db="lichess" aria-pressed="${this.p.db === "lichess"}">${th("analyse.book.lichess")}</button>
+              </span></div>
+            <div class="lib-f sy-f sy-f-speeds" data-top-filters><span class="label faint lib-f-l" id="sy-l-top-speeds">${th("analyse.book.speeds")}</span>
+              <span class="sy-chips" role="group" aria-labelledby="sy-l-top-speeds" data-top-chips></span></div>
+            <div class="lib-f sy-f sy-f-speeds" data-top-filters><span class="label faint lib-f-l" id="sy-l-top-ratings">${th("analyse.book.ratings")}</span>
+              <span class="sy-chips" role="group" aria-labelledby="sy-l-top-ratings" data-top-ratings></span></div>
+            <div data-top-signin hidden></div>
           </div>
           <p class="sy-go"><button class="do" type="submit" data-sgo data-tip="${esc(withKey(t("sync.find.goTip"), "Enter"))}">${th("sync.find.go")}</button>
             <span class="faint sy-slow" data-slow></span></p>
@@ -168,6 +211,8 @@ export class Search {
     }
     this.opening = combobox(f.opening, { suggest: (q) => this.suggest(q), pick: (v) => { this.p.opening = v; this.keep(); } });
     this.chips();
+    this.topChips();
+    this.drawModes();
     this.drawPosBoard();
   }
 
@@ -176,7 +221,84 @@ export class Search {
     const site = this.site.value, box = this.$("[data-chips]");
     this.p.speeds = this.p.speeds.filter((s) => SPEEDS[site].includes(s));
     box.innerHTML = SPEEDS[site].map((s) => `<button class="sy-chip" type="button" data-speed="${s}" aria-pressed="${this.p.speeds.includes(s)}">${esc(speedWord(s, site))}</button>`).join("");
-    this.$("[data-slow]").textContent = t(site === "lichess" ? "sync.find.slow" : "sync.find.slowChesscom");
+    this.slowHint();
+  }
+  // the hint under Search: Lichess's pace without a sign-in. Signed in it no longer applies, so it goes (and a top
+  // search asks only for a handful of games, so it says nothing there unless it is Lichess's own pace).
+  slowHint() {
+    const box = this.$("[data-slow]");
+    if (!box) return;
+    if (this.p.kind === "top") {
+      box.hidden = this.p.db !== "lichess" || this.signedIn();
+      box.textContent = t("sync.find.slow");
+      return;
+    }
+    const site = this.site.value;
+    box.hidden = site === "lichess" && this.signedIn();
+    box.textContent = t(site === "lichess" ? "sync.find.slow" : "sync.find.slowChesscom");
+  }
+
+  // ── top games: the database, and Lichess's speed and rating chips (the Book tab's, kept under its keys) ──
+  topChips() {
+    const speeds = this.$("[data-top-chips]"), ratings = this.$("[data-top-ratings]");
+    speeds.innerHTML = SPEEDS.lichess.map((s) => `<button class="sy-chip" type="button" data-top-speed="${s}" aria-pressed="${this.topSpeeds.includes(s)}">${esc(speedWord(s, "lichess"))}</button>`).join("");
+    ratings.innerHTML = RATINGS.map((n) => `<button class="sy-chip" type="button" data-top-rating="${n}" aria-pressed="${this.topRatings.includes(n)}">${n}</button>`).join("");
+    for (const box of this.box.querySelectorAll("[data-top-filters]")) box.hidden = this.p.db !== "lichess";
+    for (const b of this.box.querySelectorAll("[data-db]")) b.setAttribute("aria-pressed", String(b.dataset.db === this.p.db));
+  }
+  // the sign-in line (and the Search button's state) for Lichess top games while signed out
+  topSignin() {
+    const box = this.$("[data-top-signin]");
+    if (!box) return;
+    const need = this.p.kind === "top" && this.p.db === "lichess" && this.account !== null && !this.signedIn();
+    box.hidden = !need;
+    box.innerHTML = need ? `<p class="faint">${th("analyse.book.signInLine")}</p>
+      <p class="row"><button class="bk" type="button" data-signin-scroll>${th("analyse.book.signInGo")}</button></p>` : "";
+    const go = this.$("[data-sgo]");
+    if (go) go.disabled = this.p.kind === "top" && this.p.db === "lichess" && !this.signedIn();
+  }
+  signedIn() { return !!this.account?.signedIn && !this.account?.invalid; }
+  async loadAccount() {
+    try { this.account = (await api("/api/lichess/account", { signal: this.signal })) || { signedIn: false }; }
+    catch { this.account = { signedIn: false }; }
+    if (this.signal.aborted) return;
+    this.slowHint();
+    this.topSignin();
+  }
+  watchAccount() {
+    const off = socket.on("account", (m) => {
+      this.account = m;
+      this.slowHint();
+      this.topSignin();
+    });
+    this.signal.addEventListener("abort", off);
+  }
+  // the mode on show: a player's games, or top games from a position
+  drawModes() {
+    const top = this.p.kind === "top";
+    for (const b of this.box.querySelectorAll("[data-mode-btn]")) b.setAttribute("aria-pressed", String((b.dataset.modeBtn === "top") === top));
+    this.$("[data-mode-player]").hidden = top;
+    this.$("[data-mode-top]").hidden = !top;
+    this.topChips();
+    this.topSignin();
+    this.slowHint();
+  }
+  setMode(kind) {
+    this.p.kind = kind === "top" ? "top" : "";
+    this.wantRef = "";
+    this.wantID = 0;
+    this.keep();
+    this.say("");
+    this.drawModes();
+  }
+  setDB(db) {
+    this.p.db = db === "lichess" ? "lichess" : "masters";
+    this.wantRef = "";
+    this.wantID = 0;
+    this.keep();
+    this.topChips();
+    this.topSignin();
+    this.slowHint();
   }
 
   // ── the position: a small board (the app's), moves from the start or a pasted FEN, the opening's name ──
@@ -293,6 +415,33 @@ export class Search {
     this.rated.addEventListener("change", () => { this.p.rated = this.rated.value; this.keep(); }, { signal });
     this.box.addEventListener("click", (e) => {
       const tg = e.target;
+      const mode = tg.closest("[data-mode-btn]");
+      if (mode) return this.setMode(mode.dataset.modeBtn);
+      const dbBtn = tg.closest("[data-db]");
+      if (dbBtn) return this.setDB(dbBtn.dataset.db);
+      const topSpeed = tg.closest("[data-top-speed]");
+      if (topSpeed) {
+        const s = topSpeed.dataset.topSpeed, on = !this.topSpeeds.includes(s);
+        if (!on && this.topSpeeds.length === 1) return;  // at least one stays on
+        this.topSpeeds = on ? [...this.topSpeeds, s] : this.topSpeeds.filter((x) => x !== s);
+        stored.setText(BOOK_SPEEDS, this.topSpeeds.join(","));
+        topSpeed.setAttribute("aria-pressed", String(on));
+        return;
+      }
+      const topRating = tg.closest("[data-top-rating]");
+      if (topRating) {
+        const n = +topRating.dataset.topRating, on = !this.topRatings.includes(n);
+        if (!on && this.topRatings.length === 1) return;  // at least one stays on
+        this.topRatings = on ? [...this.topRatings, n] : this.topRatings.filter((x) => x !== n);
+        stored.setText(BOOK_RATINGS, this.topRatings.join(","));
+        topRating.setAttribute("aria-pressed", String(on));
+        return;
+      }
+      if (tg.closest("[data-signin-scroll]")) {
+        document.querySelector("[data-signin]")?.scrollIntoView({ block: "center", behavior: "instant" });
+        document.querySelector("[data-signin-go]")?.focus();
+        return;
+      }
       const chip = tg.closest("[data-speed]");
       if (chip) {
         const s = chip.dataset.speed, on = !this.p.speeds.includes(s);
@@ -362,7 +511,10 @@ export class Search {
   // under the board, and false returned.
   only(site, fen, user) {
     const f = this.form.elements;
-    this.p = { site, user, from: "", to: "", speeds: [], rated: "", opponent: "", opening: "", rating: { min: 0, max: 0 }, oppRating: { min: 0, max: 0 } };
+    this.wantRef = "";
+    this.wantID = 0;
+    this.p = { kind: "", db: this.p.db, site, user, from: "", to: "", speeds: [], rated: "", opponent: "", opening: "", rating: { min: 0, max: 0 }, oppRating: { min: 0, max: 0 } };
+    this.drawModes();
     this.site.value = site;
     this.rated.value = "";
     for (const n of ["user", "from", "to", "opponent"]) f[n].value = this.p[n];
@@ -381,25 +533,68 @@ export class Search {
     return true;
   }
 
+  // top(db, fen, ref): the #/explorer/top/… address: top games from fen (the Book tab's Lichess filters), previewing
+  // ref as soon as it arrives. A FEN that won't do is said under the board, and false returned.
+  top(db, fen, ref) {
+    this.p.kind = "top";
+    this.p.db = db === "lichess" ? "lichess" : "masters";
+    this.keep();
+    this.drawModes();
+    this.say("");
+    this.wantRef = "";
+    this.wantID = 0;
+    const c = checkPosition(fen);
+    if (!c.ok) {
+      this.posClear();
+      this.form.elements.fen.value = fen;
+      this.posBad(c.error);
+      return false;
+    }
+    this.posFen(c.fen);
+    // the ref waits for the search this address starts: the old search's results (and their refs) are let go now
+    this.wantRef = ref || "";
+    this.wantParams = { db: this.p.db, fen: fenKey(c.fen) };
+    this.state = null;
+    this.results = [];
+    this.resultsSeq++;
+    this.closePreview();
+    this.drawState();
+    this.drawRows(true);
+    return true;
+  }
+
   params() {
     this.read();
     const p = this.p;
+    if (p.kind === "top") {
+      return {
+        kind: "top", db: p.db, fen: this.chess.fen(),  // the start position is a position too
+        speeds: p.db === "lichess" ? [...this.topSpeeds] : [], ratings: p.db === "lichess" ? [...this.topRatings] : [],
+      };
+    }
     return {
-      site: p.site, user: p.user, from: p.from, to: p.to, speeds: p.speeds, rated: p.rated, opponent: p.opponent,
+      kind: "", site: p.site, user: p.user, from: p.from, to: p.to, speeds: p.speeds, rated: p.rated, opponent: p.opponent,
       opening: this.form.elements.opening.value.trim(), fen: this.posValue(), rating: { ...p.rating }, oppRating: { ...p.oppRating },
     };
   }
   async go() {
     const body = this.params();
     this.keep();
-    if (!body.user) {
-      this.say(t("sync.find.needUser"));
-      return this.form.elements.user.focus();
-    }
-    for (const r of ["rating", "oppRating"]) {
-      if (body[r].min && body[r].max && body[r].min > body[r].max) {
-        this.say(t("sync.find.badRange"));
-        return this.form.elements[r + "Min"].focus();
+    if (body.kind === "top") {
+      if (body.db === "lichess" && !this.signedIn()) {
+        this.say(t("analyse.book.signInLine"));
+        return;
+      }
+    } else {
+      if (!body.user) {
+        this.say(t("sync.find.needUser"));
+        return this.form.elements.user.focus();
+      }
+      for (const r of ["rating", "oppRating"]) {
+        if (body[r].min && body[r].max && body[r].min > body[r].max) {
+          this.say(t("sync.find.badRange"));
+          return this.form.elements[r + "Min"].focus();
+        }
       }
     }
     if (this.starting) return;
@@ -417,6 +612,11 @@ export class Search {
     if (this.signal.aborted || !st) return;
     // the socket may have said more of this search already (a quick one can end before its answer is here)
     if (!this.state || st.id > this.state.id) this.fresh(st);
+    // a top address's ref may be previewed now: its results may already be in, before this answer named the search
+    if (this.wantRef) {
+      this.wantID = st.id;
+      this.checkWantRef();
+    }
   }
   async stop() {
     try {
@@ -442,13 +642,15 @@ export class Search {
     this.signal.addEventListener("abort", () => offs.forEach((off) => off()));
   }
   async load() {
+    const seq = this.resultsSeq;
     let res;
     try {
       res = await api("/api/search?offset=0");
     } catch {
       return;
     }
-    if (this.signal.aborted || !res?.search) return;
+    // a fresh search (or a top address) reset the list while this was asked: its answer is the old search's
+    if (this.signal.aborted || !res?.search || seq !== this.resultsSeq) return;
     if (this.state && res.search.id < this.state.id) return;
     // the same search, which the socket has said ended since this was asked: its end stays
     const keep = this.state && res.search.id === this.state.id && FINAL.has(this.state.state) && !FINAL.has(res.search.state);
@@ -517,8 +719,10 @@ export class Search {
     this.timers.count = 0;
     if (!st) return void (box.hidden = true);
     box.hidden = false;
-    const site = SITES[st.params?.site] || st.params?.site || "";
-    const months = st.params?.site === "chesscom" && st.months && st.months[1];
+    const top = st.params?.kind === "top";
+    const site = top ? t(st.params?.db === "lichess" ? "analyse.book.lichess" : "analyse.book.masters")
+      : SITES[st.params?.site] || st.params?.site || "";
+    const months = !top && st.params?.site === "chesscom" && st.months && st.months[1];
     const kind = st.state === "error" ? "error" : st.state === "waiting" ? "waiting" : st.state === "running" ? (months ? "months" : "stream") : "end";
     if (box.dataset.kind !== kind || box.dataset.id !== String(st.id)) {
       box.dataset.kind = kind;
@@ -576,6 +780,17 @@ export class Search {
     if (all) body.innerHTML = html;
     else body.insertAdjacentHTML("beforeend", html);
     this.drawBar();
+    this.checkWantRef();
+  }
+  // the game an address asked to preview, once the search it started has it (never an older search's result)
+  checkWantRef() {
+    if (!this.wantRef || !this.wantID || this.state?.id !== this.wantID) return;
+    const p = this.state.params;
+    if (p?.kind !== "top" || p.db !== this.wantParams?.db || fenKey(p.fen) !== this.wantParams?.fen) return;
+    const r = this.results.find((x) => x.ref === this.wantRef);
+    if (!r) return;
+    this.wantRef = "";
+    this.preview(r.id);
   }
   rowHTML(r) {
     const sc = scoreBox(r.result);
@@ -585,8 +800,10 @@ export class Search {
       ? `<span class="sy-in" data-tip="${esc(t("sync.res.inTip"))}">${th("sync.res.in")}</span>`
       : `<input type="checkbox" data-stick${on ? " checked" : ""} aria-label="${esc(t("sync.res.pickTip"))}">`;
     const site = this.state?.params?.site;
+    // top games say which list they came from (a Lichess position has both)
+    const list = r.list ? ` <span class="faint sy-list">${esc(t(r.list === "recent" ? "sync.res.recent" : "sync.res.top"))}</span>` : "";
     return `<tr data-id="${esc(r.id)}" class="${r.inLibrary ? "r-in" : ""}${cur ? " cur" : ""}">` +
-      `<td class="c-pick">${pick}</td><td class="num c-date">${esc(shortDate(r.date))}</td>` +
+      `<td class="c-pick">${pick}</td><td class="num c-date">${esc(shortDate(r.date))}${list}</td>` +
       `<td class="c-player c-w"><span class="pn">${esc(r.white || "?")}</span></td><td class="c-elo c-welo num">${r.whiteElo || ""}</td>` +
       `<td class="c-score num" aria-label="${esc(resultText(r.result))}">${score}</td>` +
       `<td class="c-player c-b"><span class="pn">${esc(r.black || "?")}</span></td><td class="c-elo c-belo num">${r.blackElo || ""}</td>` +

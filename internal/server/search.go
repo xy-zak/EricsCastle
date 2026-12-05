@@ -34,9 +34,11 @@ func (s *Server) newSearcher() *search.Searcher {
 			Lichess:  func(w func(time.Duration)) syncer.Lichess { return s.newLichess(w) },
 			ChessCom: func(w func(time.Duration)) syncer.ChessCom { return s.newChessCom(w) },
 		},
-		Hold:    s.sync.Hold,
-		Paused:  s.sync.Paused,
-		OnState: func(st search.State) { s.searchSends.put("search", st, st.Final()) },
+		Hold:       s.sync.Hold,
+		Paused:     s.sync.Paused,
+		Explorer:   s.searchExplorer,
+		MastersPGN: s.searchMastersPGN,
+		OnState:    func(st search.State) { s.searchSends.put("search", st, st.Final()) },
 	})
 }
 

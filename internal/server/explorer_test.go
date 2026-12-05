@@ -21,6 +21,10 @@ type fakeExplorer struct {
 	status int
 }
 
+// topGamePGN is the PGN the fake explorer gives its one top game.
+const topGamePGN = "[Event \"Test\"]\n[Site \"Saint Louis USA\"]\n[Date \"2024.05.01\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n" +
+	"[Result \"1-0\"]\n[WhiteElo \"2700\"]\n[BlackElo \"2650\"]\n[LichessId \"TopGame1\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n"
+
 func (f *fakeExplorer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.n++
@@ -31,10 +35,17 @@ func (f *fakeExplorer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(st)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/masters/pgn/") {
+		w.Header().Set("Content-Type", "text/plain")
+		w.Write([]byte(topGamePGN))
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"white": 10, "draws": 20, "black": 30,
-		"moves":   []map[string]any{{"uci": "e2e4", "san": "e4", "averageRating": 2000, "white": 5, "draws": 10, "black": 15, "game": nil, "opening": map[string]string{"eco": "B00", "name": "King's Pawn"}}},
+		"moves": []map[string]any{{"uci": "e2e4", "san": "e4", "averageRating": 2000, "white": 5, "draws": 10, "black": 15, "game": nil, "opening": map[string]string{"eco": "B00", "name": "King's Pawn"}}},
+		"topGames": []map[string]any{{"uci": "e2e4", "id": "TopGame1", "winner": "white",
+			"white": map[string]any{"name": "Alpha", "rating": 2700}, "black": map[string]any{"name": "Beta", "rating": 2650}, "year": 2024}},
 		"opening": map[string]string{"eco": "A00", "name": "Start"},
 	})
 }

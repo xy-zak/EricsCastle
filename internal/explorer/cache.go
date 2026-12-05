@@ -161,6 +161,47 @@ func (c *Cache) fetch(ctx context.Context, key string, q Query, cl *Client) (Res
 	return res, nil
 }
 
+// pgnEntry is one masters game's PGN as the disk keeps it. A past game never
+// changes, so it has no date and no expiry.
+type pgnEntry struct {
+	PGN string `json:"pgn"`
+}
+
+// MastersPGN is a masters game's PGN by its explorer id, kept on disk for good
+// (cache/explorer/pgn-<id>.json). It shares the one request at a time and the
+// minute's quiet after a 429 with the answers; cl is the client to ask with.
+func (c *Cache) MastersPGN(ctx context.Context, id string, cl *Client) (string, error) {
+	c.one.Lock()
+	defer c.one.Unlock()
+	key := "pgn-" + id
+	if c.Store != nil {
+		var e pgnEntry
+		if ok, err := c.Store.ReadCache("explorer/"+key, &e); err == nil && ok && e.PGN != "" {
+			return e.PGN, nil
+		}
+	}
+	if c.busy() {
+		return "", ErrBusy
+	}
+	if cl == nil {
+		return "", errors.New("explorer: no client")
+	}
+	text, err := cl.MastersPGN(ctx, id)
+	if errors.Is(err, ErrBusy) {
+		c.mu.Lock()
+		c.busyUntil = c.now().Add(BusyWait)
+		c.mu.Unlock()
+		return "", err
+	}
+	if err != nil {
+		return "", err
+	}
+	if c.Store != nil {
+		_ = c.Store.WriteCache("explorer/"+key, pgnEntry{PGN: text})
+	}
+	return text, nil
+}
+
 // busy is whether a 429 is still being waited out.
 func (c *Cache) busy() bool {
 	c.mu.Lock()

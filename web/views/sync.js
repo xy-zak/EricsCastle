@@ -14,6 +14,7 @@ import { SITES } from "../accounts.js";
 import { Search } from "./search.js";
 import { socket } from "../socket.js";
 import { isoDate } from "../words.js";
+import { checkPosition } from "../position.js";
 import { t, th } from "../i18n/i18n.js";
 
 let live = null;  // what's on screen while the Explorer is: { players, search, contact }, for the keys
@@ -147,6 +148,10 @@ export default {
       loadSignin();
     }
     if (args[0] === "position") explore(root, search, args[1], args.slice(2).join("/"), signal);
+    if (args[0] === "top") {
+      const [db, fen, ref] = topParts(args);
+      exploreTop(root, search, db, fen, ref, signal);
+    }
     return () => {
       live = null;
       ac.abort();
@@ -180,6 +185,42 @@ async function explore(root, search, site, fen, signal) {
   if (who) return search.go();
   search.focusUser();
   search.say(t("sync.find.whose", { site: SITES[site] }), { bad: false });
+}
+
+// topParts splits #/explorer/top/<db>/<FEN>[/<ref>]: the FEN is one encoded argument (its slashes kept), but may be
+// typed with its slashes, and the ref (an explorer id, no spaces) comes last.
+function topParts(args) {
+  const db = args[1] === "lichess" ? "lichess" : "masters";
+  const rest = args.slice(2);
+  let ref = "";
+  if (rest.length > 1 && !rest[rest.length - 1].includes(" ")) {
+    const noRef = rest.slice(0, -1).join("/");
+    if (checkPosition(noRef).ok) {
+      ref = rest.pop();
+      rest.splice(0, rest.length, noRef);
+    }
+  }
+  return [db, rest.join("/"), ref];
+}
+
+// #/explorer/top/<db>/<FEN>[/<ref>] (the Book tab's games): Other games in top mode from that database and position,
+// with the Book tab's Lichess filters, searching at once and previewing ref when it arrives. The address becomes
+// #/explorer at once, so a reload doesn't search again.
+async function exploreTop(root, search, db, fen, ref, signal) {
+  app.setArgs([], { replace: true });
+  await search.accountP;
+  if (signal.aborted) return;
+  const fine = search.top(db, fen, ref);
+  // after the view's entrance (view-in slides it up 0.625rem): scrolled during it, the heading ends under the top bar
+  const head = root.querySelector("#sy-find-h");
+  const enter = document.getAnimations().filter((a) => a.animationName === "view-in").map((a) => a.finished);
+  Promise.allSettled(enter).then(() => { if (!signal.aborted) head.scrollIntoView({ block: "start", behavior: "instant" }); });
+  if (!fine) return;
+  if (db === "lichess" && !search.signedIn()) {
+    search.say(t("analyse.book.signInLine"), { bad: false });
+    return;
+  }
+  search.go();
 }
 
 // ── the Explorer's keys ──

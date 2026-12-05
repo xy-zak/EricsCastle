@@ -17,6 +17,8 @@
 //   Explorer   GET /explorer/masters?fen=   the start position, after 1.e4 and after 1.e4 e5 have moves (and games);
 //              GET /explorer/lichess?fen=  any other position has none. Lichess's numbers are three times the
 //                                            masters' and it has recent games; without the bearer token it is 401
+//              GET /explorer/masters/pgn/{id}  a real, legal PGN for each of the top games' ids (a place as Site)
+//   Lichess    POST /api/games/export/_ids  the top and recent games' records by id, in a shuffled order (NDJSON)
 //   Chess.com  GET /pub/player/{name}        erik; anyone else 404 (as do its stats and archives)
 //              …/stats, …/games/archives, …/games/{yyyy}/{mm}, /pub/match/{id}, /pub/tournament/{slug}
 //   control    GET /_fake/log                every request so far: { site, path, query, ua, status }
@@ -155,7 +157,48 @@ const EXPLORER = {
     [{ uci: "f1c4", id: "Yz56Ab78", winner: "white", speed: "blitz", mode: "casual", white: { name: "Diar015", rating: 1951 }, black: { name: "TAFLOH-07", rating: 1968 }, year: 2026, month: "2026-10" }]),
 };
 
+// ── the top games' PGNs: the explorer's ids, each a real, legal game ──
+// The masters database gives a game's PGN by id (Site a place); Lichess exports its games by id (Site a URL). The
+// same ids are in the explorer's lists above, so a Book row and an Other games search meet in one game.
+const TOP_GAMES = {
+  Ab12Cd34: { white: "Carlsen, M.", black: "Nakamura, Hi", wElo: 2839, bElo: 2816, date: "2025.03.01", moves: "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6", result: "1-0" },
+  Ef56Gh78: { white: "Kasparov, G.", black: "Karpov, A.", wElo: 2812, bElo: 2780, date: "2024.06.12", moves: "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6", result: "1/2-1/2" },
+  Mn34Op56: { white: "Firouzja, A.", black: "Carlsen, M.", wElo: 2750, bElo: 2839, date: "2025.09.20", moves: "d4 d5 c4 e6 Nc3 Nf6 Nf3 Be7", result: "0-1" },
+  Uv12Wx34: { white: "Nakamura, Hi", black: "Firouzja, A.", wElo: 2816, bElo: 2750, date: "2025.11.02", moves: "e4 e6 d4 d5 Nc3 Nf6 Bg5 Be7", result: "1-0" },
+  Ij90Kl12: { white: "TAFLOH-07", black: "Diar015", wElo: 1968, bElo: 1951, date: "2026.10.03", moves: "e4 c6 d4 d5 e5 Bf5 Nf3 e6", result: "1-0" },
+  Qr78St90: { white: "Z_sl", black: "Rival", wElo: 1900, bElo: 1880, date: "2026.11.08", moves: "Nf3 c5 e4 d6 d4 cxd4 Nxd4 Nf6", result: "0-1" },
+  Yz56Ab78: { white: "Diar015", black: "TAFLOH-07", wElo: 1951, bElo: 1968, date: "2026.10.17", moves: "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6", result: "1/2-1/2" },
+};
+function gamePGN(id, g, site) {
+  const tags = [["Event", "Explorer"], ["Site", site], ["Date", g.date], ["Round", "1"], ["White", g.white], ["Black", g.black],
+    ["Result", g.result], ["WhiteElo", String(g.wElo)], ["BlackElo", String(g.bElo)]];
+  if (site.startsWith("http")) tags.push(["TimeControl", "180+0"]); // Lichess's export has it; a masters PGN doesn't
+  tags.push(["LichessId", id]);
+  const text = g.moves.split(" ").map((s, k) => (k % 2 ? s : `${k / 2 + 1}. ${s}`)).join(" ") + " " + g.result;
+  return tags.map(([k, v]) => `[${k} "${v}"]`).join("\n") + "\n\n" + text + "\n";
+}
+const mastersPGN = (id) => (TOP_GAMES[id] ? gamePGN(id, TOP_GAMES[id], "Saint Louis USA") : "");
+function liExport(id) {
+  const g = TOP_GAMES[id];
+  if (!g) return null;
+  const date = g.date.replace(/\./g, "-") + "T12:00:00Z", at = Date.parse(date);
+  return {
+    id, rated: true, variant: "standard", speed: "blitz", perf: "blitz", createdAt: at, lastMoveAt: at + 600e3,
+    status: g.result === "1/2-1/2" ? "draw" : "resign", ...(g.result === "1-0" ? { winner: "white" } : g.result === "0-1" ? { winner: "black" } : {}),
+    players: { white: { user: { name: g.white, id: "w" }, rating: g.wElo }, black: { user: { name: g.black, id: "b" }, rating: g.bElo } },
+    moves: g.moves, pgn: gamePGN(id, g, "https://lichess.org/" + id),
+  };
+}
+
 function explorer(req, res, url, log) {
+  const pgn = /^\/masters\/pgn\/([^/]+)$/.exec(url.pathname);
+  if (pgn) {
+    const text = mastersPGN(decodeURIComponent(pgn[1]));
+    if (!text) return json(res, 404, { error: "Not found" }, log);
+    log.status = 200;
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    return res.end(text);
+  }
   const db = url.pathname.replace(/^\/+/, "");
   if (db !== "masters" && db !== "lichess") return json(res, 404, { error: "Not found" }, log);
   if (db === "lichess" && req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
@@ -197,6 +240,15 @@ function lichess(req, res, url, log, body = "") {
     liCodes.set(code, { challenge: q.get("code_challenge"), redirect: q.get("redirect_uri") });
     to.searchParams.set("code", code);
     return redirect(res, to);
+  }
+  // games by id (Other games' top Lichess games): Lichess answers in its own order, not the one asked for
+  if (url.pathname === "/api/games/export/_ids" && req.method === "POST") {
+    const ids = body.split(",").map((s) => s.trim()).filter(Boolean);
+    const records = ids.map(liExport).filter(Boolean).reverse();
+    log.status = 200;
+    res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+    for (const r of records) res.write(JSON.stringify(r) + "\n");
+    return res.end();
   }
   if (url.pathname === "/api/token" && req.method === "POST") {
     const form = new URLSearchParams(body), held = liCodes.get(form.get("code"));

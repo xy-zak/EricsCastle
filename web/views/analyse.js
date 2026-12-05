@@ -746,8 +746,8 @@ class Analysis {
     const top = this.bookDB === "masters" ? (r.topGames || []).slice(0, 8) : (r.topGames || []);  // masters sends 15; 8 fit
     return group(top, t("analyse.book.top")) + (this.bookDB === "lichess" ? group(r.recentGames || [], t("analyse.book.recent")) : "");
   }
-  // one game: White (rating) – Black (rating), the result, the year or month and the move from here. 2b will open a
-  // game in the app from here; for now a Lichess game links to the site, and a masters game is a plain row.
+  // one game: White (rating) – Black (rating), the result, the year or month and the move from here. It opens in
+  // Other games, in top mode from this position, previewed.
   bookGameHTML(g) {
     const res = g.winner == null ? "1/2-1/2" : g.winner === "white" ? "1-0" : "0-1";
     const san = this.sanAt(g.uci);
@@ -758,9 +758,9 @@ class Analysis {
       <span class="an-bk-gres num">${esc(resultText(res))}</span>
       ${when ? `<span class="an-bk-gwhen faint num">${esc(when)}</span>` : ""}
       ${san ? `<span class="an-bk-gsan">${esc(san)}</span>` : ""}`;
-    const lichess = this.bookDB === "lichess" && g.id;
-    return `<li>${lichess
-      ? `<a class="an-bk-game" href="https://lichess.org/${encodeURIComponent(g.id)}" target="_blank" rel="noopener noreferrer">${inner}</a>`
+    const href = g.id ? `#/explorer/top/${this.bookDB}/${encodeURIComponent(this.fen)}/${encodeURIComponent(g.id)}` : "";
+    return `<li>${href
+      ? `<a class="an-bk-game" href="${href}" data-tip="${esc(t("analyse.book.openTip"))}">${inner}</a>`
       : `<div class="an-bk-game">${inner}</div>`}</li>`;
   }
   // the SAN of a move at the cursor's position (the explorer sends UCI)

@@ -79,6 +79,7 @@ export default {
   "analyse.book.noGames": "Keine Partien aus dieser Stellung.",
   "analyse.book.top": "Top-Partien",
   "analyse.book.recent": "Neueste Partien",
+  "analyse.book.openTip": "In Andere Partien öffnen",
   "analyse.book.bar": "Weiß {white}%, Remis {draws}%, Schwarz {black}%",
 
   // ── der Tab Engine: die Zustände der Engine ──

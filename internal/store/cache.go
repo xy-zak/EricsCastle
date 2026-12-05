@@ -39,7 +39,8 @@ func (s *Store) WriteCache(name string, v any) error {
 // PruneExplorerCache removes the explorer's cached answers
 // (cache/explorer/*.json) older than maxAge, and returns how many it removed.
 // It runs once when the server starts: an old answer is a miss anyway, and the
-// folder would otherwise grow for ever.
+// folder would otherwise grow for ever. A masters game's PGN (pgn-<id>.json) is
+// kept: a past game never changes, so it never goes stale.
 func (s *Store) PruneExplorerCache(maxAge time.Duration) (int, error) {
 	dir := filepath.Join(s.root, cacheDir, "explorer")
 	entries, err := os.ReadDir(dir)
@@ -52,7 +53,7 @@ func (s *Store) PruneExplorerCache(maxAge time.Duration) (int, error) {
 	cutoff := time.Now().Add(-maxAge)
 	removed := 0
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), "pgn-") {
 			continue
 		}
 		info, err := e.Info()

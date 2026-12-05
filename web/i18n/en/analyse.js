@@ -84,6 +84,7 @@ export default {
   "analyse.book.noGames": "No games from this position.",
   "analyse.book.top": "Top games",
   "analyse.book.recent": "Recent games",
+  "analyse.book.openTip": "Open in Other games",
   "analyse.book.bar": "White {white}%, draws {draws}%, Black {black}%",
 
   // ── the Engine tab: the live engine's states ──

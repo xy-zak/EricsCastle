@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -32,6 +33,13 @@ var (
 
 // DefaultBase is the explorer's address (Client.Base "").
 const DefaultBase = "https://explorer.lichess.ovh"
+
+// Speeds are Lichess's explorer speeds, as its API names them (the library's
+// words are lower case: index.Speeds), fastest first. Empty means all.
+var Speeds = []string{"ultraBullet", "bullet", "blitz", "rapid", "classical", "correspondence"}
+
+// Ratings are the explorer's rating bands. Empty means all.
+var Ratings = []int{0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500}
 
 // timeout is how long one request may take.
 const timeout = 15 * time.Second
@@ -181,4 +189,48 @@ func (c *Client) Get(ctx context.Context, q Query) (Result, error) {
 		return Result{}, fmt.Errorf("explorer: %s: %w", q.DB, err)
 	}
 	return out, nil
+}
+
+// maxPGN bounds a masters game's PGN: a game is long, but not a megabyte.
+const maxPGN = 1 << 20
+
+// MastersPGN is a masters game's PGN by the id a game in a list has: GET
+// /masters/pgn/{id}, text/plain, no token needed. A 429 is ErrBusy; any other
+// status is an error with the status.
+func (c *Client) MastersPGN(ctx context.Context, id string) (string, error) {
+	if c.UserAgent == "" {
+		return "", errors.New("explorer: a request needs a User-Agent")
+	}
+	base := c.Base
+	if base == "" {
+		base = DefaultBase
+	}
+	path := "/masters/pgn/" + url.PathEscape(id)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(base, "/")+path, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", c.UserAgent)
+	req.Header.Set("Accept", "text/plain")
+	h := c.HTTP
+	if h == nil {
+		h = defaultHTTP
+	}
+	res, err := h.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusOK:
+	case http.StatusTooManyRequests:
+		return "", ErrBusy
+	default:
+		return "", fmt.Errorf("explorer: masters/pgn: %s", res.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, maxPGN))
+	if err != nil {
+		return "", fmt.Errorf("explorer: masters/pgn: %w", err)
+	}
+	return string(b), nil
 }

@@ -337,6 +337,12 @@ func (a authLichess) Games(ctx context.Context, user string, opt lichess.GamesOp
 	return err
 }
 
+func (a authLichess) ExportIDs(ctx context.Context, ids []string, fn func(lichess.Synced) error) error {
+	err := a.inner.ExportIDs(ctx, ids, fn)
+	a.check(err)
+	return err
+}
+
 func (a authLichess) check(err error) {
 	if a.token != "" && errors.Is(err, lichess.ErrUnauthorized) {
 		a.s.markAuthInvalid(a.token)

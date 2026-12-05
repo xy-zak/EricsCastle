@@ -110,7 +110,11 @@ export default {
 
   // ── 3. other games: a search of any player's games ──
   "sync.find.h": "Other games",
-  "sync.find.note": "Not a sync: find games of any player, tick the ones you want, and add them to the library.",
+  "sync.find.note": "Not a sync: find games of any player, or the top games from a position, tick the ones you want, and add them to the library.",
+  "sync.find.mode": "What to search",
+  "sync.find.modePlayer": "A player's games",
+  "sync.find.modeTop": "Top games from a position",
+  "sync.find.database": "Database",
   "sync.find.site": "Site",
   "sync.find.user": "Player",
   "sync.find.userPlaceholder": "Their username",
@@ -193,6 +197,8 @@ export default {
   "sync.res.addNone": "+ Add to the library",
   "sync.res.addTip": "Save the ticked games in the library",
   "sync.res.capped": "Showing the newest {count}: narrow the search to reach older games.",
+  "sync.res.top": "Top",
+  "sync.res.recent": "Recent",
   "sync.res.added.one": "{count} game added",
   "sync.res.added.other": "{count} games added",
   "sync.res.seen.one": "{count} was there already",

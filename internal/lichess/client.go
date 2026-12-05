@@ -220,6 +220,65 @@ func (c *Client) Games(ctx context.Context, user string, opt GamesOptions, fn fu
 	}
 }
 
+// maxIDs is how many games one export asks for at most (Lichess's limit).
+const maxIDs = 300
+
+// ExportIDs asks Lichess for games by id: POST /api/games/export/_ids?pgnInJson=true&clocks=true&evals=true&opening=true,
+// a plain-text body of comma-separated ids, Accept: application/x-ndjson. Lichess answers in its own order, so fn is
+// called once per game in the order asked for, each as the games stream makes it (synced). Ids Lichess doesn't know
+// are passed over. A 401 with a token is ErrUnauthorized; a 429 is ErrBusy. ctx cancels it.
+func (c *Client) ExportIDs(ctx context.Context, ids []string, fn func(Synced) error) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if len(ids) > maxIDs {
+		ids = ids[:maxIDs]
+	}
+	q := url.Values{"pgnInJson": {"true"}, "clocks": {"true"}, "evals": {"true"}, "opening": {"true"}}
+	path := "/api/games/export/_ids"
+	res, err := c.do(ctx, http.MethodPost, path+"?"+q.Encode(), strings.NewReader(strings.Join(ids, ",")), "text/plain", "application/x-ndjson")
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusTooManyRequests {
+		return ErrBusy
+	}
+	if err := c.status(res, path); err != nil {
+		return err
+	}
+	got := map[string]Synced{}
+	br := bufio.NewReaderSize(res.Body, 64<<10)
+	for {
+		line, err := br.ReadBytes('\n')
+		if len(bytes.TrimSpace(line)) > 0 {
+			var r record
+			if jerr := json.Unmarshal(line, &r); jerr != nil {
+				return fmt.Errorf("lichess: a game in the id export can't be read: %w", jerr)
+			}
+			got[r.ID] = synced(r, "lichess")
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		g, ok := got[id]
+		if !ok || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if err := fn(g); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // synced is r as the library saves it.
 func synced(r record, source string) Synced {
 	s := Synced{ID: r.ID, CreatedAt: r.CreatedAt}

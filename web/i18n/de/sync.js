@@ -96,7 +96,11 @@ export default {
 
   // ── 3. andere Partien: eine Suche in den Partien beliebiger Spieler ──
   "sync.find.h": "Andere Partien",
-  "sync.find.note": "Kein Sync: Finde Partien eines beliebigen Spielers, kreuze die gewünschten an und füge sie zur Bibliothek hinzu.",
+  "sync.find.note": "Kein Sync: Finde Partien eines beliebigen Spielers oder die besten Partien ab einer Stellung, kreuze die gewünschten an und füge sie zur Bibliothek hinzu.",
+  "sync.find.mode": "Was gesucht wird",
+  "sync.find.modePlayer": "Partien eines Spielers",
+  "sync.find.modeTop": "Beste Partien ab einer Stellung",
+  "sync.find.database": "Datenbank",
   "sync.find.site": "Seite",
   "sync.find.user": "Spieler",
   "sync.find.userPlaceholder": "Sein Benutzername",
@@ -175,6 +179,8 @@ export default {
   "sync.res.addNone": "+ Zur Bibliothek hinzufügen",
   "sync.res.addTip": "Die angekreuzten Partien in der Bibliothek speichern",
   "sync.res.capped": "Die neuesten {count} werden gezeigt: Grenze die Suche ein, um ältere Partien zu erreichen.",
+  "sync.res.top": "Top",
+  "sync.res.recent": "Neueste",
   "sync.res.added.one": "{count} Partie hinzugefügt",
   "sync.res.added.other": "{count} Partien hinzugefügt",
   "sync.res.seen.one": "{count} war schon da",

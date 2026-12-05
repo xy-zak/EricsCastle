@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -24,13 +25,6 @@ import (
 //
 // Explorer's answers are public data; nothing of the person but the
 // User-Agent goes to the site.
-
-// The speeds and rating bands Lichess's explorer takes (docs/PLAN.md, the
-// M6 facts). Empty means all of them.
-var (
-	explorerSpeeds  = []string{"ultraBullet", "bullet", "blitz", "rapid", "classical", "correspondence"}
-	explorerRatings = []int{0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500}
-)
 
 var (
 	errExplorerDB     = msg.New("server.explorer.db", "The explorer's database must be masters or lichess.")
@@ -106,6 +100,54 @@ func (s *Server) apiExplorer(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// searchExplorer is the search's way to the explorer (a top search): the
+// fair-play lock, the sign-in's token (Lichess refused while signed out), the
+// same cache as /api/explorer and the same sentences. A refused token is marked
+// invalid, as there.
+func (s *Server) searchExplorer(ctx context.Context, q explorer.Query) (explorer.Result, error) {
+	if err := s.explorerAllowed(); err != nil {
+		return explorer.Result{}, err
+	}
+	token := s.lichessToken()
+	if q.DB == "lichess" && token == "" {
+		return explorer.Result{}, errExplorerSignIn.With()
+	}
+	cl := &explorer.Client{Base: s.sites.Explorer, UserAgent: s.userAgent(), Token: token}
+	res, err := s.explorer.Get(ctx, q, cl)
+	switch {
+	case err == nil:
+		return res, nil
+	case errors.Is(err, explorer.ErrUnauthorized):
+		s.markAuthInvalid(token) // only that token: a new sign-in mustn't be marked
+		return explorer.Result{}, errExplorerSignIn.With()
+	case errors.Is(err, explorer.ErrSignIn):
+		return explorer.Result{}, errExplorerSignIn.With()
+	case errors.Is(err, explorer.ErrBusy):
+		return explorer.Result{}, errExplorerBusy.With()
+	default:
+		return explorer.Result{}, errExplorerFailed.With()
+	}
+}
+
+// searchMastersPGN is a masters game's PGN for the search, through the
+// explorer's cache (kept on disk: a past game never changes). Masters needs no
+// token.
+func (s *Server) searchMastersPGN(ctx context.Context, id string) (string, error) {
+	if err := s.explorerAllowed(); err != nil {
+		return "", err
+	}
+	cl := &explorer.Client{Base: s.sites.Explorer, UserAgent: s.userAgent()}
+	text, err := s.explorer.MastersPGN(ctx, id, cl)
+	switch {
+	case err == nil:
+		return text, nil
+	case errors.Is(err, explorer.ErrBusy):
+		return "", errExplorerBusy.With()
+	default:
+		return "", errExplorerFailed.With()
+	}
+}
+
 // parseSpeeds reads a comma list of Lichess's speed names, dropping repeats
 // and blanks; empty is all of them.
 func parseSpeeds(csv string) ([]string, error) {
@@ -115,7 +157,7 @@ func parseSpeeds(csv string) ([]string, error) {
 		if p == "" || slices.Contains(out, p) {
 			continue
 		}
-		if !slices.Contains(explorerSpeeds, p) {
+		if !slices.Contains(explorer.Speeds, p) {
 			return nil, errExplorerSpeed.With("speed", p)
 		}
 		out = append(out, p)
@@ -133,7 +175,7 @@ func parseRatings(csv string) ([]int, error) {
 			continue
 		}
 		n, err := strconv.Atoi(p)
-		if err != nil || !slices.Contains(explorerRatings, n) {
+		if err != nil || !slices.Contains(explorer.Ratings, n) {
 			return nil, errExplorerRating.With("rating", p)
 		}
 		if !slices.Contains(out, n) {

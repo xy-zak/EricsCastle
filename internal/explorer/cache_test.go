@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -76,6 +77,9 @@ type counterServer struct {
 	most     atomic.Int32
 }
 
+// mastersPGN is the PGN the fake explorer gives a masters game.
+const mastersPGN = "[Event \"Test\"]\n[Site \"Saint Louis USA\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n"
+
 func (f *counterServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.n.Add(1)
 	now := f.inflight.Add(1)
@@ -91,6 +95,10 @@ func (f *counterServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.inflight.Add(-1)
 	if st := f.status.Load(); st != 0 && st != http.StatusOK {
 		w.WriteHeader(int(st))
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/masters/pgn/") {
+		w.Write([]byte(mastersPGN))
 		return
 	}
 	w.Write([]byte(sample))
@@ -261,5 +269,72 @@ func TestCacheErrorsNotKept(t *testing.T) {
 	}
 	if got := f.n.Load(); got != 2 {
 		t.Errorf("asked %d times, want twice (the error wasn't kept)", got)
+	}
+}
+
+func TestMastersPGNDiskHit(t *testing.T) {
+	f, hs := counterExplorer(t)
+	st := newMemStore()
+	cl := testClient(hs.URL, "")
+	c := NewCache(st)
+	text, err := c.MastersPGN(context.Background(), "abc123", cl)
+	if err != nil || text != mastersPGN {
+		t.Fatalf("MastersPGN: %q %v", text, err)
+	}
+	// a new cache (no memory of it) reads it back from the disk
+	c = NewCache(st)
+	if text2, err := c.MastersPGN(context.Background(), "abc123", cl); err != nil || text2 != text {
+		t.Fatalf("from the disk: %q %v", text2, err)
+	}
+	if got := f.n.Load(); got != 1 {
+		t.Errorf("the explorer was asked %d times, want once (the rest from the disk)", got)
+	}
+}
+
+func TestMastersPGNBusy(t *testing.T) {
+	f, hs := counterExplorer(t)
+	f.status.Store(http.StatusTooManyRequests)
+	c := NewCache(newMemStore())
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	c.Now = func() time.Time { return now }
+	cl := testClient(hs.URL, "")
+	if _, err := c.MastersPGN(context.Background(), "abc123", cl); !errors.Is(err, ErrBusy) {
+		t.Fatalf("err = %v, want ErrBusy", err)
+	}
+	// the next minute fails fast, without asking
+	f.status.Store(http.StatusOK)
+	if _, err := c.MastersPGN(context.Background(), "abc123", cl); !errors.Is(err, ErrBusy) {
+		t.Fatalf("within the minute: err = %v, want ErrBusy", err)
+	}
+	if got := f.n.Load(); got != 1 {
+		t.Errorf("asked %d times within the minute, want once", got)
+	}
+	now = now.Add(BusyWait + time.Second)
+	if _, err := c.MastersPGN(context.Background(), "abc123", cl); err != nil {
+		t.Fatalf("after the minute: %v", err)
+	}
+	if got := f.n.Load(); got != 2 {
+		t.Errorf("asked %d times after the minute, want twice", got)
+	}
+}
+
+func TestMastersPGNOneAtATime(t *testing.T) {
+	f, hs := counterExplorer(t)
+	f.delay = 40 * time.Millisecond
+	c := NewCache(newMemStore())
+	cl := testClient(hs.URL, "")
+	var wg sync.WaitGroup
+	for _, id := range []string{"one", "two", "three"} {
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			if _, err := c.MastersPGN(context.Background(), id, cl); err != nil {
+				t.Error(err)
+			}
+		}(id)
+	}
+	wg.Wait()
+	if got := f.most.Load(); got != 1 {
+		t.Errorf("%d requests were at the explorer at once, want one at a time", got)
 	}
 }

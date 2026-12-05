@@ -42,6 +42,24 @@ func (f *fakeLichess) User(ctx context.Context, name string) (lichess.Profile, e
 	return lichess.Profile{Name: "Z_sl", URL: "https://lichess.org/@/Z_sl", Ratings: map[string]lichess.Rating{"blitz": {Rating: 1900, Games: 9}}}, nil
 }
 
+func (f *fakeLichess) ExportIDs(ctx context.Context, ids []string, fn func(lichess.Synced) error) error {
+	f.mu.Lock()
+	games := slices.Clone(f.games)
+	f.mu.Unlock()
+	byID := map[string]lichess.Synced{}
+	for _, g := range games {
+		byID[g.ID] = g
+	}
+	for _, id := range ids {
+		if g, ok := byID[id]; ok {
+			if err := fn(g); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (f *fakeLichess) Games(ctx context.Context, user string, opt lichess.GamesOptions, fn func(lichess.Synced) error) error {
 	f.mu.Lock()
 	f.opts = append(f.opts, opt)

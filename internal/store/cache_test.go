@@ -26,7 +26,8 @@ func TestPruneExplorerCache(t *testing.T) {
 	}
 	old := write("explorer/old", 31*24*time.Hour)
 	fresh := write("explorer/fresh", time.Hour)
-	other := write("index", 60*24*time.Hour) // another part of the cache is left alone
+	pgn := write("explorer/pgn-abc123", 60*24*time.Hour) // a masters game's PGN never goes stale
+	other := write("index", 60*24*time.Hour)             // another part of the cache is left alone
 
 	n, err := s.PruneExplorerCache(30 * 24 * time.Hour)
 	if err != nil {
@@ -40,7 +41,7 @@ func TestPruneExplorerCache(t *testing.T) {
 			t.Errorf("%s is still there", p)
 		}
 	}
-	for _, p := range []string{fresh, other} {
+	for _, p := range []string{fresh, pgn, other} {
 		if _, err := os.Stat(p); err != nil {
 			t.Errorf("%s went: %v", p, err)
 		}
