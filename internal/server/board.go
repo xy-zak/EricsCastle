@@ -388,7 +388,7 @@ func (b *boards) event(id string, e lichess.GameEvent) {
 		g.state, g.haveState = *e.State, true
 	case "opponentGone":
 		g.gone, g.claimWinIn = e.Gone.Gone, -1
-		if g.gone && e.Gone.ClaimWinInSeconds > 0 {
+		if g.gone && e.Gone.ClaimWinInSeconds >= 0 {
 			g.claimWinIn = e.Gone.ClaimWinInSeconds
 		}
 	}

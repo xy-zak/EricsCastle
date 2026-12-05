@@ -198,6 +198,13 @@ func TestBoardsOffersAndGone(t *testing.T) {
 	if v, ok := viewOf(t, s, "qf9BRm9Q"); !ok || !v.OpponentGone || v.ClaimWinIn != 10 {
 		t.Errorf("view = %+v %v", v, ok)
 	}
+	// 0 seconds means the win can be claimed now: it must not become -1 ("none")
+	f.pushBoard(t, "qf9BRm9Q", `{"type":"opponentGone","gone":true,"claimWinInSeconds":0}`)
+	for m = read(t, c, "lgame"); m.Game == nil || !m.Game.OpponentGone || m.Game.ClaimWinIn != 0; m = read(t, c, "lgame") {
+	}
+	if v, ok := viewOf(t, s, "qf9BRm9Q"); !ok || !v.OpponentGone || v.ClaimWinIn != 0 {
+		t.Errorf("view with 0 seconds = %+v %v", v, ok)
+	}
 }
 
 // A broken stream reconnects with a growing back-off, and its new gameFull replaces the state.

@@ -3,9 +3,10 @@
 // server (play/current.json), saved after every move, so a reload or a crash picks it up again. Against the bot, its
 // moves come from POST /api/play/bot-move and go through the same path as yours; hints from POST /api/play/hint.
 //
-// #/play               resumes the game in progress, or shows the setup sheet
+// #/play               resumes the game in progress, or a Lichess game going on (then the setup sheet)
 // #/play/fen/<FEN>     the setup sheet with that start position chosen (the editor and Analyse link here)
-import { S, app, fairLocked, fairSentence } from "../state.js";
+// #/play/lichess/<id>  a live Lichess game on this board (views/playlive.js)
+import { S, app, fairLocked, fairSentence, liveGame } from "../state.js";
 import { api, esc, el, toast, ask, key, withKey } from "../ui.js";
 import { ensureEngine } from "../engine.js";
 import { Board, pieceSVG } from "../board/board.js";
@@ -14,6 +15,7 @@ import { Chess } from "../vendor/chess.js";
 import { START, startPly, checkSquare, pinned, replayLine } from "../position.js";
 import { clockText, colourName } from "../words.js";
 import { setupScreen } from "./playsetup.js";
+import { liveScreen } from "./playlive.js";
 import { t, th } from "../i18n/i18n.js";
 
 const LOW = 20000;  // under 20 s a clock turns red and pulses
@@ -87,8 +89,8 @@ key({ ...P, keys: ["h"], label: t("play.key.hints"), when: vsBot, run: () => liv
 key({ ...P, keys: ["f"], label: t("play.key.autoFlip"), when: () => inSetup() && !live.bot(), run: () => live.toggle("#pl-autoflip") });
 key({ ...P, keys: ["c"], label: t("play.key.resume"), when: () => !!live?.resume, run: () => live.resume() });
 key({ ...P, keys: ["u"], label: t("play.key.takeback"), when: () => inGame() && live.canTakeback(), run: () => live.takeback() });
-key({ ...P, keys: ["h"], label: t("play.hintTip"), when: () => inGame() && live.canHint(), run: () => live.hint() });
-key({ ...P, keys: ["b"], label: t("play.key.askBot"), when: () => inGame() && !!live.botError, run: () => live.askBot() });
+key({ ...P, keys: ["h"], label: t("play.hintTip"), when: () => inGame() && !live.lichess && live.canHint(), run: () => live.hint() });
+key({ ...P, keys: ["b"], label: t("play.key.askBot"), when: () => inGame() && !live.lichess && !!live.botError, run: () => live.askBot() });
 key({ ...P, keys: ["d"], label: t("play.drawTip"), when: () => inGame() && live.playing(), run: () => live.offerDraw() });
 key({ ...P, keys: ["r"], label: t("play.resign"), when: () => inGame() && live.playing(), run: () => live.resign() });
 key({ ...P, keys: ["f"], label: t("play.flipBoard"), when: inGame, run: () => live.flip() });
@@ -97,10 +99,10 @@ key({ ...P, keys: ["ArrowRight"], label: t("play.key.after"), when: inGame, run:
 key({ ...P, keys: ["Home"], label: t("play.key.startPos"), when: inGame, run: () => live.look(0) });
 key({ ...P, keys: ["End"], label: t("play.status.back"), when: inGame, run: () => live.look(null) });
 key({ ...P, keys: ["a"], label: t("play.key.analyse"), when: () => inGame() && !!live.savedId, run: () => live.analyse() });
-key({ ...P, keys: ["n"], label: t("play.key.rematch"), when: () => inGame() && !!live.savedId, run: () => live.rematch() });
+key({ ...P, keys: ["n"], label: t("play.key.rematch"), when: () => inGame() && !live.lichess && !!live.savedId, run: () => live.rematch() });
 key({ ...P, keys: ["g"], label: t("play.result.newGameTip"), when: () => inGame() && !!live.savedId, run: () => live.newGame() });
 key({ ...P, keys: ["l"], label: t("play.result.libraryTip"), when: () => inGame() && !!live.savedId, run: () => app.go("library") });
-key({ ...P, keys: ["w"], label: t("play.result.tryAgainTip"), when: () => inGame() && !!live?.over && !live.savedId && !live.finishing, run: () => live.finish(live.over) });
+key({ ...P, keys: ["w"], label: t("play.result.tryAgainTip"), when: () => inGame() && !live.lichess && !!live?.over && !live.savedId && !live.finishing, run: () => live.finish(live.over) });
 
 // ── the game ──
 class Game {
@@ -649,7 +651,7 @@ class Game {
 export default {
   title: t("app.view.play"),
   render(root, args) {
-    // ctx: the view on screen; one screen at a time (setup or game), each with its own cleanup
+    // ctx: the view on screen; one screen at a time (setup, game or live game), each with its own cleanup
     // make() returns the screen: { screen: "setup" | "game", destroy(), … what its keys call }
     let shown = null;
     const ctx = {
@@ -668,6 +670,7 @@ export default {
         else app.go("play");
       },
       game(state) { ctx.show(() => new Game(ctx, state)); },
+      live(id) { ctx.show(() => liveScreen(ctx, id)); },
       // a new game: saved on the server first, then played from what the server kept
       async begin(state) {
         try {
@@ -678,6 +681,16 @@ export default {
         }
       },
     };
+    // a live game that starts while the setup sheet is on show takes the sheet's place; a local game on screen is
+    // left alone (the toast is enough there)
+    const onLgame = () => {
+      if (ctx.dead || location.hash !== "#/play" || shown?.screen !== "setup") return;
+      const g = liveGame();
+      if (!g) return;
+      app.setArgs(["lichess", g.id], { replace: true });
+      ctx.live(g.id);
+    };
+    document.addEventListener("lgame", onLgame);
     root.innerHTML = `<section class="pl"><p class="faint pad">${th("play.loading")}</p></section>`;
     (async () => {
       let current = null;  // null (204) when no game is in progress
@@ -687,8 +700,13 @@ export default {
         if (!ctx.dead) toast(err.message);
       }
       if (ctx.dead) return;
-      if (args[0] === "fen") ctx.setup({ fen: args.slice(1).join("/"), current });  // a typed FEN may keep its slashes
-      else if (current) ctx.game(current);
+      if (args[0] === "lichess" && args[1]) ctx.live(args[1]);
+      else if (args[0] === "fen") ctx.setup({ fen: args.slice(1).join("/"), current });  // a typed FEN may keep its slashes
+      else if (liveGame()) {
+        // a Lichess game in progress wins over the local one, which stays saved for after it
+        app.setArgs(["lichess", liveGame().id], { replace: true });
+        ctx.live(liveGame().id);
+      } else if (current) ctx.game(current);
       else ctx.setup();
     })().catch((err) => {
       if (ctx.dead) return;
@@ -697,6 +715,7 @@ export default {
     });
     return () => {
       ctx.dead = true;
+      document.removeEventListener("lgame", onLgame);
       shown?.destroy();
       live = shown = null;
     };

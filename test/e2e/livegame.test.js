@@ -1,19 +1,23 @@
-// The live games' HTTP API (M6 Step 4a), against the fake Lichess (fakesites.js): the app's routes only, no UI.
+// The live games (M6 Step 4): the HTTP API and the live board in Play, against the fake Lichess (fakesites.js).
 // Run by run.js on a server with an EMPTY data folder that asks the fake; or: node livegame.test.js <baseURL> <fakeSitesURL>.
 //
-// Sign in through the fake, start a board game on the fake, play a move (the fake's opponent replies), offer and
-// decline a draw, resign, and see the finished game saved.
-const { ok, done, until, launch, watch, api: pageApi, request } = require('./lib.js');
+// Sign in through the fake; the API section starts a game, moves, offers a draw and resigns (the finished game is
+// saved). The UI section starts another: the toast and the top bar, #/play opening it, names and clocks, our move and
+// the reply, the clocks ticking, a refused move, a premove, the opponent's draw and takeback offers, our own offer,
+// opponentGone and Claim victory, a phone screenshot, then resign and Analyse.
+const { ok, done, until, launch, watch, api: pageApi, request, wait, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const FAKE = process.argv[3];
+const OUT = __dirname + '/shots/';
 if (!FAKE) {
   console.error('Usage: node livegame.test.js <baseURL> <fakeSitesURL> (run.js starts both)');
   process.exit(2);
 }
 
-const GAME = 'live0001';
+const API_GAME = 'live0001';
+const UI_GAME = 'live0002';
 const PGN = `[Event "Live game"]
-[Site "https://lichess.org/${GAME}"]
+[Site "https://lichess.org/${API_GAME}"]
 [White "Z_sl"]
 [Black "Rival"]
 [Result "0-1"]
@@ -23,12 +27,19 @@ const PGN = `[Event "Live game"]
 
 (async () => {
   const { browser, page } = await launch();
-  const errors = watch(page, { expected: (status, url) => (status === 400 || status === 409) && /\/api\/lichess\/games\//.test(url) });
+  const expected = (status, url) => (status === 400 || status === 409) && /\/api\/lichess\/games\//.test(url);
+  const errors = watch(page, { expected });
   const control = (path, body) => request(FAKE, path, { method: 'POST', body });
-  const view = async () => ((await pageApi(page, '/api/lichess/games')).body?.games || []).find((g) => g.id === GAME);
+  const text = (sel) => page.locator(sel).first().innerText();
+  const plies = () => page.locator('.movelist [data-ply]').count();
+  const pliesAre = (n, ms = 15000) => until(async () => (await plies()) === n, ms);
+  const clock = (pos) => text(`.pl-strip[data-pos="${pos}"] .pl-clock`);
+  const toastText = () => page.locator('.toast .toast-t').last().textContent().catch(() => '');
+  const log = async () => (await request(FAKE, '_fake/log')).body || [];
+  const view = async (id) => ((await pageApi(page, '/api/lichess/games')).body?.games || []).find((g) => g.id === id);
   const shows = async (what, cond, ms = 20000) => {
-    const got = await until(async () => { const g = await view(); return !!(g && cond(g)); }, ms);
-    if (!got) console.log('     last view: ' + JSON.stringify(await view()));
+    const got = await until(async () => { const g = await view(API_GAME); return !!(g && cond(g)); }, ms);
+    if (!got) console.log('     last view: ' + JSON.stringify(await view(API_GAME)));
     ok(got, what);
   };
 
@@ -40,47 +51,142 @@ const PGN = `[Event "Live game"]
   await until(async () => (await pageApi(page, '/api/lichess/account')).body?.signedIn, 15000);
   ok((await pageApi(page, '/api/lichess/account')).body?.username === 'Z_sl', 'signed in to Lichess as Z_sl through the fake');
 
-  // ── a board game on the fake: rapid, we are White, the opponent replies to our moves ──
+  // ── the API: a board game, a move and its reply, a draw offer, a bad move, a resignation, the save ──
   await control('_fake/lichess/game/start', {
-    gameId: GAME, color: 'white', speed: 'rapid', perf: 'rapid', rated: false,
+    gameId: API_GAME, color: 'white', speed: 'rapid', perf: 'rapid', rated: false,
     clock: { initial: 300000, increment: 0 },
     opponent: { id: 'rival', username: 'Rival', rating: 1800 },
     compat: { board: true, bot: false }, replies: ['e7e5', 'b8c6'], pgn: PGN,
   });
-  await until(async () => !!(await view()), 20000);
-  ok(!!(await view()), 'GET /api/lichess/games lists the game');
-  const g0 = await view();
-  ok(g0.color === 'white' && g0.speed === 'rapid' && g0.white?.name === 'Z_sl' && g0.black?.name === 'Rival', 'the view has the game and its players');
-  ok(g0.stream === 'connected', 'its game stream is connected');
-
-  // ── a move, and the fake's reply ──
-  const mv = await pageApi(page, `/api/lichess/games/${GAME}/move`, { method: 'POST', body: { uci: 'e2e4' } });
+  await shows('the game', (g) => g.stream === 'connected');
+  const g0 = await view(API_GAME);
+  ok(g0.color === 'white' && g0.white?.name === 'Z_sl' && g0.black?.name === 'Rival', 'the view has the game and its players');
+  const mv = await pageApi(page, `/api/lichess/games/${API_GAME}/move`, { method: 'POST', body: { uci: 'e2e4' } });
   ok(mv.status === 204, 'a move is accepted (204)');
-  await shows('the opponent replies', (g) => g.moves.includes('e7e5'));
-  const mv2 = await pageApi(page, `/api/lichess/games/${GAME}/move`, { method: 'POST', body: { uci: 'g1f3' } });
-  ok(mv2.status === 204, 'a second move is accepted');
-  await shows('the second reply', (g) => g.moves.includes('b8c6'));
-
-  // ── a draw offered, then declined ──
-  await pageApi(page, `/api/lichess/games/${GAME}/draw`, { method: 'POST', body: { accept: true } });
-  await shows('our draw offer', (g) => g.drawOffer === 'white');
-  await control('_fake/lichess/game/state', { gameId: GAME, wdraw: false, bdraw: true });
-  await shows('the opponent offers a draw', (g) => g.drawOffer === 'black');
-  const no = await pageApi(page, `/api/lichess/games/${GAME}/draw`, { method: 'POST', body: { accept: false } });
+  await shows('the game', (g) => g.moves.includes('e7e5'));
+  await pageApi(page, `/api/lichess/games/${API_GAME}/draw`, { method: 'POST', body: { accept: true } });
+  await shows('the game', (g) => g.drawOffer === 'white');
+  await control('_fake/lichess/game/state', { gameId: API_GAME, wdraw: false, bdraw: true });
+  await shows('the game', (g) => g.drawOffer === 'black');
+  const no = await pageApi(page, `/api/lichess/games/${API_GAME}/draw`, { method: 'POST', body: { accept: false } });
   ok(no.status === 204, 'declining a draw is accepted');
-  await shows('the offer declined', (g) => g.drawOffer === '');
-
-  // ── a bad move: refused here ──
-  const bad = await pageApi(page, `/api/lichess/games/${GAME}/move`, { method: 'POST', body: { uci: 'e2e9' } });
+  const bad = await pageApi(page, `/api/lichess/games/${API_GAME}/move`, { method: 'POST', body: { uci: 'e2e9' } });
   ok(bad.status === 400, 'a bad move is a 400');
-
-  // ── resign: the game ends and is saved
-  const rs = await pageApi(page, `/api/lichess/games/${GAME}/resign`, { method: 'POST' });
+  const rs = await pageApi(page, `/api/lichess/games/${API_GAME}/resign`, { method: 'POST' });
   ok(rs.status === 204, 'resigning is accepted');
-  await shows('the game over', (g) => g.status === 'resign' && g.winner === 'black');
-  await shows('the game saved', (g) => g.saved === 'li-' + GAME, 30000);
-  const saved = await pageApi(page, '/api/games/li-' + GAME);
-  ok(saved.status === 200 && saved.body?.id === 'li-' + GAME, 'GET /api/games/li-<id> has the saved game');
+  await shows('the game', (g) => g.status === 'resign' && g.saved === 'li-' + API_GAME, 30000);
+  const saved = await pageApi(page, '/api/games/li-' + API_GAME);
+  ok(saved.status === 200 && saved.body?.id === 'li-' + API_GAME, 'GET /api/games/li-<id> has the saved game');
+  await until(async () => ((await pageApi(page, '/api/fairplay')).body?.games || []).length === 0, 15000);
+
+  // ── the UI: a second game, started while another view is on show ──
+  const sqXY = (sq) => page.evaluate((sq) => {
+    const b = document.querySelector('.pl-board .board'), r = b.getBoundingClientRect();
+    const black = /black at the bottom/.test(b.getAttribute('aria-label'));
+    const f = sq.charCodeAt(0) - 97, rk = +sq[1] - 1;
+    const x = black ? 7 - f : f, y = black ? rk : 7 - rk;
+    return [r.left + (x + 0.5) * r.width / 8, r.top + (y + 0.5) * r.height / 8];
+  }, sq);
+  const clickSq = async (from, to) => {
+    const [x0, y0] = await sqXY(from), [x1, y1] = await sqXY(to);
+    await page.mouse.click(x0, y0);
+    await page.waitForFunction(() => !!document.querySelector('.pl-board .board .hl-sel, .pl-board .board .hl-dot, .pl-board .board .hl-cap'));
+    await page.mouse.click(x1, y1);
+  };
+
+  await wait(2200);  // past the 2 s after a socket connection, when a new game is news
+  await control('_fake/lichess/game/start', {
+    gameId: UI_GAME, color: 'white', speed: 'rapid', perf: 'rapid', rated: false,
+    clock: { initial: 300000, increment: 0 }, replyDelay: 1200,
+    opponent: { id: 'rival', username: 'Rival', rating: 1800 },
+    compat: { board: true, bot: false }, replies: ['e7e5', 'b8c6', 'g8f6'],
+  });
+  ok(await until(async () => /Lichess game against Rival started/.test(await toastText()), 15000), 'a new game toasts');
+  ok(await page.locator('.toast .toast-a').count() === 1, 'the toast has an action');
+  ok(/Play it here/.test(await page.locator('.toast .toast-a').textContent()), 'the action is "Play it here"');
+  ok(/Play it here/.test(await page.locator('.top-fair-card').innerText()), 'the top-bar card has "Play it here"');
+
+  // #/play opens the game (no arguments), replacing the address
+  await page.goto(BASE + '#/play');
+  await page.locator('.pl-game').waitFor();
+  ok(page.url().endsWith('#/play/lichess/' + UI_GAME), '#/play opens the live game: ' + page.url());
+  ok(/white at the bottom/.test(await page.locator('.pl-board .board').getAttribute('aria-label')), 'our colour is at the bottom');
+  ok(/FM Z_sl 1900/.test(await text('.pl-strip[data-pos="bottom"] .pl-name')), 'our strip: title, name and rating');
+  ok(/Rival 1800/.test(await text('.pl-strip[data-pos="top"] .pl-name')), "the opponent's strip: name and rating");
+  ok((await clock('bottom')) === '5:00' && (await clock('top')) === '5:00', 'both clocks show 5:00');
+  ok(/Play it here/.test(await page.locator('.top-fair-card').innerText()), 'the top-bar card still has "Play it here"');
+
+  // ── our move shows at once; the reply arrives on the board and in the move list ──
+  await clickSq('e2', 'e4');
+  ok(await pliesAre(1, 1500), 'our move shows at once');
+  ok(await pliesAre(2), "the fake's reply arrives in the move list");
+  ok(/e4/.test(await text('.movelist')) && /e5/.test(await text('.movelist')), 'both moves are in the list');
+
+  // ── the clocks: after two plies our clock runs ──
+  const c1 = await clock('bottom');
+  await wait(1600);
+  const c2 = await clock('bottom');
+  ok(c1 !== c2, `our clock counts down (${c1} → ${c2})`);
+  ok(await page.locator('.pl-strip[data-pos="bottom"].ticking').count() === 1, 'and is marked as running');
+
+  // ── a refused move goes back, with a toast ──
+  await control('_fake/lichess/game/state', { gameId: UI_GAME, refuseNext: true });
+  await clickSq('g1', 'f3');
+  ok(await until(async () => /Lichess refused/.test(await toastText()), 8000), 'a refused move toasts: ' + (await toastText()));
+  ok(await pliesAre(2), 'the refused move is taken back');
+
+  // ── a premove during the opponent's turn is played when the reply comes ──
+  await control('_fake/lichess/game/state', { gameId: UI_GAME, replyDelay: 2000 });
+  await clickSq('d2', 'd4');
+  ok(await pliesAre(3), 'our second move shows');
+  await clickSq('g1', 'f3');
+  ok(await page.locator('.pl-board .board .hl-pre').count() === 2, 'the premove is highlighted');
+  ok(await pliesAre(5), 'the premove is played after the reply');
+  ok(await page.locator('.pl-board .board .hl-pre').count() === 0, 'the highlight is gone');
+
+  // ── the opponent's draw offer: Accept and Decline; Decline is sent; our own offer shows ──
+  await control('_fake/lichess/game/state', { gameId: UI_GAME, bdraw: true });
+  ok(await until(async () => /offers a draw/.test(await text('.pl-status')), 8000), 'the opponent offers a draw');
+  ok(await page.locator('[data-act="draw-accept"]').count() === 1 && await page.locator('[data-act="draw-decline"]').count() === 1, 'Accept and Decline show');
+  await page.locator('[data-act="draw-decline"]').click();
+  ok(await until(async () => (await log()).some((r) => /\/draw\/no$/.test(r.path)), 8000), 'Decline sends draw no');
+  await page.locator('[data-act="draw"]').click();
+  ok(await until(async () => /Draw offered/.test(await text('.pl-status')), 8000), 'our draw offer shows');
+  await control('_fake/lichess/game/state', { gameId: UI_GAME, wdraw: false });
+  await until(async () => !/Draw offered/.test(await text('.pl-status')), 8000);
+
+  // ── the opponent's takeback offer, accepted, takes the moves back ──
+  await control('_fake/lichess/game/state', { gameId: UI_GAME, btakeback: true });
+  ok(await until(async () => /take back/.test(await text('.pl-status')), 8000), 'the opponent asks for a takeback');
+  await page.locator('[data-act="takeback-accept"]').click();
+  ok(await pliesAre(3), 'accepting takes the last two plies back');
+
+  // ── opponentGone with no seconds left: Claim victory ──
+  await control('_fake/lichess/game/state', { gameId: UI_GAME, type: 'opponentGone', gone: true, claimWinInSeconds: 0 });
+  ok(await until(async () => /left the game/.test(await text('.pl-status')), 8000), 'the status says the opponent left');
+  ok(await page.locator('[data-act="claim-victory"]:not([hidden])').count() === 1, 'Claim victory shows');
+  await control('_fake/lichess/game/state', { gameId: UI_GAME, type: 'opponentGone', gone: false });
+  await until(async () => await page.locator('[data-act="claim-victory"]:not([hidden])').count() === 0, 8000);
+
+  // ── a phone screenshot of the live game ──
+  await page.setViewportSize({ width: 390, height: 844 });
+  await wait(400);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '390 px: no horizontal scroll');
+  await snap(page, OUT + 'livegame-390.png');
+  await page.setViewportSize({ width: 1280, height: 820 });
+
+  // ── resign: it asks first; the result card says we lost, Saving… becomes Analyse, which opens the game ──
+  await page.locator('[data-act="resign"]').click();
+  await page.waitForSelector('dialog[open]');
+  ok(/Resign/.test(await page.locator('dialog[open] h2').textContent()), 'Resign asks first');
+  await page.locator('dialog[open] .ask-row button.do').click();
+  await page.locator('.pl-result:not([hidden])').waitFor({ timeout: 10000 });
+  ok(/You lost/.test(await page.locator('.pl-result').textContent()), 'the result card says we lost');
+  await page.locator('.pl-result [data-act="analyse"]').waitFor({ timeout: 30000 });
+  ok(/Analyse/.test(await page.locator('.pl-result').textContent()), 'Saving… becomes Analyse');
+  await page.locator('.pl-result [data-act="analyse"]').click();
+  await page.waitForFunction((id) => location.hash === '#/analyse/' + id, 'li-' + UI_GAME);
+  ok(page.url().endsWith('#/analyse/li-' + UI_GAME), 'Analyse opens #/analyse/li-<id>');
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();

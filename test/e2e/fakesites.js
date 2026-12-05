@@ -36,7 +36,9 @@
 //                                            opponent, replies…), sent on the event stream as gameStart
 //              POST /_fake/lichess/game/finish  {gameId}: it ends, sent as gameFinish
 //              POST /_fake/lichess/game/state   {gameId, …fields}: merges them into the game's state and pushes a
-//                                            gameState (type "opponentGone" pushes that line instead)
+//                                            gameState (type "opponentGone" pushes that line instead); refuseNext
+//                                            makes the next move refused, opponentMove plays that move for the opponent,
+//                                            and replyDelay changes how long the scripted reply waits
 //
 // Alone: `node fakesites.js [port]` serves until stopped, and prints where.
 const http = require("http");
@@ -285,7 +287,7 @@ function liStartGame(fields = {}) {
     white: color === "white" ? me : them, black: color === "white" ? them : me,
     moves: [], wtime: clock?.initial || 0, btime: clock?.initial || 0, winc: clock?.increment || 0, binc: clock?.increment || 0,
     status: "started", winner: "", wdraw: false, bdraw: false, wtakeback: false, btakeback: false,
-    gone: false, claimWinIn: 0, replies: (fields.replies || []).slice(), pgn: fields.pgn || "",
+    gone: false, claimWinIn: 0, replies: (fields.replies || []).slice(), replyDelay: fields.replyDelay ?? 300, pgn: fields.pgn || "",
     streams: new Set(), startedAt: Date.now(),
   };
   liLive.set(id, g);
@@ -340,14 +342,14 @@ function liEnded(g) {
   setTimeout(() => { for (const res of streams) try { res.end(); } catch { /* gone */ } }, 100);
 }
 
-// liReply plays the opponent's next scripted move, 300 ms after ours.
+// liReply plays the opponent's next scripted move, replyDelay ms after ours (300 by default).
 function liReply(g) {
   if (!g.replies.length) return;
   setTimeout(() => {
     if (g.status !== "started" || liTurn(g) === g.color) return;
     g.moves.push(g.replies.shift());
     liChanged(g);
-  }, 300);
+  }, g.replyDelay ?? 300);
 }
 
 // liBoardAction answers one of a game's actions (POST /api/board/game/{id}/…), updating its state.
@@ -360,6 +362,10 @@ function liBoardAction(req, res, url, log) {
   const ours = g.color, theirs = ours === "white" ? "black" : "white";
   const refuse = (why) => json(res, 400, { error: why }, log);
   if (action === "move") {
+    if (g.refuseNext) {
+      g.refuseNext = false;
+      return refuse("Not your turn, or game already over");
+    }
     if (g.status !== "started" || liTurn(g) !== ours) return refuse("Not your turn, or game already over");
     g.moves.push(arg);
     if (url.searchParams.get("offeringDraw") === "true") g[ours === "white" ? "wdraw" : "bdraw"] = true;
@@ -371,12 +377,18 @@ function liBoardAction(req, res, url, log) {
   } else if (action === "abort") {
     g.status = "aborted";
   } else if (action === "draw" || action === "takeback") {
-    const offer = action === "draw" ? { mine: ours === "white" ? "wdraw" : "bdraw", theirs: ours === "white" ? "bdraw" : "wdraw" } : { mine: ours === "white" ? "wtakeback" : "btakeback", theirs: ours === "white" ? "btakeback" : "wtakeback" };
+    const mine = action === "draw" ? (ours === "white" ? "wdraw" : "bdraw") : (ours === "white" ? "wtakeback" : "btakeback");
+    const theirs = action === "draw" ? (ours === "white" ? "bdraw" : "wdraw") : (ours === "white" ? "btakeback" : "wtakeback");
     if (arg === "yes") {
-      if (g[offer.theirs]) g.status = action === "draw" ? "draw" : g.status;
-      else g[offer.mine] = true;
+      if (g[theirs]) {
+        g[theirs] = false;
+        if (action === "draw") g.status = "draw";
+        else for (let i = 0; i < 2 && g.moves.length; i++) g.moves.pop();  // one move each
+      } else {
+        g[mine] = true;
+      }
     } else {
-      g[offer.theirs] = false;
+      g[theirs] = false;
     }
   } else if (action === "claim-victory") {
     g.status = "outoftime";
@@ -402,6 +414,12 @@ function liControlState(body) {
     g.gone = fields.gone ?? true;
     liPushGame(g, { type: "opponentGone", gone: g.gone, ...(g.gone ? { claimWinInSeconds: fields.claimWinInSeconds ?? 10 } : {}) });
     return "ok";
+  }
+  if ("replyDelay" in fields) g.replyDelay = fields.replyDelay;
+  if ("refuseNext" in fields) g.refuseNext = fields.refuseNext;
+  if (fields.opponentMove) {
+    g.moves.push(fields.opponentMove);
+    liChanged(g);
   }
   for (const k of ["status", "winner", "wtime", "btime", "wdraw", "bdraw", "wtakeback", "btakeback", "gone", "winc", "binc"]) if (k in fields) g[k] = fields[k];
   if ("moves" in fields) g.moves = Array.isArray(fields.moves) ? fields.moves : String(fields.moves).split(" ").filter(Boolean);

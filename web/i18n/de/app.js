@@ -16,6 +16,8 @@ export default {
   "app.fair.speed": "{opponent} · {speed}",
   "app.fair.locked": "Deine Lichess-Partie gegen {opponent} läuft: Engine, Hinweise, Explorer und Buch sind bis zu ihrem Ende aus.",
   "app.fair.open": "Auf lichess.org öffnen",
+  "app.fair.playHere": "Hier spielen",
+  "app.live.started": "Lichess-Partie gegen {opponent} gestartet",
   "app.soon": "„{what}“ gibt es noch nicht. Es kommt bald.",
   "app.comingSoon": "Kommt bald",
   "app.cancel": "Abbrechen",

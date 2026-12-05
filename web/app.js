@@ -179,14 +179,16 @@ function topHeight() {
 }
 
 // The fair-play indicator (#top-mid): while a Lichess game is in progress, a quiet dot and words, hovered (or
-// focused) to say which game and why the aids are off, with a link to it on lichess.org. topFit measures it with the
-// rest of the row, so the tabs go to their own row when it no longer fits.
+// focused) to say which game and why the aids are off, with a link to it on lichess.org and, when the game is played
+// here too, one to the app's board. topFit measures it with the rest of the row, so the tabs go to their own row when
+// it no longer fits.
 function drawFairplay() {
   mid.replaceChildren();
   const g = fairGame();
   if (!S.fairplay?.locked || !g) return;
   const speed = g.speed && has("analyse.speed." + g.speed) ? t("analyse.speed." + g.speed) : g.speed || "";
   const wrap = el("span", "top-fair");
+  const here = S.lgames.has(g.id);
   wrap.innerHTML = `
     <a class="top-fair-a" href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">
       <span class="top-fair-dot" aria-hidden="true"></span><span>${esc(t("app.fair.playing"))}</span>
@@ -194,6 +196,7 @@ function drawFairplay() {
     <span class="top-fair-card" role="tooltip">
       <span class="top-fair-who">${esc(t("app.fair.speed", { opponent: g.opponent || "?", speed }))}</span>
       <span>${esc(t("app.fair.locked", { opponent: g.opponent || "?" }))}</span>
+      ${here ? `<a class="top-fair-open" href="#/play/lichess/${esc(g.id)}">${esc(t("app.fair.playHere"))}</a>` : ""}
       <a class="top-fair-open" href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">${esc(t("app.fair.open"))}</a>
     </span>`;
   mid.append(wrap);
@@ -228,9 +231,22 @@ document.querySelectorAll("[data-t]").forEach((e) => (e.textContent = t(e.datase
 document.querySelectorAll("[data-t-label]").forEach((e) => e.setAttribute("aria-label", t(e.dataset.tLabel)));
 
 // ── start ──
+// The live games' toasts: a game id seen once in this window never toasts again, and the games a new socket
+// connection sends at once (at load, after a reconnect) are not news.
+const seenGames = new Set();
+let socketOpenedAt = -1e9;
+
 async function start() {
   try {
-    [S.info, S.settings, S.fairplay] = await Promise.all([api("/api/info"), api("/api/settings"), api("/api/fairplay")]);
+    const [info, settings, fairplay, games] = await Promise.all([api("/api/info"), api("/api/settings"), api("/api/fairplay"), api("/api/lichess/games")]);
+    S.info = info;
+    S.settings = settings;
+    S.fairplay = fairplay;
+    for (const g of games.games || []) {
+      S.lgames.set(g.id, g);
+      S.lgameAt.set(g.id, performance.now());
+      seenGames.add(g.id);
+    }
   } catch (err) {
     main.innerHTML = "";
     const p = document.createElement("p");
@@ -247,6 +263,38 @@ async function start() {
     S.fairplay = m;
     drawFairplay();
     document.dispatchEvent(new CustomEvent("fairplay"));
+  });
+  socket.on("open", () => { socketOpenedAt = performance.now(); });
+  // the live games: each change replaces the view and tells the views; a drop forgets it; a save fills in its id
+  socket.on("lgame", (m) => {
+    const g = m.game;
+    if (!g) return;
+    const fresh = !seenGames.has(g.id);
+    seenGames.add(g.id);
+    S.lgames.set(g.id, g);
+    S.lgameAt.set(g.id, performance.now());
+    drawFairplay();
+    document.dispatchEvent(new CustomEvent("lgame", { detail: { id: g.id } }));
+    const opponent = g.color === "white" ? g.black : g.white;
+    const name = opponent?.name || t("play.live.opponent");
+    if (fresh && (g.status === "started" || g.status === "created") && performance.now() - socketOpenedAt > 2000 &&
+      !location.hash.startsWith(`#/play/lichess/${g.id}`)) {
+      toast(t("app.live.started", { opponent: name }), { action: [t("app.fair.playHere"), () => app.go("play", "lichess", g.id)] });
+    }
+  });
+  socket.on("lgame.gone", (m) => {
+    S.lgames.delete(m.id);
+    S.lgameAt.delete(m.id);
+    drawFairplay();
+    document.dispatchEvent(new CustomEvent("lgame", { detail: { id: m.id } }));
+  });
+  socket.on("lgame.saved", (m) => {
+    const g = S.lgames.get(m.gameId);
+    if (g) {
+      if (m.id) g.saved = m.id;
+      else if (m.error) g.saveError = m.error;
+    }
+    document.dispatchEvent(new CustomEvent("lgame", { detail: { id: m.gameId } }));
   });
   document.querySelectorAll(".tab").forEach((t) => (t.dataset.tip = withKey(VIEWS[t.dataset.view].title, String(ORDER.indexOf(t.dataset.view) + 1))));
   document.querySelector(".brand").dataset.tip = withKey(t("app.view.home"), "0");

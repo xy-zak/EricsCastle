@@ -52,6 +52,7 @@
 .hl { position: absolute; width: 12.5%; height: 12.5%; }
 .hl-last, .hl-was { background: var(--sq-tint); box-shadow: inset 0 0 0 0.0625rem var(--line-2); }  /* the last move: an ink tint and a hairline */
 .hl-sel { box-shadow: inset 0 0 0 max(2px, .32cqw) var(--ink); }  /* picked up: an ink frame */
+.hl-pre { background: color-mix(in srgb, var(--blue) 18%, transparent); box-shadow: inset 0 0 0 0.0625rem var(--blue); }  /* a premove: a plan, in the blue of a plan */
 .hl-pin { background: color-mix(in srgb, var(--pin) 70%, transparent); }  /* a pinned piece you tried to move: flashes up, fades when you let go */
 .hl-hover { box-shadow: inset 0 0 0 0.0625rem var(--ink); }      /* where a dragged piece would land: a hairline */
 .hl-dot::before { content: ""; position: absolute; inset: 37.5%; border-radius: 50%; background: color-mix(in srgb, var(--ink) 24%, transparent); }

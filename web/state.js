@@ -6,6 +6,8 @@ export const S = {
   info: null, // { version, data, os, arch, languages: [{ code, name }], bot: { minElo, maxElo, waitMin, waitMax, clockShare } } from /api/info
   settings: null, // { theme, motion, lang, coords, legalDots, autoQueen, engineThreads, engineHash, names, autoAnalyse, analysisPreset, contact } from /api/settings
   fairplay: null, // { locked, games: [{id, url, speed, perf, rated, opponent, opponentRating, ai, color, board}], stream } from /api/fairplay, kept current by the socket
+  lgames: new Map(), // game id → boardView: the live Lichess games, from /api/lichess/games and the socket's "lgame"
+  lgameAt: new Map(), // game id → performance.now() when its boardView arrived, so its clocks can be aged by the view's "age"
   view: null, // the view shown: "home", "explorer", "library", "analyse", "play", "progress", "guide", "settings" or "editor"
 };
 
@@ -14,6 +16,12 @@ export const S = {
 export const fairLocked = () => !!S.fairplay?.locked;
 export const fairGame = () => S.fairplay?.games?.[0] || null;
 export const fairSentence = () => (fairLocked() ? t("app.fair.locked", { opponent: fairGame()?.opponent || "?" }) : "");
+
+// The first live game still going (created or started), for #/play to open on: a game in progress beats the local one.
+export const liveGame = () => {
+  for (const g of S.lgames.values()) if (g.status === "created" || g.status === "started") return g;
+  return null;
+};
 
 // the settings' choices, as dropdown options
 export const THEMES = [
