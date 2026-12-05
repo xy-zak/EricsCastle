@@ -49,7 +49,9 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   const watchPage = (page, name) => watch(page, {
     errors, name,
     expected: (status) => (expect409 && status === 409) || (expect404 && status === 404),
-    ignoreFailed: (url) => /\/ws$/.test(url) || url.startsWith('blob:'),
+    // the socket and the download's blob end on purpose; an openings lookup still on its way when the suite reloads
+    // the page is aborted by the browser (the Book tab takes a failed lookup as no answer)
+    ignoreFailed: (url, text) => /\/ws$/.test(url) || url.startsWith('blob:') || (url.includes('/api/openings?') && text === 'net::ERR_ABORTED'),
   });
   watchPage(page, 'A');
   const shot = (name, p = page, full = false) => snap(p, OUT + name + '.png', { fullPage: full });

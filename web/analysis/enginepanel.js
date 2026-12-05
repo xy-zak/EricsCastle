@@ -13,14 +13,14 @@
 // The move buttons are updated in place rather than redrawn, so a click isn't lost to a snapshot arriving between
 // the press and the release.
 import { esc } from "../ui.js";
-import { t } from "../i18n/i18n.js";
+import { t, num } from "../i18n/i18n.js";
 
 // "+0.34", "−1.20", "+M3" (White mates in 3), "−M2", "0.00"
 export function scoreText(l) {
   if (!l) return "";
   if (l.mate != null) return l.mate === 0 ? "#" : (l.mate > 0 ? "+M" : "−M") + Math.abs(l.mate);
   const v = (l.cp || 0) / 100, a = Math.abs(v);
-  return (v > 0 ? "+" : v < 0 ? "−" : "") + (a < 9.995 ? a.toFixed(2) : a.toFixed(1));
+  return (v > 0 ? "+" : v < 0 ? "−" : "") + num(a, a < 9.995 ? 2 : 1);
 }
 
 // each move of a line from fen, with the number to print before it: "12." before White's, "12…" before Black's first

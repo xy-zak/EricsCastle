@@ -7,6 +7,7 @@ import {
   dayText, dayOf, dayYear, monthText, monthShort,
 } from "./progresskit.js";
 import { clamp } from "../format.js";
+import { withKey } from "../ui.js";
 import { has, LANG } from "../i18n/i18n.js";
 
 // a list of words in the language's own separator, for a sentence's {list} hole
@@ -41,8 +42,8 @@ export function sunburst(root, path, side, W, C, onPath) {
       const s = scoreOf(k.g, k.s), seq = [...moves, k.san];
       const inner = r0 + d * ring, outer = inner + ring - 1.5;
       const c = card(moveText([...trail, ...seq], 0), t("progress.gamesN", { n: k.g, count: num(k.g) }),
-        kv(t("progress.score"), pct(s)) + " · " + kv(t("progress.share"), pct(k.g / root.g, 1)), `<span class="faint">${esc(t("progress.sun.open"))}</span>`);
-      b += `<path class="pg-arc ${scoreClass(s)}" d="${arc(cx, cy, inner, outer, a + 0.004, a + span - 0.004)}" data-path="${esc([...trail, ...seq].join(" "))}" ${C.c(c)}/>`;
+        kv(t("progress.score"), pct(s)) + " · " + kv(t("progress.share"), pct(k.g / root.g, 1)), `<span class="faint">${esc(withKey(t("progress.sun.open"), "Enter"))}</span>`);
+      b += `<path class="pg-arc ${scoreClass(s)}" d="${arc(cx, cy, inner, outer, a + 0.004, a + span - 0.004)}" data-path="${esc([...trail, ...seq].join(" "))}"${d === 0 ? ` tabindex="0"` : ""} ${C.c(c)}/>`;
       const mid = a + span / 2, len = span * (inner + ring / 2);
       if (len > 26 && ring > 14) {
         const tr = inner + ring / 2, tx = cx + tr * Math.sin(mid), ty = cy - tr * Math.cos(mid);
@@ -55,12 +56,17 @@ export function sunburst(root, path, side, W, C, onPath) {
   draw(node, 0, Math.PI * 2, 0, []);
   // the middle: the side, the games, and the line so far (a click goes back a move)
   const back = trail.length > 0;
-  b += `<circle class="pg-sun-mid${back ? " pg-sun-back" : ""}" cx="${cx}" cy="${cy}" r="${p2(r0 - 2)}"${back ? ` data-path="${esc(trail.slice(0, -1).join(" "))}"` : ""}/>`;
+  b += `<circle class="pg-sun-mid${back ? " pg-sun-back" : ""}" cx="${cx}" cy="${cy}" r="${p2(r0 - 2)}"${back ? ` data-path="${esc(trail.slice(0, -1).join(" "))}" tabindex="0"` : ""}/>`;
   b += text(cx, cy - 4, t(side === "white" ? "progress.asWhite" : "progress.asBlack"), "pg-sun-t");
   b += text(cx, cy + 12, num(node.g), "pg-sun-n");
   if (back) b += text(cx, cy + 26, t("progress.sun.back"), "pg-sun-b");
   C.mount((host, signal) => {
-    host.querySelectorAll("[data-path]").forEach((el) => el.addEventListener("click", () => onPath(el.dataset.path ? el.dataset.path.split(" ") : []), { signal }));
+    // an arc (or the middle) opens on a click, and on Enter or Space when it has keyboard focus
+    const open = (el) => onPath(el.dataset.path ? el.dataset.path.split(" ") : []);
+    host.querySelectorAll("[data-path]").forEach((el) => {
+      el.addEventListener("click", () => open(el), { signal });
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(el); } }, { signal });
+    });
   });
   const words = trail.length ? moveText(trail, 0) : "";
   return svg(size, size, t("progress.sun.aria", { side: t(side === "white" ? "progress.asWhite" : "progress.asBlack"), n: num(node.g), line: words }), b, "pg-sun") +
@@ -128,7 +134,7 @@ export function openingTable(rows) {
     const s = scoreOf(r.g, r.w + r.d / 2);
     const trap = r.outN >= 3 && r.out >= 50 && s < 0.45;
     const out = r.out == null ? `<span class="faint">–</span>` : `<span class="num">${esc(pct(r.out / 100))}</span> <span class="faint num">(${num(r.outN)})</span>`;
-    return `<tr data-opening="${esc(r.name)}" tabindex="0" data-tip="${esc(t("progress.open.rowTip", { name: r.name }))}">
+    return `<tr data-opening="${esc(r.name)}" tabindex="0" data-tip="${esc(withKey(t("progress.open.rowTip", { name: r.name }), "p"))}">
       <td><span class="pg-op-n">${esc(r.name)}</span> <span class="faint">${esc(r.eco)}</span>${trap ? ` <span class="pg-flagged" data-tip="${esc(t("progress.open.trapTip"))}">! ${esc(t("progress.open.trap"))}</span>` : ""}</td>
       <td class="faint">${esc(t(r.colour === "white" ? "progress.mostlyWhite" : "progress.mostlyBlack"))}</td>
       <td class="num">${num(r.g)}</td>
@@ -252,7 +258,7 @@ export function rivals(r) {
   const one = (x, tag) => {
     const s = scoreOf(x.g, x.w + x.d / 2);
     const dots = [...x.last].map((c) => `<i class="pg-res pg-res-${c}" aria-hidden="true"></i>`).join("");
-    return `<li class="pg-rival${tag ? " pg-rival-" + tag : ""}"><button class="pg-rival-b" type="button" data-player="${esc(x.name)}" data-tip="${esc(t("progress.rival.tip", { name: x.name }))}">
+    return `<li class="pg-rival${tag ? " pg-rival-" + tag : ""}"><button class="pg-rival-b" type="button" data-player="${esc(x.name)}" data-tip="${esc(withKey(t("progress.rival.tip", { name: x.name }), "v"))}">
       ${tag ? `<span class="label pg-rival-tag">${esc(t(`progress.rival.${tag}`))}</span>` : ""}
       <span class="pg-rival-n">${esc(x.name)}</span>
       <span class="pg-rival-r num">${esc(t("progress.wdlShort", { w: num(x.w), d: num(x.d), l: num(x.l) }))} · <b>${esc(pct(s))}</b></span>
@@ -316,6 +322,7 @@ export function flow(f, W, C) {
 
 // conversion and saves as two big numbers
 export function rates(f) {
+  if (!f.chances && !f.trouble) return "";
   const tile = (key, n, of) => `<div class="pg-tile pg-rate-t">
       <p class="label faint">${esc(t(`progress.${key}`))}</p>
       <p class="pg-num num">${of ? esc(pct(n / of)) : "–"}</p>

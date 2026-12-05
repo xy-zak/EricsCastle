@@ -57,6 +57,12 @@ export default {
   "progress.quiet.radar": "Dafür braucht es mehr: analysierte Partien oder Partien mit Uhren.",
   "progress.quiet.habits": "Noch keine Rochaden und keine Matts.",
   "progress.quiet.mates": "In diesen Partien hast du noch nicht mattgesetzt.",
+  "progress.quiet.tilt": "Noch zu wenige Partien: Hier wird verglichen, wie du nach Sieg, Remis und Niederlage spielst.",
+  "progress.quiet.rates": "Keine Partie erreichte eine Gewinn- oder Verluststellung, die sich verwerten oder retten ließ.",
+  "progress.quiet.endings": "Noch keine beendeten Partien mit Ergebnis.",
+  "progress.quiet.lengths": "Noch keine Partien mit Zügen.",
+  "progress.quiet.accuracy": "Noch keine Genauigkeit: Dafür braucht es analysierte Partien mit ihren Zügen.",
+  "progress.quiet.milestones": "Noch keine Meilensteine: Sie kommen mit deinen ersten Malen, Serien und Rekorden.",
 
   "progress.games": "Partien",
   "progress.gamesN.one": "{count} Partie",

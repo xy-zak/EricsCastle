@@ -358,6 +358,7 @@ export function tilt(after, overall) {
       <span class="pg-tilt-n faint num">${esc(t("progress.gamesN", { n: c.g, count: num(c.g) }))}</span>
     </div>`;
   }).join("");
+  if (!rows) return "";
   const l2 = after.losses, wn = after.win;
   let words = "";
   if (l2?.g >= 10) {

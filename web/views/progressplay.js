@@ -7,6 +7,7 @@ import {
   dayText, monthText, monthShort, miniBoard,
 } from "./progresskit.js";
 import { clamp } from "../format.js";
+import { withKey } from "../ui.js";
 import { labelMark } from "../analysis/labels.js";
 import { pieceSVG } from "../board/board.js";
 
@@ -219,7 +220,7 @@ export function milestones(list, seriesName, all = false) {
     const words = t(`progress.ms.${m.kind}`, { n: num(m.n || 0), series: m.key ? seriesName(m.key) : "", opp: m.opp || "" });
     out += `<li class="pg-ms pg-ms-${m.kind}"><a href="#/analyse/${encodeURIComponent(m.id)}" data-tip="${esc(t("progress.openGame"))}"><span class="pg-ms-d faint">${esc(dayText(m.day))}</span><span class="pg-ms-w">${esc(words)}</span>${m.opp && m.kind !== "first" ? `<span class="faint">${esc(t("progress.against", { opp: m.opp }))}</span>` : ""}</a></li>`;
   }
-  const more = list.length > shown.length ? `<button class="bk pg-ms-more" type="button" data-ms-all>${esc(t("progress.ms.all", { n: list.length, count: num(list.length) }))}</button>` : "";
+  const more = list.length > shown.length ? `<button class="bk pg-ms-more" type="button" data-ms-all data-tip="${esc(withKey(t("progress.ms.h"), "k"))}">${esc(t("progress.ms.all", { n: list.length, count: num(list.length) }))}</button>` : "";
   return `<ol class="pg-ms-list">${out}</ol>${more}`;
 }
 

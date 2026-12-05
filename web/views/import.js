@@ -28,7 +28,7 @@ async function importTexts(lib, items) {
 
 export async function importFiles(lib, files) {
   if (!files.length) return;
-  toast(files.length === 1 ? t("library.import.reading", { name: files[0].name }) : t("library.import.readingFiles", { count: files.length }));
+  toast(files.length === 1 ? t("library.import.reading", { name: files[0].name }) : t("library.import.readingFiles", { count: num(files.length) }));
   const items = await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text().catch(() => "") })));
   importTexts(lib, items);
 }
@@ -67,7 +67,7 @@ function showErrors(errors, byFile) {
     tb.appendChild(tr);
   }
   body.appendChild(table);
-  dialog({ title: t("library.import.unreadTitle", { n: errors.length }), body, cls: "imp-dlg" });
+  dialog({ title: t("library.import.unreadTitle", { n: errors.length, count: num(errors.length) }), body, cls: "imp-dlg" });
 }
 
 // Paste PGN: a dialog with a text area. Ctrl+Enter imports.
@@ -78,10 +78,7 @@ export async function pastePGN(lib) {
   ta.spellcheck = false;
   ta.setAttribute("aria-label", "PGN");
   body.append(ta, el("p", "faint imp-hint", t("library.paste.hint")));
-  ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ta.closest("dialog").querySelector(".ask-row .do")?.click(); }
-  });
-  const go = dialog({ title: t("library.pastePGN"), body, picks: [[t("library.paste.import"), "do add", true]], cls: "imp-dlg" });
+  const go = dialog({ title: t("library.pastePGN"), body, picks: [[t("library.paste.import"), "do add", true]], cls: "imp-dlg", enter: true });
   ta.focus();
   if (!(await go)) return;
   if (!ta.value.trim()) return toast(t("library.paste.nothing"));
@@ -99,10 +96,7 @@ export async function pasteFEN(text = "", problem = "") {
   input.autocomplete = "off";
   body.appendChild(input);
   if (problem) body.appendChild(el("p", "imp-bad", problem));
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); input.closest("dialog").querySelector(".ask-row .do")?.click(); }
-  });
-  const go = dialog({ title: t("library.pasteFEN"), text: t("library.fen.text"), body, picks: [[t("library.fen.analyse"), "do", true]], cls: "imp-dlg" });
+  const go = dialog({ title: t("library.pasteFEN"), text: t("library.fen.text"), body, picks: [[t("library.fen.analyse"), "do", true]], cls: "imp-dlg", enter: true });
   input.focus();
   input.select();
   if (!(await go)) return;

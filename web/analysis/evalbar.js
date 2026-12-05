@@ -10,6 +10,7 @@
 //   bar.destroy()
 // The height moves with a CSS transition on --spring, so motion off (and calm) are the stylesheet's (theme.css
 // zeroes every duration); nothing here starts an animation.
+import { num } from "../i18n/i18n.js";
 
 const WIN_K = 0.00368208;  // Lichess's win % curve
 const MATE_CP = 10000;     // analysis.MateCP: a mate n is written as ±(10000 − 10n)
@@ -39,7 +40,7 @@ function barValue(score, turn) {
     return { p: score.mate > 0 ? 100 : 0, text: "M" + Math.abs(score.mate) };
   }
   const cp = score.cp || 0, v = Math.abs(cp) / 100;
-  return { p: winPct(cp), text: v < 9.95 ? v.toFixed(1) : String(Math.round(v)) };
+  return { p: winPct(cp), text: v < 9.95 ? num(v, 1) : num(Math.round(v)) };
 }
 
 export class EvalBar {

@@ -1,23 +1,25 @@
 # Fixes and deferred findings
 
-Fixes for this review landed on branch `code-improve` in four rounds (2026-12-04 and 05):
+Fixes for this review landed on branch `code-improve` in five rounds (2026-12-04 and 05):
 
 - **Round 1** (commit 2d6657d): every medium finding except the four listed under Deferred, all 12 "Do first" items, and the cheap safety fixes near them.
 - **Round 2** (commit 05a25d8): 19 small bugs that were still open, mostly low findings. See [Round 2](#round-2-small-bugs).
 - **Round 3** (commits 8bd99d2 and the one after): Progress split and made faster, the e2e suites on a shared harness with their fixed sleeps replaced, and Go tests for rules that had none. See [Round 3](#round-3-tests-and-progress).
 - **Round 4** (2026-12-05): `analyse.js` split, `internal/fsutil`, the dead code, the shared helpers, the server ↔ browser contracts, the eval graph's geometry, and the Rule 13, 14 and 20 polish. See [Round 4](#round-4-structure-and-cleanup).
+- **Round 5** (2026-12-05): the low findings that were still open. See [Round 5](#round-5-the-last-low-findings).
 
 The other low findings and nits are left for later.
 
 **Who did what:**
 - Claude did the architectural changes, the Progress work in round 3, the `analyse.js` split in round 4, and the docs.
-- OpenCode SubQ Savant 1.4 (`high`) agents did the rest: seven groups in round 1, two in round 2, five in round 3 and five in round 4, with at most two running at once (and one browser-suite run at a time). Claude checked every change.
+- OpenCode SubQ Savant 1.4 (`high`) agents did the rest: seven groups in round 1, two in round 2, five in round 3, five in round 4 and three in round 5, with at most two running at once (and one browser-suite run at a time). Claude checked every change.
 
 **Testing:**
 - Round 1: `go vet ./...` was clean, `go test -p 1 ./...` passed, and all 13 e2e suites passed.
 - Round 2: `go vet ./...` was clean, `go test -p 1 ./...` passed, and the affected e2e suites passed: library, progress, engine, search, sync, play and analysis.
 - Round 3: `go vet ./...` was clean, `go test -p 1 ./...` passed, and all 13 e2e suites passed in one run (`node run.js`, 10 min 44 s, build included).
 - Round 4: `go vet ./...` and `gofmt -l` were clean, `go test -p 1 ./...` passed, and all 13 e2e suites passed in one run (`node run.js`, 10 min 44 s, build included).
+- Round 5: `go vet ./...` and `gofmt -l` were clean, `go test -p 1 ./...` passed, and in one run of all 13 e2e suites (10 min 46 s) 12 passed; analysis failed on one aborted `/api/openings` request (see below), and passed twice after the fix.
 
 ---
 
@@ -321,6 +323,39 @@ The review suggested `analysis/live.js` and `analysis/review.js`, but ARCHITECTU
 
 ---
 
+## Round 5: the last low findings
+
+### Go (F1)
+
+| Findings | Change |
+|---|---|
+| R1-09 | The Variant tag is trimmed before it's read, so `[Variant "Standard "]` isn't refused. |
+| R1-10 | A chunk with no tags and no moves isn't a game, even with a result: `1-0\n1-0` imports nothing. |
+| R1-25 | `fsutil.WriteAtomic` keeps an existing file's mode (a new one is 0644), and fsyncs the parent of a folder it had to make. |
+| R3-07 | `analysis.Pass` checks the start with `pgn.CheckFEN` itself (a test's stalemate fixture turned out to be an impossible position and was replaced). |
+| R3-18 | The static-exchange check sees en passant. A king capturing onto a defended square can't happen: the chess library offers only legal moves, which a probe over 300 random games confirmed. |
+
+### Browser (F2, F3)
+
+| Findings | Change |
+|---|---|
+| R5-11 | `menuButton`'s menu is `role="menu"` with `menuitem`s; dropdowns stay listboxes. |
+| R5-12 | The move list's mainline is one tab stop (the current move; Analyse's ← → move it) and each variation move can be reached with Tab. Arrow keys inside the list were tried and dropped: they took ← → from a preview. |
+| R5-14 | The board caches its box (a resize or a scroll clears it, a drag's start reads it again); interrupted animations use that size. |
+| R8-23 | Scores in the engine panel, the eval bar and the graph, and Import's counts, are written in the language's own numbers (`+0,34` in German). SVG numbers stay as they were. |
+| R6-21 | `dialog()` has an `enter` option for its default action; Import uses it instead of clicking the dialog's button. |
+| R6-25 | The guide lists the keys from the registry (`keyList`), grouped as `?` groups them; the copied table and its catalog keys are gone. |
+| R6-23 | At phone width the label counts' column names are hidden visually only, so screen readers still have them. |
+| R7-24, rest | Keys for the Explorer's speed chips (`f`), Select all (`*`), None (`n`), Add (`p`), Take back and Clear (Backspace, Delete), and in Progress for the openings' rows (`p`), the rivals (`v`), the sunburst (`u`, its arcs now focusable, Enter or Space opens one) and the milestones' All (`k`). |
+| R7-28 | Six Progress panels that could draw empty now say why (`progress.quiet.*`). |
+| R7-30 | Progress's `fill()` is about 25 lines and one builder per section; the page's markup is the same. |
+
+**The analysis suite's aborted request.** The full run failed once on `/api/openings … net::ERR_ABORTED` (S4 had seen it once in round 4). The Book tab's lookup was still on its way when the suite reloaded the page, so the browser aborted it. The app takes a failed lookup as no answer, so it was never an app bug; the suite's waits are faster since round 3, which makes the race likelier. The suite now expects that one abort.
+
+F3 also reported the Library's Ctrl+A as unreachable through `key()`. It isn't: `library.js` handles it with its own listener, and the `key()` entry is there so `?` lists it. Nothing was changed.
+
+---
+
 ## Deferred
 
 **Larger refactors**
@@ -328,7 +363,6 @@ The review suggested `analysis/live.js` and `analysis/review.js`, but ARCHITECTU
 
 **Not changed yet**
 - R1-01 was rejected (see README).
-- R3-07: `analysis.Pass` relies on the server's `CheckFEN`.
 - The live engine has no confirmation of `live.stop`, so a `live.info` already on its way can arrive just after it (the e2e suite waits for the lines to go quiet). Harmless today: the view drops info for a position it no longer asked about.
 - R8-08, rest: the fields listed above as kept.
 
@@ -336,6 +370,4 @@ The review suggested `analysis/live.js` and `analysis/review.js`, but ARCHITECTU
 - The server's 409 for Use/Reset during an install. The engine level is tested; the server level would need a download seam in `server.New`.
 
 **Low findings and nits**
-- Rule 14 outside the Library: the Explorer's chips, Select all and Add, and Progress's clickables (R7-24).
-- R6-21 (`import.js` clicks `dialog()`'s button), R6-25 (`guide.js`'s copied key table), R6-23, R5-14, R7-30.
-- The low items in §5 that no round covered (for example R1-09, R1-10, R1-25, R3-18, R5-11, R5-12, R7-28, R8-23).
+- Nits no round took up (the README's §5 nits and the reviewers' remaining nit-level notes), and the lows the README marked as rejected or downgraded.

@@ -126,3 +126,9 @@ key({ ...G, keys: ["x"], label: t("sync.key.stop"), when: () => !!live?.search.r
 key({ ...G, keys: ["ArrowLeft"], label: t("sync.pre.prev"), when: () => !!live?.search.pre, run: on((l) => l.search.step(-1)) });
 key({ ...G, keys: ["ArrowRight"], label: t("sync.pre.next"), when: () => !!live?.search.pre, run: on((l) => l.search.step(1)) });
 key({ ...G, keys: ["Escape"], label: t("sync.key.close"), when: () => !!live?.search.pre, run: on((l) => l.search.closePreview()) });
+key({ ...G, keys: ["f"], label: t("sync.find.speeds"), run: on((l) => l.search.focusSpeeds()) });
+key({ ...G, keys: ["*"], label: t("sync.res.all"), when: () => !!live?.search.results.length, run: on((l) => l.search.tickAll(true)) });
+key({ ...G, keys: ["n"], label: t("sync.res.none"), when: () => !!live?.search.ticked.size, run: on((l) => l.search.tickAll(false)) });
+key({ ...G, keys: ["p"], label: t("sync.pre.addOne"), when: () => !!live?.search.pre && !live.search.results.find((r) => r.id === live.search.pre.id)?.inLibrary, run: on((l) => l.search.addPreview()) });
+key({ ...G, keys: ["Backspace"], label: t("sync.pos.back"), when: () => !!live?.search.pos.moves.length, run: on((l) => l.search.posBack()) });
+key({ ...G, keys: ["Delete"], label: t("sync.pos.clear"), when: () => !!live?.search.posValue(), run: on((l) => l.search.posClear()) });

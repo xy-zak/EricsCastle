@@ -3,6 +3,7 @@ package fsutil
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -31,6 +32,33 @@ func TestWriteAtomicCreatesFolderAndReplaces(t *testing.T) {
 	}
 	if b, err := os.ReadFile(p); err != nil || string(b) != "new" {
 		t.Fatalf("read %q, %v", b, err)
+	}
+}
+
+func TestWriteAtomicMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Unix file modes")
+	}
+	p := filepath.Join(t.TempDir(), "x.json")
+	if err := WriteAtomic(p, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(p); err != nil {
+		t.Fatal(err)
+	} else if st.Mode().Perm() != 0o644 {
+		t.Fatalf("new file mode %v, want 644", st.Mode().Perm())
+	}
+	// A hand-edited file keeps its mode when the app rewrites it.
+	if err := os.Chmod(p, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteAtomic(p, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(p); err != nil {
+		t.Fatal(err)
+	} else if st.Mode().Perm() != 0o640 {
+		t.Fatalf("existing file mode %v, want 640", st.Mode().Perm())
 	}
 }
 

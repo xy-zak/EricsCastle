@@ -76,6 +76,7 @@ export class Board {
     this.paced = null;             // scrolling fast: { until, timer, next } — the step in flight, the position waiting
     this.drag = null; this.rdrag = null; this.rarm = null; this.promo = null; this.raf = 0;
     this.trySeq = 0;               // the latest tryMove: a slow answer from an older one is ignored
+    this.rect = null;              // the board's box on screen, read once and kept until it moves or changes size
     this.dead = false;
 
     const root = (this.root = document.createElement("div"));
@@ -111,6 +112,11 @@ export class Board {
       focus: () => this.showCursor(),
     };
     for (const [ev, fn] of Object.entries(this.on)) root.addEventListener(ev, fn);
+    // the box is cached (hit-testing and interrupted animations read it a lot); a resize or a scroll can change it
+    this.ro = new ResizeObserver(() => { this.rect = null; });
+    this.ro.observe(root);
+    this.onScroll = () => { this.rect = null; };
+    addEventListener("scroll", this.onScroll, { passive: true, capture: true });
     this.applyInteractive();
     this.renderCoords();
   }
@@ -129,9 +135,12 @@ export class Board {
   }
   // the square under a point on the screen (client coordinates), or null off the board
   sqAt(cx, cy) {
-    const r = this.root.getBoundingClientRect();
+    const r = this.boardRect();
     return this.sqOf(Math.floor(((cx - r.left) / r.width) * 8), Math.floor(((cy - r.top) / r.height) * 8));
   }
+  // the board's box, measured once (the board is a size container: only a resize or a scroll moves it)
+  boardRect() { return this.rect || (this.rect = this.root.getBoundingClientRect()); }
+  sqPx() { return this.boardRect().width / 8; }
   placeEl(el, sq) {
     const [x, y] = this.xy(sq);
     el.style.left = x * 12.5 + "%";
@@ -162,7 +171,7 @@ export class Board {
   takeOver(pc) {
     const anims = pc.el.getAnimations({ subtree: true });
     if (!anims.length) return;
-    if (anims.some((a) => a.effect?.target === pc.el && a.playState !== "finished")) pc.at = currentXY(pc.el);
+    if (anims.some((a) => a.effect?.target === pc.el && a.playState !== "finished")) pc.at = currentXY(pc.el, this.sqPx());
     anims.forEach((a) => a.cancel());
     pc.el.classList.remove("mv");
     if (pc.at) pc.el.style.transform = at(...pc.at);
@@ -809,7 +818,8 @@ export class Board {
 
   startDrag(d) {
     d.on = true;
-    d.r = this.root.getBoundingClientRect();
+    this.rect = this.root.getBoundingClientRect();  // a drag may measure: take the box fresh
+    d.r = this.rect;
     d.sq = d.r.width / 8;
     d.ghost = document.createElement("div");
     d.ghost.className = "b-ghost";
@@ -976,6 +986,8 @@ export class Board {
     this.paced = null;
     this.dead = true;
     cancelAnimationFrame(this.raf);
+    this.ro?.disconnect();
+    removeEventListener("scroll", this.onScroll, { capture: true });
     for (const [ev, fn] of Object.entries(this.on)) this.root.removeEventListener(ev, fn);
     this.root.getAnimations({ subtree: true }).forEach((a) => a.cancel());
     this.root.remove();

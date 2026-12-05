@@ -209,16 +209,24 @@ func enPrise(pos *chess.Position, mv *chess.Move) int {
 }
 
 // see is the static exchange on sq for the side to move: what it gains capturing there with its least valuable
-// piece, each side free to stop (never below 0).
+// piece, each side free to stop (never below 0). An en passant capture wins the pawn it takes, which isn't on
+// sq. The king is chosen last, and its capture ends the exchange: nothing can take a king back.
 func see(pos *chess.Position, sq chess.Square, depth int) int {
 	target := pos.Board().Piece(sq)
-	if target == chess.NoPiece || depth > 16 {
+	if depth > 16 {
 		return 0
+	}
+	gain := value(target.Type())
+	if target == chess.NoPiece {
+		gain = 1 // en passant: the captured pawn stands behind sq
 	}
 	var attacker *chess.Move
 	least := 1 << 10
 	for _, mv := range pos.ValidMoves() {
 		if mv.S2() != sq || mv.Promo() != chess.NoPieceType && mv.Promo() != chess.Queen {
+			continue
+		}
+		if target == chess.NoPiece && !mv.HasTag(chess.EnPassant) {
 			continue
 		}
 		v := value(pos.Board().Piece(mv.S1()).Type())
@@ -232,7 +240,7 @@ func see(pos *chess.Position, sq chess.Square, depth int) int {
 	if attacker == nil {
 		return 0
 	}
-	return max(0, value(target.Type())-see(pos.Update(attacker), sq, depth+1))
+	return max(0, gain-see(pos.Update(attacker), sq, depth+1))
 }
 
 // value is a piece's material: P1 N3 B3 R5 Q9 (the king 0).

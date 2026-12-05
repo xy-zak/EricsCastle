@@ -204,7 +204,7 @@ export default {
   "library.import.single": "1 game added. Here it is.",
   // the list of games that couldn't be read
   "library.import.unreadTitle.one": "1 game couldn't be read",
-  "library.import.unreadTitle.other": "{n} games couldn't be read",
+  "library.import.unreadTitle.other": "{count} games couldn't be read",
   "library.import.leftOut.one": "This game was left out; the rest were imported.",
   "library.import.leftOut.other": "These games were left out; the rest were imported.",
   "library.import.file": "File",

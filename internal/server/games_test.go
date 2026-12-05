@@ -93,6 +93,11 @@ func TestImportErrors(t *testing.T) {
 	if code != http.StatusOK || len(res.Added) != 0 || len(res.Errors) != 1 {
 		t.Errorf("broken game: %d %+v", code, res)
 	}
+	// A stray result isn't a game: nothing is added as an empty game.
+	code, res = importPGN(t, s, "1-0\n1-0\n")
+	if code != http.StatusBadRequest || len(res.Added) != 0 || len(res.Duplicates) != 0 || len(res.Errors) != 0 {
+		t.Errorf("stray result: %d %+v", code, res)
+	}
 }
 
 func TestImportBodyLimit(t *testing.T) {

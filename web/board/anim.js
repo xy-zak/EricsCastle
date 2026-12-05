@@ -118,10 +118,11 @@ export function preset(mode) {
   return { mode, move: 260, ease: cssVar("--ease") || "cubic-bezier(.2,.8,.2,1)", spring, lift: true, stagger: 25, land: 0.32, settle: 220, flip: 600, fade: 180 };
 }
 
-// Where a piece element is right now, in squares from the board's top left corner: mid-animation too.
-export function currentXY(el) {
+// Where a piece element is right now, in squares from the board's top left corner: mid-animation too. size: the
+// square's size in px, when the caller already knows it (the board's cached width), so no layout is read.
+export function currentXY(el, size) {
   const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
-  const w = el.offsetWidth || 1, h = el.offsetHeight || 1;
+  const w = size || el.offsetWidth || 1, h = size || el.offsetHeight || 1;
   return [m.e / w, m.f / h];
 }
 

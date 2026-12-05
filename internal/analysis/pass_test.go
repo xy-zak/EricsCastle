@@ -266,11 +266,24 @@ func TestPassRun(t *testing.T) {
 	}
 	// A stalemate at the end isn't searched either, and is 0.
 	f3 := &fakeEngine{score: func(int) int { return 900 }}
-	a, err = (&Pass{Engine: f3, Preset: "quick"}).Run(context.Background(), Game{Start: "7k/8/5QK1/8/8/8/8/8 w - - 0 1", Moves: []string{"f6f7"}})
+	a, err = (&Pass{Engine: f3, Preset: "quick"}).Run(context.Background(), Game{Start: "7k/8/4Q1K1/8/8/8/8/8 w - - 0 1", Moves: []string{"e6f7"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(f3.requests()) != 1 || *a.Plies[0].Eval.CP != 0 || a.Plies[0].Win != 50 {
 		t.Errorf("stalemate: %d searches, %+v", len(f3.requests()), a.Plies[0])
+	}
+}
+
+func TestPassChecksStart(t *testing.T) {
+	// A start with no white king can't be searched: the server refuses it with CheckFEN before queueing, and a
+	// pass run without the server must refuse it too, not hand it to the engine.
+	f := &fakeEngine{}
+	_, err := (&Pass{Engine: f, Preset: "quick"}).Run(context.Background(), Game{Start: "4k3/8/8/8/8/8/4P3/8 w - - 0 1", Moves: []string{"e2e4"}})
+	if err == nil || !strings.Contains(err.Error(), "king") {
+		t.Errorf("unusable start: %v", err)
+	}
+	if len(f.requests()) != 0 {
+		t.Errorf("searched %d positions of an unusable start", len(f.requests()))
 	}
 }

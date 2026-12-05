@@ -56,6 +56,12 @@ export default {
   "progress.quiet.radar": "This needs more to go on: analysed games, or timed games with clocks.",
   "progress.quiet.habits": "No castling or mates yet.",
   "progress.quiet.mates": "You haven't given mate in these games yet.",
+  "progress.quiet.tilt": "Not enough games yet: this compares how you play after a win, a draw and a loss.",
+  "progress.quiet.rates": "No game reached a winning or losing position to convert or save.",
+  "progress.quiet.endings": "No finished games with a result yet.",
+  "progress.quiet.lengths": "No games with moves yet.",
+  "progress.quiet.accuracy": "No accuracy yet: this needs analysed games with their moves.",
+  "progress.quiet.milestones": "No milestones yet: they come with your firsts, streaks and records.",
 
   "progress.games": "Games",
   "progress.gamesN.one": "{count} game",

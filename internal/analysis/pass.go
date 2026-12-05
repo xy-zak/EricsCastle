@@ -112,12 +112,14 @@ func (p *Pass) Run(ctx context.Context, g Game) (*Analysis, error) {
 }
 
 // replay is g's start and every position: positions[0] is the start, positions[k] the one after k moves.
+// It checks the start itself (Rule 44), as the server does before queueing a game: a pass can be run
+// without the server, so an unusable start must be refused here too.
 func replay(g Game) (string, []*chess.Position, error) {
 	start := strings.TrimSpace(g.Start)
 	if start == pgn.StartFEN {
 		start = ""
 	}
-	pos0, err := pgn.Position(start)
+	pos0, err := pgn.CheckFEN(start)
 	if err != nil {
 		return "", nil, errBadGame.With("why", err)
 	}

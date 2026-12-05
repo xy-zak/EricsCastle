@@ -156,9 +156,10 @@ func (p *parser) cutOff(line int) {
 
 func (p *parser) finish() {
 	g := p.g
-	if !p.failed && len(g.Tags) == 0 && len(g.Plies) == 0 && g.Result == "" {
-		// Only comments: an exporter's note before the first game, or a
-		// comment after a result. That isn't a game of its own.
+	if !p.failed && len(g.Tags) == 0 && len(g.Plies) == 0 {
+		// Only comments, or a stray result: an exporter's note before the
+		// first game, a comment or a repeated result after one. None of
+		// these is a game of its own, even with a result.
 		p.g = nil
 		p.number--
 		return
@@ -191,7 +192,7 @@ func (p *parser) finish() {
 // other than standard chess.
 func (p *parser) setup(line int) {
 	g := p.g
-	switch v := strings.ToLower(g.Tags.Get("Variant")); v {
+	switch v := strings.ToLower(strings.TrimSpace(g.Tags.Get("Variant"))); v {
 	case "", "standard", "chess", "from position", "fromposition":
 	default:
 		p.fail(p.lineOf("Variant", line), errVariant.With("variant", g.Tags.Get("Variant")))

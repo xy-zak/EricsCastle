@@ -34,6 +34,13 @@ const remember = (patch) => stored.set(LOCAL, { ...remembered(), ...patch });
 
 let live = null;  // the Progress on screen, for the keys
 
+// the section scaffolding the builders share: a panel's host, a section with its heading, a titled sub-section, and the
+// sentence for a section that needs more games
+const panel = (name, cls = "") => `<div class="pg-panel ${cls}" data-panel="${name}"></div>`;
+const sec = (id, title, inner) => `<h2 class="bar" id="pg-${id}-h">${esc(title)}</h2><section class="pad pg-sec" aria-labelledby="pg-${id}-h">${inner}</section>`;
+const sub = (title, note, inner, cls = "") => `<div class="pg-sub-sec ${cls}"><h3 class="pg-h3">${esc(title)}</h3>${note ? `<p class="pg-note faint">${esc(note)}</p>` : ""}${inner}</div>`;
+const needs = (p, what, have) => `<p class="pg-needs faint">${esc(t(`progress.needs.${what}`, { n: num(have), of: num(p.games) }))}</p>`;
+
 export default {
   title: t("app.view.progress"),
   render(root, args) {
@@ -323,112 +330,19 @@ class Progress {
     }
   }
 
-  // ── the sections ──
+  // ── the sections: one builder per section, each its markup and the panels it registers ──
   fill() {
     const p = this.p, body = this.$("[data-body]");
     for (const pn of this.panels.values()) { this.ro.unobserve(pn.host); pn.ac?.abort(); }
     this.panels.clear();
-    if (!p.games) {
-      const names = S.settings.names || [];
-      body.innerHTML = `<section class="pad pg-empty"><p class="empty-big">${th(this.anyFilter() ? "progress.empty.filtered" : "progress.empty.none")}</p>
-        <p class="lede">${this.anyFilter() ? th("progress.empty.filteredWords") : names.length ? th("progress.empty.noneWords") : th("progress.empty.noNames")}</p>
-        <p class="row">${this.anyFilter() ? `<button class="bk" type="button" data-clear2>${th("library.clear")}</button>` : `<a class="bk" href="#/explorer">${th("progress.empty.sync")}</a><a class="bk" href="#/settings">${th("progress.empty.names")}</a>`}</p></section>`;
-      body.querySelector("[data-clear2]")?.addEventListener("click", () => this.clear());
-      return;
-    }
+    if (!p.games) return this.empty(body);
     const c = p.coverage;
-    const needs = (what, have) => `<p class="pg-needs faint">${esc(t(`progress.needs.${what}`, { n: num(have), of: num(p.games) }))}</p>`;
-    const sec = (id, title, inner) => `<h2 class="bar" id="pg-${id}-h">${esc(title)}</h2><section class="pad pg-sec" aria-labelledby="pg-${id}-h">${inner}</section>`;
-    const panel = (name, cls = "") => `<div class="pg-panel ${cls}" data-panel="${name}"></div>`;
-    const sub = (title, note, inner, cls = "") => `<div class="pg-sub-sec ${cls}"><h3 class="pg-h3">${esc(title)}</h3>${note ? `<p class="pg-note faint">${esc(note)}</p>` : ""}${inner}</div>`;
-    const evals = c.evals > 0, analysed = c.analysed > 0;
-    body.innerHTML =
-      `<section class="pad pg-sec pg-career-sec">${panel("career")}</section>` +
-      sec("rating", t("progress.h.rating"), p.ratings.length
-        ? `<div class="lib-owner pg-series" data-series role="group" aria-label="${esc(t("progress.rating.which"))}"></div>${panel("rating", "pg-wide")}<div data-rating-facts></div>`
-        : `<p class="pg-needs faint">${esc(t("progress.needs.ratings"))}</p>`) +
-      sec("when", t("progress.h.when"),
-        sub(t("progress.cal.h"), "", `<div class="pg-cal-bar"><span class="pg-cal-nav"><button class="bk" type="button" data-year="-1" data-tip="${esc(withKey(t("progress.cal.prev"), "["))}">‹</button><b class="num" data-year-now></b><button class="bk" type="button" data-year="1" data-tip="${esc(withKey(t("progress.cal.next"), "]"))}">›</button></span><span data-cal-mode></span></div>${panel("calendar")}<p class="pg-legend" data-cal-legend></p><p class="pg-say" data-cal-words></p>`) +
-        `<div class="pg-grid2">` +
-        sub(t("progress.punch.h"), t("progress.punch.note"), panel("punch") + `<p class="pg-legend"><span><i class="pg-key pg-pc-w"></i>${esc(t("progress.punch.well"))}</span><span><i class="pg-key pg-pc-e"></i>${esc(t("progress.punch.even"))}</span><span><i class="pg-key pg-pc-l"></i>${esc(t("progress.punch.badly"))}</span></p>`) +
-        sub(t("progress.fatigue.h"), t("progress.fatigue.note", { n: num(p.sessions.count) }), panel("fatigue")) + `</div>` +
-        sub(t("progress.tilt.h"), t("progress.tilt.note"), panel("tilt"))) +
-      sec("openings", t("progress.h.openings"),
-        `<div class="pg-grid2 pg-open-top">` + sub(t("progress.sun.h"), t("progress.sun.note"), `<div class="lib-owner pg-sides" data-sides role="group" aria-label="${esc(t("progress.sun.side"))}"></div>${panel("sun", "pg-sun-host")}`) +
-        sub(t("progress.stream.h"), t("progress.stream.note"), panel("stream")) + `</div>` +
-        sub(t("progress.open.h"), t("progress.open.note"), panel("openTable")) +
-        sub(t("progress.exits.h"), t("progress.exits.note"), analysed ? panel("exits") : needs("analysed", c.analysed))) +
-      sec("opponents", t("progress.h.opponents"),
-        `<div class="pg-grid2">` + sub(t("progress.expect.h"), t("progress.expect.note"), panel("expect") + `<p class="pg-say" data-expect-words></p>`) +
-        sub(t("progress.scatter.h"), t("progress.scatter.note"), panel("scatter")) + `</div>` +
-        sub(t("progress.rival.h"), t("progress.rival.note"), panel("rivals")) +
-        sub(t("progress.ups.h"), t("progress.ups.note"), panel("upsets"))) +
-      sec("decided", t("progress.h.decided"),
-        (evals ? `<div class="pg-grid2 pg-flow-row">` + sub(t("progress.flow.h"), t("progress.flow.note", { n: num(p.flow.n) }), panel("flow")) + sub(t("progress.rates.h"), t("progress.rates.note"), panel("rates")) + `</div>`
-          : needs("evals", c.evals)) +
-        sub(t("progress.autopsy.h"), t("progress.autopsy.note"), panel("autopsy")) +
-        `<div class="pg-grid2">` + sub(t("progress.end.h"), t("progress.end.note"), panel("endings")) + sub(t("progress.len.h"), t("progress.len.note"), panel("lengths")) + `</div>`) +
-      sec("accuracy", t("progress.h.accuracy"), analysed
-        ? sub(t("progress.acc.h"), t("progress.acc.note", { n: num(c.analysed) }), panel("accuracy")) +
-          `<div class="pg-grid2">` + sub(t("progress.heat.h"), t("progress.heat.note"), panel("heat")) + sub(t("progress.ls.h"), t("progress.ls.note"), panel("labels")) + `</div>`
-        : needs("analysed", c.analysed)) +
-      sec("clock", t("progress.h.clock"), p.clock.n
-        ? panel("clockTiles") + `<div class="pg-grid2">` + sub(t("progress.spent.h"), t("progress.spent.note", { n: num(p.clock.n) }), panel("spent")) +
-          sub(t("progress.clock.h"), t("progress.clock.note"), analysed ? panel("panic") : needs("analysed", c.analysed)) + `</div>`
-        : `<p class="pg-needs faint">${esc(t("progress.needs.clocks"))}</p>`) +
-      sec("style", t("progress.h.style"),
-        `<div class="pg-grid2">` + sub(t("progress.style.h"), t("progress.style.note"), panel("radar")) + sub(t("progress.habits.h"), "", panel("habits")) + `</div>`) +
-      sec("highlights", t("progress.h.highlights"),
-        sub(t("progress.brill.h"), t("progress.brill.note"), p.brilliant.length ? panel("brilliant") : analysed ? `<p class="pg-needs faint">${esc(t("progress.brill.none"))}</p>` : needs("analysed", c.analysed)) +
-        sub(t("progress.mates.h"), t("progress.mates.note"), panel("mates")) +
-        `<div class="pg-grid2">` + sub(t("progress.ms.h"), t("progress.ms.note"), panel("milestones")) + (p.bots.length ? sub(t("progress.bots.h"), t("progress.bots.note"), panel("bots")) : "") + `</div>`) +
-      `<h2 class="bar" id="pg-cmp-h">${esc(t("progress.cmp.h"))}</h2><section class="pad pg-sec" aria-labelledby="pg-cmp-h">
-        <div class="pg-cmp-bar"><span class="label faint">${esc(t("progress.cmp.compare"))}</span><span data-cmp-kind></span></div><div data-cmp><p class="faint">${esc(t("progress.loading"))}</p></div></section>`;
-
-    // the panels and how each draws (w: its width in px)
-    const R = (name, draw) => {
-      const host = body.querySelector(`[data-panel="${name}"]`);
-      if (!host) return;
-      const pn = { name, host, draw, w: 0, cards: null };
-      this.panels.set(name, pn);
-      this.ro.observe(host);
-    };
-    const series = (key) => p.ratings.find((s) => s.key === key);
-    R("career", () => career(p, p.ratings, p.today));
-    R("rating", (w, C) => ratingJourney(p.ratings, this.sel, p.milestones, w, C));
-    R("calendar", (w, C) => calendar(p.days, this.year, this.calMode, p.today, w, C));
-    R("punch", (w, C) => punchcard(p.punch, w, C));
-    R("fatigue", (w, C) => fatigue(p.sessions.fatigue, p.games ? (p.wins + p.draws / 2) / p.games : 0.5, w, C) || this.quiet("fatigue"));
-    R("tilt", () => tilt(p.sessions.after, p.games ? (p.wins + p.draws / 2) / p.games : 0.5));
-    R("sun", (w, C) => {
-      const root = this.side === "white" ? p.openings.white : p.openings.black;
-      return root.g ? sunburst(root, this.sun[this.side], this.side, w, C, (path) => { this.sun[this.side] = path; this.drawPanel(this.panels.get("sun"), true); }) : this.quiet("sun");
-    });
-    R("stream", (w, C) => stream(p.openings.months, p.openings.stream, w, C) || this.quiet("stream"));
-    R("openTable", () => openingTable(p.openings.table) || this.quiet("openTable"));
-    R("exits", (w, C) => moveHist(p.openings.exits, w, C, { aria: t("progress.exits.aria"), unit: "progress.onMove" }) || this.quiet("exits"));
-    R("expect", (w, C) => expected(p.expect, w, C) || this.quiet("expect"));
-    R("scatter", (w, C) => scatter(p.scatter, w, C) || this.quiet("scatter"));
-    R("rivals", () => rivals(p.rivals) || this.quiet("rivals"));
-    R("upsets", () => upsets(p.upsets));
-    R("flow", (w, C) => flow(p.flow, w, C));
-    R("rates", () => rates(p.flow));
-    R("autopsy", (w, C) => autopsy(p.autopsy, C) || this.quiet("autopsy"));
-    R("endings", (w, C) => endings(p.endings, w, C));
-    R("lengths", (w, C) => lengths(p.lengths, w, C));
-    R("accuracy", (w, C) => accuracyBands(p.accuracy, w, C));
-    R("heat", (w, C) => heat(p.heat, C) || this.quiet("heat"));
-    R("labels", () => labelSplit(p.labels) || this.quiet("labels"));
-    R("clockTiles", () => clockTiles(p.clock));
-    R("spent", (w, C) => spent(p.clock, C));
-    R("panic", (w, C) => panic(p.clock, w, C) || this.quiet("panic"));
-    R("radar", (w, C) => radar(p.style, w, C) || this.quiet("radar"));
-    R("habits", (w, C) => habits(p.habits, w, C) || this.quiet("habits"));
-    R("brilliant", () => gallery(p.brilliant, "brilliant"));
-    R("mates", () => gallery(p.mates, "mate") || this.quiet("mates"));
-    R("milestones", () => milestones(p.milestones, (k) => { const s = series(k); return s ? seriesName(s) : k; }, this.msAll));
-    R("bots", () => botLadder(p.bots));
-
+    const parts = [
+      this.pgCareer(p), this.pgRating(p), this.pgWhen(p), this.pgOpenings(p, c), this.pgOpponents(p),
+      this.pgDecided(p, c), this.pgAccuracy(p, c), this.pgClock(p, c), this.pgStyle(p), this.pgHighlights(p, c), this.pgCompare(),
+    ];
+    body.innerHTML = parts.map((x) => x.html).join("");
+    for (const x of parts) for (const [name, draw] of x.panels) this.registerPanel(name, draw);
     this.seriesChips();
     this.sideChips();
     this.calendarBar();
@@ -440,6 +354,160 @@ class Progress {
     this.io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting) && !this.cmpSeen) { this.cmpSeen = true; this.runCompare(); } }, { rootMargin: "200px" });
     this.io.observe(body.querySelector("[data-cmp]"));
     body.querySelector("[data-expect-words]").textContent = expectedWords(p.expect);
+  }
+  // no games (or none matching): the empty page, with how to get some
+  empty(body) {
+    const names = S.settings.names || [];
+    body.innerHTML = `<section class="pad pg-empty"><p class="empty-big">${th(this.anyFilter() ? "progress.empty.filtered" : "progress.empty.none")}</p>
+        <p class="lede">${this.anyFilter() ? th("progress.empty.filteredWords") : names.length ? th("progress.empty.noneWords") : th("progress.empty.noNames")}</p>
+        <p class="row">${this.anyFilter() ? `<button class="bk" type="button" data-clear2>${th("library.clear")}</button>` : `<a class="bk" href="#/explorer">${th("progress.empty.sync")}</a><a class="bk" href="#/settings">${th("progress.empty.names")}</a>`}</p></section>`;
+    body.querySelector("[data-clear2]")?.addEventListener("click", () => this.clear());
+  }
+  // a panel: its host in the page, its draw function, and how wide it is (w: px)
+  registerPanel(name, draw) {
+    const host = this.$(`[data-panel="${name}"]`);
+    if (!host) return;
+    this.panels.set(name, { name, host, draw, w: 0, cards: null });
+    this.ro.observe(host);
+  }
+
+  pgCareer(p) {
+    return { html: `<section class="pad pg-sec pg-career-sec">${panel("career")}</section>`, panels: [["career", () => career(p, p.ratings, p.today)]] };
+  }
+  pgRating(p) {
+    return {
+      html: sec("rating", t("progress.h.rating"), p.ratings.length
+        ? `<div class="lib-owner pg-series" data-series role="group" aria-label="${esc(t("progress.rating.which"))}"></div>${panel("rating", "pg-wide")}<div data-rating-facts></div>`
+        : `<p class="pg-needs faint">${esc(t("progress.needs.ratings"))}</p>`),
+      panels: p.ratings.length ? [["rating", (w, C) => ratingJourney(p.ratings, this.sel, p.milestones, w, C)]] : [],
+    };
+  }
+  pgWhen(p) {
+    const score = p.games ? (p.wins + p.draws / 2) / p.games : 0.5;
+    return {
+      html: sec("when", t("progress.h.when"),
+        sub(t("progress.cal.h"), "", `<div class="pg-cal-bar"><span class="pg-cal-nav"><button class="bk" type="button" data-year="-1" data-tip="${esc(withKey(t("progress.cal.prev"), "["))}">‹</button><b class="num" data-year-now></b><button class="bk" type="button" data-year="1" data-tip="${esc(withKey(t("progress.cal.next"), "]"))}">›</button></span><span data-cal-mode></span></div>${panel("calendar")}<p class="pg-legend" data-cal-legend></p><p class="pg-say" data-cal-words></p>`) +
+        `<div class="pg-grid2">` +
+        sub(t("progress.punch.h"), t("progress.punch.note"), panel("punch") + `<p class="pg-legend"><span><i class="pg-key pg-pc-w"></i>${esc(t("progress.punch.well"))}</span><span><i class="pg-key pg-pc-e"></i>${esc(t("progress.punch.even"))}</span><span><i class="pg-key pg-pc-l"></i>${esc(t("progress.punch.badly"))}</span></p>`) +
+        sub(t("progress.fatigue.h"), t("progress.fatigue.note", { n: num(p.sessions.count) }), panel("fatigue")) + `</div>` +
+        sub(t("progress.tilt.h"), t("progress.tilt.note"), panel("tilt"))),
+      panels: [
+        ["calendar", (w, C) => calendar(p.days, this.year, this.calMode, p.today, w, C)],
+        ["punch", (w, C) => punchcard(p.punch, w, C)],
+        ["fatigue", (w, C) => fatigue(p.sessions.fatigue, score, w, C) || this.quiet("fatigue")],
+        ["tilt", () => tilt(p.sessions.after, score) || this.quiet("tilt")],
+      ],
+    };
+  }
+  pgOpenings(p, c) {
+    const analysed = c.analysed > 0;
+    return {
+      html: sec("openings", t("progress.h.openings"),
+        `<div class="pg-grid2 pg-open-top">` + sub(t("progress.sun.h"), t("progress.sun.note"), `<div class="lib-owner pg-sides" data-sides role="group" aria-label="${esc(t("progress.sun.side"))}"></div>${panel("sun", "pg-sun-host")}`) +
+        sub(t("progress.stream.h"), t("progress.stream.note"), panel("stream")) + `</div>` +
+        sub(t("progress.open.h"), t("progress.open.note"), panel("openTable")) +
+        sub(t("progress.exits.h"), t("progress.exits.note"), analysed ? panel("exits") : needs(p, "analysed", c.analysed))),
+      panels: [
+        ["sun", (w, C) => {
+          const root = this.side === "white" ? p.openings.white : p.openings.black;
+          return root.g ? sunburst(root, this.sun[this.side], this.side, w, C, (path) => { this.sun[this.side] = path; this.drawPanel(this.panels.get("sun"), true); }) : this.quiet("sun");
+        }],
+        ["stream", (w, C) => stream(p.openings.months, p.openings.stream, w, C) || this.quiet("stream")],
+        ["openTable", () => openingTable(p.openings.table) || this.quiet("openTable")],
+        ...(analysed ? [["exits", (w, C) => moveHist(p.openings.exits, w, C, { aria: t("progress.exits.aria"), unit: "progress.onMove" }) || this.quiet("exits")]] : []),
+      ],
+    };
+  }
+  pgOpponents(p) {
+    return {
+      html: sec("opponents", t("progress.h.opponents"),
+        `<div class="pg-grid2">` + sub(t("progress.expect.h"), t("progress.expect.note"), panel("expect") + `<p class="pg-say" data-expect-words></p>`) +
+        sub(t("progress.scatter.h"), t("progress.scatter.note"), panel("scatter")) + `</div>` +
+        sub(t("progress.rival.h"), t("progress.rival.note"), panel("rivals")) +
+        sub(t("progress.ups.h"), t("progress.ups.note"), panel("upsets"))),
+      panels: [
+        ["expect", (w, C) => expected(p.expect, w, C) || this.quiet("expect")],
+        ["scatter", (w, C) => scatter(p.scatter, w, C) || this.quiet("scatter")],
+        ["rivals", () => rivals(p.rivals) || this.quiet("rivals")],
+        ["upsets", () => upsets(p.upsets)],
+      ],
+    };
+  }
+  pgDecided(p, c) {
+    const evals = c.evals > 0;
+    return {
+      html: sec("decided", t("progress.h.decided"),
+        (evals ? `<div class="pg-grid2 pg-flow-row">` + sub(t("progress.flow.h"), t("progress.flow.note", { n: num(p.flow.n) }), panel("flow")) + sub(t("progress.rates.h"), t("progress.rates.note"), panel("rates")) + `</div>`
+          : needs(p, "evals", c.evals)) +
+        sub(t("progress.autopsy.h"), t("progress.autopsy.note"), panel("autopsy")) +
+        `<div class="pg-grid2">` + sub(t("progress.end.h"), t("progress.end.note"), panel("endings")) + sub(t("progress.len.h"), t("progress.len.note"), panel("lengths")) + `</div>`),
+      panels: [
+        ...(evals ? [["flow", (w, C) => flow(p.flow, w, C)], ["rates", () => rates(p.flow) || this.quiet("rates")]] : []),
+        ["autopsy", (w, C) => autopsy(p.autopsy, C) || this.quiet("autopsy")],
+        ["endings", (w, C) => endings(p.endings, w, C) || this.quiet("endings")],
+        ["lengths", (w, C) => lengths(p.lengths, w, C) || this.quiet("lengths")],
+      ],
+    };
+  }
+  pgAccuracy(p, c) {
+    const analysed = c.analysed > 0;
+    return {
+      html: sec("accuracy", t("progress.h.accuracy"), analysed
+        ? sub(t("progress.acc.h"), t("progress.acc.note", { n: num(c.analysed) }), panel("accuracy")) +
+          `<div class="pg-grid2">` + sub(t("progress.heat.h"), t("progress.heat.note"), panel("heat")) + sub(t("progress.ls.h"), t("progress.ls.note"), panel("labels")) + `</div>`
+        : needs(p, "analysed", c.analysed)),
+      panels: analysed ? [
+        ["accuracy", (w, C) => accuracyBands(p.accuracy, w, C) || this.quiet("accuracy")],
+        ["heat", (w, C) => heat(p.heat, C) || this.quiet("heat")],
+        ["labels", () => labelSplit(p.labels) || this.quiet("labels")],
+      ] : [],
+    };
+  }
+  pgClock(p, c) {
+    const analysed = c.analysed > 0;
+    return {
+      html: sec("clock", t("progress.h.clock"), p.clock.n
+        ? panel("clockTiles") + `<div class="pg-grid2">` + sub(t("progress.spent.h"), t("progress.spent.note", { n: num(p.clock.n) }), panel("spent")) +
+          sub(t("progress.clock.h"), t("progress.clock.note"), analysed ? panel("panic") : needs(p, "analysed", c.analysed)) + `</div>`
+        : `<p class="pg-needs faint">${esc(t("progress.needs.clocks"))}</p>`),
+      panels: p.clock.n ? [
+        ["clockTiles", () => clockTiles(p.clock)],
+        ["spent", (w, C) => spent(p.clock, C)],
+        ...(analysed ? [["panic", (w, C) => panic(p.clock, w, C) || this.quiet("panic")]] : []),
+      ] : [],
+    };
+  }
+  pgStyle(p) {
+    return {
+      html: sec("style", t("progress.h.style"),
+        `<div class="pg-grid2">` + sub(t("progress.style.h"), t("progress.style.note"), panel("radar")) + sub(t("progress.habits.h"), "", panel("habits")) + `</div>`),
+      panels: [
+        ["radar", (w, C) => radar(p.style, w, C) || this.quiet("radar")],
+        ["habits", (w, C) => habits(p.habits, w, C) || this.quiet("habits")],
+      ],
+    };
+  }
+  pgHighlights(p, c) {
+    const analysed = c.analysed > 0;
+    return {
+      html: sec("highlights", t("progress.h.highlights"),
+        sub(t("progress.brill.h"), t("progress.brill.note"), p.brilliant.length ? panel("brilliant") : analysed ? `<p class="pg-needs faint">${esc(t("progress.brill.none"))}</p>` : needs(p, "analysed", c.analysed)) +
+        sub(t("progress.mates.h"), t("progress.mates.note"), panel("mates")) +
+        `<div class="pg-grid2">` + sub(t("progress.ms.h"), t("progress.ms.note"), panel("milestones")) + (p.bots.length ? sub(t("progress.bots.h"), t("progress.bots.note"), panel("bots")) : "") + `</div>`),
+      panels: [
+        ...(p.brilliant.length ? [["brilliant", () => gallery(p.brilliant, "brilliant")]] : []),
+        ["mates", () => gallery(p.mates, "mate") || this.quiet("mates")],
+        ["milestones", () => milestones(p.milestones, (k) => { const s = p.ratings.find((x) => x.key === k); return s ? seriesName(s) : k; }, this.msAll) || this.quiet("milestones")],
+        ...(p.bots.length ? [["bots", () => botLadder(p.bots)]] : []),
+      ],
+    };
+  }
+  pgCompare() {
+    return {
+      html: `<h2 class="bar" id="pg-cmp-h">${esc(t("progress.cmp.h"))}</h2><section class="pad pg-sec" aria-labelledby="pg-cmp-h">
+        <div class="pg-cmp-bar"><span class="label faint">${esc(t("progress.cmp.compare"))}</span><span data-cmp-kind></span></div><div data-cmp><p class="faint">${esc(t("progress.loading"))}</p></div></section>`,
+      panels: [],
+    };
   }
   anyFilter() { return FILTERS.some((k) => k !== "account" && this.f[k]); }
   quiet(what) { return `<p class="pg-needs faint">${esc(t(`progress.quiet.${what}`))}</p>`; }
@@ -554,6 +622,16 @@ class Progress {
     this.year = d < 0 ? Math.max(...ys) : Math.min(...ys);
     this.drawPanel(this.panels.get("calendar"), true);
   }
+  // the keys for the clickables inside the sections: each steps to the next control, wrapping round
+  stepFocus(selector) {
+    const list = [...this.root.querySelectorAll(selector)];
+    if (!list.length) return;
+    list[(list.indexOf(document.activeElement) + 1) % list.length].focus();
+  }
+  focusOpening() { this.stepFocus("[data-opening]"); }
+  focusRival() { this.stepFocus("[data-player]"); }
+  focusSun() { this.panels.get("sun")?.host.querySelector("[data-path]")?.focus(); }
+  openMilestones() { this.panels.get("milestones")?.host.querySelector("[data-ms-all]")?.click(); }
   compareBar() {
     const host = this.$("[data-cmp-kind]");
     const d = dropdown(PERIODS.map((k) => ({ value: k, text: t(`progress.cmp.kind.${k}`) })), this.cmpKind, { name: t("progress.cmp.compare"), cls: "lib-dd pg-dd-wide" });
@@ -668,3 +746,7 @@ key({ ...G, keys: ["h"], label: t("progress.key.measure"), when: hasData, run: o
 key({ ...G, keys: ["b"], label: t("progress.key.sunSide"), when: hasData, run: on((l) => l.pickSide(l.side === "white" ? "black" : "white")) });
 key({ ...G, keys: ["w"], label: t("progress.key.review"), when: () => !!live?.years().length, run: on((l) => { l.yirBtn.focus(); l.yirBtn.click(); }) });
 key({ ...G, keys: ["n"], label: t("progress.key.compare"), when: hasData, run: on((l) => { l.$("#pg-cmp-h")?.scrollIntoView({ block: "start", behavior: "instant" }); if (l.cmpDD) openDropdown(l.cmpDD); }) });
+key({ ...G, keys: ["p"], label: t("progress.open.h"), when: hasData, run: on((l) => l.focusOpening()) });
+key({ ...G, keys: ["v"], label: t("progress.rival.h"), when: hasData, run: on((l) => l.focusRival()) });
+key({ ...G, keys: ["u"], label: t("progress.sun.h"), when: hasData, run: on((l) => l.focusSun()) });
+key({ ...G, keys: ["k"], label: t("progress.ms.h"), when: () => !!live?.p?.milestones?.length, run: on((l) => l.openMilestones()) });

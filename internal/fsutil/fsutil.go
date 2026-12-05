@@ -12,9 +12,17 @@ import (
 
 // WriteAtomic writes data to path so that a crash leaves either the old file
 // or the new one, never half of each: a temporary file in the same folder,
-// fsync, rename over the old file, then fsync the folder.
+// fsync, rename over the old file, then fsync the folder. It keeps an existing
+// file's mode (0644 for a new one), and fsyncs a newly made folder's parent so
+// the folder itself survives a crash.
 func WriteAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
+	mode := os.FileMode(0o644)
+	if st, err := os.Stat(path); err == nil {
+		mode = st.Mode().Perm()
+	}
+	_, err := os.Stat(dir)
+	created := os.IsNotExist(err)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -25,6 +33,10 @@ func WriteAtomic(path string, data []byte) error {
 	tmp := f.Name()
 	defer os.Remove(tmp) // no-op once renamed
 	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Chmod(mode); err != nil {
 		f.Close()
 		return err
 	}
@@ -39,6 +51,9 @@ func WriteAtomic(path string, data []byte) error {
 		return err
 	}
 	SyncDir(dir)
+	if created {
+		SyncDir(filepath.Dir(dir)) // the new folder's own entry
+	}
 	return nil
 }
 
