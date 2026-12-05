@@ -36,6 +36,7 @@ type fakeLive struct {
 	actions       []fakeAction
 	actionAnswers []fakeAnswer
 	exports       []string
+	gameInfos     map[string]string // /game/export/{id} answers (JSON), by id
 
 	// the lobby (challenge_test.go): GET /api/challenge's lists, the held seek's stream, the challenges made
 	challengesIn    []lichess.Challenge
@@ -62,6 +63,19 @@ type fakeAnswer struct {
 }
 
 func (f *fakeLive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if id, ok := strings.CutPrefix(r.URL.Path, "/game/export/"); ok {
+		f.mu.Lock()
+		f.paths = append(f.paths, r.URL.Path)
+		body := f.gameInfos[id]
+		f.mu.Unlock()
+		if body == "" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(body))
+		return
+	}
 	if id, ok := strings.CutPrefix(r.URL.Path, "/api/board/game/stream/"); ok {
 		f.boardStream(w, r, id)
 		return
@@ -345,7 +359,12 @@ func wireGame(g lichess.EventGame, compat bool) map[string]any {
 // signedIn starts the Live part against f, with a fake clock (back-offs recorded, not waited).
 func signedIn(t *testing.T, f *fakeLive) (*Server, *waits) {
 	t.Helper()
-	s := newTestServer(t)
+	return signedInOn(t, newTestServer(t), f)
+}
+
+// signedInOn is signedIn on an existing server (one with the engine, say).
+func signedInOn(t *testing.T, s *Server, f *fakeLive) (*Server, *waits) {
+	t.Helper()
 	hs := httptest.NewServer(f)
 	t.Cleanup(hs.Close)
 	t.Cleanup(hs.CloseClientConnections) // before hs.Close (last registered, first run): the stream's handler ends
@@ -355,6 +374,7 @@ func signedIn(t *testing.T, f *fakeLive) (*Server, *waits) {
 	}
 	w := &waits{}
 	s.live.wait = func(ctx context.Context, d time.Duration) error { w.add(d); return nil }
+	s.live.clockWait = func(ctx context.Context, d time.Duration) error { return nil }
 	s.boards.wait = func(ctx context.Context, d time.Duration) error { return nil }
 	s.sendAccount()
 	return s, w
@@ -399,7 +419,56 @@ func TestLiveGameStartAndFinish(t *testing.T) {
 	}
 }
 
-// A game that ended during a gap is gone when the stream reconnects: /api/account/playing replaces the set.
+// A website game's clock comes from its export (once, when it enters the set), and is broadcast with the game.
+func TestLiveWebsiteGameClock(t *testing.T) {
+	f := &fakeLive{events: make(chan string), gameInfos: map[string]string{
+		"bullet12": `{"clock":{"initial":300,"increment":2}}`,
+		"corr0001": `{"daysPerTurn":3}`,
+	}}
+	s, _ := signedIn(t, f)
+	c, _ := dialWS(t, s)
+	read(t, c, "hello")
+	read(t, c, "fairplay")
+	f.send(t, gameLine(t, "gameStart", bulletGame("bullet12")))
+	var m wsMsg
+	for m = read(t, c, "fairplay"); len(m.Games) == 0 || m.Games[0].Clock != "5+2"; m = read(t, c, "fairplay") {
+	}
+	if m.Games[0].Days != 0 {
+		t.Errorf("a real-time game has %d days per turn", m.Games[0].Days)
+	}
+	corr := corrGame("corr0001")
+	corr.Compat.Board = false
+	f.send(t, gameLine(t, "gameStart", corr))
+	for m = read(t, c, "fairplay"); len(m.Games) < 2 || m.Games[1].Days != 3; m = read(t, c, "fairplay") {
+	}
+	if m.Games[1].Clock != "" {
+		t.Errorf("a correspondence game has clock %q", m.Games[1].Clock)
+	}
+	// once per id, even when it is sent again
+	f.send(t, gameLine(t, "gameStart", bulletGame("bullet12")))
+	time.Sleep(100 * time.Millisecond)
+	if n := f.count("/game/export/bullet12"); n != 1 {
+		t.Errorf("asked for the clock %d times, want 1", n)
+	}
+}
+
+// A streamed game's clock is its gameFull's (milliseconds there), and it isn't asked for.
+func TestLiveStreamedGameClock(t *testing.T) {
+	f := &fakeLive{events: make(chan string)}
+	s, _ := signedIn(t, f)
+	c, _ := dialWS(t, s)
+	read(t, c, "hello")
+	read(t, c, "fairplay")
+	f.send(t, gameLine(t, "gameStart", eventGame("qf9BRm9Q")))
+	f.pushBoard(t, "qf9BRm9Q", started(t, "qf9BRm9Q"))
+	var m wsMsg
+	for m = read(t, c, "fairplay"); len(m.Games) == 0 || m.Games[0].Clock != "3+0"; m = read(t, c, "fairplay") {
+	}
+	if n := f.count("/game/export/qf9BRm9Q"); n != 0 {
+		t.Errorf("asked for a streamed game's clock %d times, want 0", n)
+	}
+}
+
 func TestLivePlayingResyncs(t *testing.T) {
 	f := &fakeLive{events: make(chan string)}
 	f.setPlaying(eventGame("qf9BRm9Q"))

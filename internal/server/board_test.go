@@ -390,7 +390,52 @@ func TestBoardsSignOut(t *testing.T) {
 	}
 }
 
-// At most eight games are streamed: real-time ones first.
+// lgame.saved says whether auto-analysis was queued, and who the opponent was as the saved PGN says it.
+func TestBoardsSavedSaysAnalysingAndOpponent(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		name := map[bool]string{true: "auto on", false: "auto off"}[on]
+		t.Run(name, func(t *testing.T) {
+			f := &fakeLive{events: make(chan string)}
+			s, _ := signedInOn(t, newEngineServer(t), f)
+			s.boards.wait = boardWait(&waits{})
+			if !on {
+				autoOff(t, s)
+			}
+			c, _ := dialWS(t, s)
+			read(t, c, "hello")
+			read(t, c, "fairplay")
+			f.send(t, gameLine(t, "gameStart", eventGame("qf9BRm9Q")))
+			f.pushBoard(t, "qf9BRm9Q", started(t, "qf9BRm9Q"))
+			until(t, "the game", func() bool { return s.boards.playing("qf9BRm9Q") })
+			f.answerExport(recordLine(t, "qf9BRm9Q", livePGN))
+			f.pushBoard(t, "qf9BRm9Q", stateLine(t, "e2e4 e7e5", "resign", map[string]any{"winner": "white"}))
+			var m wsMsg
+			for m = read(t, c, "lgame.saved"); m.GameID != "qf9BRm9Q"; m = read(t, c, "lgame.saved") {
+			}
+			if m.Analysing != on {
+				t.Errorf("analysing = %v, want %v", m.Analysing, on)
+			}
+			if m.Opponent != "Rival" {
+				t.Errorf("opponent = %q, want Rival", m.Opponent)
+			}
+		})
+	}
+}
+
+// opponentOf takes the side that isn't the account, in any case; an unknown account says nothing.
+func TestOpponentOf(t *testing.T) {
+	pgn := "[White \"Z_sl\"]\n[Black \"Rival\"]\n\n1. e4 *\n"
+	if got := opponentOf(pgn, "z_sl"); got != "Rival" {
+		t.Errorf("opponentOf = %q, want Rival", got)
+	}
+	if got := opponentOf(pgn, ""); got != "" {
+		t.Errorf("with no account: %q, want nothing", got)
+	}
+	if got := opponentOf(pgn, "Someone"); got != "" {
+		t.Errorf("with another account: %q, want nothing", got)
+	}
+}
+
 func TestBoardsCap(t *testing.T) {
 	f := &fakeLive{events: make(chan string)}
 	var games []lichess.EventGame

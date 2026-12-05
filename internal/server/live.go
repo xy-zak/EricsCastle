@@ -33,7 +33,8 @@ var (
 	errFairPlay = msg.New("server.fairplay.locked", "Your Lichess game against {opponent} is in progress: the engine, hints, the explorer and the book are off until it ends.")
 )
 
-// fairplayGame is one game going on, as the browser sees it.
+// fairplayGame is one game going on, as the browser sees it. Clock is its time control ("10+5"; "" when unknown or
+// correspondence), and Days its days per turn (0 for a real-time game).
 type fairplayGame struct {
 	ID             string `json:"id"`
 	URL            string `json:"url"`
@@ -45,14 +46,23 @@ type fairplayGame struct {
 	AI             int    `json:"ai"`
 	Color          string `json:"color"`
 	Board          bool   `json:"board"`
+	Clock          string `json:"clock"`
+	Days           int    `json:"days"`
 }
 
-// fairplayView is the fair-play state: whether a game going on locks the aids, the games, and the stream's state
-// (connected, retrying, off).
+// fairplayView is the fair-play state: whether a game going on (or a handoff) locks the aids, the games, the stream's
+// state (connected, retrying, off) and the handoff, when one is on.
 type fairplayView struct {
-	Locked bool           `json:"locked"`
-	Games  []fairplayGame `json:"games"`
-	Stream string         `json:"stream"`
+	Locked  bool           `json:"locked"`
+	Games   []fairplayGame `json:"games"`
+	Stream  string         `json:"stream"`
+	Handoff *handoffView   `json:"handoff"`
+}
+
+// clockInfo is a game's time control as the fair-play view says it.
+type clockInfo struct {
+	Clock string
+	Days  int
 }
 
 // live is the event stream and the set of games in progress. One goroutine reads the stream; a generation number
@@ -69,13 +79,26 @@ type live struct {
 	stream string // "off", "retrying" or "connected"
 	held   bool   // the fair-play gate is held (locked)
 
+	clocks      map[string]clockInfo // each game's time control, once known
+	clockTrying map[string]bool      // games whose clock is being asked for
+
+	handoff         *handoff      // the handoff, when one is on
+	handoffFor      time.Duration // how long it lasts without a game (tests shorten it)
+	handoffEvery    time.Duration // how often it syncs the account (tests shorten it)
+	lastAccountSync time.Time     // when a sync was last started by …/handoff/sync
+
 	// for tests: a fake clock and wait, so back-off is checked without waiting
-	now  func() time.Time
-	wait func(ctx context.Context, d time.Duration) error
+	now       func() time.Time
+	wait      func(ctx context.Context, d time.Duration) error
+	clockWait func(ctx context.Context, d time.Duration) error // the wait between clock look-ups (nil: sleep)
 }
 
 func newLive(s *Server) *live {
-	return &live{srv: s, games: map[string]lichess.EventGame{}, stream: "off", now: time.Now}
+	return &live{
+		srv: s, games: map[string]lichess.EventGame{}, stream: "off", now: time.Now,
+		clocks: map[string]clockInfo{}, clockTrying: map[string]bool{},
+		handoffFor: handoffFor, handoffEvery: handoffEvery,
+	}
 }
 
 // StartLive follows the sign-in: it holds the event stream when there is a valid token and stops when there isn't.
@@ -107,6 +130,10 @@ func (l *live) start(token string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	l.cancel, l.done, l.token, l.stream = cancel, done, token, "retrying"
+	if replaced { // another sign-in: the handoff was for the old one
+		l.endHandoffLocked()
+		l.hold(len(l.games) > 0)
+	}
 	l.mu.Unlock()
 	if replaced { // and the old account's live games and lobby
 		l.srv.boards.stopAll()
@@ -126,12 +153,15 @@ func (l *live) stop() {
 		cancel()
 	}
 	l.gen++
-	hadGames, wasStream := len(l.games) > 0, l.stream != "off"
+	hadGames, wasStream, hadHandoff := len(l.games) > 0, l.stream != "off", l.handoff != nil
 	l.games = map[string]lichess.EventGame{}
 	l.stream = "off"
+	l.clocks = map[string]clockInfo{}
+	l.clockTrying = map[string]bool{}
+	l.endHandoffLocked()
 	l.hold(false) // under mu, so it can't cross an update's engage
 	l.mu.Unlock()
-	if hadGames || wasStream {
+	if hadGames || wasStream || hadHandoff {
 		l.broadcast()
 	}
 	l.srv.boards.stopAll()
@@ -287,8 +317,9 @@ func (l *live) finish(gen int, id string) {
 	l.update(gen, func(m map[string]lichess.EventGame) { delete(m, id) })
 }
 
-// update changes the set, if gen is still the stream's, and then locks or unlocks as it has changed. The live games
-// part follows the new set (and the games that left it) afterwards.
+// update changes the set, if gen is still the stream's, and then locks or unlocks as it has changed. A gameStart of
+// a game that wasn't in progress when the handoff began ends the handoff in the same step (the game holds the lock,
+// so it never flickers off). The live games part follows the new set (and the games that left it) afterwards.
 func (l *live) update(gen int, f func(map[string]lichess.EventGame)) {
 	l.mu.Lock()
 	if gen != l.gen {
@@ -296,19 +327,39 @@ func (l *live) update(gen int, f func(map[string]lichess.EventGame)) {
 		return
 	}
 	before := maps.Clone(l.games)
+	beforeLocked := len(before) > 0 || l.handoff != nil
 	f(l.games)
-	now := len(l.games) > 0
-	engage := now && len(before) == 0
-	l.hold(now)
+	if l.handoff != nil {
+		for id := range l.games {
+			if _, ok := before[id]; !ok && !l.handoff.inProgress[id] {
+				l.endHandoffLocked()
+				break
+			}
+		}
+	}
+	locked := len(l.games) > 0 || l.handoff != nil
+	engage := locked && !beforeLocked
+	l.hold(locked)
 	token := l.token
 	games := slices.Collect(maps.Values(l.games))
-	var removed []string // the games that just ended (or ended while the stream was down)
+	var removed, added []string // the games that just ended (or ended while the stream was down), and the new ones
 	for id := range before {
 		if _, ok := l.games[id]; !ok {
 			removed = append(removed, id)
 		}
 	}
+	for id, g := range l.games {
+		if _, ok := before[id]; !ok && !g.Compat.Board {
+			added = append(added, id) // a website game: its clock isn't in the event stream
+		}
+	}
+	for _, id := range removed {
+		delete(l.clocks, id)
+	}
 	l.mu.Unlock()
+	for _, id := range added {
+		l.lookupClock(id)
+	}
 	if engage { // a live analysis running in any window stops (outside mu: the sentence reads the view)
 		l.srv.hub.stopFairPlay(l.srv.fairPlay())
 	}
@@ -351,13 +402,19 @@ func (l *live) view() fairplayView {
 	defer l.mu.Unlock()
 	games := make([]fairplayGame, 0, len(l.games))
 	for _, g := range l.games {
+		c := l.clocks[g.GameID]
 		games = append(games, fairplayGame{
 			ID: g.GameID, URL: "https://lichess.org/" + first(g.FullID, g.GameID), Speed: g.Speed, Perf: g.Perf, Rated: g.Rated,
 			Opponent: g.Opponent.Username, OpponentRating: g.Opponent.Rating, AI: g.Opponent.AI, Color: g.Color, Board: g.Compat.Board,
+			Clock: c.Clock, Days: c.Days,
 		})
 	}
 	sort.Slice(games, func(i, j int) bool { return games[i].ID < games[j].ID })
-	return fairplayView{Locked: len(games) > 0, Games: games, Stream: l.stream}
+	var h *handoffView
+	if l.handoff != nil {
+		h = &handoffView{Since: l.handoff.since.UnixMilli(), Until: l.handoff.until.UnixMilli()}
+	}
+	return fairplayView{Locked: len(games) > 0 || h != nil, Games: games, Stream: l.stream, Handoff: h}
 }
 
 // ids is the set of games in progress now, for a seek to tell the game it starts from one already going on.
@@ -374,17 +431,20 @@ func (l *live) ids() map[string]bool {
 // message is the fair-play state as the WebSocket sends it.
 func (l *live) message() map[string]any {
 	v := l.view()
-	return map[string]any{"t": "fairplay", "locked": v.Locked, "games": v.Games, "stream": v.Stream}
+	return map[string]any{"t": "fairplay", "locked": v.Locked, "games": v.Games, "stream": v.Stream, "handoff": v.Handoff}
 }
 
 // broadcast tells every window the fair-play state.
 func (l *live) broadcast() { l.srv.hub.broadcastJSON(l.message()) }
 
-// fairPlay is nil when no Lichess game is in progress; else the sentence saying which game locks the aids.
+// fairPlay is nil when nothing locks the aids; else the sentence saying which game (or handoff) does.
 func (s *Server) fairPlay() error {
 	v := s.live.view()
 	if !v.Locked {
 		return nil
+	}
+	if len(v.Games) == 0 && v.Handoff != nil {
+		return errHandoff.With()
 	}
 	opponent := "?"
 	if len(v.Games) > 0 && v.Games[0].Opponent != "" {

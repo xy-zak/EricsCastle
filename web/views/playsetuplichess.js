@@ -3,7 +3,7 @@
 // speed, rated, colour and the seek's rating range, then Start and the waiting lines (the seek we hold, the open
 // challenges, the challenges we sent). It remembers its choices with the rest of the setup. playsetup.js mounts it.
 import { S } from "../state.js";
-import { api, esc, el, toast, dropdown, openDropdown, withKey } from "../ui.js";
+import { api, esc, el, toast, dropdown, openDropdown, withKey, handoff } from "../ui.js";
 import { DAYS, routeCheck } from "./lichessrules.js";
 import { colourWord, expectGame, speedWord } from "../challenges.js";
 import { clockText, tcText } from "../words.js";
@@ -66,7 +66,7 @@ export function lichessRows() {
       <p class="pl-li-signin" hidden>${th("play.lichess.signInLine")} <button class="bk" type="button" data-li-signin>${th("sync.in.button")}</button></p>
       <div class="pl-row"><span class="label faint">${th("play.lichess.start")}</span><span class="pl-cell">
         <button class="do" type="button" data-li-start data-tip="${esc(withKey(t("play.lichess.startTip"), "s"))}">${th("play.lichess.seek")}</button>
-        <a class="do" data-li-web target="_blank" rel="noopener noreferrer" hidden>${th("play.lichess.playWeb")}</a>
+        <a class="do" data-li-web data-li-handoff="bullet" target="_blank" rel="noopener noreferrer" hidden>${th("play.lichess.playWeb")}</a>
       </span></div>
       <div class="pl-li-wait" role="status" aria-live="polite"></div>
     </div>`;
@@ -172,6 +172,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
       a.href = webLink();
       a.target = "_blank";
       a.rel = "noopener noreferrer";
+      a.dataset.liHandoff = "bullet";
       what.append(a);
     } else if (!check.ok) {
       what.append(el("span", "pl-glyph", "×"), t(check.why));
@@ -305,7 +306,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     if (starting) return;
     if (!account.signedIn) return toast(t("play.lichess.signInFirst"));
     const route = routeDD.value, tc = chosenTC(), check = routeCheck(route, tc);
-    if (check.bullet) return window.open(webLink(), "_blank", "noopener,noreferrer");
+    if (check.bullet) { handoff("bullet"); return window.open(webLink(), "_blank", "noopener,noreferrer"); }
     if (!check.ok) return toast(t(check.why));
     const color = colourDD.value, rated = $("#pl-li-rated").checked;
     let url, body;
@@ -373,6 +374,8 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
       return;
     }
     if (e.target.closest("[data-li-start]")) return start();
+    const go = e.target.closest("[data-li-handoff]");
+    if (go) handoff(go.dataset.liHandoff);  // the link opens as it would; the aids go off meanwhile
     const b = e.target.closest("[data-li-act]");
     if (!b) return;
     try {

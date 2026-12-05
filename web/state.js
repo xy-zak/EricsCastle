@@ -1,6 +1,6 @@
 // The app's one state object, and the app{} hooks views use to ask the entry module (app.js) for something
 // without importing it, so there are no import cycles.
-import { t } from "./i18n/i18n.js";
+import { t, has } from "./i18n/i18n.js";
 
 export const S = {
   info: null, // { version, data, os, arch, languages: [{ code, name }], bot: { minElo, maxElo, waitMin, waitMax, clockShare } } from /api/info
@@ -17,7 +17,22 @@ export const S = {
 // book aid. These read S.fairplay, which app.js keeps current (a "fairplay" event on document when it changes).
 export const fairLocked = () => !!S.fairplay?.locked;
 export const fairGame = () => S.fairplay?.games?.[0] || null;
-export const fairSentence = () => (fairLocked() ? t("app.fair.locked", { opponent: fairGame()?.opponent || "?" }) : "");
+// the game's time in words for the indicator: its clock ("1+0"), the days per move of a correspondence game, or
+// the speed's word while neither is known (the clock may come a moment after the game)
+export const fairTime = (g) => {
+  if (!g) return "";
+  if (g.days) return t("app.fair.daysPerMove", { n: g.days });
+  if (g.clock) return g.clock;
+  return g.speed && has("analyse.speed." + g.speed) ? t("analyse.speed." + g.speed) : g.speed || "";
+};
+// the reason the aids are off, in the app's own words (the server says its own in a 403): the game, or, when only
+// the handoff holds the lock, that the user went to lichess.org to play
+export const fairSentence = () => {
+  if (!fairLocked()) return "";
+  const g = fairGame();
+  if (!g && S.fairplay?.handoff) return t("app.fair.handoff");
+  return t("app.fair.locked", { opponent: g?.opponent || "?" });
+};
 
 // The first live game still going (created or started), for #/play to open on: a game in progress beats the local one.
 export const liveGame = () => {

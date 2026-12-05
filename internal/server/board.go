@@ -426,6 +426,9 @@ func (b *boards) event(id string, e lichess.GameEvent) {
 		b.dropAt(id, now) // wg.Add under mu, before close can wait
 	}
 	b.mu.Unlock()
+	if e.Type == "gameFull" && e.Full != nil {
+		b.srv.live.clockFromFull(id, e.Full.Clock, e.Full.DaysPerTurn)
+	}
 	b.srv.hub.broadcastJSON(map[string]any{"t": "lgame", "game": view})
 	if finished {
 		b.saveLichessGame(id, status)
@@ -629,7 +632,7 @@ func (b *boards) save(id string) {
 	libID := "li-" + id
 	token := b.srv.lichessToken()
 	if token == "" {
-		b.saved(id, "", errSignInAgain)
+		b.saved(id, "", errSignInAgain, false, "")
 		return
 	}
 	user := ""
@@ -646,14 +649,14 @@ func (b *boards) save(id string) {
 			if errors.Is(err, lichess.ErrUnauthorized) {
 				b.srv.markAuthInvalid(token)
 			}
-			b.saved(id, "", err)
+			b.saved(id, "", err, false, "")
 			return
 		}
 		if found {
 			break
 		}
 		if try >= len(exportDelays) {
-			b.saved(id, "", errGameNotSaved)
+			b.saved(id, "", errGameNotSaved, false, "")
 			return
 		}
 		if b.sleep(b.ctx, exportDelays[try]) != nil {
@@ -665,17 +668,37 @@ func (b *boards) save(id string) {
 		return
 	}
 	if err := b.srv.store.AddGame(libID, []byte(g.PGN)); err != nil && !errors.Is(err, store.ErrExists) {
-		b.saved(id, "", errGameSaveFailed.With("why", err))
+		b.saved(id, "", errGameSaveFailed.With("why", err), false, "")
 		return
 	}
 	b.srv.addedGame(libID, g.PGN)
-	b.saved(id, libID, nil)
-	b.srv.autoAnalyse([]string{libID})
+	analysing := b.srv.autoAnalyse([]string{libID}) > 0
+	b.saved(id, libID, nil, analysing, opponentOf(g.PGN, user))
+}
+
+// opponentOf is the other player's name as a saved game's PGN has it: the side that isn't user (any case). An AI
+// side is named as the PGN names it. It is "" when the game doesn't say who user was.
+func opponentOf(text, user string) string {
+	if user == "" {
+		return ""
+	}
+	g, err := parseFirst([]byte(text))
+	if err != nil {
+		return ""
+	}
+	white, black := g.Tags.Get("White"), g.Tags.Get("Black")
+	switch {
+	case strings.EqualFold(white, user):
+		return black
+	case strings.EqualFold(black, user):
+		return white
+	}
+	return ""
 }
 
 // saved reports a game's saving: in its view when there is one, and to every window (a website game may never
-// have been streamed).
-func (b *boards) saved(id, libID string, err error) {
+// have been streamed). analysing says whether its auto-analysis was queued, and opponent is the other player.
+func (b *boards) saved(id, libID string, err error, analysing bool, opponent string) {
 	var view boardView
 	have := false
 	b.mu.Lock()
@@ -691,7 +714,7 @@ func (b *boards) saved(id, libID string, err error) {
 	if have {
 		b.srv.hub.broadcastJSON(map[string]any{"t": "lgame", "game": view})
 	}
-	m := map[string]any{"t": "lgame.saved", "gameId": id}
+	m := map[string]any{"t": "lgame.saved", "gameId": id, "analysing": analysing, "opponent": opponent}
 	if err != nil {
 		m["error"] = b.srv.say(err)
 		log.Printf("live game %s: not saved: %v", id, err) // never the token: the errors don't carry it

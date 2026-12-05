@@ -147,6 +147,9 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("GET /api/openings/suggest", s.apiOpeningsSuggest)
 	m.HandleFunc("GET /api/explorer", s.apiExplorer)
 	m.HandleFunc("GET /api/fairplay", s.apiFairplay)
+	m.HandleFunc("POST /api/lichess/handoff", s.apiLichessHandoff)
+	m.HandleFunc("DELETE /api/lichess/handoff", s.apiLichessHandoffOff)
+	m.HandleFunc("POST /api/lichess/handoff/sync", s.apiLichessHandoffSync)
 
 	m.HandleFunc("POST /api/lichess/login", s.apiLichessLogin)
 	m.HandleFunc("GET /auth/lichess/callback", s.authCallback)

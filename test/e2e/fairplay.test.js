@@ -65,7 +65,7 @@ const BOOK_GAME = `[Event "Test"]
   await pageB.waitForSelector('.top-fair');
   ok(await pageB.isVisible('.top-fair'), 'a second window shows it too, without a reload');
   const topText = await page.textContent('.top-fair');
-  ok(/Lichess game in progress/.test(topText), 'the indicator says a Lichess game is in progress');
+  ok(/Playing on lichess\.org/.test(topText) && /Rival/.test(topText), 'the indicator says where the Lichess game is played');
 
   // ── screenshots: desktop light and dark, 390 px, then back ──
   await still(page);
@@ -148,6 +148,68 @@ const BOOK_GAME = `[Event "Test"]
   await control('_fake/lichess/game/finish', { gameId: 'abcDEF12' });
   await until(async () => /depth/.test(await pageB.textContent('[data-ep]').catch(() => '')), 15000);
   ok(/depth/.test(await pageB.textContent('[data-ep]')), 'the engine comes back after the game, without a reload');
+
+  // ── a website bullet game: the quiet line, its clock, then its save toast ──
+  const pageD = await ctx.newPage();
+  watch(pageD, { expected, errors });
+  await pageD.goto(BASE + '#/play/fen/' + START_ARGS);
+  await pageD.waitForSelector('.pl-form');  // drawn, so its socket is open
+  await control('_fake/lichess/game/start', {
+    gameId: 'webBul01', compat: { board: false, bot: false }, speed: 'bullet',
+    clock: { initial: 60000, increment: 0 }, opponent: { id: 'rival', username: 'Rival', rating: 1800 },
+  });
+  await pageD.waitForSelector('#pl-opp');
+  // the clock is fetched after the game is known, so it may come a moment after the line
+  await until(async () => /1\+0 vs Rival/.test(await pageD.textContent('.top-fair-a').catch(() => '')), 15000);
+  ok(/Playing on lichess\.org · 1\+0 vs Rival/.test(await pageD.textContent('.top-fair-a')), 'the top bar says where the website game is played, with its clock');
+  await until(async () => !(await pageD.isHidden('#pl-fair').catch(() => true)), 10000);
+  ok(/Playing on lichess\.org · .+ vs Rival · Open on lichess\.org/.test(await pageD.textContent('#pl-fair')), 'Play\'s setup shows the quiet line');
+  ok(/^https:\/\/lichess\.org\/webBul01/.test(await pageD.getAttribute('#pl-fair a', 'href') || ''), 'the line links to the game on lichess.org');
+  const exWeb = await pageApi(pageD, '/api/explorer?db=masters&fen=' + encodeURIComponent(START));
+  ok(exWeb.status === 403 && /Lichess game/.test(exWeb.body?.error || ''), 'the explorer is refused while the website game runs');
+  // the website line at 390 px, dark
+  await pageD.emulateMedia({ colorScheme: 'dark' });
+  await pageD.setViewportSize({ width: 390, height: 820 });
+  await still(pageD);
+  await shot(pageD, 'fairplay-web-390-dark');
+  ok(await pageD.evaluate(() => document.querySelector('.top-fair').getBoundingClientRect().right <= innerWidth), 'at 390 px the website line fits the width');
+  await pageD.setViewportSize({ width: 1280, height: 820 });
+  await pageD.emulateMedia({ colorScheme: 'light' });
+
+  // finishing it saves it: a toast with Open to its analysis
+  await control('_fake/lichess/game/finish', { gameId: 'webBul01', status: 'resign', winner: 'white' });
+  const inLibrary = await until(async () => (await pageApi(pageD, '/api/games/li-webBul01')).status === 200, 20000);
+  ok(inLibrary, 'the finished website game is in the library');
+  await until(async () => /saved/.test(await toast(pageD)), 20000);
+  const savedToast = await toast(pageD);
+  ok(/Game against Rival saved/.test(savedToast), 'the finished website game is toasted as saved: ' + savedToast);
+  await pageD.click('.toast .toast-a');
+  await until(async () => /#\/analyse\/li-webBul01/.test(await pageD.evaluate(() => location.hash)), 5000);
+  ok(/#\/analyse\/li-webBul01/.test(await pageD.evaluate(() => location.hash)), 'Open goes to its analysis');
+
+  // ── the handoff: Play on lichess.org, then "I'm not playing" ──
+  // the popup must not reach the real site: lichess.org answers an empty page in this context
+  await ctx.route('https://lichess.org/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>lichess</title>' }));
+  await pageD.goto(BASE + '#/play/fen/' + START_ARGS);
+  await pageD.waitForSelector('#pl-opp');
+  await pageD.click('#pl-opp');
+  await pageD.locator('.menu:visible .mi', { hasText: 'Lichess' }).first().click();
+  await pageD.waitForSelector('#pl-li-time');
+  await pageD.click('#pl-li-time');
+  await pageD.locator('.menu:visible .mi', { hasText: '1+0' }).first().click();
+  await until(async () => pageD.isVisible('[data-li-web]').catch(() => false), 10000);
+  const [popup] = await Promise.all([ctx.waitForEvent('page'), pageD.click('[data-li-web]')]);
+  await popup.close();
+  await until(async () => /Playing on lichess\.org…/.test(await pageD.textContent('.top-fair-a').catch(() => '')), 10000);
+  ok(/Playing on lichess\.org…/.test(await pageD.textContent('.top-fair-a')), 'the top bar says the handoff is on');
+  const exHandoff = await pageApi(pageD, '/api/explorer?db=masters&fen=' + encodeURIComponent(START));
+  ok(exHandoff.status === 403, 'the explorer is refused while the handoff holds the lock');
+  await pageD.click('.top-fair-a');
+  await pageD.click('[data-fair="stop"]');
+  await until(async () => !(await pageD.isVisible('.top-fair').catch(() => false)), 10000);
+  ok(!(await pageD.isVisible('.top-fair')), 'I\'m not playing ends the handoff');
+  const exAfter = await pageApi(pageD, '/api/explorer?db=masters&fen=' + encodeURIComponent(START));
+  ok(exAfter.status === 200, 'the explorer answers again');
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();

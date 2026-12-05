@@ -19,8 +19,8 @@
 .pl-side > * { margin: 0; }
 .pl-h { margin: 0.125rem 0 0.5rem; font-size: clamp(1.75rem, 3.2vw, 2.5rem); font-weight: 450; line-height: 1.1; letter-spacing: -.015em; }
 .pl-small { font-size: 0.8125rem; }
-.pl-note { padding: 0.5rem 0.75rem; background: var(--fill); font-size: 0.9375rem; }
-.pl-note .bk { margin-left: 0.25rem; }
+.pl-note, .pl-fair-line { padding: 0.5rem 0.75rem; background: var(--fill); font-size: 0.9375rem; }
+.pl-note .bk, .pl-fair-line .bk { margin-left: 0.25rem; }
 
 /* ── the setup sheet and the editor's side: caption, then the control, on hairline rows ── */
 .pl-form { border-bottom: 0.0625rem solid var(--line); }

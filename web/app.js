@@ -1,7 +1,7 @@
 // The entry module: loads the info and settings, then runs the views (one at a time, by the address's #/view),
 // the top bar and the app-wide keys. The middle of the top bar (#top-mid) is empty: no view writes it now.
-import { S, app, THEMES, MOTIONS, fairGame } from "./state.js";
-import { t, has } from "./i18n/i18n.js";
+import { S, app, THEMES, MOTIONS, fairGame, fairTime } from "./state.js";
+import { t } from "./i18n/i18n.js";
 import { api, toast, initTips, initSoon, initKeys, key, showKeys, withKey, motion, esc, el } from "./ui.js";
 import { socket } from "./socket.js";
 import { initChallenges } from "./challenges.js";
@@ -181,22 +181,63 @@ function topHeight() {
 
 // The fair-play indicator (#top-mid): while a Lichess game is in progress, a quiet dot and words, hovered (or
 // focused) to say which game and why the aids are off, with a link to it on lichess.org and, when the game is played
-// here too, one to the app's board. topFit measures it with the rest of the row, so the tabs go to their own row when
-// it no longer fits.
+// here too, one to the app's board. A game played on the website (or a bullet handoff, before the game is known)
+// says where it is played instead. topFit measures it with the rest of the row, so the tabs go to their own row
+// when it no longer fits.
+// untilText(v): the handoff's end in the user's own time format ("until 14:32"). The server gives unix ms; a date
+// string is accepted too, so a shape change can't break the card.
+function untilText(v) {
+  const ms = typeof v === "number" ? (v > 1e11 ? v : v * 1000) : Date.parse(v);
+  if (!Number.isFinite(ms)) return "";
+  return new Date(ms).toLocaleTimeString(S.settings?.lang || undefined, { hour: "2-digit", minute: "2-digit" });
+}
+
 function drawFairplay() {
   mid.replaceChildren();
+  const fp = S.fairplay;
+  if (!fp?.locked) return;
   const g = fairGame();
-  if (!S.fairplay?.locked || !g) return;
-  const speed = g.speed && has("analyse.speed." + g.speed) ? t("analyse.speed." + g.speed) : g.speed || "";
+  if (!g && !fp.handoff) return;
   const wrap = el("span", "top-fair");
-  const here = S.lgames.has(g.id);
+  const who = g?.opponent || "?";
+  const here = !!g && S.lgames.has(g.id);
+  if (!g) {
+    // the handoff alone: the user went to lichess.org to play and no game is known yet. A button (not a link) so
+    // the card, and its "I'm not playing", opens on touch too, not only on hover or focus
+    const b = el("button", "top-fair-a");
+    b.type = "button";
+    b.setAttribute("aria-expanded", "false");
+    b.innerHTML = `<span class="top-fair-dot" aria-hidden="true"></span><span class="top-fair-words">${esc(t("app.fair.webWaiting"))}</span>`;
+    const card = el("span", "top-fair-card");
+    card.setAttribute("role", "tooltip");
+    const until = untilText(fp.handoff.until);
+    card.innerHTML = `
+      <span>${esc(t("app.fair.handoff"))}</span>
+      ${until ? `<span class="top-fair-until">${esc(t("app.fair.handoffUntil", { time: until }))}</span>` : ""}
+      <button class="top-fair-act" type="button" data-fair="stop">${esc(t("app.fair.notPlaying"))}</button>`;
+    b.addEventListener("click", () => b.setAttribute("aria-expanded", String(wrap.classList.toggle("on"))));
+    card.querySelector("[data-fair]").addEventListener("click", async () => {
+      try {
+        await api("/api/lichess/handoff", { method: "DELETE" });
+        // say so at once; the server's fairplay message follows with the truth
+        if (S.fairplay) S.fairplay = { ...S.fairplay, handoff: null, locked: !!S.fairplay.games?.length };
+        drawFairplay();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+    wrap.append(b, card);
+    mid.append(wrap);
+    return;
+  }
+  const time = fairTime(g);
   wrap.innerHTML = `
     <a class="top-fair-a" href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">
-      <span class="top-fair-dot" aria-hidden="true"></span><span>${esc(t("app.fair.playing"))}</span>
+      <span class="top-fair-dot" aria-hidden="true"></span><span class="top-fair-words">${esc(here ? t("app.fair.playing") : t("app.fair.web", { time, opponent: who }))}</span>
     </a>
     <span class="top-fair-card" role="tooltip">
-      <span class="top-fair-who">${esc(t("app.fair.speed", { opponent: g.opponent || "?", speed }))}</span>
-      <span>${esc(t("app.fair.locked", { opponent: g.opponent || "?" }))}</span>
+      <span class="top-fair-who">${esc(t("app.fair.speed", { opponent: who, speed: time }))}</span>
+      <span>${esc(t("app.fair.locked", { opponent: who }))}</span>
       ${here ? `<a class="top-fair-open" href="#/play/lichess/${esc(g.id)}">${esc(t("app.fair.playHere"))}</a>` : ""}
       <a class="top-fair-open" href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">${esc(t("app.fair.open"))}</a>
     </span>`;
@@ -235,6 +276,7 @@ document.querySelectorAll("[data-t-label]").forEach((e) => e.setAttribute("aria-
 // The live games' toasts: a game id seen once in this window never toasts again, and the games a new socket
 // connection sends at once (at load, after a reconnect) are not news.
 const seenGames = new Set();
+const seenSaves = new Set();  // game ids whose save was toasted: once per game id in this window
 let socketOpenedAt = -1e9;
 
 async function start() {
@@ -271,6 +313,16 @@ async function start() {
     drawFairplay();
     document.dispatchEvent(new CustomEvent("fairplay"));
   });
+  // the handoff's fallback sync: when the window comes back after the user played on lichess.org, ask the server to
+  // read the account (at most once per 30 s from this window; the server throttles it as well)
+  let lastSync = 0;
+  const syncHandoff = () => {
+    if (!S.fairplay?.handoff || performance.now() - lastSync < 30000) return;
+    lastSync = performance.now();
+    api("/api/lichess/handoff/sync", { method: "POST" }).catch(() => {});  // a failure waits for the next focus
+  };
+  addEventListener("focus", syncHandoff);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) syncHandoff(); });
   socket.on("open", () => { socketOpenedAt = performance.now(); });
   // the live games: each change replaces the view and tells the views; a drop forgets it; a save fills in its id
   socket.on("lgame", (m) => {
@@ -302,6 +354,16 @@ async function start() {
       else if (m.error) g.saveError = m.error;
     }
     document.dispatchEvent(new CustomEvent("lgame", { detail: { id: m.gameId } }));
+    // a finished Lichess game was saved: say so, with Open to its analysis, once per game in this window, unless its
+    // own board is on show (its result card says it). The server sends this once, as it happens, never on a connect,
+    // so the started toasts' 2 s rule doesn't apply: a game may well end just after the app opens.
+    if (seenSaves.has(m.gameId)) return;
+    seenSaves.add(m.gameId);
+    if (location.hash.startsWith(`#/play/lichess/${m.gameId}`)) return;
+    if (m.error) return toast(t("app.saved.error", { error: m.error }));
+    const who = m.opponent || "";
+    const words = m.analysing ? (who ? "app.saved.analysing" : "app.saved.anonAnalysing") : who ? "app.saved" : "app.saved.anon";
+    toast(t(words, { opponent: who }), m.id ? { action: [t("app.saved.open"), () => app.go("analyse", m.id)] } : {});
   });
   // the Lichess challenges and the seek: the whole set at a connection or a reset, one at a time after that.
   // Every change is a "challenges" event on document, as "lgame" is for the games (views and challenges.js read it).

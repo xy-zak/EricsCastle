@@ -124,7 +124,8 @@ if (!FAKE) {
   await pick('#pl-li-level', '3');
   await pick('#pl-li-time', '10+0');
   await page.locator('[data-li-start]').click();
-  await page.waitForFunction(() => /^#\/play\/lichess\//.test(location.hash), null, { timeout: 20000 });
+  // a new game's board: not the challenge's just finished, whose address may still be showing
+  await page.waitForFunction((old) => /^#\/play\/lichess\//.test(location.hash) && location.hash !== '#/play/lichess/' + old, ch2.id, { timeout: 20000 });
   const aiId = page.url().split('#/play/lichess/')[1];
   const aiLog = (await log()).filter((r) => /\/api\/challenge\/ai$/.test(r.path)).pop();
   ok(aiLog && String(aiLog.form?.level) === '3', 'the AI level is sent: ' + JSON.stringify(aiLog?.form));

@@ -3,7 +3,7 @@
 // itself), and the small registry of challenges a view already shows in place (the result card's rematch), which
 // the global cards leave alone. app.js keeps S.challenges and S.seek from the socket and calls initChallenges once.
 import { S, app } from "./state.js";
-import { api, esc, el, toast, menuButton, withKey, key } from "./ui.js";
+import { api, esc, el, toast, menuButton, withKey, key, handoff } from "./ui.js";
 import { speedKey } from "./views/lichessrules.js";
 import { tcText } from "./words.js";
 import { t, th, has } from "./i18n/i18n.js";
@@ -112,7 +112,7 @@ function card(c, isNewest) {
     <p class="ch-acts">
       ${c.board
         ? `<button class="do" type="button" data-ch="${esc(c.id)}" data-act="accept" data-tip="${esc(acceptTip)}">${th("play.lichess.accept")}</button>`
-        : `<a class="do" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${th("play.lichess.acceptWeb")}</a>`}
+        : `<a class="do" href="${esc(c.url)}" data-handoff="challenge" target="_blank" rel="noopener noreferrer">${th("play.lichess.acceptWeb")}</a>`}
       <button class="bk" type="button" data-ch="${esc(c.id)}" data-act="decline" data-tip="${esc(declineTip)}">${th("play.lichess.decline")}</button>
       <span data-reason="${esc(c.id)}"></span>
     </p>
@@ -168,6 +168,8 @@ export function initChallenges() {
   stack.hidden = true;
   document.body.appendChild(stack);
   stack.addEventListener("click", (e) => {
+    const go = e.target.closest("[data-handoff]");
+    if (go) handoff(go.dataset.handoff);  // accepting on lichess.org: the aids go off until the game is found
     const b = e.target.closest("[data-ch][data-act]");
     if (!b) return;
     answer(S.challenges.get(b.dataset.ch), b.dataset.act);

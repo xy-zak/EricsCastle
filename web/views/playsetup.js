@@ -1,7 +1,7 @@
 // Play's setup sheet: the opponent (a friend on this screen, or the bot at a chosen strength), the players, the time,
 // the start position and the options, with a preview board. It remembers the last choices. Start saves the new game
 // on the server (ctx.begin) and the game screen takes over (play.js). Its keys are registered in play.js.
-import { S, app, fairLocked, fairSentence } from "../state.js";
+import { S, app, fairLocked, fairSentence, fairGame, fairTime } from "../state.js";
 import { esc, el, toast, ask, dropdown, openDropdown, withKey, stored } from "../ui.js";
 import { Board } from "../board/board.js";
 import { ensureEngine } from "../engine.js";
@@ -95,6 +95,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
         <p class="label faint">${th("app.view.play")}</p>
         <h1 class="pl-h">${th("play.setup.title")}</h1>
         ${current ? `<p class="pl-note">${th("play.setup.inProgress", { white: current.white, black: current.black, n: current.moves.length })} <button class="bk" type="button" data-act="resume" data-tip="${esc(withKey(t("play.setup.resumeTip"), "c"))}">${th("play.setup.resume")}</button></p>` : ""}
+        <p class="pl-fair-line" id="pl-fair" hidden></p>
         <div class="pl-form">
           <div class="pl-row"><span class="label faint" id="pl-l-opp">${th("play.setup.opponent")}</span><span class="pl-cell"><span data-slot="opp"></span></span></div>
           <div class="pl-row" data-for="friend"><label class="label faint" for="pl-white">${th("app.white")}</label><input class="field" id="pl-white" maxlength="100" placeholder="${esc(t("app.white"))}" autocomplete="off" value="${esc(pref.white)}"></div>
@@ -323,12 +324,33 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
   const onSettings = () => board.setOptions({ coords: S.settings.coords });
   document.addEventListener("settings", onSettings);
 
+  // the quiet line at the top while a Lichess game is going on elsewhere (the website or a bullet handoff): where it
+  // is played, its time and opponent, and a link to lichess.org. Nothing else on the sheet changes.
+  function drawFairLine() {
+    const line = $("#pl-fair");
+    const g = fairGame();
+    const web = !!g && !S.lgames.has(g.id);
+    if (!web && !S.fairplay?.handoff) {
+      line.hidden = true;
+      line.replaceChildren();
+      return;
+    }
+    const a = el("a", "inl add", t("app.fair.open"));
+    a.href = web ? g.url : "https://lichess.org";
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    const words = web ? t("app.fair.web", { time: fairTime(g), opponent: g.opponent || "?" }) : t("app.fair.webWaiting");
+    line.hidden = false;
+    line.replaceChildren(document.createTextNode(words + " · "), a);
+  }
+
   showTime();
   showStart();
   showElo();
   showOpponent();
   fairTip();
-  const onFairplay = () => { if (!dead) fairTip(); };
+  drawFairLine();
+  const onFairplay = () => { if (!dead) { fairTip(); drawFairLine(); } };
   document.addEventListener("fairplay", onFairplay);
   // a box's key: tick or untick it, as a click would (so the change is remembered)
   const toggle = (id) => {

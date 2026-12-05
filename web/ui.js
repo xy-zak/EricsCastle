@@ -66,6 +66,14 @@ export function toast(msg, { action = null } = {}) {
   hideLater(action ? 7000 : 3200);
 }
 
+// handoff(kind): the user is going to lichess.org to play ("bullet" or "challenge"), so the aids are off until the
+// game is found (or 15 minutes). Fire and forget: the link opens as it would; only a refused sign-in is said.
+export function handoff(kind) {
+  api("/api/lichess/handoff", { method: "POST", body: { kind } }).catch((err) => {
+    if (err.status === 401 || err.status === 403) toast(err.message);
+  });
+}
+
 // ── tooltips: anything with data-tip shows it in the app's own type after a short pause, never the browser's ──
 export function initTips() {
   const tip = el("div", "tip");

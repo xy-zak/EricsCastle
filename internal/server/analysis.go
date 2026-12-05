@@ -443,11 +443,12 @@ func (s *Server) autoReady() (string, bool) {
 	return set.AnalysisPreset, true
 }
 
-// autoAnalyse queues the games among ids that have no (fresh) analysis, at the back, as auto jobs.
-func (s *Server) autoAnalyse(ids []string) {
+// autoAnalyse queues the games among ids that have no (fresh) analysis, at the back, as auto jobs, and says how many
+// it queued.
+func (s *Server) autoAnalyse(ids []string) int {
 	preset, ok := s.autoReady()
 	if !ok {
-		return
+		return 0
 	}
 	var todo []string
 	for _, id := range ids {
@@ -455,7 +456,7 @@ func (s *Server) autoAnalyse(ids []string) {
 			todo = append(todo, id)
 		}
 	}
-	s.queue.AddMany(todo, preset, true)
+	return s.queue.AddMany(todo, preset, true)
 }
 
 // AutoAnalyseAll queues every game without a (fresh) analysis that can be analysed (Analysed "no" leaves out the

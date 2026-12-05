@@ -132,17 +132,24 @@ input[type="checkbox"]:disabled { border-color: var(--line-2); cursor: default; 
 .top-mid { justify-self: center; display: flex; align-items: center; min-width: 0; }
 /* the fair-play indicator (app.js drawFairplay): a quiet dot and words while a Lichess game is in progress, and a
    card on hover or focus saying which game and why the engine, hints, the explorer and the book are off */
-.top-fair { position: relative; display: inline-flex; align-items: center; min-width: 0; }
-.top-fair-a { display: inline-flex; align-items: center; gap: .45em; font-size: .8125rem; font-weight: 450; text-transform: uppercase; letter-spacing: .02em; color: var(--faint); white-space: nowrap; }
+.top-fair { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
+.top-fair-a { display: inline-flex; align-items: center; gap: .45em; min-width: 0; max-width: 100%; padding: 0; border: 0; background: none;
+  font-family: inherit; font-size: .8125rem; font-weight: 450; text-transform: uppercase; letter-spacing: .02em; color: var(--faint); white-space: nowrap; cursor: pointer; }
 .top-fair-a:hover, .top-fair-a:focus-visible { color: var(--ink); }
 .top-fair-dot { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--ink); }
+/* the words shrink with an ellipsis rather than push the row past the window (a website game's line is long) */
+.top-fair-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .top-fair-card { position: absolute; top: calc(100% + .6rem); right: 0; z-index: var(--z-tip); display: none; flex-direction: column; gap: .3rem;
   width: max-content; max-width: min(22rem, calc(100vw - 2 * var(--gutter))); padding: .5rem .65rem;
   background: var(--ink); color: var(--bg); font-size: .75rem; line-height: 1.4; text-transform: none; letter-spacing: 0; box-shadow: var(--shadow); }
-.top-fair:hover .top-fair-card, .top-fair:focus-within .top-fair-card { display: flex; }
+.top-fair:hover .top-fair-card, .top-fair:focus-within .top-fair-card, .top-fair.on .top-fair-card { display: flex; }
 .top-fair-who { font-weight: 600; }
+.top-fair-until { color: color-mix(in srgb, var(--bg) 70%, var(--ink)); }
 .top-fair-open { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--bg) 55%, var(--ink)); text-underline-offset: .2em; }
 .top-fair-open:hover { text-decoration-color: var(--bg); }
+.top-fair-act { align-self: flex-start; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer;
+  text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--bg) 55%, var(--ink)); text-underline-offset: .2em; }
+.top-fair-act:hover, .top-fair-act:focus-visible { text-decoration-color: var(--bg); }
 .top-q { display: inline-flex; align-items: baseline; gap: .5em; width: min(26rem, 34vw); border-bottom: 0.0625rem solid var(--line-2); color: var(--faint);
   transition: border-color .2s, color .2s; }
 .top-q:hover { border-bottom-color: var(--faint); }
@@ -277,6 +284,7 @@ td:first-child { font-weight: 600; }
   .top, .bar { font-size: 1.0625rem; }
   .top { grid-template-columns: 1fr auto; grid-template-rows: var(--bar-h) 2.5rem; height: auto; gap: 0 .75rem; }
   .top-mid { justify-self: end; }
+  .top-fair-words { max-width: 52vw; }
   .top-q { width: min(13rem, 52vw); }
   .top-q kbd { display: none; }
   .tabs { grid-column: 1 / -1; justify-self: stretch; overflow-x: auto; scrollbar-width: none; }

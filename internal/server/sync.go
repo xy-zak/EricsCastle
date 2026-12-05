@@ -56,8 +56,13 @@ func (s *Server) newSyncer() *syncer.Syncer {
 			ChessCom: func(w func(time.Duration)) syncer.ChessCom { return s.newChessCom(w) },
 		},
 		Added:   func(id, text string) { s.addedGame(id, text) },
-		Analyse: s.autoAnalyse,
-		OnState: func(st syncer.State) { s.syncSends.put(st.Site+"/"+st.Name, st, st.Final()) },
+		Analyse: func(ids []string) { s.autoAnalyse(ids) },
+		OnState: func(st syncer.State) {
+			s.syncSends.put(st.Site+"/"+st.Name, st, st.Final())
+			if st.Final() && st.Site == store.Lichess && st.Added > 0 {
+				s.live.syncAdded(st.Name) // a website game the event stream didn't report
+			}
+		},
 	})
 }
 

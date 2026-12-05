@@ -45,11 +45,15 @@ type wsMsg struct {
 		AI             int    `json:"ai"`
 		Color          string `json:"color"`
 		Board          bool   `json:"board"`
+		Clock          string `json:"clock"`
+		Days           int    `json:"days"`
 	} `json:"games"`
 	// the live games
-	Game   *boardView `json:"game"`
-	GameID string     `json:"gameId"`
-	ID     string     `json:"id"`
+	Game      *boardView `json:"game"`
+	GameID    string     `json:"gameId"`
+	ID        string     `json:"id"`
+	Analysing bool       `json:"analysing"`
+	Opponent  string     `json:"opponent"`
 	// the challenge lobby
 	Challenge  *challengeView  `json:"challenge"`
 	Challenges []challengeView `json:"challenges"`

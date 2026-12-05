@@ -21,6 +21,8 @@
 //                                            object, the computer's opponent id null (TestEventRealShape)
 //              GET /api/board/game/stream/{id}  a live game: gameFull, then a gameState on each change, a keep-alive
 //                                            every second (needs the token)
+//              GET /game/export/{id}       a live or finished game's settings as JSON: its clock in seconds, or its
+//                                            days per turn (the fair-play view's clock); 404 otherwise
 //              POST /api/board/game/{id}/…     move/{uci} (?offeringDraw=true), resign, abort, draw/{yes|no},
 //                                            takeback/{yes|no}, claim-victory, claim-draw: updates the game and
 //                                            pushes its state (a move the opponent replies to 300 ms later)
@@ -545,6 +547,21 @@ function redirect(res, to) {
 }
 
 function lichess(req, res, url, log, body = "") {
+  // a game's settings by id (the fair-play view's clock): JSON, no moves. Lichess's clock is in seconds here.
+  const exp = /^\/game\/export\/([^/]+)$/.exec(url.pathname);
+  if (exp && req.method === "GET") {
+    const id = decodeURIComponent(exp[1]);
+    const g = liLive.get(id) || liFinished.get(id);
+    if (!g) return json(res, 404, { error: "Not found" }, log);
+    const side = (p) => p.aiLevel ? { aiLevel: p.aiLevel } : { user: { name: p.name, id: p.id || "" }, rating: p.rating || 0 };
+    const out = {
+      id, rated: g.rated, variant: "standard", speed: g.speed, perf: g.perf, createdAt: g.startedAt, status: g.status,
+      players: { white: side(g.white), black: side(g.black) },
+    };
+    if (g.daysPerTurn) out.daysPerTurn = g.daysPerTurn;
+    else if (g.clock) out.clock = { initial: g.clock.initial / 1000, increment: g.clock.increment / 1000, totalTime: g.clock.initial / 1000 + 40 * g.clock.increment / 1000 };
+    return json(res, 200, out, log);
+  }
   // a live game's stream: gameFull first, then a gameState on every change, an empty keep-alive every second
   const stream = /^\/api\/board\/game\/stream\/([^/]+)$/.exec(url.pathname);
   if (stream && req.method === "GET") {
