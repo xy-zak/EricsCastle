@@ -19,17 +19,19 @@ import (
 
 // The errors a Client gives. They aren't sentences for a person yet: the sync says them, through msg.
 var (
-	ErrNoPlayer = errors.New("lichess: no such player") // 404 from /api/user/{name}
-	ErrBusy     = errors.New("lichess: too many requests (429), still after waiting")
+	ErrNoPlayer     = errors.New("lichess: no such player") // 404 from /api/user/{name}
+	ErrBusy         = errors.New("lichess: too many requests (429), still after waiting")
+	ErrUnauthorized = errors.New("lichess: the token is no longer accepted (401)") // sign in again
 )
 
-// Client asks Lichess's API, anonymously. Lichess asks for one request at a time; the syncer keeps to that (one
-// stream for the whole app, and a player look-up holds the site, pausing the stream while it asks), so a Client
-// doesn't lock itself.
+// Client asks Lichess's API, anonymously or with the sign-in's token (Token). Lichess asks for one request at a
+// time; the syncer keeps to that (one stream for the whole app, and a player look-up holds the site, pausing the
+// stream while it asks), so a Client doesn't lock itself.
 type Client struct {
 	BaseURL   string                                           // "" = https://lichess.org (tests and the e2e fake set this)
 	HTTP      *http.Client                                     // nil = a client with no overall timeout (the games stream can run for minutes)
 	UserAgent string                                           // required: useragent.String(...); a request without one is an error
+	Token     string                                           // "" = anonymous; else the sign-in's bearer token
 	Wait      func(ctx context.Context, d time.Duration) error // nil = sleep (ctx-aware); tests replace it
 	OnWait    func(d time.Duration)                            // optional: told before a 429 is waited out
 
@@ -96,7 +98,7 @@ func (c *Client) User(ctx context.Context, name string) (Profile, error) {
 			continue
 		}
 		defer res.Body.Close()
-		if err := status(res, path); err != nil {
+		if err := c.status(res, path); err != nil {
 			return Profile{}, err
 		}
 		var body struct {
@@ -271,7 +273,7 @@ func (c *Client) stream(ctx context.Context, user string, opt GamesOptions, each
 	if res.StatusCode == http.StatusTooManyRequests {
 		return errTooMany{res}
 	}
-	if err := status(res, path); err != nil {
+	if err := c.status(res, path); err != nil {
 		return err
 	}
 	br := bufio.NewReaderSize(res.Body, 64<<10) // a line is one game's PGN with clocks and evals: often 10 kB+
@@ -304,6 +306,11 @@ func (c *Client) stream(ctx context.Context, user string, opt GamesOptions, each
 
 // get sends one GET to path (with its query) with the User-Agent, and nothing else about the person.
 func (c *Client) get(ctx context.Context, path, accept string) (*http.Response, error) {
+	return c.do(ctx, http.MethodGet, path, nil, "", accept)
+}
+
+// do sends one request to path with the User-Agent, the token when there is one, and nothing else about the person.
+func (c *Client) do(ctx context.Context, method, path string, body io.Reader, contentType, accept string) (*http.Response, error) {
 	if c.UserAgent == "" {
 		return nil, errors.New("lichess: a Client needs a UserAgent")
 	}
@@ -311,12 +318,20 @@ func (c *Client) get(ctx context.Context, path, accept string) (*http.Response, 
 	if base == "" {
 		base = "https://lichess.org"
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(base, "/")+path, nil)
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(base, "/")+path, body)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", c.UserAgent)
-	req.Header.Set("Accept", accept)
+	if accept != "" {
+		req.Header.Set("Accept", accept)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
 	hc := c.HTTP
 	if hc == nil {
 		hc = defaultHTTP
@@ -359,15 +374,20 @@ var defaultHTTP = func() *http.Client {
 	return &http.Client{Transport: t}
 }()
 
-// status is nil for a 200, else the error for res's status.
-func status(res *http.Response, path string) error {
+// status is nil for a 200 or a 204, else the error for res's status. A 401 with a token sent means the sign-in is no
+// longer accepted (ErrUnauthorized).
+func (c *Client) status(res *http.Response, path string) error {
 	switch res.StatusCode {
-	case http.StatusOK:
+	case http.StatusOK, http.StatusNoContent:
 		return nil
 	case http.StatusNotFound:
 		return ErrNoPlayer
 	case http.StatusTooManyRequests:
 		return ErrBusy
+	case http.StatusUnauthorized:
+		if c.Token != "" {
+			return ErrUnauthorized
+		}
 	}
 	return fmt.Errorf("lichess: %s answered %s", path, res.Status)
 }

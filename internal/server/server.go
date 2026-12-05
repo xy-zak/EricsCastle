@@ -40,6 +40,9 @@ type Server struct {
 	newLichess  func(onWait func(time.Duration)) syncer.Lichess
 	newChessCom func(onWait func(time.Duration)) syncer.ChessCom
 
+	pending *pendingAuths // Lichess sign-ins waiting for their callback (auth.go)
+	authMu  sync.Mutex    // serialises marking the sign-in invalid
+
 	search      *search.Searcher // the game search (search.go)
 	searchSends *throttle        // its messages, at most syncRate a second
 }
@@ -48,7 +51,8 @@ type Server struct {
 // shown in the app and the banner. The engine's status changes should be
 // passed to EngineStatus, which tells every open window.
 func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string) *Server {
-	s := &Server{store: st, index: idx, engine: eng, version: version, engineState: eng.Status().State}
+	s := &Server{store: st, index: idx, engine: eng, version: version, engineState: eng.Status().State,
+		pending: &pendingAuths{byState: map[string]pendingAuth{}}}
 	s.hub = newHub(eng, s.words)
 	s.queue = s.newQueue()
 	s.sync = s.newSyncer()
@@ -124,6 +128,11 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("GET /api/stats/progress", s.apiProgress)
 	m.HandleFunc("GET /api/openings", s.apiOpenings)
 	m.HandleFunc("GET /api/openings/suggest", s.apiOpeningsSuggest)
+
+	m.HandleFunc("POST /api/lichess/login", s.apiLichessLogin)
+	m.HandleFunc("GET /auth/lichess/callback", s.authCallback)
+	m.HandleFunc("GET /api/lichess/account", s.apiLichessAccount)
+	m.HandleFunc("DELETE /api/lichess/account", s.apiLichessSignOut)
 
 	m.HandleFunc("GET /api/players", s.apiPlayers)
 	m.HandleFunc("POST /api/players", s.apiAddPlayer)

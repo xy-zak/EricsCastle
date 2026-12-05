@@ -3,17 +3,25 @@
 // real sites. The answers are shaped like the real ones, made from the clients' own test data
 // (internal/lichess/testdata, internal/chesscom/testdata).
 //
-//   Lichess    GET /api/user/{name}          DrNykterstein, Tactician, SlowStream, slowpoke; anyone else 404
+//   Lichess    GET /api/user/{name}          DrNykterstein, Z_sl, Tactician, SlowStream, slowpoke; anyone else 404
 //              GET /api/games/user/{name}    NDJSON, honouring since / until / max / sort=dateDesc / vs / rated /
 //                                            perfType; slowpoke's first ask: 429. Tactician has 36 made-up games
 //                                            (speeds, ratings, openings, opponents, a month apart from Jan 2023);
 //                                            SlowStream 40, sent one every 300 ms
+//              GET /oauth                  consent, auto-approved: 302 to redirect_uri with a code (and state), the
+//                                            code remembering the challenge; with ?deny (or /_fake/oauth-deny first)
+//                                            302 with error=access_denied instead
+//              POST /api/token             checks code, PKCE S256 verifier and redirect_uri → {access_token, expires_in}
+//              GET /api/account            the signed-in account (needs the bearer token)
+//              DELETE /api/token           204 (needs the bearer token)
 //   Chess.com  GET /pub/player/{name}        erik; anyone else 404 (as do its stats and archives)
 //              …/stats, …/games/archives, …/games/{yyyy}/{mm}, /pub/match/{id}, /pub/tournament/{slug}
 //   control    GET /_fake/log                every request so far: { site, path, query, ua, status }
+//              GET /_fake/oauth-deny        the next consent is denied
 //
 // Alone: `node fakesites.js [port]` serves until stopped, and prints where.
 const http = require("http");
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
@@ -99,6 +107,8 @@ const LICHESS = {
   tactician: { user: madeUser("Tactician", { blitz: 1880, rapid: 1910 }), games: madeGames("Tactician", 36, Date.UTC(2023, 0, 5, 12)), every: 15 },
   // a long, slow stream (a game every 300 ms): a sync of it is still running when a search starts
   slowstream: { user: madeUser("SlowStream", { blitz: 1700 }), games: madeGames("SlowStream", 40, Date.UTC(2024, 0, 3, 9)), every: 300 },
+  // the sign-in's account: a few games, so its first sync has something to add
+  z_sl: { user: madeUser("Z_sl", { blitz: 1900, rapid: 1850 }), games: madeGames("Z_sl", 3, Date.UTC(2024, 2, 3, 9)) },
   // asked us to slow down: its first ask for games is answered 429 (Lichess's rule: wait a minute)
   slowpoke: {
     user: { id: "slowpoke", username: "SlowPoke", url: "https://lichess.org/@/SlowPoke", perfs: { blitz: { games: 12, rating: 1503, rd: 80, prog: 0 } }, createdAt: 1700000000000, count: { all: 12, rated: 12 } },
@@ -107,7 +117,52 @@ const LICHESS = {
   },
 };
 
-function lichess(req, res, url, log) {
+// ── Lichess sign-in (OAuth PKCE) ──
+const LI_TOKEN = "lip_fake_token";
+const LI_ACCOUNT = { id: "z_sl", username: "Z_sl", title: "FM", url: "https://lichess.org/@/Z_sl", perfs: { blitz: { games: 9, rating: 1900 }, rapid: { games: 4, rating: 1850 } } };
+const liCodes = new Map(); // code → { challenge, redirect }
+let liSeq = 0, liDeny = false;
+
+function redirect(res, to) {
+  res.writeHead(302, { Location: to.toString() });
+  res.end();
+}
+
+function lichess(req, res, url, log, body = "") {
+  // the consent page: approve at once (or deny), and send the browser back with a code and the state
+  if (url.pathname === "/oauth" && req.method === "GET") {
+    const q = url.searchParams, to = new URL(q.get("redirect_uri"));
+    if (q.get("state")) to.searchParams.set("state", q.get("state"));
+    if (liDeny || q.has("deny")) {
+      liDeny = false;
+      to.searchParams.set("error", "access_denied");
+      return redirect(res, to);
+    }
+    const code = "code" + (++liSeq);
+    liCodes.set(code, { challenge: q.get("code_challenge"), redirect: q.get("redirect_uri") });
+    to.searchParams.set("code", code);
+    return redirect(res, to);
+  }
+  if (url.pathname === "/api/token" && req.method === "POST") {
+    const form = new URLSearchParams(body), held = liCodes.get(form.get("code"));
+    liCodes.delete(form.get("code"));
+    const challenge = crypto.createHash("sha256").update(form.get("code_verifier") || "").digest("base64url");
+    if (!held || held.challenge !== challenge || held.redirect !== form.get("redirect_uri") ||
+      form.get("grant_type") !== "authorization_code" || form.get("client_id") !== "ericscastle") {
+      return json(res, 400, { error: "invalid_grant" }, log);
+    }
+    return json(res, 200, { token_type: "Bearer", access_token: LI_TOKEN, expires_in: 31536000, refresh_token: "invalid_x" }, log);
+  }
+  if (url.pathname === "/api/account" && req.method === "GET") {
+    if (req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
+    return json(res, 200, LI_ACCOUNT, log);
+  }
+  if (url.pathname === "/api/token" && req.method === "DELETE") {
+    if (req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
+    log.status = 204;
+    res.writeHead(204);
+    return res.end();
+  }
   let m = /^\/api\/user\/([^/]+)$/.exec(url.pathname);
   if (m) {
     const p = LICHESS[decodeURIComponent(m[1]).toLowerCase()];
@@ -192,14 +247,24 @@ function start(port = 0) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://fake");
     if (url.pathname === "/_fake/log") return res.end(JSON.stringify(requests));
+    if (url.pathname === "/_fake/oauth-deny") { liDeny = true; return res.end("ok"); }
     const site = url.pathname.startsWith("/lichess/") ? "lichess" : url.pathname.startsWith("/chesscom/") ? "chesscom" : "";
     const log = { site, path: url.pathname.replace(/^\/(lichess|chesscom)/, ""), query: Object.fromEntries(url.searchParams), ua: req.headers["user-agent"] || "", status: 0 };
     requests.push(log);
     url.pathname = log.path;
-    if (req.method !== "GET") return json(res, 405, { error: "GET only" }, log);
-    if (site === "lichess") return lichess(req, res, url, log);
-    if (site === "chesscom") return chesscom(req, res, url, log);
-    json(res, 404, { error: "Not found" }, log);
+    if (req.method === "GET") {
+      if (site === "lichess") return lichess(req, res, url, log);
+      if (site === "chesscom") return chesscom(req, res, url, log);
+      return json(res, 404, { error: "Not found" }, log);
+    }
+    // a body (the token exchange): read it, then answer
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const body = Buffer.concat(chunks).toString();
+      if (site === "lichess") return lichess(req, res, url, log, body);
+      json(res, 404, { error: "Not found" }, log);
+    });
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);

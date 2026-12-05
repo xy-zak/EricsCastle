@@ -40,7 +40,8 @@ var (
 // as it is in the settings at the time.
 func (s *Server) newSyncer() *syncer.Syncer {
 	s.newLichess = func(onWait func(time.Duration)) syncer.Lichess {
-		return &lichess.Client{BaseURL: s.sites.Lichess, UserAgent: s.userAgent(), OnWait: onWait}
+		tok := s.lichessToken()
+		return authLichess{s: s, token: tok, inner: &lichess.Client{BaseURL: s.sites.Lichess, UserAgent: s.userAgent(), Token: tok, OnWait: onWait}}
 	}
 	// Chess.com's client waits out its 429s itself (a few seconds) and doesn't say so.
 	s.newChessCom = func(func(time.Duration)) syncer.ChessCom {
@@ -150,15 +151,7 @@ func (s *Server) apiAddPlayer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Auto = body.Auto == nil || *body.Auto
-	if err := s.store.AddPlayer(p); err != nil {
-		s.storeError(w, err)
-		return
-	}
-	if err := s.index.LoadMeta(); err != nil { // their games (some may be here already) are synced now
-		s.storeError(w, err)
-		return
-	}
-	if _, err := s.sync.Start(p.Site, p.Name); err != nil {
+	if err := s.addPlayer(p); err != nil {
 		s.storeError(w, err)
 		return
 	}

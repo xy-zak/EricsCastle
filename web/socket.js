@@ -1,6 +1,7 @@
 // The app's one WebSocket (/ws), for what the server says when it likes: the engine's status and install progress
 // ("hello", "engine"), live analysis ("live.info", "live.stopped"), the analysis queue ("analysis", "queue"), a
-// search's progress ("search") and syncs ("sync"). Messages are JSON with their type in "t".
+// search's progress ("search"), syncs ("sync") and the Lichess sign-in ("account"). Messages are JSON with their
+// type in "t".
 //
 //   const off = socket.on("live.info", (msg) => …);    // also "hello", "engine", "live.stopped", "open", "close"
 //   socket.send({ t: "live.start", fen, multipv: 3 });  // false if not connected: re-send on "open"

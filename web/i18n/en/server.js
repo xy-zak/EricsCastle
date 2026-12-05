@@ -13,6 +13,8 @@ export default {
   "server.analysis.pgnSlip": "{label}. Best was {move}.",
   "server.analysis.preset": "The analysis depth must be quick, standard or deep.",
   "server.analysis.stale": "This game's analysis is out of date: analyse it again.",
+  "server.auth.origin": "The address this page is open at isn't one the app answers to.",
+  "server.auth.signIn": "Couldn't start signing in to Lichess.",
   "server.body.expected": "expected {example}",
   "server.body.notJSON": "expected Content-Type: application/json",
   "server.body.play": "expected the game in progress, e.g. {example}",

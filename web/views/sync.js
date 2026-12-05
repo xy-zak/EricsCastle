@@ -1,13 +1,19 @@
 // The Explorer (the tab was called Sync): Lichess and Chess.com. Three sections, top to bottom:
-//   1. Lichess sign-in: a quiet card saying what signing in will bring, its button not built yet (no calls).
+//   1. Lichess sign-in: who is signed in (or the card saying what signing in brings), and Sign out. The token never
+//      reaches this page: the server keeps it.
 //   2. Live sync: the accounts whose games are kept in step (players.js), and under them the contact email every
 //      request to the sites carries (saved on leaving the field, refused in place, as Settings had it).
 //   3. Other games: a search of any player's games, to pick from and add (search.js). Not a sync.
+//
+// #/explorer/signin/<outcome> (where Lichess's callback sends the browser): a toast saying how it went, then
+// #/explorer at once, so a reload doesn't say it again.
 import { S, app } from "../state.js";
 import { api, esc, key, toast, withKey } from "../ui.js";
 import { Players } from "./players.js";
 import { SITES } from "../accounts.js";
 import { Search } from "./search.js";
+import { socket } from "../socket.js";
+import { isoDate } from "../words.js";
 import { t, th } from "../i18n/i18n.js";
 
 let live = null;  // what's on screen while the Explorer is: { players, search, contact }, for the keys
@@ -22,18 +28,7 @@ export default {
         <p class="lede">${th("sync.lede")}</p>
       </section>
       <h2 class="bar" id="sy-in-h">${th("sync.in.h")}</h2>
-      <section class="pad sy-signin" aria-labelledby="sy-in-h">
-        <div class="sy-card">
-          <div class="sy-card-t">
-            <p class="sy-card-what">${th("sync.in.what")}</p>
-            <ul class="sy-gains"><li>${th("sync.in.faster")}</li><li>${th("sync.in.explorer")}</li><li>${th("sync.in.play")}</li></ul>
-          </div>
-          <div class="sy-card-go">
-            <button class="bk" type="button" aria-disabled="true" data-soon="${esc(t("sync.in.soon"))}" data-tip="${esc(t("app.comingSoon"))}">${th("sync.in.button")}</button>
-            <p class="faint">${th("sync.in.later")}</p>
-          </div>
-        </div>
-      </section>
+      <section class="pad sy-signin" aria-labelledby="sy-in-h"><div data-signin></div></section>
       <h2 class="bar" id="sy-live-h">${th("sync.live.h")}</h2>
       <section class="pad sy-live" aria-labelledby="sy-live-h">
         <p class="lede sy-note">${th("sync.live.note")}</p>
@@ -49,6 +44,66 @@ export default {
     const ac = new AbortController(), signal = ac.signal;
     const players = new Players(root.querySelector("[data-players]"), signal);
     const search = new Search(root.querySelector("[data-search]"), signal);
+
+    // ── 1. Lichess sign-in: the card from the server's account (never the token), kept in step by the socket ──
+    const signin = root.querySelector("[data-signin]");
+    const drawSignin = (a) => {
+      if (!a?.signedIn) {
+        signin.innerHTML = `
+          <div class="sy-card">
+            <div class="sy-card-t">
+              <p class="sy-card-what">${th("sync.in.what")}</p>
+              <ul class="sy-gains"><li>${th("sync.in.faster")}</li><li>${th("sync.in.explorer")}</li><li>${th("sync.in.play")}</li></ul>
+            </div>
+            <div class="sy-card-go"><button class="bk" type="button" data-signin-go>${th("sync.in.button")}</button></div>
+          </div>`;
+        return;
+      }
+      if (a.invalid) {
+        signin.innerHTML = `
+          <div class="sy-card">
+            <div class="sy-card-t"><p class="sy-card-what">${th("sync.in.invalid")}</p></div>
+            <div class="sy-card-go"><button class="bk" type="button" data-signin-go>${th("sync.in.again")}</button></div>
+          </div>`;
+        return;
+      }
+      signin.innerHTML = `
+        <div class="sy-card">
+          <div class="sy-card-t">
+            <p class="sy-card-what">${th("sync.in.as")} <a class="plr-name" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${a.title ? `<span class="plr-title">${esc(a.title)}</span>` : ""}${esc(a.username)}</a></p>
+            ${a.expires ? `<p class="faint">${th("sync.in.validUntil", { date: isoDate(a.expires) })}</p>` : ""}
+            <p class="faint">${th("sync.in.note")}</p>
+          </div>
+          <div class="sy-card-go"><button class="bk" type="button" data-signin-out>${th("sync.in.signOut")}</button></div>
+        </div>`;
+    };
+    const loadSignin = async () => {
+      let a = { signedIn: false };
+      try { a = (await api("/api/lichess/account", { signal })) || a; } catch { /* offline: show it signed out */ }
+      if (!signal.aborted) drawSignin(a);
+      return a;
+    };
+    signin.addEventListener("click", async (e) => {
+      const go = e.target.closest("[data-signin-go]");
+      if (go) {
+        go.disabled = true;
+        try {
+          const r = await api("/api/lichess/login", { method: "POST", body: {}, signal });
+          location.assign(r.url);
+        } catch (err) {
+          if (!signal.aborted) { go.disabled = false; toast(err.message); }
+        }
+        return;
+      }
+      const out = e.target.closest("[data-signin-out]");
+      if (out) {
+        out.disabled = true;
+        try { await api("/api/lichess/account", { method: "DELETE", signal }); await loadSignin(); }
+        catch (err) { if (!signal.aborted) { out.disabled = false; toast(err.message); } }
+      }
+    }, { signal });
+    const offAccount = socket.on("account", (m) => { if (!signal.aborted) drawSignin(m); });
+    signal.addEventListener("abort", offAccount);
 
     // the contact email: saved on leaving the field (or Enter); the server checks it (it goes into a header), and a
     // refusal stays under the field, with what was typed, until it's fixed or Esc puts back the saved one
@@ -78,6 +133,19 @@ export default {
     shown();
 
     live = { players, search, contact: contactEl };
+    if (args[0] === "signin") {
+      // back from Lichess: say how it went, then #/explorer at once, so a reload doesn't say it again
+      app.setArgs([], { replace: true });
+      loadSignin().then((a) => {
+        if (signal.aborted) return;
+        const outcome = args[1];
+        toast(outcome === "ok" ? t("sync.in.ok", { name: a.username || "" })
+          : outcome === "denied" ? t("sync.in.denied")
+          : outcome === "expired" ? t("sync.in.expired") : t("sync.in.failed"));
+      });
+    } else {
+      loadSignin();
+    }
     if (args[0] === "position") explore(root, search, args[1], args.slice(2).join("/"), signal);
     return () => {
       live = null;

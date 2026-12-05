@@ -24,9 +24,10 @@ internal/
   pgn/               PGN read and write: its own tokenizer; the chess library only for legality, SAN, FEN and position keys
   openings/          the embedded Lichess openings list (CC0) → position key → {eco, name}, and "book"; Suggest over
                      the whole list (families first) for the search's Opening field
-  store/             the data folder: config.json, library.json (the synced players, favourites), games/<id>.pgn, analysis/<id>.json, trash/, play/current.json,
-                     cache/; atomic writes and broken files set aside (through fsutil); game ids. It names engine/
-                     (EngineDir) but never opens it
+  store/             the data folder: config.json, library.json (the synced players, favourites), auth.json (the Lichess
+                     sign-in, 0600), games/<id>.pgn, analysis/<id>.json, trash/, play/current.json, cache/; atomic
+                     writes and broken files set aside (through fsutil); game ids. It names engine/ (EngineDir) but
+                     never opens it
   fsutil/            the file helpers the store and the engine share: the atomic write (a temporary file, fsync,
                      rename, fsync the folder) and setting a broken file aside as <name>.broken-<time>; the standard
                      library only
@@ -300,6 +301,10 @@ test/e2e/            browser tests (Playwright): run.js, one <suite>.test.js per
 63. **Eras** (`index.eras`): a rating's daily line split where it bends from a straight line by a bend of 35 points or more (six days at least each side), each piece a climb or a slump when it gains or loses 40, else a plateau, neighbours of a kind joined; of every bend tried, the one leaving the most eras, nine at most. A line is broken where the rating wasn't played for 45 days, or four times its usual gap.
 64. **Two stories.** The year in review (`w`: a year from the menu) asks for that year's numbers and shows them a card at a time in the app's dialog (← →). Then and now asks for two stretches (the last 12 months and the 12 before, the last 90 days, this year and last, your first half of games and your second; remembered per browser) once its section is scrolled to, and shows each number with its change, ▲ green for better and ▼ red for worse where better has a direction.
 
+### Lichess account
+
+65. **Signing in to Lichess** is OAuth 2.0 with PKCE (S256 only), as an unregistered public client (`client_id` ericscastle, scopes `board:play challenge:read challenge:write`). The redirect URI comes from the browser's own address, never a fixed localhost: `POST /api/lichess/login` reads the request's `Origin` (scheme http or https, host loopback or given to AllowHosts; with no Origin, `http://` + the Host) and uses `<origin>/auth/lichess/callback`, because through Tailscale serve the outside is HTTPS and the inside plain HTTP. The login makes a verifier (32 random bytes, base64url), its S256 challenge and a random state, kept in memory by state (10 minutes, one use, 8 at most, oldest dropped), and answers the consent URL. The callback (`GET /auth/lichess/callback`) is a top-level GET from lichess.org, so state is the CSRF check: unknown, expired or reused → `expired`; `error=access_denied` → `denied`; else the code is exchanged (same redirect URI) and `/api/account` read. It always answers 303 to `/#/explorer/signin/<ok|denied|expired|failed>`, where the view toasts the outcome and replaces the address with `#/explorer`. The token lives in `auth.json`, mode 0600, and is never sent to the browser: `GET /api/lichess/account` gives only the account view. Every Lichess client the server makes carries the token (anonymous when signed out), and a 401 from one marks the sign-in `invalid` (saved), tells every window (`{t:"account"}`) and makes later clients anonymous, so the UI says "Sign in again" and a sync doesn't retry with the refused token. Signing out revokes the token (`DELETE /api/token`, best effort with a short timeout) and removes `auth.json`; the player and Your names stay. Signing in adds the account as a Lichess player (auto) and to Your names when there's room.
+
 ---
 
 ## API
@@ -348,6 +353,10 @@ All JSON. Errors are `{"error": "<a sentence>"}`.
 | POST | `/api/players/{site}/{name}/sync` | 202 SyncState: queued, or running. One already queued or running is returned as it is. |
 | DELETE | `/api/players/{site}/{name}/sync` | 204, also when nothing was running |
 | POST | `/api/sync` | no body → 202 `{players: [PlayerView]}`: every player queued in turn |
+| POST | `/api/lichess/login` | `{}` → `{url}`: the Lichess consent address, its `redirect_uri` built from the request's `Origin` (400 when the origin's host isn't loopback or an AllowHosts name; no Origin: `http://` + the Host). Keeps a PKCE verifier and state in memory for the callback (rule 65) |
+| GET | `/auth/lichess/callback?code=&state=` | 303 to `/#/explorer/signin/<ok\|denied\|expired\|failed>`: exchanges the code, saves `auth.json`, adds the account to the players and Your names. `state` is the CSRF check (top-level GET, so no CrossOriginProtection) |
+| GET | `/api/lichess/account` | the AccountView: `{signedIn, username?, title?, url?, expires?, scopes?, invalid?}`. Never the token |
+| DELETE | `/api/lichess/account` | 204: revoke the token (best effort) and remove `auth.json`; the player and Your names stay |
 | POST | `/api/search` | SearchParams → 202 SearchState (running). It replaces the search before it (whose results go). 400 with a sentence: no user, a bad site, date, speed or rated, a range with min > max, a FEN that isn't a position |
 | GET | `/api/search?offset=n` | `{search: SearchState \| null, results: [SearchResult from n on]}`, newest first |
 | DELETE | `/api/search` | 204 once it has stopped; its results stay |
@@ -392,6 +401,8 @@ SearchState {id (counts up), params, state: running | waiting | done | error | c
            matched, reached (the oldest game's date looked at)?, months: [done, total] (Chess.com)?, capped (1000
            found)?, paused (the name of the sync it paused)?, waitUntil?, error?, started?, finished?}
 SearchResult Row plus inLibrary
+AccountView {signedIn, username?, title?, url? (the Lichess profile), expires?, scopes?, invalid? (Lichess refused the
+           token: sign in again)}: the sign-in as the browser sees it, never the token
 Status    {state: "missing" | "installing" | "ready" | "broken", name?, path?, custom, asset?: {name, sha256, size},
            progress?: {stage: "download" | "verify" | "extract" | "check", done, total}, error?, threads, hashMB, cores,
            licence, source, supported, version: "Stockfish 19"}
@@ -413,6 +424,7 @@ Status: `name` is what the engine calls itself (`id name`), `path` is absolute, 
 | → client | `{t:"queue", running: {id, ply, plies, preset} \| null, queuedCount: n, auto}` | `queuedCount` is how many wait (`GET /api/analysis/queue` has their ids); whenever the queue changes, and with the running job's progress; a window that's behind gets only the newest |
 | → client | `{t:"search", …SearchState}` | the search: at most 4 a second, the final state at once and last; a search replaced by a newer one sends no final state, so a window follows the newest id. New results are fetched with `GET /api/search?offset=` |
 | → client | `{t:"sync", …SyncState}` | a player's sync: at most one message every 250 ms per player (the newest), the final state (done, error, cancelled) at once and last. One for a player just removed may still come: a window ignores players it doesn't list. |
+| → client | `{t:"account", …AccountView}` | the Lichess sign-in changed (signed in, out, or refused: `invalid`): every window updates its card |
 
 Anything else a client sends (bad JSON, other types) is ignored and the socket stays open. Each connection has one writer goroutine that sends, in order, queued messages (hello, live.stopped, analysis), then the newest status, then the newest queue message, then the newest snapshot when the throttle allows, so a slow window holds at most one of each of the last three. On shutdown every socket is closed with 1001.
 
@@ -438,6 +450,9 @@ data/
                           full), games (added by its syncs), auto (sync when the app starts)}],
                           "games": {"<id>": {favourite}} (only games with metadata; a deleted game's goes)}. Changed only through updateLibrary (read, change,
                           write atomically, under a mutex); one that won't parse is set aside (.broken-<time>)
+  auth.json               the Lichess sign-in: {"id", "username", "title?", "token", "scopes?", "expires?", "created?",
+                          "invalid?"}, mode 0600 (the token is a secret, and never reaches the browser). A broken one is
+                          set aside and counts as signed out. Written by the sign-in, by a 401 (invalid) and by sign out
   games/<id>.pgn          one game per file. Synced games are the site's PGN with the library's tags and
                           EricsCastleSource "lichess:<user>" / "chesscom:<user>" (li-<id>, cc-live-<n>, cc-daily-<n>). Imports keep their own text (variations and comments); local games are
                           written by pgn.WriteLocal (Seven Tag Roster, UTCDate/UTCTime, the bot side's WhiteElo/BlackElo,

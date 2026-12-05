@@ -2,11 +2,12 @@
 // goes through it. The server never opens a file in the data folder itself.
 //
 // It holds config.json (the settings), library.json (the library's own
-// metadata: the players synced from Lichess and Chess.com), games/<id>.pgn
-// (one game per file), trash/ (deleted games and their analysis),
-// analysis/<id>.json (a game's engine analysis), play/current.json (the game
-// in progress) and cache/ (files the app can rebuild, such as the library
-// index). engine/ is the engine package's (see EngineDir).
+// metadata: the players synced from Lichess and Chess.com), auth.json (the
+// Lichess sign-in: a secret token, mode 0600), games/<id>.pgn (one game per
+// file), trash/ (deleted games and their analysis), analysis/<id>.json (a
+// game's engine analysis), play/current.json (the game in progress) and
+// cache/ (files the app can rebuild, such as the library index). engine/ is
+// the engine package's (see EngineDir).
 package store
 
 import (
@@ -34,6 +35,7 @@ type Store struct {
 	settings Settings
 
 	libMu   sync.Mutex // guards library.json (updateLibrary)
+	authMu  sync.Mutex // guards auth.json
 	gamesMu sync.Mutex // serialises adding and deleting games
 	playMu  sync.Mutex // guards play/current.json and finished
 
