@@ -5,7 +5,9 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -146,14 +148,9 @@ func newBoards(s *Server) *boards {
 }
 
 // follow takes the event stream's new set (games) and the ids that just left it (removed): it starts and stops
-// streams to match, keeps a removed game's stream for a grace, and saves each removed game.
+// streams to match, keeps a removed game's stream for a grace, tells every window, and saves each removed game.
 func (b *boards) follow(token string, games []lichess.EventGame, removed []string) {
 	now := b.now()
-	var gone []boardView
-	var views []boardView
-	var saves []string
-	var statuses []string
-
 	b.mu.Lock()
 	// a follow from before a sign-out (or a refused token) can come after its stopAll: the sign-in is checked under
 	// mu, so it is either followed before stopAll clears it, or not at all
@@ -161,32 +158,70 @@ func (b *boards) follow(token string, games []lichess.EventGame, removed []strin
 		b.mu.Unlock()
 		return
 	}
-	if token != b.token { // another sign-in: the old account's streams go
-		for id, g := range b.games {
-			if g.cancel != nil {
-				g.cancel()
-			}
-			gone = append(gone, g.view(now))
+	gone := b.signedInAs(token)
+	b.set = slices.Clone(games)
+	b.leave(removed)
+	b.adopt(games)
+	b.schedule(token)
+	views := b.listedViews(now)
+	statuses := make([]string, len(removed)) // what each removed game is known to have ended as ("" if never seen)
+	for i, id := range removed {
+		if g := b.games[id]; g != nil {
+			statuses[i] = g.status()
+		}
+	}
+	b.mu.Unlock()
+
+	for _, id := range gone {
+		b.srv.hub.broadcastJSON(map[string]any{"t": "lgame.gone", "id": id})
+	}
+	for _, v := range views {
+		b.srv.hub.broadcastJSON(map[string]any{"t": "lgame", "game": v})
+	}
+	for i, id := range removed {
+		b.saveLichessGame(id, statuses[i])
+	}
+}
+
+// signedInAs makes token the account followed: another account's games go (their ids are returned, to tell every
+// window). mu is held.
+func (b *boards) signedInAs(token string) (gone []string) {
+	if token == b.token {
+		return nil
+	}
+	for id, g := range b.games {
+		if g.cancel != nil {
+			g.cancel()
+		}
+		gone = append(gone, id)
+		delete(b.games, id)
+	}
+	b.token = token
+	sort.Strings(gone)
+	return gone
+}
+
+// leave marks the games that left the set: a streamed one keeps its stream for the grace, so its last state can
+// come; one never streamed (it was over the cap) is forgotten. mu is held.
+func (b *boards) leave(removed []string) {
+	for _, id := range removed {
+		g := b.games[id]
+		if g == nil || !g.inSet {
+			continue
+		}
+		g.inSet, g.grace = false, true
+		switch {
+		case g.running:
+			b.graceAt(id)
+		case !g.haveState && !g.over:
 			delete(b.games, id)
 		}
-		b.token = token
 	}
-	b.set = append([]lichess.EventGame(nil), games...)
-	inSet := make(map[string]bool, len(games))
-	for _, g := range games {
-		inSet[g.GameID] = true
-	}
-	for _, id := range removed {
-		if g := b.games[id]; g != nil && g.inSet {
-			g.inSet, g.grace = false, true
-			switch {
-			case g.running:
-				b.graceAt(id)
-			case !g.haveState && !g.over: // never streamed (over the cap): nothing to show
-				delete(b.games, id)
-			}
-		}
-	}
+}
+
+// adopt takes in the set's board-playable games, new ones and known ones (whose event game may have changed). mu
+// is held.
+func (b *boards) adopt(games []lichess.EventGame) {
 	for _, ev := range games {
 		if !ev.Compat.Board {
 			continue
@@ -198,85 +233,76 @@ func (b *boards) follow(token string, games []lichess.EventGame, removed []strin
 		}
 		g.ev, g.inSet, g.grace = ev, true, false
 	}
+}
 
-	// at most maxStreams at once: real-time games first, then by id; a grace keeps its place until it ends
-	grace := 0
+// schedule streams at most maxStreams games: real-time ones first, then by id. A stream still in its grace keeps
+// its place until it ends; a game pushed past the cap has its stream cancelled, and gets it back when a place is
+// free (each stream's end follows the set again). mu is held.
+func (b *boards) schedule(token string) {
+	graces := 0
+	var want []*board
 	for _, g := range b.games {
-		if g.running && !g.inSet {
-			grace++
+		switch {
+		case g.running && !g.inSet:
+			graces++
+		case g.inSet && g.ev.Compat.Board && !g.over:
+			want = append(want, g)
 		}
 	}
-	var candidates []*board
-	for _, g := range b.games {
-		if g.inSet && g.ev.Compat.Board && !g.over {
-			candidates = append(candidates, g)
+	slices.SortFunc(want, func(x, y *board) int {
+		xc, yc := x.ev.Speed == "correspondence", y.ev.Speed == "correspondence"
+		if xc != yc {
+			if xc {
+				return 1
+			}
+			return -1
 		}
-	}
-	sort.Slice(candidates, func(i, j int) bool {
-		ci, cj := candidates[i].ev.Speed == "correspondence", candidates[j].ev.Speed == "correspondence"
-		if ci != cj {
-			return !ci
-		}
-		return candidates[i].id < candidates[j].id
+		return strings.Compare(x.id, y.id)
 	})
-	slots := max(maxStreams-grace, 0)
-	want := map[string]bool{}
-	for i, g := range candidates {
-		if i < slots {
-			want[g.id] = true
+	slots := max(maxStreams-graces, 0)
+	for i, g := range want {
+		switch {
+		case i >= slots && g.running:
+			g.cancel()
+		case i < slots && !g.running:
+			b.startStream(g, token)
 		}
 	}
-	for _, g := range candidates {
-		if !want[g.id] && g.running {
-			if g.cancel != nil {
-				g.cancel()
-			}
-		}
-	}
-	for _, g := range candidates {
-		if !want[g.id] || g.running {
-			continue
-		}
-		g.ctx, g.cancel = context.WithCancel(b.ctx)
-		g.running, g.stream = true, "retrying"
-		b.wg.Add(1)
-		go func(g *board) {
-			defer b.wg.Done()
-			b.run(g, token)
-			// its place is free: a game waiting over the cap may take it (and this one again, if it was put off)
-			b.mu.Lock()
-			g.running = false
-			closed := b.closed
-			b.mu.Unlock()
-			if !closed {
-				b.recheck()
-			}
-		}(g)
-	}
-	for _, g := range b.games {
-		if g.running || g.haveState || g.over {
-			views = append(views, g.view(now))
-		}
-	}
-	for _, id := range removed {
-		status := ""
-		if g := b.games[id]; g != nil {
-			status = g.status()
-		}
-		saves, statuses = append(saves, id), append(statuses, status)
-	}
-	b.mu.Unlock()
+}
 
-	sort.Slice(views, func(i, j int) bool { return views[i].ID < views[j].ID })
-	for _, v := range gone {
-		b.srv.hub.broadcastJSON(map[string]any{"t": "lgame.gone", "id": v.ID})
+// startStream starts g's stream goroutine. When it ends (the game over, cancelled, or no such game), its place is
+// free and the set is followed again, so a game waiting over the cap takes it. mu is held (wg.Add before close can
+// wait).
+func (b *boards) startStream(g *board, token string) {
+	g.ctx, g.cancel = context.WithCancel(b.ctx)
+	g.running, g.stream = true, "retrying"
+	b.wg.Add(1)
+	go func() {
+		defer b.wg.Done()
+		b.run(g, token)
+		b.mu.Lock()
+		g.running = false
+		closed := b.closed
+		b.mu.Unlock()
+		if !closed {
+			b.recheck()
+		}
+	}()
+}
+
+// listed is whether g is in the view: streamed, or with a state to show (a finished game, for a while).
+func (g *board) listed() bool { return g.running || g.haveState || g.over }
+
+// listedViews are the views of every listed game, by id. mu is held.
+func (b *boards) listedViews(now time.Time) []boardView {
+	out := make([]boardView, 0, len(b.games))
+	for _, g := range b.games {
+		if g.listed() {
+			out = append(out, g.view(now))
+		}
 	}
-	for _, v := range views {
-		b.srv.hub.broadcastJSON(map[string]any{"t": "lgame", "game": v})
-	}
-	for i, id := range saves {
-		b.saveLichessGame(id, statuses[i])
-	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }
 
 // recheck follows the set again, after a grace ended and a stream's place is free.
@@ -372,8 +398,7 @@ func (b *boards) streamOnce(g *board, token string) error {
 // event takes one line of a game stream: the state, offers and opponent, and a finished game saved.
 func (b *boards) event(id string, e lichess.GameEvent) {
 	now := b.now()
-	var view boardView
-	haveView, finished := false, false
+	finished := false
 	b.mu.Lock()
 	g := b.games[id]
 	if g == nil {
@@ -396,15 +421,12 @@ func (b *boards) event(id string, e lichess.GameEvent) {
 		g.over, g.finishedAt = true, now
 		finished = true
 	}
-	view, haveView = g.view(now), true
-	status := g.status()
+	view, status := g.view(now), g.status()
 	if finished {
 		b.dropAt(id, now) // wg.Add under mu, before close can wait
 	}
 	b.mu.Unlock()
-	if haveView {
-		b.srv.hub.broadcastJSON(map[string]any{"t": "lgame", "game": view})
-	}
+	b.srv.hub.broadcastJSON(map[string]any{"t": "lgame", "game": view})
 	if finished {
 		b.saveLichessGame(id, status)
 	}
@@ -526,15 +548,8 @@ func (b *boards) playing(id string) bool {
 func (b *boards) views() []boardView {
 	now := b.now()
 	b.mu.Lock()
-	out := make([]boardView, 0, len(b.games))
-	for _, g := range b.games {
-		if g.running || g.haveState || g.over {
-			out = append(out, g.view(now))
-		}
-	}
-	b.mu.Unlock()
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out
+	defer b.mu.Unlock()
+	return b.listedViews(now)
 }
 
 // view is g as the browser sees it now. at is when its newest state came, for the clocks' age.

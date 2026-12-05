@@ -28,7 +28,8 @@ var errNeedsToken = errors.New("lichess: this needs a Lichess sign-in")
 const eventIdle = 30 * time.Second
 
 // EventGame is a game in an event (or in /api/account/playing): as much as the app uses. In a gameStart it is the
-// game begun; in a gameFinish, what it ended as.
+// game begun; in a gameFinish, what it ended as. Checked against Lichess's own lines (TestEventRealShape): the
+// variant is an object, the computer's opponent id is null, and /api/account/playing leaves out compat.
 type EventGame struct {
 	GameID   string        `json:"gameId"`
 	FullID   string        `json:"fullId"` // gameId plus four more characters: the address of the game
@@ -39,7 +40,7 @@ type EventGame struct {
 	Source   string        `json:"source"`  // "ai", "friend", "api"…
 	Variant  EventVariant  `json:"variant"` // its key: "standard", "fromPosition", "chess960"…
 	FEN      string        `json:"fen"`
-	Compat   EventCompat   `json:"compat"`
+	Compat   EventCompat   `json:"compat"` // not in /api/account/playing: the zero value there means "not said"
 	Opponent EventOpponent `json:"opponent"`
 	Status   EventStatus   `json:"status"`
 }
@@ -105,8 +106,8 @@ func (e *Event) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// errNotFound is a 404 from a stream, kept apart from the route's own meaning: the event and game streams are not
-// players, so their callers map it themselves (Events to ErrNoPlayer, GameStream to ErrNoGame).
+// errNotFound is a 404 from a stream. It isn't ErrNoPlayer (status's meaning for the player routes): GameStream says
+// ErrNoGame, and the event stream has no use for it beyond its being an error.
 var errNotFound = errors.New("lichess: not found")
 
 // ndjson reads one long NDJSON answer from path: fn gets every line that isn't blank, and blank lines are
@@ -183,14 +184,11 @@ func (c *Client) Events(ctx context.Context, fn func(Event) error) error {
 		}
 		return nil
 	})
-	if errors.Is(err, errNotFound) {
-		return ErrNoPlayer
-	}
 	return err
 }
 
 // Playing is the games going on for the signed-in account: GET /api/account/playing?nb=50. The authoritative set,
-// for resynchronising after a gap. A 401 with a token is ErrUnauthorized; a 429 is ErrBusy.
+// for resynchronising after a gap. Its games have no compat: the event stream's gameStart says it. A 401 with a token is ErrUnauthorized; a 429 is ErrBusy.
 func (c *Client) Playing(ctx context.Context) ([]EventGame, error) {
 	if c.Token == "" {
 		return nil, errNeedsToken

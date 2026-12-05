@@ -89,12 +89,20 @@ func (f *fakeLive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/account/playing" {
+		now := make([]map[string]any, len(playing))
+		for i, g := range playing {
+			now[i] = wireGame(g, false) // Lichess leaves compat out here
+		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"nowPlaying": playing, "nbMyTurn": 0})
+		json.NewEncoder(w).Encode(map[string]any{"nowPlaying": now, "nbMyTurn": 0})
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.WriteHeader(http.StatusOK)
+	for _, g := range playing { // what's going on already: Lichess sends it as the stream opens
+		b, _ := json.Marshal(map[string]any{"type": "gameStart", "game": wireGame(g, true)})
+		w.Write(append(b, '\n'))
+	}
 	w.(http.Flusher).Flush()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
@@ -283,11 +291,32 @@ func eventGame(id string) lichess.EventGame {
 
 func gameLine(t *testing.T, typ string, g lichess.EventGame) string {
 	t.Helper()
-	b, err := json.Marshal(map[string]any{"type": typ, "game": g})
+	b, err := json.Marshal(map[string]any{"type": typ, "game": wireGame(g, true)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// wireGame is g as Lichess writes it (TestEventRealShape has a real line): the variant an object, the computer's
+// opponent id null, and compat only where Lichess sends it (the event stream, not /api/account/playing).
+func wireGame(g lichess.EventGame, compat bool) map[string]any {
+	b, err := json.Marshal(g)
+	if err != nil {
+		panic(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		panic(err)
+	}
+	m["variant"] = map[string]any{"key": string(g.Variant), "name": string(g.Variant)}
+	if g.Opponent.AI > 0 {
+		m["opponent"] = map[string]any{"id": nil, "username": g.Opponent.Username, "ai": g.Opponent.AI}
+	}
+	if !compat {
+		delete(m, "compat")
+	}
+	return m
 }
 
 // signedIn starts the Live part against f, with a fake clock (back-offs recorded, not waited).
@@ -557,4 +586,22 @@ func gateCount(s *Server) int {
 	s.bot.mu.Lock()
 	defer s.bot.mu.Unlock()
 	return s.bot.n
+}
+
+// /api/account/playing says nothing of compat: a resync keeps what the game's gameStart said, so a game played in the
+// app stays playable (and streamed) across a reconnect.
+func TestReplaceKeepsCompat(t *testing.T) {
+	f := &fakeLive{events: make(chan string)}
+	f.setPlaying(eventGame("qf9BRm9Q"))
+	s, _ := signedIn(t, f)
+	until(t, "the game streamed", func() bool { return s.boards.playing("qf9BRm9Q") })
+	s.live.mu.Lock()
+	gen := s.live.gen
+	s.live.mu.Unlock()
+	bare := eventGame("qf9BRm9Q")
+	bare.Compat = lichess.EventCompat{}
+	s.live.replace(gen, []lichess.EventGame{bare})
+	if v := s.live.view(); len(v.Games) != 1 || !v.Games[0].Board {
+		t.Errorf("after a resync: %+v", v.Games)
+	}
 }

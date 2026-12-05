@@ -16,16 +16,12 @@ import { START, startPly, checkSquare, pinned, replayLine } from "../position.js
 import { clockText, colourName } from "../words.js";
 import { setupScreen } from "./playsetup.js";
 import { liveScreen } from "./playlive.js";
+import { LOW, other, side, stripHTML, statusButton, lookingBack } from "./playkit.js";
 import { t, th } from "../i18n/i18n.js";
 
-const LOW = 20000;  // under 20 s a clock turns red and pulses
 // the bot's feel comes from the server (/api/info): the wait before its move shows, and the share of its clock that
 // wait is capped at (app.js has S.info before any view draws)
 const botInfo = () => S.info.bot;
-
-// ── small chess helpers ──
-const other = (c) => (c === "w" ? "b" : "w");
-const side = (c) => (c === "w" ? "white" : "black");
 
 // How a position ends by itself, or null. Threefold and fifty moves end the game at once (no claim needed here).
 function ending(chess) {
@@ -165,15 +161,10 @@ class Game {
   nameOf(c) { return c === "w" ? this.st.white : this.st.black; }
 
   draw() {
-    const strip = (pos) => `
-      <div class="pl-strip" data-pos="${pos}">
-        <span class="pl-who"><span class="pl-king"></span><span class="pl-name"></span><span class="pl-turn label">${th("play.toMove")}</span></span>
-        <span class="pl-clock num" role="timer" aria-live="off"></span>
-      </div>`;
     const o = this.st.options;
     this.root.innerHTML = `
       <section class="pl pl-game">
-        <div class="pl-main">${strip("top")}<div class="pl-board"></div>${strip("bottom")}</div>
+        <div class="pl-main">${stripHTML("top")}<div class="pl-board"></div>${stripHTML("bottom")}</div>
         <aside class="pl-side">
           <div class="pl-head">
             <p class="pl-status" role="status"></p>
@@ -300,28 +291,13 @@ class Game {
     const s = this.root.querySelector(".pl-status");
     s.replaceChildren();
     s.classList.remove("bad");
-    const btn = (text, act, tip) => {
-      const b = el("button", "bk", text);
-      b.type = "button";
-      b.dataset.act = act;
-      b.dataset.tip = tip;
-      return b;
-    };
-    if (this.viewing !== null) {
-      const v = this.viewing;
-      const move = `${Math.ceil((this.startPly + v) / 2)}${(this.startPly + v) % 2 ? "." : "…"} ${this.sans[v - 1]}`;
-      // the sentence's <b> is its label
-      s.innerHTML = (v === 0 ? th("play.status.lookingStart") : th("play.status.lookingAt", { move })) + " ";
-      for (const b of s.querySelectorAll("b")) b.replaceWith(el("span", "label faint", b.textContent));
-      s.append(btn(t("play.status.back"), "live", withKey(t("play.status.back"), "End")));
-      return;
-    }
+    if (this.viewing !== null) return lookingBack(s, this.viewing, this.startPly, this.sans);
     if (this.over) { s.append(el("span", "label faint", t("play.status.final"))); return; }
     const turn = this.chess.turn();
     if (this.botError) {
       // the bot couldn't move: say why, and offer to ask again (the game is never stuck)
       s.classList.add("bad");
-      s.append(el("span", "pl-glyph", "×"), t("play.status.botFailed", { name: this.nameOf(turn), error: this.botError }) + " ", btn(t("play.status.retry"), "bot", withKey(t("play.status.retryTip"), "b")));
+      s.append(el("span", "pl-glyph", "×"), t("play.status.botFailed", { name: this.nameOf(turn), error: this.botError }) + " ", statusButton(t("play.status.retry"), "bot", { tip: withKey(t("play.status.retryTip"), "b") }));
       return;
     }
     const name = this.nameOf(turn);

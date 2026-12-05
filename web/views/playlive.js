@@ -11,10 +11,8 @@ import { Chess } from "../vendor/chess.js";
 import { START, startPly, checkSquare, pinned, replayLine } from "../position.js";
 import { clockText, colourName, speedName, tcText } from "../words.js";
 import { t, th } from "../i18n/i18n.js";
+import { LOW, other, side, stripHTML, statusButton, lookingBack, uciOf } from "./playkit.js";
 
-const LOW = 20000;  // under 20 s a clock turns red and pulses
-const other = (c) => (c === "w" ? "b" : "w");
-const side = (c) => (c === "w" ? "white" : "black");
 const offerColour = (o) => (o === "white" ? "w" : o === "black" ? "b" : null);
 
 // liveScreen(ctx, id): the live game's screen. ctx is Play's (ctx.show, ctx.setup), so its keys act on this.
@@ -78,14 +76,9 @@ class LiveGame {
 
   // ── the page ──
   build() {
-    const strip = (pos) => `
-      <div class="pl-strip" data-pos="${pos}">
-        <span class="pl-who"><span class="pl-king"></span><span class="pl-name"></span><span class="pl-turn label">${th("play.toMove")}</span></span>
-        <span class="pl-clock num" role="timer" aria-live="off"></span>
-      </div>`;
     this.root.innerHTML = `
       <section class="pl pl-game">
-        <div class="pl-main">${strip("top")}<div class="pl-board"></div>${strip("bottom")}</div>
+        <div class="pl-main">${stripHTML("top")}<div class="pl-board"></div>${stripHTML("bottom")}</div>
         <aside class="pl-side">
           <p class="pl-live-meta"><span class="label">Lichess</span><span class="pl-live-speed"></span></p>
           <div class="pl-head">
@@ -348,20 +341,8 @@ class LiveGame {
     if (!s) return;
     s.replaceChildren();
     s.classList.remove("bad");
-    const btn = (text, act, cls = "bk") => {
-      const b = el("button", cls, text);
-      b.type = "button";
-      b.dataset.act = act;
-      return b;
-    };
-    if (this.viewing !== null) {
-      const v = this.viewing;
-      const move = `${Math.ceil((this.startPlyN + v) / 2)}${(this.startPlyN + v) % 2 ? "." : "…"} ${this.sans[v - 1]}`;
-      s.innerHTML = (v === 0 ? th("play.status.lookingStart") : th("play.status.lookingAt", { move })) + " ";
-      for (const b of s.querySelectorAll("b")) b.replaceWith(el("span", "label faint", b.textContent));
-      s.append(btn(t("play.status.back"), "live"));
-      return;
-    }
+    const btn = (text, act, cls) => statusButton(text, act, { cls });
+    if (this.viewing !== null) return lookingBack(s, this.viewing, this.startPlyN, this.sans);
     if (!this.v) return;
     if (this.over) { s.append(el("span", "label faint", t("play.live.over"))); return; }
     if (this.v.stream === "retrying") {
@@ -469,19 +450,17 @@ class LiveGame {
   move(from, to, promotion) {
     if (!this.playing() || this.viewing !== null || this.pending) return false;
     if (this.chess.turn() !== this.our()) {
-      const pre = this.pre;
-      if (!pre) return false;
-      const cands = pre.moves({ square: from, verbose: true }).filter((m) => m.to === to);
-      if (!cands.length) return false;
-      const m = cands.find((x) => !x.promotion) || cands.find((x) => x.promotion === "q") || cands[0];
-      this.setPremove({ from, to, uci: from + to + (m.promotion || "") });
-      this.render();
+      // the opponent's turn: a premove (a queen when it promotes: there's no time to ask)
+      const uci = this.pre && uciOf(this.pre, from, to);
+      if (uci) {
+        this.setPremove({ from, to, uci });
+        this.render();
+      }
       return false;  // the board takes its piece back: a premove is a highlight, not a move
     }
-    const cands = this.chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);
-    if (!cands.length) return false;
-    const m = cands.find((x) => !x.promotion) || cands.find((x) => x.promotion === (promotion || "q")) || cands[0];
-    this.playMove(from + to + (m.promotion || ""));
+    const uci = uciOf(this.chess, from, to, promotion);
+    if (!uci) return false;
+    this.playMove(uci);
     return true;
   }
 
@@ -520,11 +499,9 @@ class LiveGame {
   tryPremove() {
     const p = this.premoveMove;
     if (!p || this.pending || !this.playing() || !this.chess || this.chess.turn() !== this.our()) return;
-    const cands = this.chess.moves({ square: p.from, verbose: true }).filter((m) => m.to === p.to);
     this.setPremove(null);
-    if (!cands.length) return;
-    const m = cands.find((x) => !x.promotion) || cands.find((x) => x.promotion === "q") || cands[0];
-    this.playMove(p.from + p.to + (m.promotion || ""));
+    const uci = uciOf(this.chess, p.from, p.to, p.uci[4]);
+    if (uci) this.playMove(uci);
   }
 
   // ── offers and actions ──

@@ -3,7 +3,10 @@ package server
 import (
 	"context"
 	"errors"
+	"log"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -162,7 +165,11 @@ func (l *live) loop(ctx context.Context, gen int, token string, done chan struct
 		if ctx.Err() != nil {
 			return
 		}
-		if l.now().Sub(started) > time.Minute { // a connection that lasted: start the back-off afresh
+		if err == nil {
+			err = errors.New("closed by Lichess")
+		}
+		log.Printf("lichess event stream: %v; connecting again", err) // never the token: the errors don't carry it
+		if l.now().Sub(started) > time.Minute {                       // a connection that lasted: start the back-off afresh
 			backoff = time.Second
 		}
 		var d time.Duration
@@ -232,11 +239,17 @@ func (l *live) sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// replace makes the games in progress exactly games (the answer of /api/account/playing on a new connection).
+// replace makes the games in progress exactly games (the answer of /api/account/playing on a new connection). That
+// answer has no compat, so a game already known keeps the one its gameStart said; a game new to the set gets its
+// compat from the gameStart the event stream sends as it opens.
 func (l *live) replace(gen int, games []lichess.EventGame) {
 	l.update(gen, func(m map[string]lichess.EventGame) {
+		old := maps.Clone(m)
 		clear(m)
 		for _, g := range games {
+			if known, ok := old[g.GameID]; ok {
+				g.Compat = known.Compat
+			}
 			m[g.GameID] = g
 		}
 	})
@@ -265,21 +278,14 @@ func (l *live) update(gen int, f func(map[string]lichess.EventGame)) {
 		l.mu.Unlock()
 		return
 	}
-	was := len(l.games) > 0
-	before := make(map[string]lichess.EventGame, len(l.games))
-	for id, g := range l.games {
-		before[id] = g
-	}
+	before := maps.Clone(l.games)
 	f(l.games)
 	now := len(l.games) > 0
-	engage := now && !was
+	engage := now && len(before) == 0
 	l.hold(now)
 	token := l.token
-	games := make([]lichess.EventGame, 0, len(l.games))
-	for _, g := range l.games {
-		games = append(games, g)
-	}
-	var removed []string
+	games := slices.Collect(maps.Values(l.games))
+	var removed []string // the games that just ended (or ended while the stream was down)
 	for id := range before {
 		if _, ok := l.games[id]; !ok {
 			removed = append(removed, id)

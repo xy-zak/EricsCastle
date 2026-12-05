@@ -16,7 +16,9 @@
 //              DELETE /api/token           204 (needs the bearer token)
 //              GET /api/stream/event       NDJSON kept open (a keep-alive every second), one stream at a time: the
 //                                            games started and finished by the control endpoints below (needs the token)
-//              GET /api/account/playing    {nowPlaying} the games in progress (needs the token)
+//              GET /api/account/playing    {nowPlaying} the games in progress, without compat as Lichess's has none
+//                                            (needs the token). Games are in Lichess's own shape: the variant an
+//                                            object, the computer's opponent id null (TestEventRealShape)
 //              GET /api/board/game/stream/{id}  a live game: gameFull, then a gameState on each change, a keep-alive
 //                                            every second (needs the token)
 //              POST /api/board/game/{id}/…     move/{uci} (?offeringDraw=true), resign, abort, draw/{yes|no},
@@ -256,7 +258,7 @@ function liFakeGame(body = {}) {
   return {
     gameId: id, fullId: body.fullId || id + "abcd", color: body.color || "white", speed: body.speed || "blitz",
     perf: body.perf || body.speed || "blitz", rated: !!body.rated, source: body.source || "friend",
-    variant: body.variant || "standard", compat: body.compat || { board: true, bot: false },
+    variant: { key: body.variant || "standard", name: "Standard" }, compat: body.compat || { board: true, bot: false },
     opponent: body.opponent || { id: "rival", username: "Rival", rating: 1800 },
     status: body.status || { id: 20, name: "started" }, fen: body.fen || "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
     isMyTurn: body.isMyTurn ?? true,
@@ -300,8 +302,8 @@ function liStartGame(fields = {}) {
 function liEventGame(g) {
   const opp = g.color === "white" ? g.black : g.white;
   return {
-    gameId: g.id, fullId: g.fullId, color: g.color, speed: g.speed, perf: g.perf, rated: g.rated, source: "friend",
-    variant: "standard", compat: g.compat,
+    gameId: g.id, fullId: g.fullId, color: g.color, speed: g.speed, perf: g.perf, rated: g.rated, source: opp.aiLevel ? "ai" : "friend",
+    variant: { key: "standard", name: "Standard" }, compat: g.compat,
     opponent: opp.aiLevel ? { id: null, username: "Stockfish level " + opp.aiLevel, ai: opp.aiLevel } : { id: opp.id || "", username: opp.name || "", rating: opp.rating || 0 },
     status: { id: liStatusID(g.status), name: g.status }, fen: g.initialFen === "startpos" ? LI_START_FEN : g.initialFen,
     isMyTurn: liTurn(g) === g.color,
@@ -513,7 +515,8 @@ function lichess(req, res, url, log, body = "") {
   // the games going on: the event stream says each start and finish as it happens
   if (url.pathname === "/api/account/playing" && req.method === "GET") {
     if (req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
-    return json(res, 200, { nowPlaying: [...liPlaying.values()], nbMyTurn: 0 }, log);
+    // as Lichess's: no compat here (the event stream's gameStart says it)
+    return json(res, 200, { nowPlaying: [...liPlaying.values()].map(({ compat, ...g }) => g), nbMyTurn: 0 }, log);
   }
   if (url.pathname === "/api/stream/event" && req.method === "GET") {
     if (req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
