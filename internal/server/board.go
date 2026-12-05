@@ -542,7 +542,7 @@ func (g *board) view(now time.Time) boardView {
 	fullID := first(g.ev.FullID, g.id)
 	v := boardView{
 		ID: g.id, FullID: fullID, URL: "https://lichess.org/" + fullID, Color: g.ev.Color,
-		Speed: g.ev.Speed, Perf: g.ev.Perf, Rated: g.ev.Rated, Variant: g.ev.Variant,
+		Speed: g.ev.Speed, Perf: g.ev.Perf, Rated: g.ev.Rated, Variant: string(g.ev.Variant),
 		InitialFEN: "startpos", ClaimWinIn: -1, Stream: g.stream, Saved: g.saved, SaveError: g.saveError,
 	}
 	if g.ev.Color == "black" {

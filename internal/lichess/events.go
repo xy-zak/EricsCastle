@@ -36,12 +36,32 @@ type EventGame struct {
 	Speed    string        `json:"speed"`  // ultraBullet, bullet, blitz, rapid, classical, correspondence
 	Perf     string        `json:"perf"`
 	Rated    bool          `json:"rated"`
-	Source   string        `json:"source"` // "ai", "friend", "api"…
-	Variant  string        `json:"variant"`
+	Source   string        `json:"source"`  // "ai", "friend", "api"…
+	Variant  EventVariant  `json:"variant"` // its key: "standard", "fromPosition", "chess960"…
 	FEN      string        `json:"fen"`
 	Compat   EventCompat   `json:"compat"`
 	Opponent EventOpponent `json:"opponent"`
 	Status   EventStatus   `json:"status"`
+}
+
+// EventVariant is a game's variant by its key. Lichess sends it as an object ({"key": "standard", "name": "Standard"})
+// on the event stream and in /api/account/playing; a bare string is taken too.
+type EventVariant string
+
+func (v *EventVariant) UnmarshalJSON(b []byte) error {
+	var key string
+	if json.Unmarshal(b, &key) == nil {
+		*v = EventVariant(key)
+		return nil
+	}
+	var o struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(b, &o); err != nil {
+		return err
+	}
+	*v = EventVariant(o.Key)
+	return nil
 }
 
 // EventCompat says what kind of game it is: a board API one (playable in the app), a game against a bot.

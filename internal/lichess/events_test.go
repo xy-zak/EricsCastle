@@ -2,6 +2,7 @@ package lichess
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -167,5 +168,28 @@ func TestPlaying(t *testing.T) {
 	}
 	if _, err := (&Client{BaseURL: hs2.URL, UserAgent: "EricsCastle/test"}).Playing(context.Background()); err == nil {
 		t.Error("no token: no error")
+	}
+}
+
+// Lichess's own lines carry the variant as an object (and a null opponent id for the AI): they must read, or the
+// stream breaks on every game event and reconnects for ever.
+func TestEventRealShape(t *testing.T) {
+	line := `{"type":"gameStart","game":{"fullId":"vDBagVrzxlAY","gameId":"vDBagVrz","fen":"r1bqk2r/pppp1ppp/2n2n2/1Bb1p3/4P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 4 5","color":"white","lastMove":"f8c5","source":"ai","status":{"id":20,"name":"started"},"variant":{"key":"standard","name":"Standard"},"speed":"rapid","perf":"rapid","rated":false,"hasMoved":true,"opponent":{"id":null,"username":"Stockfish level 1","ai":1},"isMyTurn":true,"secondsLeft":518,"rating":1500,"compat":{"bot":false,"board":true},"id":"vDBagVrz"}}`
+	var e Event
+	if err := json.Unmarshal([]byte(line), &e); err != nil {
+		t.Fatal(err)
+	}
+	g := e.Game
+	if e.Type != "gameStart" || g == nil || g.GameID != "vDBagVrz" || g.Variant != "standard" || !g.Compat.Board || g.Opponent.AI != 1 || g.Speed != "rapid" {
+		t.Errorf("read %+v", g)
+	}
+	var playing struct {
+		NowPlaying []EventGame `json:"nowPlaying"`
+	}
+	if err := json.Unmarshal([]byte(`{"nowPlaying":[{"gameId":"a","variant":{"key":"chess960","name":"Chess960"}},{"gameId":"b","variant":"standard"}]}`), &playing); err != nil {
+		t.Fatal(err)
+	}
+	if playing.NowPlaying[0].Variant != "chess960" || playing.NowPlaying[1].Variant != "standard" {
+		t.Errorf("variants %q %q", playing.NowPlaying[0].Variant, playing.NowPlaying[1].Variant)
 	}
 }
