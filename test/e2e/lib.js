@@ -16,8 +16,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // frames(page): two animation frames, for the browser to have drawn and laid out what it was just asked to
 const frames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-// still(page): no animation is running any more (an entrance, a transition), before a screenshot or a measurement
-const still = (page) => page.waitForFunction(() => document.getAnimations().length === 0);
+// still(page): no finite animation is running any more (an entrance, a transition), before a screenshot or a
+// measurement; an endless one (a waiting bar, a caret) never ends and is left alone
+const still = (page) => page.waitForFunction(() => document.getAnimations().every((a) => {
+  const t = a.effect?.getTiming?.();
+  return a.playState !== 'running' || t?.iterations === Infinity;
+}));
 
 // until(fn, ms): polls fn (120 ms apart) until it answers something truthy or the time is up; its last answer
 async function until(fn, ms = 20000, step = 120) {

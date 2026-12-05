@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { ok, done, wait, launch, watch, request, shot: snap } = require('./lib.js');
+const { ok, done, wait, frames, still, until, launch, watch, request, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';
 const STOCKFISH = process.env.ERICSCASTLE_STOCKFISH || path.join(os.homedir(), '.cache/ericscastle-dev/stockfish/stockfish-linux-arm64-universal');
@@ -78,10 +78,7 @@ function analysisFor(game, s) {
   }
   // the watcher finds them within 2 s
   let analysed = 0;
-  for (let i = 0; i < 40 && analysed < 9; i++) {
-    await new Promise((r) => setTimeout(r, 250));
-    analysed = (await api('/api/library?analysed=yes&limit=1')).body.total;
-  }
+  await until(async () => (analysed = (await api('/api/library?analysed=yes&limit=1')).body.total) >= 9, 12000);
   ok(analysed === 9, 'setup: the seeded analyses are read (9 analysed; got ' + analysed + ')');
 
   const { browser, page } = await launch({ viewport: { width: 1280, height: 860 } });
@@ -93,14 +90,16 @@ function analysisFor(game, s) {
   const toast = () => page.locator('.toast').textContent();
   // the games in view at once (a filter's menu needs room under it)
   const lib = async (hash = '#/library') => {
-    await page.goto(BASE + hash); await page.waitForSelector('.lib-table tbody tr'); await wait(500);
-    await page.evaluate(() => document.getElementById('games').scrollIntoView({ behavior: 'instant' })); await wait(150);
+    await page.goto(BASE + hash); await page.waitForSelector('.lib-table tbody tr'); await still(page);
+    await page.evaluate(() => document.getElementById('games').scrollIntoView({ behavior: 'instant' })); await frames(page);
   };
   const cell = (id) => page.locator(`.lib-table tbody tr[data-id="${id}"] .c-acc`);
   const pick = async (filter, text) => {
     await page.click(`[data-filter="${filter}"]`);
+    const loaded = page.waitForResponse((r) => r.url().includes('/api/library') && r.request().method() === 'GET').catch(() => {});
     await page.locator('#menu .mi', { hasText: text }).first().click();
-    await wait(500);
+    await loaded;
+    await still(page);
   };
   const menuItems = () => page.evaluate(() => [...document.querySelectorAll('#menu .mi')].map((m) => m.textContent));
 
@@ -115,7 +114,7 @@ function analysisFor(game, s) {
   const dot = await c0.locator('.lab-box').first().evaluate((e) => getComputedStyle(e).scale);
   ok(dot !== '1' && dot !== 'none', 'column: the marks rest as dots (scale ' + dot + ')');
   await page.hover(`.lib-table tbody tr[data-id="${s0.id}"] .c-open`);
-  await wait(600);
+  await until(async () => await c0.locator('.lab-box').first().evaluate((e) => getComputedStyle(e).scale) === '1');
   ok(await c0.locator('.lab-box').first().evaluate((e) => getComputedStyle(e).scale) === '1', 'column: hovering the row opens them into their glyphs');
   const tip = await c0.locator('.acc').getAttribute('data-tip');
   ok(/White 71\.2, Black 64\.0/.test(tip) && /≈1650 and ≈1400/.test(tip) && /White: Mistake 2, Blunder 1\./.test(tip) && /Black: Blunder 2\./.test(tip),
@@ -153,16 +152,21 @@ function analysisFor(game, s) {
   ok(page.url().includes('label=blunder') && await page.locator('.lib-table tbody tr').count() === yourBlunders, 'Label: Blunder → ' + yourBlunders + ' games, in the address');
   await page.reload();
   await page.waitForSelector('.lib-table tbody tr');
-  await wait(500);
+  await until(async () => await page.locator('.lib-table tbody tr').count() === yourBlunders);
   ok(await page.locator('.lib-table tbody tr').count() === yourBlunders && (await page.locator('[data-filter="label"]').textContent()).includes('Blunder'), 'Label: kept across a reload');
   await shot('acc-filtered');
   await page.keyboard.press('c');
-  await wait(500);
+  await until(async () => !page.url().includes('label=') && await page.locator('.lib-table tbody tr').count() === 14);
   ok(!page.url().includes('label=') && await page.locator('.lib-table tbody tr').count() === 14, 'Clear filters: the Label filter goes too');
 
   // ── the accuracy sort, from the column's header: your side's accuracy, unanalysed games last ──
-  await page.click('[data-sort="accuracy"]');
-  await wait(600);
+  const sortBy = async (attr) => {
+    const loaded = page.waitForResponse((r) => r.url().includes('/api/library') && r.request().method() === 'GET').catch(() => {});
+    await page.click(`[data-sort="${attr}"]`);
+    await loaded;
+    await still(page);
+  };
+  await sortBy('accuracy');
   ok(page.url().includes('sort=-accuracy'), 'sort: the Accuracy header sorts, best first');
   const yourAcc = await page.evaluate(() => [...document.querySelectorAll('.lib-table tbody tr')].map((tr) => {
     const you = tr.querySelector('.acc-n .you'), n = tr.querySelector('.acc-n');
@@ -170,69 +174,62 @@ function analysisFor(game, s) {
   }));
   const known = yourAcc.filter((x) => x > 0), firstNone = yourAcc.indexOf(-1);
   ok(known.every((x, i) => !i || known[i - 1] >= x) && yourAcc.slice(firstNone).every((x) => x === -1), 'sort: by your side\'s accuracy, unanalysed last: ' + yourAcc.join(','));
-  await page.click('[data-sort="accuracy"]');
-  await wait(600);
+  await sortBy('accuracy');
   const asc = await page.evaluate(() => [...document.querySelectorAll('.lib-table tbody tr')].map((tr) => !!tr.querySelector('.acc-n')));
   ok(page.url().includes('sort=accuracy') && (asc.indexOf(false) < 0 || asc.slice(asc.indexOf(false)).every((x) => !x)), 'sort: the other way, unanalysed still last');
-  await page.click('[data-sort="date"]');
-  await wait(400);
+  await sortBy('date');
 
   // ── no chart: your accuracy over time is the Progress tab's ──
   await page.click('[data-owner="mine"]');
-  await wait(900);
+  await page.waitForSelector('.lib-table tbody tr');
+  await still(page);
   ok((await page.locator('[data-chart], .ac-chart').count()) === 0, 'no accuracy chart on the Your games tab (Progress has it)');
 
   // ── Analyse all: the filter's unanalysed games; the queue's line live; the rows fill in ──
   await page.goto(BASE + '#/library/player=Quick1');
   await page.waitForSelector('.lib-table tbody tr');
-  await wait(500);
+  await until(async () => (await page.getAttribute('[data-analyse-all]', 'data-tip')) === 'Analyse the 2 games here that aren\'t analysed yet · A');
   ok((await page.getAttribute('[data-analyse-all]', 'data-tip')) === 'Analyse the 2 games here that aren\'t analysed yet · A', 'Analyse all: its tooltip says how many, and its key');
   await page.keyboard.press('a');
-  await wait(400);
+  await until(async () => (await toast()) === '2 games queued for analysis.');
   ok((await toast()) === '2 games queued for analysis.', 'Analyse all (a): "2 games queued for analysis." (got "' + await toast() + '")');
   let sawRun = false, sawCell = false, line = '';
-  for (let i = 0; i < 300; i++) {
+  await until(async () => {
     line = await page.textContent('[data-queue]');
     if (/Analysing .+ – .+/.test(line) && /of 20 half-moves/.test(line)) sawRun = true;
     if (await page.locator('.acc-run .acc-bar').count()) sawCell = true;
-    if (sawRun && sawCell) break;
-    await wait(100);
-  }
+    return sawRun && sawCell;
+  }, 30000);
   ok(sawRun, 'queue line: "Analysing White – Black", n of 20 half-moves');
   ok(sawCell, 'column: the running game shows its bar');
   await page.evaluate(() => document.querySelector('.lib-act').scrollIntoView({ block: 'center', behavior: 'instant' }));
   await shot('acc-running');
-  let done = 0;
-  for (let i = 0; i < 240 && done < 2; i++) {
-    await wait(500);
-    done = await page.locator('.lib-table tbody tr .acc-n').count();
-  }
-  ok(done === 2, 'Analyse all: both games get their accuracy in the table (live, no reload)');
-  await wait(800);
+  let analysedRows = 0;
+  await until(async () => (analysedRows = await page.locator('.lib-table tbody tr .acc-n').count()) >= 2, 120000);
+  ok(analysedRows === 2, 'Analyse all: both games get their accuracy in the table (live, no reload)');
+  await until(async () => /2 of 2 games here analysed/.test(await page.textContent('[data-queue]')));
   ok(/2 of 2 games here analysed/.test(await page.textContent('[data-queue]')), 'queue line: back to quiet when done: ' + await page.textContent('[data-queue]'));
   await page.click('[data-analyse-all]');
-  await wait(400);
+  await until(async () => /^Nothing to analyse here/.test(await toast()));
   ok(/^Nothing to analyse here/.test(await toast()), 'Analyse all with nothing left: says so');
 
   // ── Cancel: three games queued, the first running, x cancels them all ──
   await page.goto(BASE + '#/library/player=Slow1');
   await page.waitForSelector('.lib-table tbody tr');
-  await wait(400);
+  await still(page);
   await page.click('[data-analyse-all]');
   let running = false;
-  for (let i = 0; i < 100 && !running; i++) {
-    await wait(100);
-    running = /Analysing/.test(await page.textContent('[data-queue]'));
-  }
+  await until(async () => (running = /Analysing/.test(await page.textContent('[data-queue]'))), 15000);
   const queuedLine = await page.textContent('[data-queue]');
   ok(running && /2 more queued/.test(queuedLine), 'queue line: the running game and "2 more queued": ' + queuedLine);
   ok(await page.locator('.acc-q').count() >= 1, 'column: queued games say so');
   ok((await page.getAttribute('[data-cancel-queue]', 'data-tip')).endsWith('· Q'), 'Cancel: its tooltip names its key');
   await page.keyboard.press('q');
-  await wait(800);
+  await until(async () => (await toast()) === 'Analysis cancelled.');
   ok((await toast()) === 'Analysis cancelled.', 'Cancel (q): "Analysis cancelled."');
   const q = (await api('/api/analysis/queue')).body;
   ok(!q.running && !q.queued.length, 'Cancel: the queue is empty');
+  await until(async () => /games here analysed/.test(await page.textContent('[data-queue]')) && await page.locator('.acc-q, .acc-run').count() === 0);
   ok(/games here analysed/.test(await page.textContent('[data-queue]')) && await page.locator('.acc-q, .acc-run').count() === 0, 'Cancel: the line and the rows go quiet');
 
   // ── no engine: Analyse all opens the install dialog (409 → ensureEngine) ──
@@ -241,16 +238,16 @@ function analysisFor(game, s) {
   await page.waitForSelector('dialog.eng-ask', { timeout: 5000 }).catch(() => {});
   ok(await page.isVisible('dialog.eng-ask'), 'no engine: Analyse all opens the install dialog');
   await page.keyboard.press('Escape');
-  await wait(400);
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
   await api('/api/engine/custom', { method: 'POST', body: { path: STOCKFISH } });
 
   // ── the keys list ──
   await page.keyboard.press('?');
-  await wait(300);
+  await page.waitForSelector('dialog.keys');
   const keys = await page.textContent('dialog.keys');
   ok(/Analyse the ticked games, or with none ticked every game in the table/.test(keys) && /Stop analysing/.test(keys) && !/phase lines/.test(keys), 'keys list: Analyse selected or all (A), Cancel (X), and no phase lines (the chart is gone)');
   await page.keyboard.press('Escape');
-  await wait(300);
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
 
   // ── Settings: Analysis ──
   await page.goto(BASE + '#/settings');
@@ -259,24 +256,28 @@ function analysisFor(game, s) {
   ok(/analysed in the background/.test(await page.textContent('.set-row:has([data-set="autoAnalyse"])')), 'Settings: a line says what auto-analyse does');
   ok((await page.textContent('#set-depth')).includes('Quick'), 'Settings: the depth shows the setting (Quick)');
   await page.evaluate(() => document.querySelector('#set-depth').scrollIntoView({ block: 'center', behavior: 'instant' }));
-  await wait(700);  // the view's fade-in, and no scroll left to close the menu
+  await still(page);  // the view's fade-in, and no scroll left to close the menu
   await page.click('#set-depth');
   const depths = await menuItems();
   ok(depths.length === 3 && /^Quick/.test(depths[0]) && /^Standard/.test(depths[1]) && /^Extensive/.test(depths[2]), 'Settings: Quick, Standard, Extensive: ' + depths.join(' | '));
   await page.locator('#menu .mi', { hasText: 'Extensive' }).click();
-  await wait(400);
+  await until(async () => (await api('/api/settings')).body.analysisPreset === 'deep');
+  await still(page);
   ok((await api('/api/settings')).body.analysisPreset === 'deep', 'Settings: Extensive is saved (deep)');
   await page.keyboard.press('p');
-  await wait(300);
+  await page.waitForSelector('#menu .mi', { state: 'visible' });
+  await still(page);
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
-  await wait(400);
+  await until(async () => (await api('/api/settings')).body.analysisPreset === 'standard');
   ok((await api('/api/settings')).body.analysisPreset === 'standard', 'Settings: p opens the depth, the arrows pick Standard');
+  await page.waitForSelector('#menu .mi', { state: 'hidden' }).catch(() => {});
+  await still(page);
   await page.keyboard.press('a');
-  await wait(400);
+  await until(async () => (await api('/api/settings')).body.autoAnalyse === true && await page.isChecked('[data-set="autoAnalyse"]'));
   ok((await api('/api/settings')).body.autoAnalyse === true && await page.isChecked('[data-set="autoAnalyse"]'), 'Settings: a turns auto-analyse on');
   await page.click('[data-set="autoAnalyse"]');
-  await wait(400);
+  await until(async () => (await api('/api/settings')).body.autoAnalyse === false && !(await page.isChecked('[data-set="autoAnalyse"]')));
   ok((await api('/api/settings')).body.autoAnalyse === false, 'Settings: the box turns it off again');
   await api('/api/analysis/queue', { method: 'DELETE' });
   await shot('acc-settings');
@@ -295,21 +296,23 @@ function analysisFor(game, s) {
     const isSummary = (u) => u.pathname === '/api/library' && u.searchParams.get('limit') === '1' && !u.searchParams.has('offset');
     await p.route(isSummary, async (r) => { await new Promise((res) => setTimeout(res, 1500)); await r.continue().catch(() => {}); });
     await p.goto(BASE + '#/library');
-    for (let i = 0; i < 60 && !ws; i++) await p.waitForTimeout(50);
-    await p.waitForTimeout(100);
+    await until(() => ws, 5000);
+    await frames(p);
     done();
-    await p.waitForTimeout(2600);
+    await until(async () => await rowsNow() === 14 && await p.isVisible('[data-lib]'), 10000);
     ok(await rowsNow() === 14 && !(await p.isVisible('[data-empty]')) && (await p.isVisible('[data-lib]')),
       'again(): an analysis done during the first load doesn\'t drop it (14 rows, the table, no empty state)');
     await p.unroute(isSummary);
     // 2. the rows come back in another order: the cursor stays on its game
     for (const k of ['j', 'j', 'j']) await p.keyboard.press(k);
-    await p.waitForTimeout(200);
+    await p.waitForSelector('.lib-table tbody tr.cur');
     const curId = await p.getAttribute('.lib-table tbody tr.cur', 'data-id');
     const isFirst = (u) => u.pathname === '/api/library' && u.searchParams.get('offset') === '0';
     await p.route(isFirst, async (r) => { const res = await r.fetch(); const j = await res.json(); j.rows.reverse(); await r.fulfill({ response: res, json: j }); });
+    const refetched = p.waitForResponse(isFirst).catch(() => {});
     done();
-    await p.waitForTimeout(1300);
+    await refetched;
+    await still(p);
     ok(curId && await p.getAttribute('.lib-table tbody tr.cur', 'data-id') === curId && await p.getAttribute('.lib-table tbody tr.cur', 'data-i') !== '2',
       'again(): the cursor stays on its game when the rows move');
     await p.unroute(isFirst);
@@ -329,12 +332,12 @@ function analysisFor(game, s) {
     await p.waitForSelector('.lib-table tbody tr');
     for (let i = 0; i < 10; i++) {
       await p.click('[data-more-btn]');
-      for (let k = 0; k < 40 && await rowsNow() < 100 * (i + 2); k++) await p.waitForTimeout(50);
+      await until(async () => await rowsNow() >= 100 * (i + 2), 5000);
     }
     const before = await rowsNow();
     asked.length = 0;
     done();
-    await p.waitForTimeout(2000);
+    await until(async () => await rowsNow() === 1100 && asked.includes('0+1000') && asked.includes('1000+100'), 15000);
     ok(before === 1100 && await rowsNow() === 1100 && asked.includes('0+1000') && asked.includes('1000+100'),
       'again(): 1100 rows shown stay 1100, asked as 0+1000 and 1000+100 (had ' + before + ', asked ' + asked.join(' ') + ')');
     await p.unroute(isPage);
@@ -348,15 +351,15 @@ function analysisFor(game, s) {
     p.on('pageerror', (e) => errors.push(`pageerror (${width} ${scheme}): ` + e.message));
     await p.goto(BASE + '#/library/owner=mine');
     await p.waitForSelector('.lib-table tbody tr');
-    await p.waitForTimeout(1200);
+    await still(p);
     const tag = `${width}-${scheme}`;
     await p.evaluate(() => document.querySelector('.lib-table').scrollIntoView());
-    await p.waitForTimeout(300);
+    await frames(p);
     await p.screenshot({ path: OUT + 'acc-rows-' + tag + '.png' });
     await p.goto(BASE + '#/settings');
     await p.waitForSelector('#set-depth');
     await p.evaluate(() => document.querySelector('#set-depth').scrollIntoView({ block: 'center' }));
-    await p.waitForTimeout(300);
+    await frames(p);
     await p.screenshot({ path: OUT + 'acc-settings-' + tag + '.png' });
     await c.close();
   }

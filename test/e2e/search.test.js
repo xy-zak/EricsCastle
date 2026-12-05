@@ -10,7 +10,7 @@
 // a sync of the site paused by a search and going on after it; a Chess.com search; keys; the Explorer's position
 // address (Analyse's Explore other games: no account on the site, then yours, searched at once); and console errors.
 // Screenshots go to ./shots/.
-const { chromium } = require('playwright');
+const { ok, done, wait, until, still, frames, launch, watch, api: pageApi, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const FAKE = process.argv[3];
 const OUT = __dirname + '/shots/';  // gitignored
@@ -19,8 +19,6 @@ if (!FAKE) {
   process.exit(2);
 }
 
-let fails = 0;
-const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if (!cond) fails++; };
 const FINAL = ['done', 'error', 'cancelled'];
 
 (async () => {
@@ -32,30 +30,13 @@ const FINAL = ['done', 'error', 'cancelled'];
   const count = (fn) => GAMES.filter(fn).length;
   ok(GAMES.length === 36, 'the fake Lichess has Tactician\'s 36 games');
 
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'light' });
-  const page = await ctx.newPage();
-  const errors = [];
-  // the refusals asked for below (a missing username's 400 is said before any request; a bad FEN never leaves)
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text()); });
-  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-  page.on('response', (r) => { if (r.status() >= 400) errors.push(r.status() + ' ' + r.url()); });
-  page.on('dialog', (d) => { errors.push('browser dialog: ' + d.message()); d.dismiss(); });
-  const shot = (name, opts = {}) => page.screenshot({ path: OUT + name + '.png', ...opts });
-  const wait = (ms) => page.waitForTimeout(ms);
-  const api = (path, opt = {}) => page.evaluate(async ([path, opt]) => {
-    const res = await fetch(path, { method: opt.method || 'GET', headers: opt.body ? { 'Content-Type': 'application/json' } : {}, body: opt.body ? JSON.stringify(opt.body) : undefined });
-    return { status: res.status, body: res.status === 204 ? null : await res.json().catch(() => null) };
-  }, [path, opt]);
+  const { browser, page } = await launch({ viewport: { width: 1360, height: 900 } });
+  const errors = watch(page, {});
+  const shot = (name, opts = {}) => snap(page, OUT + name + '.png', opts);
+  const api = (path, opt) => pageApi(page, path, opt);
   const fakeLog = async () => (await fetch(FAKE + '_fake/log')).json();
   const lastGamesAsk = async (user) => (await fakeLog()).filter((r) => r.site === 'lichess' && r.path.toLowerCase() === '/api/games/user/' + user).pop();
   const toast = () => page.locator('.toast .toast-t').textContent();
-  const until = async (fn, ms = 20000) => {
-    const end = Date.now() + ms;
-    let v;
-    while (!(v = await fn()) && Date.now() < end) await wait(150);
-    return v;
-  };
   const total = async (q) => (await api('/api/library?limit=1' + (q ? '&' + q : ''))).body.total;
   const state = async () => (await api('/api/search?offset=0')).body?.search;
   const rows = () => page.$$eval('[data-srows] tr', (trs) => trs.length);
@@ -95,13 +76,13 @@ const FINAL = ['done', 'error', 'cancelled'];
     await page.click('[data-sgo]');
     const st = await until(async () => { const s = await state(); return s && s.id > before && FINAL.includes(s.state) ? s : null; }, 30000);
     await until(async () => (await rows()) === (st?.matched || 0), 5000);
-    await wait(150);
+    await frames(page);
     return { st: st || {}, n: await rows() };
   }
 
   await page.goto(BASE + '#/explorer');
   await page.waitForSelector('[data-sform]');
-  await wait(500);
+  await page.waitForSelector('[data-posboard] .board');
   ok(await page.isVisible('[data-sform] [data-posboard] .board') && (await page.textContent('[data-posname]')) === 'Any position', 'the form, with its small board: any position');
   ok(/about 20 games a second/.test(await page.textContent('[data-slow]')), 'the note on Lichess\'s speed');
   ok((await page.$$eval('[data-speed]', (cs) => cs.map((c) => c.textContent).join(' '))) === 'Ultrabullet Bullet Blitz Rapid Classical Correspondence', 'Lichess\'s speeds as chips');
@@ -109,12 +90,12 @@ const FINAL = ['done', 'error', 'cancelled'];
   // ── a username missing: said in place, nothing asked ──
   await setForm({});
   await page.click('[data-sgo]');
-  await wait(200);
+  await page.waitForSelector('[data-ssay]', { state: 'visible' });
   ok(await page.isVisible('[data-ssay]') && /username first/.test(await page.textContent('[data-ssay]')) && !(await state()), 'no username: "Type the player\'s username first.", no search');
   // a rating range the wrong way round
   await setForm({ user: 'tactician', rating: [2000, 1800] });
   await page.click('[data-sgo]');
-  await wait(200);
+  await page.waitForFunction(() => /can't be above/.test(document.querySelector('[data-ssay]')?.textContent || ''));
   ok(/can't be above/.test(await page.textContent('[data-ssay]')) && !(await state()), 'min above max: said in place, no search');
 
   // ── a plain search: newest first, every game ──
@@ -172,9 +153,12 @@ const FINAL = ['done', 'error', 'cancelled'];
   const play = async (from, to) => {
     for (let tries = 0; tries < 3; tries++) {
       const before = await page.inputValue(F + 'input[name=fen]');
-      for (const s of [from, to]) { const p = await sq(s); await page.mouse.click(p.x, p.y); await wait(150); }
-      await wait(250);
-      if (await page.inputValue(F + 'input[name=fen]') !== before) return;
+      const a = await sq(from); await page.mouse.click(a.x, a.y);
+      const picked = await page.waitForSelector('[data-posboard] .hl-sel', { timeout: 1000 }).then(() => true).catch(() => false);
+      if (!picked) continue;
+      const b = await sq(to); await page.mouse.click(b.x, b.y);
+      const moved = await page.waitForFunction((before) => document.querySelector('[data-sform] input[name=fen]').value !== before, before, { timeout: 1500 }).then(() => true).catch(() => false);
+      if (moved) return;
     }
   };
   for (const [a, b] of [['e2', 'e4'], ['c7', 'c5'], ['g1', 'f3'], ['d7', 'd6'], ['d2', 'd4'], ['c5', 'd4'], ['f3', 'd4'], ['g8', 'f6'], ['b1', 'c3'], ['a7', 'a6']]) await play(a, b);
@@ -183,14 +167,14 @@ const FINAL = ['done', 'error', 'cancelled'];
   const najdorf = await page.inputValue(F + 'input[name=fen]');
   ok(/^rnbqkb1r\/1p2pppp\/p2p1n2\/8\/3NP3\/2N5\/PPP2PPP\/R1BQKB1R w KQkq - \d+ 6$/.test(najdorf), 'the FEN field shows the position: ' + najdorf);
   await page.click('[data-posback]');
-  await wait(300);
+  await page.waitForFunction(() => /pp2pppp/.test(document.querySelector('[data-sform] input[name=fen]')?.value || ''));
   ok(!/ a6 |1p2pppp/.test(await page.inputValue(F + 'input[name=fen]')) && /pp2pppp/.test(await page.inputValue(F + 'input[name=fen]')), 'Take back: the last move goes');
   await page.click('[data-posclear]');
-  await wait(300);
+  await page.waitForFunction(() => document.querySelector('[data-posclear]')?.disabled === true && document.querySelector('[data-posname]')?.textContent === 'Any position');
   ok((await page.textContent('[data-posname]')) === 'Any position' && await page.inputValue(F + 'input[name=fen]') === '', 'Clear: any position');
   await page.fill(F + 'input[name=fen]', 'not a position');
   await page.press(F + 'input[name=fen]', 'Enter');
-  await wait(200);
+  await page.waitForSelector('[data-posbad]:not([hidden])');
   ok(await page.isVisible('[data-posbad]'), 'a bad FEN: said under it: ' + await page.textContent('[data-posbad]'));
   await page.fill(F + 'input[name=fen]', najdorf);
   await page.press(F + 'input[name=fen]', 'Enter');
@@ -231,19 +215,19 @@ const FINAL = ['done', 'error', 'cancelled'];
   // ── the preview: the board, ← →, the moves, Add this game ──
   await page.click('[data-srows] tr:nth-child(3) td.c-open');
   await page.waitForSelector('[data-spre] [data-pre-board] .board');
-  await wait(300);
+  await page.waitForSelector('[data-spre] .ml-m.cur');
   ok(await page.isVisible('[data-spre]') && /Tactician/.test(await page.textContent('[data-spre] .sy-pre-who')), 'a row clicked: its preview, the players and result');
   const curText = () => page.evaluate(() => document.querySelector('[data-spre] .ml-m.cur')?.textContent || '');
   const last = await curText();
   await page.keyboard.press('ArrowLeft');
-  await wait(200);
+  await page.waitForFunction((last) => document.querySelector('[data-spre] .ml-m.cur')?.textContent !== last, last);
   const back = await curText();
   ok(last && back && back !== last, `← steps back a move (${last} → ${back})`);
   await page.keyboard.press('ArrowRight');
-  await wait(200);
+  await page.waitForFunction((last) => document.querySelector('[data-spre] .ml-m.cur')?.textContent === last, last);
   ok((await curText()) === last, '→ forward again');
   await page.click('[data-spre] .ml-m >> nth=0');
-  await wait(200);
+  await page.waitForFunction(() => document.querySelector('[data-spre] .ml-m.cur')?.textContent === document.querySelector('[data-spre] .ml-m')?.textContent);
   ok((await curText()) === (await page.textContent('[data-spre] .ml-m >> nth=0')), 'a move clicked in the list: there');
   await shot('search-preview');
   const preId = await page.getAttribute('[data-srows] tr.cur', 'data-id');
@@ -251,13 +235,13 @@ const FINAL = ['done', 'error', 'cancelled'];
   await until(async () => /1 game added/.test(await toast()), 5000);
   ok(/In the library/.test(await page.textContent('[data-spre]')) && (await api('/api/games/' + encodeURIComponent(preId))).status === 200, '+ Add this game: added, the preview says so');
   await page.keyboard.press('Escape');
-  await wait(300);
+  await page.waitForFunction(() => { const e = document.querySelector('[data-spre]'); return !e || e.hidden || !e.offsetParent; });
   ok(await page.isHidden('[data-spre]'), 'Esc closes the preview');
 
   // ── the form kept per browser; the results from the server ──
   await page.reload();
   await page.waitForSelector('[data-srows] tr');
-  await wait(400);
+  await page.waitForFunction(() => document.querySelector('[data-sform] input[name=user]')?.value === 'tactician' && document.querySelector('[data-speed="classical"]')?.getAttribute('aria-pressed') === 'true');
   ok(await page.inputValue(F + 'input[name=user]') === 'tactician' && (await page.getAttribute('[data-speed="classical"]', 'aria-pressed')) === 'true', 'after a reload: the form as it was');
   ok((await rows()) === want && (await page.$$('[data-srows] tr.r-in')).length === 3, 'and the results, from the server (3 In library now)');
 
@@ -298,7 +282,7 @@ const FINAL = ['done', 'error', 'cancelled'];
   await page.click(`${slowRow} [data-plr-stop]`).catch(() => {});
   await until(async () => FINAL.includes((await player())?.sync?.state), 15000);
   await until(async () => !(await page.$(`${slowRow} .plr-prog`)), 5000);
-  await wait(300);
+  await frames(page);
 
   // ── a Chess.com search: its speeds, the months ──
   await setForm({ site: 'chesscom', user: 'erik' });
@@ -321,17 +305,17 @@ const FINAL = ['done', 'error', 'cancelled'];
   await page.waitForSelector('[data-srows] tr');
   await page.click('[data-srows] tr:nth-child(2) td.c-open');
   await page.waitForSelector('[data-spre] [data-pre-board] .board');
-  await wait(500);
+  await still(page);
   await shot('search-dark', { fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
-  await wait(400);
+  await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   ok(wide <= 0, `390 px: nothing wider than the window (${wide} px over)`);
   await shot('search-390-dark', { fullPage: true });
   await api('/api/settings', { method: 'PATCH', body: { theme: 'light' } });
   await page.reload();
   await page.waitForSelector('[data-srows] tr');
-  await wait(500);
+  await still(page);
   await shot('search-390', { fullPage: true });
   await api('/api/settings', { method: 'PATCH', body: { theme: 'system' } });
   await page.setViewportSize({ width: 1360, height: 900 });
@@ -353,7 +337,7 @@ const FINAL = ['done', 'error', 'cancelled'];
     'every other filter cleared');
   ok(await page.evaluate(() => document.activeElement?.name) === 'user' && await page.inputValue(F + 'input[name=user]') === '' && /^Whose games\? Type a Chess\.com username, then Search\.$/.test(await page.textContent('[data-ssay]')) && !(await page.$('[data-ssay].plr-bad')),
     'no account there: the username field empty and focused, a plain word on whose games: ' + await page.textContent('[data-ssay]'));
-  await wait(500);
+  await wait(500);  // a negative check: nothing may happen in this time
   ok((await state())?.id === was, 'and nothing started');
   await shot('explorer-position-ask');
 
@@ -380,12 +364,11 @@ const FINAL = ['done', 'error', 'cancelled'];
   await shot('explorer-position');
   await page.reload();
   await page.waitForSelector('[data-srows] tr');
-  await wait(800);
+  await wait(800);  // a negative check: no new search may start in this time
   ok((await state()).id === found.id, 'a reload: the results, no new search');
   await api('/api/settings', { method: 'PATCH', body: { names } });
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();
-  console.log(fails ? `\n${fails} FAILED` : '\nall passed');
-  process.exit(fails ? 1 : 0);
+  done();
 })().catch((err) => { console.error(err); process.exit(1); });

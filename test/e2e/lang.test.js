@@ -1,34 +1,21 @@
 // Languages: English by default, German picked in Settings (the page reloads in it), every view in German with no
 // word missing, the server's sentences and pages in German, dates in German, Settings back to English, and
 // screenshots of every view in German (both themes, and 390 px). Or: node lang.test.js <baseURL>
-const { chromium } = require('playwright');
+const { ok, done, still, frames, launch, watch, api: pageApi } = require('./lib.js');
 const fs = require('fs');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
-let fails = 0;
-const ok = (c, what) => { console.log((c ? 'ok   ' : 'FAIL ') + what); if (!c) fails++; };
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 'settings', 'editor'];
 
 (async () => {
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 } });
-  const page = await ctx.newPage();
-  const errors = [];
+  const { browser, page } = await launch({ viewport: { width: 1360, height: 860 } });
   let expect404 = false;
   // the 400 and 404 asked for below are expected; the browser logs each one it gets
-  page.on('console', (m) => {
-    if (m.type() !== 'error' && m.type() !== 'warning') return;
-    const at = m.location().url || '';
-    if (/Failed to load resource/.test(m.text()) && (at.endsWith('/api/settings') || at.endsWith('/nothing-here'))) return;
-    errors.push(m.type() + ': ' + m.text() + ' @ ' + at);
+  const errors = watch(page, {
+    expected: (status, url) => (expect404 && status === 404) || url.includes('/api/settings'),
+    ignoreConsole: (text, url) => /Failed to load resource/.test(text) && (url.endsWith('/api/settings') || url.endsWith('/nothing-here')),
   });
-  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-  page.on('response', (r) => { if (r.status() >= 400 && !(expect404 && r.status() === 404) && !r.url().includes('/api/settings')) errors.push(r.status() + ' ' + r.url()); });
-  const api = (path, opt = {}) => page.evaluate(async ([path, opt]) => {
-    const res = await fetch(path, { method: opt.method || 'GET', headers: opt.body ? { 'Content-Type': 'application/json' } : {}, body: opt.body ? JSON.stringify(opt.body) : undefined });
-    return { status: res.status, body: res.status === 204 ? null : await res.json().catch(() => null) };
-  }, [path, opt]);
+  const api = (path, opt) => pageApi(page, path, opt);
   const lang = () => page.evaluate(() => document.documentElement.lang);
   // a game against a friend with White called you (You, Du): White resigns at once, and the sentences are about you
   const youResign = async (you, asked, head, why) => {
@@ -43,7 +30,10 @@ const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 's
     ok(q.includes(asked), `resigning asks: ${asked}`);
     await page.click('dialog[open] .ask-row button:last-child');
     await page.waitForSelector('.pl-res-h');
-    await wait(300);
+    await page.waitForFunction(([head, why]) => {
+      const h = document.querySelector('.pl-res-h')?.textContent || '', w = document.querySelector('.pl-result')?.textContent || '';
+      return h.includes(head) && w.includes(why);
+    }, [head, why]);
     const h = await page.textContent('.pl-res-h'), w = await page.textContent('.pl-result');
     ok(h.includes(head) && w.includes(why), `the result: ${head} · ${why} (${h} · ${w.replace(/\s+/g, ' ').trim().slice(0, 80)})`);
   };
@@ -83,7 +73,7 @@ const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 's
       await page.goto(BASE + '#/' + v);
       await page.reload();
       await page.waitForSelector('.view-' + v);
-      await wait(600);
+      await still(page);
       await page.screenshot({ path: `${OUT}lang-de-${v}-${theme}.png`, fullPage: true });
     }
   }
@@ -98,7 +88,7 @@ const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 's
   ok((await page.textContent('dialog.keys h2')) === 'Tasten' && (await page.textContent('dialog.keys')).includes('Überall'), 'the keys list in German');
   await page.screenshot({ path: `${OUT}lang-de-keys.png` });
   await page.keyboard.press('Escape');
-  await wait(300);
+  await page.waitForSelector('dialog.keys', { state: 'detached' });
 
   // a date in German, in Home's summary (drawn once the library has answered)
   await page.goto(BASE + '#/home');
@@ -124,7 +114,7 @@ const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 's
     await page.goto(BASE + '#/' + v);
     await page.reload();
     await page.waitForSelector('.view-' + v);
-    await wait(500);
+    await still(page);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     ok(wide <= 0, `390 px, ${v}: nothing wider than the window (${wide} px over)`);
     await page.screenshot({ path: `${OUT}lang-de-${v}-390.png`, fullPage: true });
@@ -134,16 +124,25 @@ const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 's
     const t = document.querySelector('.tabs'), r = t.getBoundingClientRect(), c = t.querySelector('[aria-current="page"]').getBoundingClientRect();
     return { start: t.classList.contains('more-start'), end: t.classList.contains('more-end'), shown: c.left >= r.left - 0.5 && c.right <= r.right + 0.5, mask: getComputedStyle(t).maskImage !== 'none', at: [t.scrollLeft, t.scrollWidth - t.clientWidth, c.left, c.right, r.left, r.right].map(Math.round).join(' ') };
   });
+  // the tab row has scrolled the current tab into view (it scrolls smoothly)
+  const tabInView = () => page.waitForFunction(() => {
+    const t = document.querySelector('.tabs'), c = t?.querySelector('[aria-current="page"]');
+    if (!t || !c) return false;
+    const tr = t.getBoundingClientRect(), cr = c.getBoundingClientRect();
+    return cr.left >= tr.left - 0.5 && cr.right <= tr.right + 0.5;
+  });
   await page.goto(BASE + '#/library');
-  await wait(700);
+  await tabInView();
+  await frames(page);
   let ts = await tabState();
   ok(ts.end && !ts.start && ts.mask && ts.shown, 'Bibliothek: the current tab is in view, and the tabs fade at the end');
   await page.goto(BASE + '#/settings');
-  await wait(700);
+  await tabInView();
+  await frames(page);
   ts = await tabState();
   ok(ts.start && !ts.end && ts.shown, 'Einstellungen: the tab row scrolled to it, fading at the start: ' + JSON.stringify(ts));
   await page.setViewportSize({ width: 1360, height: 860 });
-  await wait(300);  // the resize reaches the tab row's fade on the next frame or so
+  await page.waitForFunction(() => { const t = document.querySelector('.tabs'); return t.scrollWidth <= t.clientWidth + 1; });
   ts = await tabState();
   ok(!ts.start && !ts.end && !ts.mask, 'wide: no fade');
 
@@ -151,16 +150,16 @@ const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 's
   await page.goto(BASE + '#/library');
   await page.reload();
   await page.waitForSelector('.view-library');
-  await wait(600);
+  await page.waitForSelector('.lib-q input');
   ok((await page.getAttribute('.lib-q input', 'placeholder').catch(() => '')) === 'Partien durchsuchen …', 'the games\' search in German');
   ok((await page.textContent('[data-owners]')).includes('Deine Partien'), 'the tabs in German: Deine Partien');
   await page.goto(BASE + '#/play');
-  await wait(500);
+  await page.waitForSelector('.view-play');
   ok(await page.evaluate(() => !document.querySelector('.lib-q')), 'no search outside the library');
 
   // ── back to English from Settings ──
   await page.goto(BASE + '#/settings');
-  await wait(600);
+  await page.waitForSelector('#set-lang');
   const back = page.waitForEvent('load');
   await page.click('#set-lang');
   await page.locator('#menu .mi', { hasText: 'English' }).click();
@@ -171,5 +170,5 @@ const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 's
 
   ok(errors.length === 0, 'no console errors or failed requests' + (errors.length ? ':\n  ' + errors.join('\n  ') : ''));
   await browser.close();
-  process.exit(fails ? 1 : 0);
+  done();
 })().catch((err) => { console.error(err); process.exit(1); });

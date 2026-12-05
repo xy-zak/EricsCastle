@@ -3,17 +3,19 @@
 Fixes for this review landed on branch `code-improve` in two rounds (2026-12-04):
 
 - **Round 1** (commit 2d6657d): every medium finding except the four listed under Deferred, all 12 "Do first" items, and the cheap safety fixes near them.
-- **Round 2:** 19 small bugs that were still open, mostly low findings. See [Round 2](#round-2-small-bugs).
+- **Round 2** (commit 05a25d8): 19 small bugs that were still open, mostly low findings. See [Round 2](#round-2-small-bugs).
+- **Round 3** (commits 8bd99d2 and the one after): Progress split and made faster, the e2e suites on a shared harness with their fixed sleeps replaced, and Go tests for rules that had none. See [Round 3](#round-3-tests-and-progress).
 
 The other low findings and nits are left for later.
 
 **Who did what:**
-- Claude did the architectural changes and the docs.
-- OpenCode SubQ Savant 1.4 (`high`) agents did the rest: seven groups in round 1 and two in round 2, with at most two running at once. Claude checked every change.
+- Claude did the architectural changes, the Progress work in round 3, and the docs.
+- OpenCode SubQ Savant 1.4 (`high`) agents did the rest: seven groups in round 1, two in round 2 and five in round 3, with at most two running at once (and one browser-suite run at a time). Claude checked every change.
 
 **Testing:**
 - Round 1: `go vet ./...` was clean, `go test -p 1 ./...` passed, and all 13 e2e suites passed.
 - Round 2: `go vet ./...` was clean, `go test -p 1 ./...` passed, and the affected e2e suites passed: library, progress, engine, search, sync, play and analysis.
+- Round 3: `go vet ./...` was clean, `go test -p 1 ./...` passed, and all 13 e2e suites passed in one run (`node run.js`, 10 min 44 s, build included).
 
 ---
 
@@ -185,14 +187,73 @@ New and extended tests:
 
 ---
 
+## Round 3: tests and Progress
+
+### Progress (Claude)
+
+Claude did this work in a separate worktree, so the agents' browser runs kept building a working app.
+
+| Findings | Change |
+|---|---|
+| R2-22 | `progress.go` (1,828 lines) is split by section, as the tab's JS modules split them: `progress.go` keeps the query, the answer's types, the games and the main loop (820 lines); `progresstime.go` has ratings, eras, the calendar and sessions; `progressgames.go` has openings, opponents and how games were decided; `progressplay.go` has accuracy, the clock, style, habits, milestones and bots. One `Record` type counts wins, draws and losses for opening rows, rivals and bots, instead of three copies of the same switch. |
+| R2-05, in part | A new benchmark (`BenchmarkProgress`, 50,000 made-up games) and its profile led to these fixes: the game sort no longer compares two strings on every step (`cmp.Or` evaluates all its arguments); upsets keep a top 5 instead of sorting every win and loss; games point at their entry's row (published entries are never changed) and are allocated in blocks of 1,024; style no longer allocates a map per game; ratings, milestones and rivals no longer build a string per game. Per answer: 200,500 allocations down to 2,155, 44 MB down to 22 MB, and about 25–35 % faster (timed on a busy Pi). |
+| R2-18 | `milestones`' unused parameter is removed. |
+
+`TestDumpProgress` (`PROGRESS_DUMP=<file>`) writes the answers to six queries on two libraries as JSON. The answers are identical to round 2's (commit 05a25d8), apart from one random game id.
+
+**Not done:** fusing the sections into one pass over the games. The profile now shows the time spread over about 15 section loops, each re-reading every game's row and facts. Fusing them would rewrite about 1,400 lines and might save another third.
+
+### e2e harness and sleeps (E1–E4)
+
+| Findings | Change |
+|---|---|
+| R8-30 | `test/e2e/lib.js` holds what every suite copied: `ok`/`done`, `launch`, `watch` (the errors a suite fails on, with its expected refusals), `api`/`request`, `shot`, `wait`, and one each of `until`, `frames` and `still` (every finite animation ended; endless ones, like a waiting bar, are ignored). All 13 suites use it. |
+| R8-27 | `run.js` gives each group its own port, and `node run.js tour` says that it runs library too. Each fixed sleep was replaced by a wait for what the next check needs: the DOM state, the page's request, the server's state, or the end of an animation. |
+
+| Suite | Fixed sleeps before → after | Wall time before → after |
+|---|---|---|
+| board | 25 → 0 (two step-rate timers kept) | 51 s → 50 s |
+| graph | 15 → 1 (a negative check) | — |
+| play | 53 → 0 | 107 s → 108 s |
+| bot | 52 → 1 (a negative check) | 76 s → 56 s |
+| library + tour | 126 → 2 (step rates) | 159 s → 91 s |
+| lang | 10 → 0 | 35 s → 37 s |
+| sync | 14 → 0 | 31 s → 28 s |
+| search | 21 → 2 (negative checks) | 38 s → 28 s |
+| progress | 22 → 0 | 23 s → 19 s |
+| engine | 46 → 8 (a key-repeat burst, two polls, five negative checks) | 54 s → 49 s |
+| analysis | 64 → 0 | 78 s → 72 s |
+| accuracy | 40 → 1 (a delayed response the test makes on purpose) | 86 s → 104 s |
+
+A sleep is kept only where the time is what's checked: a step rate, or nothing happening within it. Every suite has as many `ok` lines as before.
+
+Moving the suites onto `lib.js` left four slips: a name not taken from `launch()` (library), local variables shadowing `done()` (accuracy, analysis), and an array named `frames` (engine). The agents who ran those suites fixed them.
+
+Two timing effects the new waits had to handle, neither an app bug:
+- A `live.info` already sent can arrive just after `live.stop`, so the engine suite waits for the lines to go quiet before a negative check.
+- The accuracy setting's checkbox redraws just after `/api/settings` already reports the new value.
+
+### Go tests for rules that had none (G10)
+
+| Rule | Test |
+|---|---|
+| 37 | `TestResources`: the thread and hash split as a table (the machine default, 1 to 12 threads, hash 0 to 1,024, negative values, the floors). |
+| 33 | `TestStopTimeoutKills`: an engine that ignores `stop` is killed after `stopTimeout`. |
+| 39 | `TestInstallHoldTimeoutWhenSearchWontStop`: if a search won't stop, the install fails with `errReplaceOld` and the working engine stays. |
+| 2 | `TestIDListBodyLimit`: an id-list body just under 8 MiB is accepted, and one just over gets 413. |
+| 34 | `TestIllegalEngineMoveIs500`: an engine answering an illegal move gets 500 on bot-move and on hint. |
+
+Use/Reset during an install was already covered (`TestUseResetBusyDuringInstall`, round 1). The new engine tests use the test binary itself as an engine that ignores `stop`, and the existing `stopTimeout`/`holdTimeout` variables; no seam was added to app code. Each test was checked to fail when its behaviour is broken.
+
+---
+
 ## Deferred
 
 **Larger refactors**
 - R6-09: split `analyse.js` (live-engine module, review module, view).
-- R2-05, R2-22: one pass over the games in Progress, and `progress.go` split by section.
+- R2-05, rest: one pass over the games in Progress (see round 3).
 - R5-18: geometry out of `evalgraph.js`.
 - R3-15, R1-24: an `internal/fsutil` package for atomic writes and broken-file set-aside.
-- R8-27 (rest), R8-30: replace the ~200 fixed e2e sleeps, give each suite its own port, and add a shared `test/e2e/lib.js`.
 
 **Contracts between server and browser**
 - R8-08: fields that are sent but never read.
@@ -203,6 +264,9 @@ New and extended tests:
 **Not changed yet**
 - R1-01 was rejected (see README).
 - R3-07: `analysis.Pass` relies on the server's `CheckFEN`.
+
+**Tests still missing (R8)**
+- The server's 409 for Use/Reset during an install (the engine level is tested), and a two-player local game in Progress.
 
 **Low findings and nits**
 - The shared-helper merges in README §3 (month and speed names, `shortDate`, `f1`/`clamp`, localStorage guard, presets, UCI replay and others).

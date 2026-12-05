@@ -6,17 +6,11 @@
 // and console errors; screenshots in both themes and at 390 px. No engine: the analysis comes as Lichess's evals.
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('playwright');
+const { ok, done, until, still, launch, watch, request } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';
 
-let fails = 0;
-const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if (!cond) fails++; };
-
-async function api(route, { method = 'GET', body } = {}) {
-  const res = await fetch(BASE + route.replace(/^\//, ''), { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
-  return { status: res.status, body: await res.json().catch(() => null) };
-}
+const api = (route, opt) => request(BASE, route, opt);
 
 // the games: Zak's Lichess account, 40 blitz and rapid games over two years (a mate now and then, clocks, some with
 // Lichess's evals), and a friend's account with a few
@@ -74,24 +68,15 @@ function seed() {
   for (const g of games) fs.writeFileSync(path.join(info.data, 'games', g.id + '.pgn'), pgn(g));
   await api('/api/settings', { method: 'PATCH', body: { names: ['Zak'], autoAnalyse: false } });
   // the watcher looks every 2 s
-  for (let i = 0; i < 40; i++) {
-    const p = (await api('/api/stats/progress')).body;
-    if (p && p.games >= 40) break;
-    await new Promise((r) => setTimeout(r, 250));
-  }
+  await until(async () => ((await api('/api/stats/progress')).body?.games || 0) >= 40, 15000);
   const p = (await api('/api/stats/progress?tz=UTC')).body;
   ok(p.games === 44 && p.accounts.length === 3, `the API counts 44 of Zak's games, 3 choices (${p.games}, ${p.accounts.map((a) => a.key).join(' ')})`);
   ok(p.coverage.lichess >= 10 && p.flow.n === p.coverage.evals, `Lichess's evals give win % (${p.coverage.lichess})`);
 
-  const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  const errors = [];
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  page.on('pageerror', (e) => errors.push(e.message));
-  page.on('requestfailed', (r) => errors.push('failed ' + r.url()));
-  const wait = (ms) => page.waitForTimeout(ms);
+  const { browser, page } = await launch({ viewport: { width: 1280, height: 900 } });
+  const errors = watch(page, { response: false, dialog: false, levels: ['error'], ignoreFailed: () => false });
   const hash = () => page.evaluate(() => location.hash);
-  const settle = async () => { await page.waitForFunction(() => !document.querySelector('.pg-busy')); await wait(300); };
+  const settle = async () => { await page.waitForFunction(() => !document.querySelector('.pg-busy')); await still(page); };
 
   await page.goto(BASE + '#/progress');
   await page.waitForSelector('.pg-career');
@@ -115,7 +100,7 @@ function seed() {
   await page.waitForSelector('.pg-career');
   // the filters: s opens the speed, picking one narrows the numbers and goes in the address; c clears
   await page.keyboard.press('s');
-  await wait(200);
+  await page.waitForSelector('.menu .mi');
   await page.click('.menu .mi:has-text("Rapid")');
   await settle();
   ok(/speed=rapid/.test(await hash()) && (await page.textContent('.pg-games .pg-num')).trim() === '10', 'the speed filter (10 rapid games)');
@@ -125,45 +110,45 @@ function seed() {
 
   // the rating: a line per series, the chosen one in ink; hovering follows it with a card
   await page.locator('.pg-rating').scrollIntoViewIfNeeded();
-  await wait(700);
+  await page.waitForSelector('.pg-rating .pg-line-s');
   // (a rating is broken where it wasn't played for a long while, and a lone game is a dot)
   ok((await page.locator('.pg-rating .pg-line-s').count()) >= 1 && (await page.locator('.pg-rating :is(.pg-line-o, .pg-lone)').count()) >= 1, 'the rating chart: the chosen line and the other');
   const rb = await page.locator('.pg-rating').boundingBox();
   await page.mouse.move(rb.x + rb.width * 0.5, rb.y + rb.height * 0.6);
-  await wait(200);
+  await page.waitForSelector('.pg-card.on');
   ok(/Rating/i.test(await page.textContent('.pg-card')) && await page.isVisible('.pg-card.on'), 'hovering the rating shows its card');
   const was = await page.locator('.pg-series .lib-own.on').textContent();
   await page.keyboard.press('e');
-  await wait(300);
+  await page.waitForFunction((was) => document.querySelector('.pg-series .lib-own.on')?.textContent !== was, was);
   ok((await page.locator('.pg-series .lib-own.on').textContent()) !== was, 'e picks the next rating');
 
   // the calendar: a square a day, a card on hover; [ and ] step the years; h shows wins less losses
   await page.locator('.pg-cal').scrollIntoViewIfNeeded();
-  await wait(500);
+  await page.waitForSelector('.pg-cal .pg-day');
   const year = +(await page.textContent('[data-year-now]'));
   ok((await page.locator('.pg-cal .pg-day').count()) >= 365, `a square for every day of ${year}`);
   await page.locator('.pg-cal .pg-day[data-c]').first().hover();
-  await wait(200);
+  await page.waitForFunction(() => /won|drawn|lost/.test(document.querySelector('.pg-card')?.textContent || ''));
   ok(/won|drawn|lost/.test(await page.textContent('.pg-card')), "a day's card");
   await page.keyboard.press('[');
-  await wait(300);
+  await page.waitForFunction((year) => document.querySelector('[data-year-now]')?.textContent.trim() === String(year - 1), year);
   ok(+(await page.textContent('[data-year-now]')) === year - 1, '[ goes back a year');
   await page.keyboard.press('h');
-  await wait(300);
+  await page.waitForFunction(() => /More wins/.test(document.querySelector('[data-cal-legend]')?.textContent || ''));
   ok(/More wins/.test(await page.textContent('[data-cal-legend]')), 'h: wins less losses, with its legend');
   await page.keyboard.press('h');
 
   // the sunburst: a click opens a move out, the middle goes back
   await page.locator('.pg-sun').scrollIntoViewIfNeeded();
-  await wait(300);
+  await page.waitForSelector('.pg-arc');
   await page.locator('.pg-arc').first().dispatchEvent('click');
-  await wait(300);
+  await page.waitForFunction(() => /1\. e4/.test(document.querySelector('.pg-sun-line')?.textContent || ''));
   ok(/1\. e4/.test(await page.textContent('.pg-sun-line')), 'clicking an arc opens it out (1. e4)');
   await page.locator('.pg-sun-back').dispatchEvent('click');
-  await wait(300);
+  await page.waitForFunction(() => !document.querySelector('.pg-sun-line'));
   ok((await page.locator('.pg-sun-line').count()) === 0, 'the middle goes back');
   await page.keyboard.press('b');
-  await wait(300);
+  await page.waitForFunction(() => /As Black/.test(document.querySelector('.pg-sides .lib-own.on')?.textContent || ''));
   ok(/As Black/.test(await page.textContent('.pg-sides .lib-own.on')), 'b shows your moves as Black');
 
   // the opponents, the flow, the galleries
@@ -181,7 +166,7 @@ function seed() {
   await page.waitForSelector('.pg-gallery .pg-gal');
   await page.locator('.pg-gallery .pg-gal').first().click();
   await page.waitForSelector('.an-wait, .board', { timeout: 10000 });
-  await wait(800);
+  await page.waitForFunction(() => /^#\/analyse\/li-zk\d+$/.test(location.hash));
   ok(/^#\/analyse\/li-zk\d+$/.test(await hash()), `a mate opens its game in Analyse (${await hash()})`);
   await page.goto(BASE + '#/progress');
   await page.waitForSelector('.pg-career');
@@ -189,30 +174,30 @@ function seed() {
 
   // the year in review: w opens the years, Enter picks the newest; the cards step with →
   await page.keyboard.press('w');
-  await wait(200);
+  await page.waitForSelector('.menu .mi');
   await page.keyboard.press('Enter');
   await page.waitForSelector('.pg-yir-card');
   const first = await page.textContent('.pg-yir-card .label');
   await page.keyboard.press('ArrowRight');
-  await wait(400);
+  await page.waitForFunction((first) => document.querySelector('.pg-yir-card .label')?.textContent !== first && document.querySelector('.pg-yir-dots i:nth-child(2)')?.className === 'on', first);
   ok((await page.textContent('.pg-yir-card .label')) !== first && (await page.locator('.pg-yir-dots i').nth(1).getAttribute('class')) === 'on', 'the year in review steps through its cards');
   await page.screenshot({ path: OUT + 'progress-review.png' });
   await page.keyboard.press('Escape');
-  await wait(300);
+  await page.waitForSelector('dialog[open]', { state: 'hidden' });
 
   // then and now: two stretches, compared once scrolled to
   await page.locator('#pg-cmp-h').scrollIntoViewIfNeeded();
   await page.waitForSelector('.pg-cmp tbody tr', { timeout: 10000 });
   ok((await page.locator('.pg-cmp tbody tr').count()) >= 10, 'then and now: the table');
   await page.keyboard.press('n');
-  await wait(200);
+  await page.waitForSelector('.menu .mi');
   await page.click('.menu .mi:has-text("Your first half")');
-  await page.waitForTimeout(800);
+  await page.waitForFunction(() => /Then ·/.test(document.querySelector('.pg-cmp thead')?.textContent || ''));
   ok(/Then ·/.test(await page.textContent('.pg-cmp thead')), 'another pair of stretches');
 
   // the keys list has Progress's keys
   await page.keyboard.press('?');
-  await wait(300);
+  await page.waitForSelector('.ask.keys');
   const keys = await page.textContent('.ask.keys');
   ok(/Year in review/.test(keys) && /Next player/.test(keys), "the keys list names Progress's keys");
   await page.keyboard.press('Escape');
@@ -221,11 +206,11 @@ function seed() {
   for (const theme of ['light', 'dark']) {
     await page.evaluate((th) => { document.documentElement.dataset.theme = th; }, theme);
     await page.evaluate(() => scrollTo(0, 0));
-    await wait(400);
+    await still(page);
     await page.screenshot({ path: OUT + `progress-${theme}.png`, fullPage: true });
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await wait(800);
+  await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'nothing runs off the side at 390 px');
   await page.screenshot({ path: OUT + 'progress-390.png', fullPage: true });
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -240,5 +225,5 @@ function seed() {
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ': ' + errors.join(' / ') : ''));
   await browser.close();
-  process.exit(fails ? 1 : 0);
+  done();
 })().catch((e) => { console.error(e); process.exit(1); });
