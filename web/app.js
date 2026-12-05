@@ -155,6 +155,29 @@ addEventListener("hashchange", () => {
   if (S.settings && (location.hash === "" || location.hash.startsWith("#/"))) show();
 });
 
+// ── the server gone: the program was closed (or the computer slept). After 3 s without the socket, a bar under the
+//    top bar says so; the socket keeps trying, and when it's back the bar goes and a toast offers to reload the view
+//    (what it shows may be out of date). ──
+function watchServer() {
+  let bar = null, timer = 0;
+  socket.on("close", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (socket.connected || bar) return;
+      bar = el("div", "offline-bar", t("app.offlineBar"));
+      bar.setAttribute("role", "alert");
+      document.body.appendChild(bar);
+    }, 3000);
+  });
+  socket.on("open", () => {
+    clearTimeout(timer);
+    if (!bar) return;
+    bar.remove();
+    bar = null;
+    toast(t("app.backAgain"), { action: [t("app.reload"), () => location.reload()] });
+  });
+}
+
 // ── keys that work anywhere ──
 const ANY = t("app.keys.anywhere");
 ORDER.forEach((id, i) => key({ keys: [String(i + 1)], label: VIEWS[id].title, group: t("app.keys.goTo"), run: () => app.go(id) }));
@@ -324,6 +347,7 @@ async function start() {
   addEventListener("focus", syncHandoff);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) syncHandoff(); });
   socket.on("open", () => { socketOpenedAt = performance.now(); });
+  watchServer();
   // the live games: each change replaces the view and tells the views; a drop forgets it; a save fills in its id
   socket.on("lgame", (m) => {
     const g = m.game;

@@ -14,6 +14,9 @@ export default {
   // between the parts of a line (home's library line, a sync's progress), as this language writes it
   "app.listSep": " · ",
   "app.offline": "Eric's Castle isn't answering. Is it still running?",
+  "app.offlineBar": "Eric's Castle has stopped. Start it again: this page reconnects by itself.",
+  "app.backAgain": "Eric's Castle is back.",
+  "app.reload": "Reload",
   // the fair-play indicator in the top bar (app.js): a Lichess game in progress locks the engine and the book
   "app.fair.playing": "Lichess game in progress",
   "app.fair.web": "Playing on lichess.org · {time} vs {opponent}",
