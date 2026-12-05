@@ -1,6 +1,6 @@
-// Eric's Castle auf Deutsch: der Explorer-Tab (views/sync.js): die Anmeldung bei Lichess (später), der
-// Live-Sync deiner Konten (views/players.js) mit der Kontakt-E-Mail, und Andere Partien, die Suche in den Partien
-// beliebiger Spieler (views/search.js). Übersetzt aus en/sync.js (docs/TRANSLATING.md).
+// Eric's Castle auf Deutsch: die Anmeldung bei Lichess (die Kontozeile in den Einstellungen), der Explorer-Tab
+// (views/sync.js): der Live-Sync deiner Konten (views/players.js) mit der Kontakt-E-Mail, und Andere Partien, die
+// Suche in den Partien beliebiger Spieler (views/search.js). Übersetzt aus en/sync.js (docs/TRANSLATING.md).
 export default {
   // ── der Kopf der Seite ──
   "sync.title": "Lichess und Chess.com",
@@ -21,7 +21,7 @@ export default {
   // Lichess hat das Token abgelehnt (401)
   "sync.in.invalid": "Lichess akzeptiert diese Anmeldung nicht mehr.",
   "sync.in.again": "Erneut anmelden",
-  // die Hinweise, wenn der Browser von Lichess zurückkommt (#/explorer/signin/<outcome>)
+  // die Hinweise, wenn der Browser von Lichess zurückkommt (#/settings/signin/<outcome>)
   "sync.in.ok": "Bei Lichess als {name} angemeldet.",
   "sync.in.denied": "Anmeldung auf Lichess abgebrochen.",
   "sync.in.expired": "Die Anmeldung hat zu lange gedauert oder wurde schon benutzt: versuch es erneut.",
@@ -57,6 +57,9 @@ export default {
   "sync.pl.onSite": "{name} auf {site}",
   "sync.pl.games.one": "{count} Partie",
   "sync.pl.games.other": "{count} Partien",
+  // unter dem Lichess-Konto, zu dem die Anmeldung gehört (der Link öffnet den Lichess-Abschnitt der Einstellungen)
+  "sync.pl.signedIn": "Bei Lichess mit diesem Konto angemeldet · <a href=\"#/settings/lichess\">Einstellungen</a>",
+  "sync.pl.signedInExpired": "Lichess-Anmeldung abgelaufen · <a href=\"#/settings/lichess\">Melde dich in den Einstellungen erneut an</a>",
   "sync.pl.synced": "synchronisiert {when}",
   "sync.pl.never": "noch nicht synchronisiert",
   "sync.pl.daily": "Täglich",
@@ -97,6 +100,11 @@ export default {
   // ── 3. andere Partien: eine Suche in den Partien beliebiger Spieler ──
   "sync.find.h": "Andere Partien",
   "sync.find.note": "Kein Sync: Finde Partien eines beliebigen Spielers oder die besten Partien ab einer Stellung, kreuze die gewünschten an und füge sie zur Bibliothek hinzu.",
+  "sync.find.tabs": "Was gesucht wird",
+  "sync.find.tabName": "Nach Namen suchen",
+  "sync.find.tabPosition": "Nach Stellung suchen",
+  "sync.find.source": "Quelle",
+  "sync.find.playersGames": "Partien eines Spielers",
   "sync.find.mode": "Was gesucht wird",
   "sync.find.modePlayer": "Partien eines Spielers",
   "sync.find.modeTop": "Beste Partien ab einer Stellung",

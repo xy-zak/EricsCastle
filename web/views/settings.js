@@ -1,12 +1,14 @@
 // Settings: appearance (with the language), the board, the library (your names), analysis (auto-analyse and the
-// depth), the data folder, the engine, a pointer to the Explorer (Lichess and Chess.com: the accounts, the contact
-// email), and about.
+// depth), the data folder, the engine, the Lichess account (sign in or out; #/settings/lichess scrolls to it) with a
+// pointer to the Explorer (Live sync, Other games and the contact email), and about.
 // The engine section follows the engine's status live (onEngine): its state (with the install dialog via
 // ensureEngine, the download's progress, or why it can't start), threads and hash (PATCH /api/settings), the user's
 // own engine (POST / DELETE /api/engine/custom), and Stockfish's licence and source.
 import { S, app, THEMES, MOTIONS, PRESETS, languages } from "../state.js";
 import { api, ask, dropdown, openDropdown, esc, key, toast, withKey } from "../ui.js";
 import { onEngine, ensureEngine, progressWords, mb } from "../engine.js";
+import { loadAccount, onAccount, signedIn, signOut, startSignin } from "../lichess.js";
+import { isoDate } from "../words.js";
 import { t, th } from "../i18n/i18n.js";
 
 let live = null;  // the engine section's actions while Settings is on screen, for its keys
@@ -32,12 +34,13 @@ key({ ...SET, keys: ["u"], label: t("app.set.key.own"), run: () => live?.focusPa
 key({ ...SET, keys: ["x"], label: t("app.set.key.reset"), when: () => !!live?.status?.custom && live.status.state !== "installing", run: () => live.reset() });
 key({ ...SET, keys: ["g"], label: t("app.set.key.licence"), when: () => !!live?.status?.licence, run: () => live.open("licence") });
 key({ ...SET, keys: ["s"], label: t("app.set.key.source"), when: () => !!live?.status?.source, run: () => live.open("source") });
+key({ ...SET, keys: ["k"], label: t("app.set.lichessKey"), run: () => live?.signToggle() });
 
 const HASHES = [64, 128, 256, 512, 1024, 2048];
 
 export default {
   title: t("app.view.settings"),
-  render(root) {
+  render(root, args = []) {
     root.innerHTML = `
       <section class="page">
         <p class="label faint">${th("app.view.settings")}</p>
@@ -78,8 +81,11 @@ export default {
           <div><p class="faint">${th("app.set.ownNote")}</p><p class="set-check" id="set-path-check" role="status" hidden></p></div></div>
         <div class="set-row"><span class="label faint">${th("app.set.licence")}</span><span class="set-eng-links">${th("app.set.stockfishLicence")}</span><p class="faint">${th("app.set.stockfishNote")}</p></div>
       </div>
-      <h2 class="bar">${th("app.set.sites")}</h2>
-      <div class="pad set-rows">
+      <h2 class="bar" id="set-lichess-h">${th("app.set.sites")}</h2>
+      <div class="pad set-rows set-lichess" id="set-lichess">
+        <div class="set-row"><span class="label faint" id="l-lichess">${th("app.set.lichess")}</span>
+          <span class="set-li" data-signin aria-labelledby="l-lichess"></span>
+          <div class="set-li-note" data-signin-note></div></div>
         <div class="set-row"><span class="label faint">${th("app.set.sites")}</span><span><a class="set-link" href="#/explorer" data-tip="${esc(withKey(t("app.view.explorer"), "1"))}">${th("app.set.sitesHere")}</a></span><p class="faint">${th("app.set.sitesNote")}</p></div>
       </div>
       <h2 class="bar">${th("app.set.about")}</h2>
@@ -128,6 +134,72 @@ export default {
     });
     const boxes = root.querySelectorAll("[data-set]");
     boxes.forEach((b) => b.addEventListener("change", () => app.setSettings({ [b.dataset.set]: b.checked }).then(sync)));
+
+    // ── the Lichess account: the sign-in card as a settings row, kept in step by the socket ──
+    const liAc = new AbortController(), liSignal = liAc.signal;
+    const signinEl = $("[data-signin]"), signinNote = $("[data-signin-note]");
+    let account = { signedIn: false };
+    const drawSignin = (a) => {
+      account = a || { signedIn: false };
+      if (!account.signedIn) {
+        signinEl.innerHTML = `<button class="do go" type="button" data-signin-go data-tip="${esc(withKey(t("sync.in.button"), "k"))}">${th("sync.in.button")}</button>`;
+        signinNote.innerHTML = `<p class="faint">${th("sync.in.what")}</p><ul class="sy-gains"><li>${th("sync.in.faster")}</li><li>${th("sync.in.explorer")}</li><li>${th("sync.in.play")}</li></ul>`;
+        return;
+      }
+      if (account.invalid) {
+        signinEl.innerHTML = `<button class="do go" type="button" data-signin-go data-tip="${esc(withKey(t("sync.in.again"), "k"))}">${th("sync.in.again")}</button>`;
+        signinNote.innerHTML = `<p class="faint">${th("sync.in.invalid")}</p>`;
+        return;
+      }
+      signinEl.innerHTML = `<span>${th("sync.in.as")} <a class="plr-name" href="${esc(account.url)}" target="_blank" rel="noopener noreferrer">${account.title ? `<span class="plr-title">${esc(account.title)}</span>` : ""}${esc(account.username)}</a></span>
+        <button class="do stop" type="button" data-signin-out data-tip="${esc(withKey(t("sync.in.signOut"), "k"))}">${th("sync.in.signOut")}</button>`;
+      signinNote.innerHTML = `${account.expires ? `<p class="faint">${th("sync.in.validUntil", { date: isoDate(account.expires) })}</p>` : ""}<p class="faint">${th("sync.in.note")}</p>`;
+    };
+    signinEl.addEventListener("click", async (e) => {
+      const go = e.target.closest("[data-signin-go]");
+      if (go) {
+        go.disabled = true;
+        try {
+          await startSignin(liSignal);
+        } catch (err) {
+          if (!liSignal.aborted) { go.disabled = false; toast(err.message); }
+        }
+        return;
+      }
+      const out = e.target.closest("[data-signin-out]");
+      if (out) {
+        if (!(await ask(t("app.set.signOutTitle"), t("app.set.signOutText"), t("app.set.signOut"), "do stop"))) return;
+        out.disabled = true;
+        try {
+          await signOut(liSignal);
+          drawSignin(await loadAccount(liSignal));
+        } catch (err) {
+          if (!liSignal.aborted) { out.disabled = false; toast(err.message); }
+        }
+      }
+    }, { signal: liSignal });
+    const offAccount = onAccount((m) => { if (!liSignal.aborted) drawSignin(m); });
+    liSignal.addEventListener("abort", offAccount);
+    const accountP = loadAccount(liSignal);
+    accountP.then((a) => { if (!liSignal.aborted) drawSignin(a); });
+    // #/settings/lichess (or #/settings/signin/<outcome>, the sign-in's return): scroll the section into view after the
+    // view's entrance animation, as the Explorer does for Other games
+    const scrollLichess = () => {
+      const sec = $("#set-lichess-h");
+      const enter = document.getAnimations().filter((a) => a.animationName === "view-in").map((a) => a.finished);
+      Promise.allSettled(enter).then(() => { if (!liSignal.aborted) sec.scrollIntoView({ block: "start", behavior: "instant" }); });
+    };
+    if (args[0] === "signin") {
+      const outcome = args[1];
+      app.setArgs(["lichess"], { replace: true });
+      accountP.then((a) => {
+        if (liSignal.aborted) return;
+        toast(outcome === "ok" ? t("sync.in.ok", { name: a.username || "" })
+          : outcome === "denied" ? t("sync.in.denied")
+          : outcome === "expired" ? t("sync.in.expired") : t("sync.in.failed"));
+      });
+    }
+    if (args[0] === "signin" || args[0] === "lichess") scrollLichess();
 
     let status = null, busy = false, dead = false;  // the engine's last status; a custom path or reset on its way
     // ── the engine: threads and hash are settings; their choices fill in once the engine says how many cores ──
@@ -320,6 +392,7 @@ export default {
     const off = onEngine(draw);
     live = {
       threads, hash,
+      signToggle: () => { if (signedIn(account)) signinEl.querySelector("[data-signin-out]")?.click(); else signinEl.querySelector("[data-signin-go]")?.click(); },
       get status() { return status; },
       canInstall: () => !!status && status.state !== "installing" && status.supported && !status.custom,
       install, reset,
@@ -333,6 +406,7 @@ export default {
       langDD = null;
       depthDD = null;
       off();
+      liAc.abort();
       root.removeEventListener("click", onClick);
       document.removeEventListener("settings", sync);
     };

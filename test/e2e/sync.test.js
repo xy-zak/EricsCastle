@@ -124,9 +124,8 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   await page.keyboard.press('1');
   await page.waitForSelector('.view-explorer [data-players]');
   ok(page.url().endsWith('#/explorer') && (await page.title()) === 'Explorer · Eric\'s Castle', '1: the Explorer');
-  await page.waitForSelector('.sy-card');
   await page.waitForSelector('[data-plr-first] input[name=lichess]');
-  ok(/Signing in to Lichess brings/i.test(await page.textContent('.sy-card')) && !(await page.getAttribute('.sy-card .do', 'aria-disabled')) && await page.isVisible('.sy-card .do'), 'the sign-in card: what it brings, its button ready');
+  ok(!(await page.$('[data-signin]')), 'the sign-in is in Settings now, not on the Explorer');
   ok(await page.isVisible('[data-plr-first] input[name=lichess]') && await page.isVisible('[data-plr-first] input[name=chesscom]'), 'no accounts: your Lichess and Chess.com usernames\' fields');
   await shot('sync-tab-empty', { fullPage: true });
 

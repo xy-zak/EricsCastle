@@ -16,6 +16,7 @@ import { MONTHS_LONG, ago, isoDate, speedName } from "../words.js";
 import { socket } from "../socket.js";
 import { t, th, num } from "../i18n/i18n.js";
 import { SITES, ACTIVE, ENDED, keyOf, mmss } from "../accounts.js";
+import * as lichess from "../lichess.js";
 
 // the ratings a row shows, the first three an account has, in this order (Lichess: ultraBullet…correspondence;
 // Chess.com: bullet, blitz, rapid, daily)
@@ -49,10 +50,12 @@ export class Players {
     this.heardOf = new Map();  // site/name → this.heard at its last message
     this.timers = {};
     this.first = false;        // the first-run fields stay while one of them has something to say
+    this.account = null;       // the Lichess sign-in (AccountView), for the note on its account's row
     this.draw();
     this.bind();
     this.listen();
     this.load();
+    this.loadAccount();
     // the times in words stay true while they're on screen; a countdown ticks each second
     this.timers.ago = setInterval(() => { if (document.visibilityState === "visible") this.tick(); }, 30000);
     signal.addEventListener("abort", () => {
@@ -86,6 +89,19 @@ export class Players {
     this.timers.load = setTimeout(() => this.load(), ms);
   }
 
+  // the Lichess sign-in: asked for once, then kept current by the socket (its note on the account's row follows it)
+  async loadAccount() {
+    this.account = await lichess.loadAccount(this.signal);
+    if (!this.signal.aborted) this.drawList();
+  }
+  // under a Lichess account's ratings: "Signed in to Lichess with this account · Settings", or that the sign-in expired
+  accountNote(p) {
+    const a = this.account;
+    if (p.site !== "lichess" || !a?.signedIn) return "";
+    if (String(p.name).toLowerCase() !== String(a.username || "").toLowerCase()) return "";
+    return `<p class="plr-li-note faint">${th(a.invalid ? "sync.pl.signedInExpired" : "sync.pl.signedIn")}</p>`;
+  }
+
   // the socket: each sync's every change. An account we don't know (added in another window): the list again.
   listen() {
     const offs = [
@@ -95,7 +111,11 @@ export class Players {
       }),
       socket.on("open", () => this.later(0)),
     ];
-    this.signal.addEventListener("abort", () => offs.forEach((off) => off()));
+    const offAccount = lichess.onAccount((m) => {
+      this.account = m;
+      if (!this.signal.aborted) this.drawList();
+    });
+    this.signal.addEventListener("abort", () => { offs.forEach((off) => off()); offAccount(); });
   }
   // whether the socket has said something about k since mark (so an answer asked for at mark is older)
   isOld(k, mark) {
@@ -210,7 +230,7 @@ export class Players {
     const rates = SPEEDS.filter((s) => r[s]).slice(0, SHOWN).map((s) => `<span class="plr-r"><span class="faint">${esc(speedName(s))}</span> ${esc(String(r[s]))}</span>`).join("");
     const auto = `<label class="check plr-auto-row" data-tip="${esc(t("sync.pl.autoTip", { name: p.name }))}"><input type="checkbox" data-plr-auto${p.auto ? " checked" : ""}> ${th("sync.pl.auto")}</label>`;
     const head = `<div class="plr-headrow"><p class="plr-head">${link}</p><span class="plr-do">${btn}${rm}</span></div>` +
-      (rates ? `<p class="plr-rates num">${rates}</p>` : "") +
+      (rates ? `<p class="plr-rates num">${rates}</p>` : "") + this.accountNote(p) +
       `<div class="plr-foot"><span class="plr-when faint num">${this.whenHTML(p)}</span>${auto}</div>`;
     // the head again only when it changed, so a control under the pointer (or focused) isn't swapped for nothing
     let top = li.querySelector(":scope > .plr-top");

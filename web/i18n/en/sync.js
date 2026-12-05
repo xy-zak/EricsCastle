@@ -1,6 +1,6 @@
-// Eric's Castle in English: the Explorer tab (views/sync.js): signing in to Lichess (later), the live sync of your
-// accounts (views/players.js: each account's row and its sync, + Account, the contact email the requests carry), and
-// Other games, the search for any player's games to pick from (views/search.js).
+// Eric's Castle in English: the Lichess sign-in (Settings' account row), the Explorer tab (views/sync.js): the live
+// sync of your accounts (views/players.js: each account's row and its sync, + Account, the contact email the requests
+// carry), and Other games, the search for any player's games to pick from (views/search.js).
 //
 // English is the source every other language is translated from (docs/TRANSLATING.md). One entry per line:
 // "key": "text", where the key starts with this file's name. {name} is filled in by the code; a key with .one and
@@ -26,7 +26,7 @@ export default {
   // Lichess refused the token (401)
   "sync.in.invalid": "Lichess no longer accepts this sign-in.",
   "sync.in.again": "Sign in again",
-  // the toasts when the browser comes back from Lichess (#/explorer/signin/<outcome>)
+  // the toasts when the browser comes back from Lichess (#/settings/signin/<outcome>)
   "sync.in.ok": "Signed in to Lichess as {name}.",
   "sync.in.denied": "Sign-in cancelled on Lichess.",
   "sync.in.expired": "That sign-in took too long or was already used: try again.",
@@ -65,6 +65,9 @@ export default {
   // under the ratings: "1,204 games · synced 2 h ago"
   "sync.pl.games.one": "{count} game",
   "sync.pl.games.other": "{count} games",
+  // under the Lichess account the sign-in belongs to (the link opens Settings' Lichess section)
+  "sync.pl.signedIn": "Signed in to Lichess with this account · <a href=\"#/settings/lichess\">Settings</a>",
+  "sync.pl.signedInExpired": "Lichess sign-in expired · <a href=\"#/settings/lichess\">Sign in again in Settings</a>",
   "sync.pl.synced": "synced {when}",
   "sync.pl.never": "not synced yet",
   // Chess.com's correspondence games (Lichess's are library.speed.correspondence)
@@ -111,6 +114,11 @@ export default {
   // ── 3. other games: a search of any player's games ──
   "sync.find.h": "Other games",
   "sync.find.note": "Not a sync: find games of any player, or the top games from a position, tick the ones you want, and add them to the library.",
+  "sync.find.tabs": "What to search",
+  "sync.find.tabName": "Search by name",
+  "sync.find.tabPosition": "Search by position",
+  "sync.find.source": "Source",
+  "sync.find.playersGames": "A player's games",
   "sync.find.mode": "What to search",
   "sync.find.modePlayer": "A player's games",
   "sync.find.modeTop": "Top games from a position",

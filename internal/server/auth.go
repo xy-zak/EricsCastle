@@ -22,7 +22,7 @@ import (
 // Lichess sign-in (M6): OAuth 2.0 with PKCE.
 //
 //	POST   /api/lichess/login    {} → {url}: where to send the browser for consent
-//	GET    /auth/lichess/callback?code=&state=  → 303 /#/explorer/signin/<ok|denied|expired|failed>
+//	GET    /auth/lichess/callback?code=&state=  → 303 /#/settings/signin/<ok|denied|expired|failed>
 //	GET    /api/lichess/account  {signedIn, username, title, url, expires, scopes, invalid}: never the token
 //	DELETE /api/lichess/account  204: revoke the token (best effort) and remove auth.json
 //
@@ -143,7 +143,8 @@ func (s *Server) apiLichessLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 // authCallback finishes a sign-in: state is the CSRF check (it is a top-level GET from lichess.org, so
-// CrossOriginProtection doesn't apply). It always answers 303 to the Explorer, with the outcome in the address.
+// CrossOriginProtection doesn't apply). It always answers 303 to Settings' Lichess section, with the outcome in the
+// address (the Explorer's old address is forwarded by the browser app).
 func (s *Server) authCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	outcome := "failed"
@@ -162,7 +163,7 @@ func (s *Server) authCallback(w http.ResponseWriter, r *http.Request) {
 			outcome = "ok"
 		}
 	}
-	http.Redirect(w, r, "/#/explorer/signin/"+outcome, http.StatusSeeOther)
+	http.Redirect(w, r, "/#/settings/signin/"+outcome, http.StatusSeeOther)
 }
 
 // finishSignIn exchanges code for a token, saves the sign-in and adds the account to the players and to Your names.

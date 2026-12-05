@@ -123,10 +123,10 @@ func outcome(t *testing.T, w *httptest.ResponseRecorder) string {
 		t.Fatalf("callback: %d %s", w.Code, w.Body)
 	}
 	loc := w.Header().Get("Location")
-	if !strings.HasPrefix(loc, "/#/explorer/signin/") {
+	if !strings.HasPrefix(loc, "/#/settings/signin/") {
 		t.Fatalf("Location = %q", loc)
 	}
-	return strings.TrimPrefix(loc, "/#/explorer/signin/")
+	return strings.TrimPrefix(loc, "/#/settings/signin/")
 }
 
 func TestLoginRedirect(t *testing.T) {

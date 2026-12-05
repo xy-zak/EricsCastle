@@ -8,6 +8,7 @@ import { DAYS, routeCheck } from "./lichessrules.js";
 import { colourWord, expectGame, speedWord } from "../challenges.js";
 import { clockText, tcText } from "../words.js";
 import { rangeSlider } from "../range.js";
+import * as lichess from "../lichess.js";
 import { t, th } from "../i18n/i18n.js";
 
 // The account the sheet plays as, asked for once when the sheet opens (the token stays on the server).
@@ -374,8 +375,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     if (sign) {
       sign.disabled = true;
       try {
-        const r = await api("/api/lichess/login", { method: "POST", body: {} });
-        location.assign(r.url);
+        await lichess.startSignin();
       } catch (err) {
         sign.disabled = false;
         toast(err.message);
@@ -413,7 +413,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
   if (!loaded) {
     loaded = true;
     (async () => {
-      try { account = (await api("/api/lichess/account")) || account; } catch { /* signed out */ }
+      account = await lichess.loadAccount();
       if (dead) return;
       noteChanged(lichessNote());
       show();

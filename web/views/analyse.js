@@ -36,6 +36,7 @@ import { Review, reviewHTML } from "./analysereview.js";
 import { START, fullFen, startPly, checkSquare, pinned, checkPosition, replayLine } from "../position.js";
 import { longDate, resultText, tcText, clockText, colourName } from "../words.js";
 import { syncedToast } from "../accounts.js";
+import * as lichess from "../lichess.js";
 import { socket } from "../socket.js";
 import { t, th, has, num } from "../i18n/i18n.js";
 
@@ -719,7 +720,7 @@ class Analysis {
     if (this.bookDB === "lichess" && this.account === null) return `<div class="an-bk-body is-loading" data-bk-body><p class="faint" aria-live="polite">…</p></div>`;
     if (this.bookDB === "lichess" && !this.signedIn()) return `<div class="an-bk-signin">
       <p class="faint">${th("analyse.book.signInLine")}</p>
-      <p class="row"><a class="bk" href="#/explorer">${th("analyse.book.signInGo")}</a></p></div>`;
+      <p class="row"><a class="bk" href="#/settings/lichess">${th("analyse.book.signInGo")}</a></p></div>`;
     if (this.bookLast) return `<div class="an-bk-body${this.bookLast.key === key ? "" : " is-loading"}" data-bk-body>${this.bookBodyHTML(this.bookLast.res)}</div>`;
     return `<div class="an-bk-body is-loading" data-bk-body><p class="faint" aria-live="polite">…</p></div>`;
   }
@@ -803,19 +804,18 @@ class Analysis {
   async loadAccount() {
     if (this.accountLoading) return;
     this.accountLoading = true;
-    try { this.account = (await api("/api/lichess/account")) || { signedIn: false }; }
-    catch { this.account = { signedIn: false }; }
+    this.account = await lichess.loadAccount();
     this.accountLoading = false;
     if (!this.dead && this.tabName === "book") this.book();
   }
   watchAccount() {
     if (this.accountOff) return;
-    this.accountOff = socket.on("account", (m) => {
+    this.accountOff = lichess.onAccount((m) => {
       this.account = m;
       if (!this.dead && this.tabName === "book") this.bookNow();
     });
   }
-  signedIn() { return !!this.account?.signedIn && !this.account?.invalid; }
+  signedIn() { return lichess.signedIn(this.account); }
   // a row hovered or focused: its move as an arrow (the user's own colour, straight), then the cursor's arrows back.
   // A preview or a peek owns the board, so it's left alone.
   explorerArrow(uci) {

@@ -57,19 +57,19 @@ if (!FAKE) {
   // ── Lichess, signed out: the quiet line and the sign-in link ──
   await page.click('[data-db="lichess"]');
   await page.waitForSelector('.an-bk-signin');
-  ok(/Sign in to Lichess/.test(await text('.an-bk-signin')) && !!(await page.$('.an-bk-signin a[href="#/explorer"]')),
+  ok(/Sign in to Lichess/.test(await text('.an-bk-signin')) && !!(await page.$('.an-bk-signin a[href="#/settings/lichess"]')),
     'Lichess signed out: the sign-in line and its link');
   ok(!!(await page.$('[data-speed][aria-pressed="true"]')) && !!(await page.$('[data-rating][aria-pressed="true"]')), 'its filters are there, with some on');
   await still(page);
   await shot('book-signed-out');
 
   // ── sign in through the fake (as signin.test.js does), then back to Analyse ──
-  await page.click('.an-bk-signin a[href="#/explorer"]');
+  await page.click('.an-bk-signin a[href="#/settings/lichess"]');
   await page.waitForSelector('[data-signin-go]');
   await page.click('[data-signin-go]');
   await until(async () => /Signed in to Lichess as Z_sl\./.test(await text('.toast .toast-t')), 15000);
   ok(/Signed in to Lichess as Z_sl\./.test(await text('.toast .toast-t')), 'signed in through the fake');
-  await until(async () => page.url().endsWith('#/explorer'), 5000);
+  await until(async () => page.url().endsWith('#/settings/lichess'), 5000);
   await page.goto(BASE + '#/analyse');
   await page.waitForSelector('.an-bk-row[data-uci="e7e5"]');
   ok(await page.getAttribute('[data-db="lichess"]', 'aria-pressed') === 'true', 'the Lichess choice is still on');

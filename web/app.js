@@ -110,6 +110,8 @@ function wanted() {
 function show() {
   // the Explorer was the Sync tab: an old address (a bookmark, the history) goes on to it, in place
   if (/^#\/sync(\/|$)/.test(location.hash)) history.replaceState(null, "", "#/explorer" + location.hash.slice("#/sync".length));
+  // the Lichess sign-in's return moved from the Explorer to Settings: an old address goes on to it, in place
+  if (/^#\/explorer\/signin(\/|$)/.test(location.hash)) history.replaceState(null, "", "#/settings/signin" + location.hash.slice("#/explorer/signin".length));
   const { id, args } = wanted();
   const key = id + "/" + args.join("/");
   if (key === shown) return;
