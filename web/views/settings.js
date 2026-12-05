@@ -5,10 +5,10 @@
 // ensureEngine, the download's progress, or why it can't start), threads and hash (PATCH /api/settings), the user's
 // own engine (POST / DELETE /api/engine/custom), and Stockfish's licence and source.
 import { S, app, THEMES, MOTIONS, PRESETS, languages } from "../state.js";
-import { api, ask, dropdown, openDropdown, esc, key, toast, withKey, num } from "../ui.js";
+import { api, ask, dropdown, openDropdown, esc, key, toast, withKey } from "../ui.js";
 import { onEngine, ensureEngine, progressWords, mb } from "../engine.js";
 import { isoDate, longDate, resultText } from "../words.js";
-import { t, th } from "../i18n/i18n.js";
+import { t, th, num } from "../i18n/i18n.js";
 
 let live = null;  // the engine section's actions while Settings is on screen, for its keys
 let langDD = null;  // the language's dropdown while Settings is on screen
@@ -150,7 +150,7 @@ export default {
       trashEmpty.disabled = !n;
       if (trashList.hidden) return;
       if (!n) {
-        trashList.innerHTML = `<p class="faint">${th("app.set.trashEmpty")}</p>`;
+        trashList.replaceChildren();  // the line beside the buttons already says it's empty
         return;
       }
       trashList.innerHTML = trashItems.map((it) => `<div class="trash-line" data-key="${esc(it.key)}">` +

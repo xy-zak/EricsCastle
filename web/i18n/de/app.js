@@ -242,7 +242,6 @@ export default {
   "app.set.trashNone": "Keine gelöschten Partien.",
   "app.set.trashShow": "Papierkorb zeigen",
   "app.set.trashHide": "Papierkorb ausblenden",
-  "app.set.trashEmpty": "Der Papierkorb ist leer.",
   "app.set.trashDeleted": "Gelöscht {date}",
   "app.set.trashRestore": "Wiederherstellen",
   "app.set.trashRestored": "Partie wiederhergestellt.",

@@ -249,7 +249,6 @@ export default {
   "app.set.trashNone": "No deleted games.",
   "app.set.trashShow": "Show trash",
   "app.set.trashHide": "Hide trash",
-  "app.set.trashEmpty": "The trash is empty.",
   "app.set.trashDeleted": "Deleted {date}",
   "app.set.trashRestore": "Restore",
   "app.set.trashRestored": "Game restored.",
