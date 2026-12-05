@@ -1,6 +1,22 @@
 # Eric's Castle architecture
 
-How Eric's Castle is put together and the rules that keep it simple. What it will become, milestone by milestone, is in [PLAN.md](PLAN.md). This file describes what exists now (M0 the skeleton, M1 the board and local play, M2 the library and import, M3 the engine, M4 game analysis, M5 sync from Lichess and Chess.com with the Explorer's search, then Progress and Home), and grows with the code.
+How Eric's Castle is put together and the rules that keep it simple. It describes what exists now and grows with the code. Why it ended up this way is in [AS-BUILT.md](AS-BUILT.md); what it was meant to become is in [PLAN.md](PLAN.md).
+
+**In short:**
+- **One Go program** (no cgo) serves the app to a browser on the same computer, and listens on `127.0.0.1` only.
+- **The UI** is plain HTML, CSS and ES modules embedded in the binary, with no build step and no framework.
+- **The data folder** is plain files: one `.pgn` per game, JSON for settings, analysis and caches.
+- **Stockfish** is downloaded on first use, checked against a pinned SHA-256, and driven over UCI.
+- **Lichess and Chess.com** are read through their public APIs; a Lichess sign-in (OAuth) adds the explorer and live play, with the fair-play lock enforced by the server.
+
+| Section | What's in it |
+|---|---|
+| [What it is](#what-it-is-and-the-constraints-that-shape-it) | The four constraints everything follows |
+| [The parts](#the-parts) | Every Go package and web module, and what it owns |
+| [Rules](#rules) | The numbered rules, by area: server, UI, board, play, engine, analysis, Progress, Lichess |
+| [API](#api) | Every route and socket message |
+| [Data folder](#data-folder) | Every file the app writes |
+| [Testing](#testing) | The Go tests and the browser suites |
 
 ---
 

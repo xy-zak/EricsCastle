@@ -1,20 +1,24 @@
 # Eric's Castle
 
-Eric's Castle is a personal chess library and analysis tool for Eric Bohlmann.
+Eric's Castle is a chess library and analysis tool for Eric Bohlmann, made by Zak Silver-Lennard. It runs on your own computer: bring in your games from Lichess, Chess.com or any PGN file, go through each one with the Stockfish engine, and play a friend, the bot or a game on Lichess. One program, nothing to install, and everything kept as plain files.
 
-Made by Zak Silver-Lennard.
+**Status:** M0–M7 are done: every milestone in [the plan](docs/PLAN.md).
 
-You play a friend on one screen, a bot at any strength, or a rated or casual game on Lichess. You pull your games from Lichess or import any PGN, then go through each one move by move with the Stockfish engine on your own computer: best lines, opening names, and every move labelled from Brilliant to Blunder.
+| Tab | What you can do |
+|---|---|
+| **Explorer** | Sign in to Lichess. Keep your Lichess and Chess.com accounts in sync. Search anyone's games and add the good ones. |
+| **Library** | Every game in one table: search, filter, sort, favourite, analyse or delete (with undo, and a trash kept 30 days). |
+| **Analyse** | Step through a game with opening names, Book moves, the engine's best lines and an eval bar. Analyse the whole game to label every move from Brilliant to Blunder, with accuracy and an eval graph. Save the variations you explore. |
+| **Play** | A friend on one screen, the bot (1320–3190 Elo), or a rated or casual game on Lichess. Clocks, takebacks, hints and any start position. Every finished game goes into the library. |
+| **Progress** | How your play changes over time: ratings, openings, opponents, accuracy, the clock, and a year in review. |
 
-> **Status:** M0–M6 are done, plus Progress and Home. You can play a friend on one screen, or the bot (Stockfish at any strength from 1320 to 3190 Elo, with hints if you like), with clocks, takebacks and any start position from a FEN or the board editor; every finished game goes into the library. You can import PGN (paste, choose or drop files; duplicates are skipped), keep your Lichess and Chess.com games in step with Live sync, search other players' games on both sites by position, opening or rating in the Explorer, and search and filter the library. Step through any game with opening names and Book moves, exploring variations on the board; turn the engine on in Analyse for an eval bar, Stockfish's three best lines and the best move as an arrow; or analyse whole games, with every move labelled from Brilliant to Blunder, accuracy per side and phase, and an eval graph. Progress shows how your play changes over time. Stockfish downloads itself, with a progress bar, the first time it's needed, or you can point Settings at an engine of your own. M6 brings Lichess into the app: sign in from the Explorer, then play rated or casual Lichess games live, by seeking a game (rapid and slower, or correspondence), challenging a player (blitz and slower), making an open challenge whose link anyone can join, or playing the Lichess AI (levels 1–8). Incoming challenges can be answered from any view; bullet is played on lichess.org, with the app following the game; and every finished game is saved to the library and analysed. While any Lichess game is in progress, including a correspondence game until it ends (which can take days), the fair-play lock turns the engine, hints, the explorer and the Book off in every window, and the server refuses them too. See [docs/PLAN.md](docs/PLAN.md).
-
-Eric's Castle speaks English and German: pick one in *Settings → Appearance → Language*. Adding another language is one folder of words; [docs/TRANSLATING.md](docs/TRANSLATING.md) shows how.
+The **Guide** tab inside the app shows how it all fits together. Eric's Castle speaks English and German (*Settings → Appearance → Language*); [docs/TRANSLATING.md](docs/TRANSLATING.md) shows how to add another language.
 
 ---
 
 ## Running it
 
-Eric's Castle is one program with nothing to install. Download the file for your computer, or build it yourself (below):
+Download the file for your computer from [Releases](https://github.com/xy-zak/EricsCastle/releases), or build it yourself (below):
 
 | Computer | File |
 |---|---|
@@ -74,12 +78,20 @@ You need [Go](https://go.dev/dl/) 1.25 or newer.
 
 ```sh
 go run ./cmd/ericscastle          # run while developing (data/ in the current folder)
-go test ./...                     # tests
-scripts/build.sh                  # all six platforms into dist/ (macOS/Linux)
-scripts\build.ps1                 # the same, from Windows PowerShell
+go test ./...                     # Go tests (browser tests: test/e2e, see docs/ARCHITECTURE.md)
+scripts/build.sh [version]        # all six platforms into dist/ (macOS/Linux; scripts\build.ps1 on Windows)
+scripts/smoke.sh                  # starts this computer's build and checks it works, on an empty data folder
 ```
 
-The UI is plain HTML, CSS and JavaScript with no build step, embedded in the binary. How it's put together is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and where it's going is in [docs/PLAN.md](docs/PLAN.md).
+The UI is plain HTML, CSS and JavaScript with no build step, embedded in the binary.
+
+| Document | What's in it |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the code is put together, its rules, the API and the data folder |
+| [docs/PLAN.md](docs/PLAN.md) | The plan: what Eric's Castle is for, the decisions and the milestones |
+| [docs/AS-BUILT.md](docs/AS-BUILT.md) | Where the build differs from the plan, milestone by milestone |
+| [docs/RELEASE.md](docs/RELEASE.md) | How to make a release, and what to check by hand first |
+| [docs/TRANSLATING.md](docs/TRANSLATING.md) | Adding a language |
 
 ---
 
@@ -94,6 +106,8 @@ It includes:
 - the [Lichess openings list](https://github.com/lichess-org/chess-openings), dedicated to the public domain under CC0 1.0 (`internal/openings/data/README.md`);
 - [corentings/chess](https://github.com/corentings/chess), a Go module under the MIT License, compiled into the program;
 - [coder/websocket](https://github.com/coder/websocket), a Go module under the ISC License, compiled into the program.
+
+The two Go modules' licence texts are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt), which goes with every release.
 
 The chess pieces are our own.
 
