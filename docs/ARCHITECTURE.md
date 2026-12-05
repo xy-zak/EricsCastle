@@ -1,6 +1,22 @@
 # Eric's Castle architecture
 
-How Eric's Castle is put together and the rules that keep it simple. What it will become, milestone by milestone, is in [PLAN.md](PLAN.md). This file describes what exists now (M0 the skeleton, M1 the board and local play, M2 the library and import, M3 the engine, M4 game analysis, M5 sync from Lichess and Chess.com with the Explorer's search, then Progress and Home), and grows with the code.
+How Eric's Castle is put together and the rules that keep it simple. It describes what exists now and grows with the code. Why it ended up this way is in [AS-BUILT.md](AS-BUILT.md); what it was meant to become is in [PLAN.md](PLAN.md).
+
+**In short:**
+- **One Go program** (no cgo) serves the app to a browser on the same computer, and listens on `127.0.0.1` only.
+- **The UI** is plain HTML, CSS and ES modules embedded in the binary, with no build step and no framework.
+- **The data folder** is plain files: one `.pgn` per game, JSON for settings, analysis and caches.
+- **Stockfish** is downloaded on first use, checked against a pinned SHA-256, and driven over UCI.
+- **Lichess and Chess.com** are read through their public APIs; a Lichess sign-in (OAuth) adds the explorer and live play, with the fair-play lock enforced by the server.
+
+| Section | What's in it |
+|---|---|
+| [What it is](#what-it-is-and-the-constraints-that-shape-it) | The four constraints everything follows |
+| [The parts](#the-parts) | Every Go package and web module, and what it owns |
+| [Rules](#rules) | The numbered rules, by area: server, UI, board, play, engine, analysis, Progress, Lichess |
+| [API](#api) | Every route and socket message |
+| [Data folder](#data-folder) | Every file the app writes |
+| [Testing](#testing) | The Go tests and the browser suites |
 
 ---
 
@@ -301,7 +317,7 @@ test/e2e/            browser tests (Playwright): run.js, one <suite>.test.js per
 44. **The pass** (`analysis.Pass`): `ucinewgame`, then every position from the start to the end, each its own `go nodes N` search with MultiPV 2 (quick 250k, standard 1M, deep 4M nodes). A final position that is mate or stalemate isn't searched: its eval is the result (`{"cp": ±10000}`, or 0). The pass checks the game's start itself (`pgn.CheckFEN`), as the server does before queueing, so a start no game can have is refused without a search. A mate counts as `sign × (10000 − 10 × moves)` in the maths. Positions are checked as rule 34 says before they reach the engine (a game's start with `pgn.CheckFEN`, its moves already replayed by `pgn.Parse`).
 45. **Lichess's numbers.** Win % is `50 + 50 × (2 / (1 + e^(−0.00368208 × cp)) − 1)`, cp clamped to ±1000; a move's accuracy is Lichess's `103.1668 × e^(−0.04354 × loss) − 3.1669`, plus Lichess's 1-point "uncertainty bonus", clamped to 0..100 (100 when nothing is lost); a side's game accuracy is the mean of the volatility-weighted mean (window clamp(moves/10, 2, 8), weight the standard deviation of its win %, clamped 0.5..12) and the harmonic mean of its moves' accuracies. Phase accuracy is the same over that side's moves in the phase, with the whole game's weights (Lichess recomputes the weights per phase; we don't). Phases are scalachess's Divider: the ply where the middlegame and the endgame start (null when never reached), a move belonging to the phase of the position it was played from. The tests check every formula against values worked out from Lichess's source.
 46. **Labels** (`classify.go`) follow PLAN.md's table and order, as named constants with their sources. Tuned on the fixtures (famous games recorded from Stockfish 19): a sacrifice is material lost along the engine's line (followed while captures go on) *or* a piece left en prise (the static exchange on any of the mover's pieces, as with Fischer's queen after 17... Be6), while "not forced" looks only at the second line's own line; Brilliant needs the mover's win % before it at most 90 (the plan had 97); Great needs a gap of 20 win % (the plan had 10), the mover's win % after it at most 90 (97), and is never a way out of check or a capture straight after the opponent's.
-47. **An analysis belongs to one mainline.** `moves` is the SHA-256 of the start FEN and the UCI moves; a game whose mainline isn't that (edited by hand, say) has a stale analysis: the payload sends `analysis: null, analysisStale: true`, the library counts it as not analysed, and Analyse all queues it again. The index replays a game's moves only when it has an analysis file, to check this.
+47. **An analysis belongs to one mainline.** `moves` is the SHA-256 of the start FEN and the UCI moves; a game whose mainline isn't that (edited by hand, say) has a stale analysis: the payload sends `analysis: null, analysisStale: true`, the library counts it as not analysed, and Analyse all queues it again. The index replays a game's moves only when it has an analysis file, to check this. A variation saved into the PGN leaves it fresh: variations aren't the mainline.
 48. **One queue on the work engine** (`analysis.Queue`). A game asked for on its own goes to the front; Analyse all and auto-analyse go to the back; a game already queued or running with the same preset isn't queued twice. Each position is one search, and the server's `gate` holds the queue while a bot move is being searched; **a bot move that comes in during an analysis search stops it** (UCI `stop`, through the search's context), so the bot waits only for the engine's stop → bestmove round trip, never for the rest of a Deep position's 4M nodes. The stopped position is searched again from the start once the bot has its move; nothing of the stopped search is kept. Analyse all over games already queued as auto jobs makes them ordinary jobs (turning auto-analyse off keeps them). Cancelling (one game, or all, even as the pass finishes: a job whose context has ended saves nothing), deleting the game (the store refuses an analysis whose game is gone), a game whose file changed during its pass (analysed again from the start, four passes at most; then the job ends in an error, "This game kept changing…", saving nothing), an engine that can't be used any more (that job is an error and the rest of the queue ends), auto-analyse turned off (its jobs go) and shutdown all end jobs cleanly. A finished analysis goes through the store (`WriteAnalysis`), then the server tells the index (`Refresh`), so the library updates at once. Progress goes to every window at most 4 times a second.
 49. **Auto-analyse** (the setting `autoAnalyse`, on by default) queues, as auto jobs at the settings' `analysisPreset`, games added by import, finished in Play or found by the watcher (`index.OnAdded`) that have no analysis; at start-up, when the engine becomes ready, and when the setting is turned on, it queues every unanalysed game but synced ones (a sync queues its own newest 20), newest first. It needs the engine ready: it never downloads or installs one. Changing `analysisPreset` gives the waiting auto jobs the new depth (the running one finishes with its own; games asked for by hand keep theirs).
 50. **A game that can't be analysed is left alone** (`row.unanalysable`): a variant other than standard chess (from its Variant tag; pgn refuses those today, so it's a safeguard), or a file the full reader (`pgn.Parse`) refuses or whose start fails `pgn.CheckFEN`, which only the queue finds out (the index reads headers only). The queue's load marks it in the index (`Index.MarkUnanalysable`, for the file's size and time as stat'ed before reading); the mark is cached in index.json, survives a `Refresh` of the same file, and goes when the file changes. Auto-analyse, start-up and Analyse all skip these games; Analyse game still tries and says why. They count as **neither** analysed nor not analysed: the `analysed` filter and facet leave them out (so the queue line's "n of m analysed" and the Analyse-all tooltip count only games that can be analysed), and their Accuracy cell's dash says it can't be analysed.
@@ -359,9 +375,15 @@ All JSON. Errors are `{"error": "<a sentence>"}`.
 | POST | `/api/games/import` | `{"pgn": "<one or many games>"}` (up to 32 MiB) → `{added: [id], duplicates: [id], errors: [{game, line, message}]}`, errors in game order. 400 if there are no games at all. Each game is saved as soon as it is read (`pgn.Each`), so a big file holds one game's plies at a time. |
 | GET | `/api/library/ids?<the library's filters and sort>` | `{ids: [id…], synced: n}`: every game matching, for "Select all matching"; `synced` is how many of them can't be deleted (below) |
 | POST | `/api/games/favourite` | `{ids: [id…], favourite: bool}` → `{changed: n}` (games whose mark changed; unknown ids skipped). 1 to 100000 ids, else 400 |
-| POST | `/api/games/delete` | `{ids: [id…]}` → `{deleted: n, kept: n, accounts: [{site, name}]}`: each as DELETE below; a game of an account in Live sync is kept (`row.synced`), and `accounts` names those accounts. 1 to 100000 ids, else 400 |
-| DELETE | `/api/games/{id}` | 204; 409 for a game of an account in Live sync ("remove {name} from Live sync on the Explorer tab first"); the file (and its analysis) moves to `trash/<stamp>-<id>/`; a queued or running analysis of it ends |
+| POST | `/api/games/delete` | `{ids: [id…]}` → `{deleted: n, kept: n, accounts: [{site, name}], trash: [key…]}`: each as DELETE below; a game of an account in Live sync is kept (`row.synced`), and `accounts` names those accounts. 1 to 100000 ids, else 400 |
+| DELETE | `/api/games/{id}` | 200 `{"trash": "<key>"}`; 409 for a game of an account in Live sync ("remove {name} from Live sync on the Explorer tab first"); the file (and its analysis) moves to `trash/<stamp>-<id>[-n]/`; a queued or running analysis of it ends |
+| GET | `/api/trash` | `{items: [{key, id, deleted (RFC 3339), white, black, date, result, analysed}]}`, newest first |
+| POST | `/api/trash/restore` | `{keys: [key…]}` → `{restored: [id], failed: [{key, message}]}`; each game is back in the library and the index. 1 to 100000 keys, else 400 |
+| DELETE | `/api/trash` | 204: empties the trash |
+| DELETE | `/api/trash/{key}` | 204: one deleted game, for good; 400 for a bad key, 404 for a missing one |
 | GET | `/api/games/{id}/pgn[?annotated=1]` | `text/plain` with `Content-Disposition: attachment; filename="<id>.pgn"`: the file as saved, or annotated from its analysis (the tags plus `[Annotator "Eric's Castle, <engine>"]`, the accuracy in a comment first, NAGs $3 $1 $6 $2 $4 and a Miss as $2 with its word, `[%eval 0.24]` / `[%eval #-3]` on every move but a final mate, the game's clocks, and on each slip `{Mistake. Best was Nf3.}` with the best line as a variation; comments in the user's language). 404 "Game … hasn't been analysed yet.", 409 when its analysis is stale. |
+| POST | `/api/games/{id}/variations` | `{at, moves: [uci…]}` → the game payload (as GET): a variation saved into the game's PGN as a RAV after mainline move `at+1`, its moves legal from the position after ply `at` (0 = before the first move). 400 for no `at`, an `at` past the game's moves, no moves, an illegal one, or one whose first move is the mainline's; 409 when that variation is saved already. The analysis stays (it is of the mainline). |
+| DELETE | `/api/games/{id}/variations/{n}` | → the game payload: the n-th (1-based, file order) top-level variation removed from the PGN, the rest of the text unchanged. 400 for a bad n, 404 when there is none. |
 | POST | `/api/games/{id}/analyse` | `{preset?}` (quick, standard or deep; none: the settings') → 202 `{queued: true, position}`, position being how many jobs are ahead of it (0: it's running, or next). It goes to the front of the queue; a game queued or running with the same preset stays as it is; one running with another preset starts again with this one. 404 for a missing game, 400 for a bad preset, 409 when the engine can't be used (as bot-move). A finished analysis replaces the old one. |
 | DELETE | `/api/games/{id}/analyse` | 204: its queued or running analysis ends (also when there was none) |
 | POST | `/api/analyse-all` | the library's query parameters as a JSON object (`{q, owner, player, …, sort, preset}`, strings or numbers, and optionally `ids`, a list of game ids: only those of them, for Analyse selected) → `{queued: n}`: every game matching the filters with no analysis (or a stale one) that can be analysed, in the table's order, at the back of the queue (games already queued are skipped; auto jobs among them become ordinary jobs). 400 for bad parameters, 409 without an engine. |
@@ -421,7 +443,8 @@ Row       {id, date: "2026.12.03" | "", white, black, whiteElo, blackElo, result
 Game      {id, headers: {Tag: value}, tags: [[k, v], …] (file order), start: FEN, result, source, comment (before the
            first move), opening: {eco, name} | null (the deepest named position), row: Row,
            plies: [{ply, san, uci, fen, clock: ms | null, comment, eval: "0.32" | "#-3" | null, book, opening}],
-           analysis: Analysis | null, analysisStale: bool}
+           variations: [{at, plies: [as the mainline's]}] (the PGN's top-level RAVs that replay, at the mainline ply
+           each leaves from), analysis: Analysis | null, analysisStale: bool}
 Notable   {brilliant, great, miss, inaccuracy, mistake, blunder, book}: how many of one side's moves got each
 Analysis  analysis/<id>.json (Data folder, below)
 PlayState {white, black, opponent: "friend" | "bot", bot: null | {elo: 1320..3190, side: "white" | "black"} (set exactly
@@ -489,7 +512,7 @@ data/
                           added, synced? (the last sync that finished without error), cursor? (Lichess: createdAt in
                           ms of the newest game handled), month? (Chess.com: "2026-11", the newest month fetched in
                           full), games (added by its syncs), auto (sync when the app starts)}],
-                          "games": {"<id>": {favourite}} (only games with metadata; a deleted game's goes)}. Changed only through updateLibrary (read, change,
+                          "games": {"<id>": {favourite}} (only games with metadata; a deleted game's goes to its trash entry)}. Changed only through updateLibrary (read, change,
                           write atomically, under a mutex); one that won't parse is set aside (.broken-<time>)
   auth.json               the Lichess sign-in: {"id", "username", "title?", "token", "scopes?", "expires?", "created?",
                           "invalid?"}, mode 0600 (the token is a secret, and never reaches the browser). A broken one is
@@ -511,8 +534,8 @@ data/
                           up to 8 plies) the engine's lines from the position before it (second null when there was
                           one legal move). One that won't parse is set aside (.broken-<time>); another version, or
                           one with another number of plies than the game, is left alone and counts as none.
-  trash/<stamp>-<id>/     deleted games (<id>.pgn, with <id>.json, its analysis), stamp yyyymmdd-hhmmss UTC; restoring
-                          them is M7
+  trash/<stamp>-<id>[-n]/     deleted games (<id>.pgn, with <id>.json, its analysis, and <id>.meta.json, its library.json
+                          entry), stamp yyyymmdd-hhmmss UTC; kept 30 days, restored from Settings
   play/current.json       the local game in progress (PlayState)
   cache/index.json        the library index: {version, entries: [{row, time, size, mtime, broken, asize, amtime,
                           phaseAcc, facts}]} (the analysis file's size and time, its phase accuracy, and Progress's

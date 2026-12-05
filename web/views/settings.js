@@ -7,13 +7,15 @@
 import { S, app, THEMES, MOTIONS, PRESETS, languages } from "../state.js";
 import { api, ask, dropdown, openDropdown, esc, key, toast, withKey } from "../ui.js";
 import { onEngine, ensureEngine, progressWords, mb } from "../engine.js";
-import { t, th } from "../i18n/i18n.js";
+import { isoDate, longDate, resultText } from "../words.js";
+import { t, th, num } from "../i18n/i18n.js";
 
 let live = null;  // the engine section's actions while Settings is on screen, for its keys
 let langDD = null;  // the language's dropdown while Settings is on screen
 let depthDD = null;  // the analysis depth's dropdown while Settings is on screen
 const SET = { group: t("app.view.settings"), view: "settings" };
 key({ ...SET, keys: ["o"], label: t("app.set.key.data"), run: () => app.revealData() });
+key({ ...SET, keys: ["r"], label: t("app.set.key.trash"), run: () => live?.showTrash() });
 key({ ...SET, keys: ["i"], label: t("app.set.languageKey"), run: () => langDD && openDropdown(langDD) });
 
 // the board's checkboxes: setting name, key, and its words in app.set.<name> (the caption), …Box (what the box
@@ -66,6 +68,14 @@ export default {
       <h2 class="bar">${th("app.set.data")}</h2>
       <div class="pad set-rows">
         <div class="set-row"><span class="label faint">${th("app.set.dataFolder")}</span><code>${esc(S.info.data)}</code><p><button class="bk" type="button" data-reveal data-tip="${esc(withKey(t("app.set.key.data"), "o"))}">${th("app.set.openFolder")}</button></p></div>
+        <div class="set-row set-trash"><span class="label faint">${th("app.set.trash")}</span>
+          <span class="set-acts">
+            <button class="bk" type="button" data-trash-show aria-expanded="false" data-tip="${esc(withKey(t("app.set.key.trash"), "r"))}">${th("app.set.trashShow")}</button>
+            <button class="do del" type="button" data-trash-empty>${th("app.set.trashEmptyButton")}</button>
+          </span>
+          <p class="faint" data-trash-line></p>
+          <div class="trash-list" data-trash-list hidden></div>
+        </div>
       </div>
       <h2 class="bar">${th("app.set.engine")}</h2>
       <div class="pad set-rows set-eng">
@@ -130,6 +140,67 @@ export default {
     boxes.forEach((b) => b.addEventListener("change", () => app.setSettings({ [b.dataset.set]: b.checked }).then(sync)));
 
     let status = null, busy = false, dead = false;  // the engine's last status; a custom path or reset on its way
+    // ── the trash: deleted games, kept 30 days, restored here or emptied for good ──
+    const trashLine = $("[data-trash-line]"), trashList = $("[data-trash-list]");
+    const trashShow = $("[data-trash-show]"), trashEmpty = $("[data-trash-empty]");
+    let trashItems = [];
+    const drawTrash = () => {
+      const n = trashItems.length;
+      trashLine.textContent = n ? t("app.set.trashCount", { n, count: num(n) }) : t("app.set.trashNone");
+      trashEmpty.disabled = !n;
+      if (trashList.hidden) return;
+      if (!n) {
+        trashList.replaceChildren();  // the line beside the buttons already says it's empty
+        return;
+      }
+      trashList.innerHTML = trashItems.map((it) => `<div class="trash-line" data-key="${esc(it.key)}">` +
+        `<span class="faint num">${esc(isoDate(it.deleted))}</span>` +
+        `<span>${esc(it.white || "?")} – ${esc(it.black || "?")}</span>` +
+        `<span class="faint num">${esc(longDate(it.date) || it.date || "–")}</span>` +
+        `<span class="num">${esc(resultText(it.result))}</span>` +
+        `<button class="bk" type="button" data-trash-restore="${esc(it.key)}">${th("app.set.trashRestore")}</button></div>`).join("");
+    };
+    async function loadTrash() {
+      try {
+        trashItems = (await api("/api/trash")).items || [];
+      } catch (err) {
+        if (!dead) { trashLine.textContent = err.message; trashEmpty.disabled = true; }
+        return;
+      }
+      if (!dead) drawTrash();
+    }
+    trashShow.addEventListener("click", () => {
+      trashList.hidden = !trashList.hidden;
+      trashShow.setAttribute("aria-expanded", String(!trashList.hidden));
+      trashShow.textContent = t(trashList.hidden ? "app.set.trashShow" : "app.set.trashHide");
+      drawTrash();
+    });
+    trashEmpty.addEventListener("click", async () => {
+      if (!trashItems.length) return;
+      if (!(await ask(t("app.set.trashEmptyTitle"), t("app.set.trashEmptyText"), t("app.set.trashEmptyButton"), "do del"))) return;
+      try {
+        await api("/api/trash", { method: "DELETE" });
+      } catch (err) {
+        return toast(err.message);
+      }
+      toast(t("app.set.trashEmptied"));
+      loadTrash();
+    });
+    trashList.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-trash-restore]");
+      if (!b) return;
+      let res;
+      try {
+        res = await api("/api/trash/restore", { method: "POST", body: { keys: [b.dataset.trashRestore] } });
+      } catch (err) {
+        return toast(err.message);
+      }
+      const id = res?.restored?.[0];
+      if (res?.failed?.length) return toast(res.failed[0].message);
+      if (id) toast(t("app.set.trashRestored"), { action: [t("app.set.trashOpen"), () => app.go("analyse", id)] });
+      loadTrash();
+    });
+    loadTrash();
     // ── the engine: threads and hash are settings; their choices fill in once the engine says how many cores ──
     const threadOpts = [{ value: 0, text: t("app.set.auto") }];
     const hashOpts = [];
@@ -323,6 +394,7 @@ export default {
       get status() { return status; },
       canInstall: () => !!status && status.state !== "installing" && status.supported && !status.custom,
       install, reset,
+      showTrash: () => { if (trashList.hidden) trashShow.click(); else trashShow.focus(); },
       focusPath: () => { pathEl.scrollIntoView({ block: "nearest", behavior: "instant" }); pathEl.focus(); pathEl.select(); },
       open: (which) => status?.[which] && window.open(status[which], "_blank", "noopener,noreferrer"),
     };

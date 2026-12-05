@@ -149,7 +149,9 @@ export function initKeys(viewNow) {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     if (typing(e.target) || document.querySelector("dialog[open]")) return;  // an open dialog has its own keys (Esc closes it)
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    const cands = KEYS.filter((s) => s.keys.includes(k) && (!s.view || s.view === currentView()) && (!s.when || s.when()));
+    // a view's own key wins over the same key that works anywhere (the Library's / searches it; elsewhere / goes there)
+    const cands = KEYS.filter((s) => s.keys.includes(k) && (!s.view || s.view === currentView()) && (!s.when || s.when()))
+      .sort((a, b) => !!b.view - !!a.view);
     // a key declared for Shift wins over the same key without it (⇧A is not A); a plain key never runs on Shift
     const spec = e.shiftKey ? cands.find((s) => s.shift) || cands.find((s) => !s.shift) : cands.find((s) => !s.shift);
     if (!spec) return;
@@ -162,6 +164,7 @@ export function showKeys() {
   const groups = new Map();
   for (const s of [{ keys: ["Escape"], label: t("app.keys.close"), group: t("app.keys.anywhere") }, ...KEYS]) {
     if (s.view && s.view !== currentView()) continue;
+    if (!s.view && KEYS.some((v) => v.view === currentView() && !v.when && v.keys.some((k) => s.keys.includes(k)))) continue;  // shadowed here
     if (!groups.has(s.group)) groups.set(s.group, []);
     groups.get(s.group).push(s);
   }

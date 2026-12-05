@@ -115,6 +115,13 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 	if err != nil {
 		return fmt.Errorf("opening data folder: %w", err)
 	}
+	// deleted games are kept 30 days; older ones go at start
+	trashN := 0
+	if n, err := st.PurgeTrash(time.Now().Add(-store.TrashKeep)); err != nil {
+		fmt.Fprintf(os.Stderr, "  Couldn't empty old trash: %v\n", err)
+	} else {
+		trashN = n
+	}
 	go openings.Warm() // ~0.2 s on a Raspberry Pi; the first game opened shouldn't wait for it
 	idx := index.New(st)
 	if err := idx.Load(); err != nil {
@@ -176,6 +183,9 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 	}
 	fmt.Printf("  Data folder    %s\n", st.Root())
 	fmt.Printf("  Games          %d\n", idx.Len())
+	if trashN > 0 {
+		fmt.Printf("  Trash          %d old deleted games removed\n", trashN)
+	}
 	fmt.Printf("  Engine         %s\n\n", engineLine(eng.Status()))
 	fmt.Printf("  Press Ctrl+C or close this window to stop.\n\n")
 

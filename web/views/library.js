@@ -1026,11 +1026,25 @@ class Library {
     this.clearSel();
     const words = [];
     if (res?.deleted) words.push(t("library.del.done", { n: res.deleted, count: num(res.deleted) }));
+    const keys = res?.trash || [];
+    const undo = keys.length ? [t("library.del.undo"), () => this.undoTrash(keys)] : null;
     if (res?.kept) {
       words.push(syncedWords(res.accounts || []));
-      toast(words.join(" "), { action: [t("library.del.openSync"), () => app.go("explorer")] });
-    } else toast(words.join(" ") || t("library.del.done", { n: 0, count: num(0) }));
+      toast(words.join(" "), { action: undo || [t("library.del.openSync"), () => app.go("explorer")] });
+    } else toast(words.join(" ") || t("library.del.done", { n: 0, count: num(0) }), { action: undo });
     this.fresh();
+  }
+  // Undo: the games just deleted come back from the trash, and the table shows them again
+  async undoTrash(keys) {
+    let res;
+    try {
+      res = await api("/api/trash/restore", { method: "POST", body: { keys } });
+    } catch (err) {
+      return toast(err.message);
+    }
+    const n = res?.restored?.length || 0;
+    toast(t("library.restore", { n, count: num(n) }));
+    if (!this.ac.signal.aborted) this.fresh();
   }
 
   destroy() {
@@ -1147,6 +1161,8 @@ key({ keys: ["k"], label: t("library.key.prev"), group: LIB, view: "library", ru
 key({ keys: ["Enter"], label: t("library.key.open"), group: LIB, view: "library", when: () => lib && lib.at >= 0 && notOnControl(), run: on((l) => l.open()) });
 const focus = (input) => { if (!input.closest("[hidden]")) { input.focus(); input.select(); } };
 key({ keys: ["/"], label: t("library.key.search"), group: LIB, view: "library", run: on((l) => focus(l.q)) });
+// from any other view, / goes to the Library and its search (a view with its own /, the Explorer, keeps it: ui.js)
+key({ keys: ["/"], label: t("library.key.searchAny"), group: t("app.keys.anywhere"), run: () => { app.go("library"); requestAnimationFrame(() => lib && focus(lib.q)); } });
 key({ keys: ["p"], label: t("library.key.player"), group: LIB, view: "library", run: on((l) => focus(l.$("#lib-player"))) });
 key({ keys: ["o"], label: t("library.key.opening"), group: LIB, view: "library", run: on((l) => focus(l.$("#lib-opening"))) });
 key({ keys: ["y"], label: t("library.key.owner"), group: LIB, view: "library", run: on((l) => l.nextOwner()) });

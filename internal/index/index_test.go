@@ -743,6 +743,29 @@ func analyse(t *testing.T, st *store.Store, x *Index, id string, white, black fl
 	}
 }
 
+func TestVariationKeepsTheAnalysisFresh(t *testing.T) {
+	st, x := library(t)
+	analyse(t, st, x, "li-abcdEFGH", 90, 70, nil, false)
+	b, err := st.ReadGame("li-abcdEFGH")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited, err := pgn.AddVariation(string(b), 1, []string{"c7c5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReplaceGame("li-abcdEFGH", []byte(edited)); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.Refresh("li-abcdEFGH"); err != nil {
+		t.Fatal(err)
+	}
+	// A variation doesn't change the mainline, so the analysis is still of this game.
+	if r, _ := x.Get("li-abcdEFGH"); !r.Analysed || r.Accuracy == nil {
+		t.Errorf("adding a variation made the analysis stale: %+v", r)
+	}
+}
+
 func TestAnalysedRows(t *testing.T) {
 	st, x := library(t)
 	analyse(t, st, x, "li-abcdEFGH", 90, 70, func(w, b *analysis.Counts) { w.Brilliant, b.Blunder, w.Book = 1, 2, 4 }, false)

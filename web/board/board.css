@@ -146,6 +146,7 @@
 .ml-vm { padding: 0 0.3rem; border: 0; background: none; font: inherit; color: var(--ink-2); cursor: pointer; transition: background .2s, color .2s, --rond .3s var(--ease); }
 .ml-vm:hover { background: var(--fill); color: var(--ink); --rond: 100; }
 .ml-vm.cur { background: var(--ink); color: var(--bg); --rond: 100; }
+.ml-vact { margin-left: 0.35rem; align-self: center; font-size: 0.75rem; }
 
 /* ── the eval bar (analysis/evalbar.js): White's paper over Black's ink, the same way round in both themes. --p is
    White's share (0–1); the paper grows from White's side (the bottom, or the top when the board is flipped) on the
