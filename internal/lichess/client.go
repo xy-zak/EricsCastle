@@ -228,6 +228,11 @@ const maxIDs = 300
 // called once per game in the order asked for, each as the games stream makes it (synced). Ids Lichess doesn't know
 // are passed over. A 401 with a token is ErrUnauthorized; a 429 is ErrBusy. ctx cancels it.
 func (c *Client) ExportIDs(ctx context.Context, ids []string, fn func(Synced) error) error {
+	return c.exportIDs(ctx, ids, "lichess", fn)
+}
+
+// exportIDs is the id export, each game saved with source (the library's source tag).
+func (c *Client) exportIDs(ctx context.Context, ids []string, source string, fn func(Synced) error) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -256,7 +261,7 @@ func (c *Client) ExportIDs(ctx context.Context, ids []string, fn func(Synced) er
 			if jerr := json.Unmarshal(line, &r); jerr != nil {
 				return fmt.Errorf("lichess: a game in the id export can't be read: %w", jerr)
 			}
-			got[r.ID] = synced(r, "lichess")
+			got[r.ID] = synced(r, source)
 		}
 		if err == io.EOF {
 			break

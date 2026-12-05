@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,8 +17,11 @@ import (
 )
 
 // fakeLive is a Lichess for the Live part: /api/account/playing answers the games in progress, /api/stream/event
-// stays open (a keep-alive every 100 ms) and writes the lines sent on events ("__close__" ends it). playingCodes and
-// streamCodes are the statuses of the next answers (0: the normal one), for 429s and 401s.
+// stays open (a keep-alive every 100 ms) and writes the lines sent on events ("__close__" ends it). It also serves
+// the Board API: /api/board/game/stream/{id} stays open, writing the lines pushed for that game ("__close__" ends
+// it), the actions record what they were sent and answer from actionAnswers, and /api/games/export/_ids answers
+// from exports. playingCodes and streamCodes are the statuses of the next answers (0: the normal one), for 429s
+// and 401s.
 type fakeLive struct {
 	mu           sync.Mutex
 	playing      []lichess.EventGame
@@ -26,9 +30,31 @@ type fakeLive struct {
 	events       chan string
 	auth         []string
 	paths        []string
+
+	boardLines    map[string]chan string
+	actions       []fakeAction
+	actionAnswers []fakeAnswer
+	exports       []string
+}
+
+type fakeAction struct {
+	method, path, query string
+}
+
+type fakeAnswer struct {
+	code int
+	body string
 }
 
 func (f *fakeLive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if id, ok := strings.CutPrefix(r.URL.Path, "/api/board/game/stream/"); ok {
+		f.boardStream(w, r, id)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/board/game/") {
+		f.boardAction(w, r)
+		return
+	}
 	f.mu.Lock()
 	f.auth = append(f.auth, r.Header.Get("Authorization"))
 	f.paths = append(f.paths, r.URL.Path)
@@ -45,6 +71,15 @@ func (f *fakeLive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/token":
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
+		return
+	case "/api/games/export/_ids":
+		var body string
+		if len(f.exports) > 0 {
+			body, f.exports = f.exports[0], f.exports[1:]
+		}
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		w.Write([]byte(body))
 		return
 	}
 	playing := slices.Clone(f.playing)
@@ -80,6 +115,55 @@ func (f *fakeLive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// boardStream holds one game's stream open, writing the lines pushed for it.
+func (f *fakeLive) boardStream(w http.ResponseWriter, r *http.Request, id string) {
+	f.mu.Lock()
+	f.auth = append(f.auth, r.Header.Get("Authorization"))
+	f.paths = append(f.paths, r.URL.Path)
+	if f.boardLines == nil {
+		f.boardLines = map[string]chan string{}
+	}
+	lines := f.boardLines[id]
+	if lines == nil {
+		lines = make(chan string, 100)
+		f.boardLines[id] = lines
+	}
+	f.mu.Unlock()
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.WriteHeader(http.StatusOK)
+	w.(http.Flusher).Flush()
+	for {
+		select {
+		case line := <-lines:
+			if line == "__close__" {
+				return
+			}
+			w.Write([]byte(line + "\n"))
+			w.(http.Flusher).Flush()
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+// boardAction records an action and answers it.
+func (f *fakeLive) boardAction(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	f.auth = append(f.auth, r.Header.Get("Authorization"))
+	f.actions = append(f.actions, fakeAction{method: r.Method, path: r.URL.Path, query: r.URL.RawQuery})
+	var a fakeAnswer
+	if len(f.actionAnswers) > 0 {
+		a, f.actionAnswers = f.actionAnswers[0], f.actionAnswers[1:]
+	}
+	f.mu.Unlock()
+	if a.code == 0 {
+		a = fakeAnswer{code: http.StatusOK, body: `{"ok":true}`}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(a.code)
+	w.Write([]byte(a.body))
+}
+
 func (f *fakeLive) setPlaying(games ...lichess.EventGame) {
 	f.mu.Lock()
 	f.playing = games
@@ -111,6 +195,47 @@ func (f *fakeLive) send(t *testing.T, line string) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the fake stream took no line")
 	}
+}
+
+// pushBoard sends a line on game id's stream (held open until "__close__").
+func (f *fakeLive) pushBoard(t *testing.T, id, line string) {
+	t.Helper()
+	f.mu.Lock()
+	if f.boardLines == nil {
+		f.boardLines = map[string]chan string{}
+	}
+	lines := f.boardLines[id]
+	if lines == nil {
+		lines = make(chan string, 100)
+		f.boardLines[id] = lines
+	}
+	f.mu.Unlock()
+	select {
+	case lines <- line:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the fake game stream took no line")
+	}
+}
+
+// answerAction queues the next answers of the action routes (200 {"ok":true} when none is queued).
+func (f *fakeLive) answerAction(answers ...fakeAnswer) {
+	f.mu.Lock()
+	f.actionAnswers = append(f.actionAnswers, answers...)
+	f.mu.Unlock()
+}
+
+// answerExport queues the next answers of the id export, in order.
+func (f *fakeLive) answerExport(bodies ...string) {
+	f.mu.Lock()
+	f.exports = append(f.exports, bodies...)
+	f.mu.Unlock()
+}
+
+// took returns the actions asked so far.
+func (f *fakeLive) took() []fakeAction {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.actions)
 }
 
 // waits records the back-offs the stream asked for, in order.
@@ -178,6 +303,7 @@ func signedIn(t *testing.T, f *fakeLive) (*Server, *waits) {
 	}
 	w := &waits{}
 	s.live.wait = func(ctx context.Context, d time.Duration) error { w.add(d); return nil }
+	s.boards.wait = func(ctx context.Context, d time.Duration) error { return nil }
 	s.sendAccount()
 	return s, w
 }

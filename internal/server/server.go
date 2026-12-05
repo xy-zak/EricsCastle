@@ -50,6 +50,8 @@ type Server struct {
 	explorer *explorer.Cache // the opening explorer's answers, in memory and on disk (explorer.go)
 
 	live *live // the Lichess event stream and the games in progress it locks the aids for (live.go)
+
+	boards *boards // the live games: their streams, states and actions (board.go)
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
@@ -62,6 +64,7 @@ func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string)
 	s.queue = s.newQueue()
 	s.sync = s.newSyncer()
 	s.search = s.newSearcher()
+	s.boards = newBoards(s)
 	s.live = newLive(s)
 	s.explorer = explorer.NewCache(st)
 	go func() { _, _ = st.PruneExplorerCache(explorer.MaxAge) }() // old answers are misses anyway; the folder would grow for ever
@@ -106,6 +109,7 @@ func (s *Server) Close() {
 	s.search.Close() // first: it holds a site, which a sync may be waiting on
 	s.sync.Close()
 	s.queue.Close()
+	s.boards.close()
 	s.live.close()
 	s.hub.close()
 }
@@ -144,6 +148,8 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("GET /auth/lichess/callback", s.authCallback)
 	m.HandleFunc("GET /api/lichess/account", s.apiLichessAccount)
 	m.HandleFunc("DELETE /api/lichess/account", s.apiLichessSignOut)
+	m.HandleFunc("GET /api/lichess/games", s.apiLichessGames)
+	m.HandleFunc("POST /api/lichess/games/{id}/{action}", s.apiLichessGameAction)
 
 	m.HandleFunc("GET /api/players", s.apiPlayers)
 	m.HandleFunc("POST /api/players", s.apiAddPlayer)

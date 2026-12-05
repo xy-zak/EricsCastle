@@ -85,19 +85,14 @@ func (e *Event) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// Events streams what happens to the signed-in account: GET /api/stream/event, Accept: application/x-ndjson, one fn
-// call per event as it arrives, until ctx ends, the stream closes, or nothing has come for eventIdle (Client.idle,
-// when a test shortens it) → ErrIdle. Keep-alive lines are not events. Unknown types are passed over. A 401 with a
-// token is ErrUnauthorized; a 429 is ErrBusy (the caller waits a minute). fn returning an error stops it.
-func (c *Client) Events(ctx context.Context, fn func(Event) error) error {
-	if c.Token == "" {
-		return errNeedsToken
-	}
-	path := "/api/stream/event"
-	idle := c.idle
-	if idle == 0 {
-		idle = eventIdle
-	}
+// errNotFound is a 404 from a stream, kept apart from the route's own meaning: the event and game streams are not
+// players, so their callers map it themselves (Events to ErrNoPlayer, GameStream to ErrNoGame).
+var errNotFound = errors.New("lichess: not found")
+
+// ndjson reads one long NDJSON answer from path: fn gets every line that isn't blank, and blank lines are
+// keep-alives. It is dropped after idle with nothing at all (Client.idle, when a test shortens it) → ErrIdle. A 401
+// with a token is ErrUnauthorized; a 429 is ErrBusy; a 404 is errNotFound. fn returning an error stops it.
+func (c *Client) ndjson(ctx context.Context, path string, idle time.Duration, fn func(line []byte) error) error {
 	// a silent stream (the connection open, nothing coming) is cancelled, as the games stream is
 	sctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -112,8 +107,11 @@ func (c *Client) Events(ctx context.Context, fn func(Event) error) error {
 		return err
 	}
 	defer res.Body.Close()
-	if res.StatusCode == http.StatusTooManyRequests {
+	switch res.StatusCode {
+	case http.StatusTooManyRequests:
 		return ErrBusy
+	case http.StatusNotFound:
+		return errNotFound
 	}
 	if err := c.status(res, path); err != nil {
 		return err
@@ -123,15 +121,8 @@ func (c *Client) Events(ctx context.Context, fn func(Event) error) error {
 		line, err := br.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 {
 			quiet.Reset(idle)
-			var e Event
-			if jerr := json.Unmarshal(line, &e); jerr != nil {
-				return fmt.Errorf("lichess: an event in the stream can't be read: %w", jerr)
-			}
-			switch e.Type {
-			case "gameStart", "gameFinish", "challenge", "challengeCanceled", "challengeDeclined":
-				if ferr := fn(e); ferr != nil {
-					return ferr
-				}
+			if ferr := fn(line); ferr != nil {
+				return ferr
 			}
 		} else if err == nil {
 			quiet.Reset(idle) // a keep-alive
@@ -147,6 +138,35 @@ func (c *Client) Events(ctx context.Context, fn func(Event) error) error {
 			return err
 		}
 	}
+}
+
+// Events streams what happens to the signed-in account: GET /api/stream/event, Accept: application/x-ndjson, one fn
+// call per event as it arrives, until ctx ends, the stream closes, or nothing has come for eventIdle (Client.idle,
+// when a test shortens it) → ErrIdle. Keep-alive lines are not events. Unknown types are passed over. A 401 with a
+// token is ErrUnauthorized; a 429 is ErrBusy (the caller waits a minute). fn returning an error stops it.
+func (c *Client) Events(ctx context.Context, fn func(Event) error) error {
+	if c.Token == "" {
+		return errNeedsToken
+	}
+	idle := c.idle
+	if idle == 0 {
+		idle = eventIdle
+	}
+	err := c.ndjson(ctx, "/api/stream/event", idle, func(line []byte) error {
+		var e Event
+		if jerr := json.Unmarshal(line, &e); jerr != nil {
+			return fmt.Errorf("lichess: an event in the stream can't be read: %w", jerr)
+		}
+		switch e.Type {
+		case "gameStart", "gameFinish", "challenge", "challengeCanceled", "challengeDeclined":
+			return fn(e)
+		}
+		return nil
+	})
+	if errors.Is(err, errNotFound) {
+		return ErrNoPlayer
+	}
+	return err
 }
 
 // Playing is the games going on for the signed-in account: GET /api/account/playing?nb=50. The authoritative set,

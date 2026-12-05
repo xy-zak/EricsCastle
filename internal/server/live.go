@@ -95,7 +95,8 @@ func (l *live) start(token string) {
 		l.mu.Unlock()
 		return
 	}
-	if l.cancel != nil { // another sign-in: the old stream goes
+	replaced := l.cancel != nil // another sign-in: the old stream goes
+	if l.cancel != nil {
 		l.cancel()
 	}
 	l.gen++
@@ -104,11 +105,15 @@ func (l *live) start(token string) {
 	done := make(chan struct{})
 	l.cancel, l.done, l.token, l.stream = cancel, done, token, "retrying"
 	l.mu.Unlock()
+	if replaced { // and the old account's live games
+		l.srv.boards.stopAll()
+	}
 	go l.loop(ctx, gen, token, done)
 	l.broadcast()
 }
 
-// stop ends the stream and forgets the games: without a sign-in there is nothing to go on. The gate is let go.
+// stop ends the stream and forgets the games: without a sign-in there is nothing to go on. The gate is let go,
+// and the live games stop.
 func (l *live) stop() {
 	l.mu.Lock()
 	cancel := l.cancel
@@ -125,6 +130,7 @@ func (l *live) stop() {
 	if hadGames || wasStream {
 		l.broadcast()
 	}
+	l.srv.boards.stopAll()
 }
 
 // close ends the stream and waits for its goroutine (the app stopping).
@@ -251,7 +257,8 @@ func (l *live) finish(gen int, id string) {
 	l.update(gen, func(m map[string]lichess.EventGame) { delete(m, id) })
 }
 
-// update changes the set, if gen is still the stream's, and then locks or unlocks as it has changed.
+// update changes the set, if gen is still the stream's, and then locks or unlocks as it has changed. The live games
+// part follows the new set (and the games that left it) afterwards.
 func (l *live) update(gen int, f func(map[string]lichess.EventGame)) {
 	l.mu.Lock()
 	if gen != l.gen {
@@ -259,15 +266,31 @@ func (l *live) update(gen int, f func(map[string]lichess.EventGame)) {
 		return
 	}
 	was := len(l.games) > 0
+	before := make(map[string]lichess.EventGame, len(l.games))
+	for id, g := range l.games {
+		before[id] = g
+	}
 	f(l.games)
 	now := len(l.games) > 0
 	engage := now && !was
 	l.hold(now)
+	token := l.token
+	games := make([]lichess.EventGame, 0, len(l.games))
+	for _, g := range l.games {
+		games = append(games, g)
+	}
+	var removed []string
+	for id := range before {
+		if _, ok := l.games[id]; !ok {
+			removed = append(removed, id)
+		}
+	}
 	l.mu.Unlock()
 	if engage { // a live analysis running in any window stops (outside mu: the sentence reads the view)
 		l.srv.hub.stopFairPlay(l.srv.fairPlay())
 	}
 	l.broadcast()
+	l.srv.boards.follow(token, games, removed)
 }
 
 // hold takes or lets go of the fair-play gate, once each way: held, the analysis queue waits (and an analysis search

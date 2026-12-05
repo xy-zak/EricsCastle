@@ -55,19 +55,23 @@ func (s *Server) newSyncer() *syncer.Syncer {
 			Lichess:  func(w func(time.Duration)) syncer.Lichess { return s.newLichess(w) },
 			ChessCom: func(w func(time.Duration)) syncer.ChessCom { return s.newChessCom(w) },
 		},
-		Added: func(id, text string) {
-			if g, err := parseFirst([]byte(text)); err == nil {
-				s.index.RefreshGame(id, g)
-			} else {
-				s.index.Refresh(id)
-			}
-		},
+		Added:   func(id, text string) { s.addedGame(id, text) },
 		Analyse: s.autoAnalyse,
 		OnState: func(st syncer.State) { s.syncSends.put(st.Site+"/"+st.Name, st, st.Final()) },
 	})
 }
 
 func (s *Server) userAgent() string { return useragent.String(s.version, s.store.Settings().Contact) }
+
+// addedGame puts a just-saved game in the index: the parsed game when its text parses, else just its id (the
+// watcher will find the file either way).
+func (s *Server) addedGame(id, text string) {
+	if g, err := parseFirst([]byte(text)); err == nil {
+		s.index.RefreshGame(id, g)
+	} else {
+		s.index.Refresh(id)
+	}
+}
 
 // syncView is a sync state as the API and the WebSocket give it: the error said in the app's language now.
 type syncView struct {

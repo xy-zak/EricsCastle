@@ -17,18 +17,26 @@
 //              GET /api/stream/event       NDJSON kept open (a keep-alive every second), one stream at a time: the
 //                                            games started and finished by the control endpoints below (needs the token)
 //              GET /api/account/playing    {nowPlaying} the games in progress (needs the token)
+//              GET /api/board/game/stream/{id}  a live game: gameFull, then a gameState on each change, a keep-alive
+//                                            every second (needs the token)
+//              POST /api/board/game/{id}/…     move/{uci} (?offeringDraw=true), resign, abort, draw/{yes|no},
+//                                            takeback/{yes|no}, claim-victory, claim-draw: updates the game and
+//                                            pushes its state (a move the opponent replies to 300 ms later)
 //   Explorer   GET /explorer/masters?fen=   the start position, after 1.e4 and after 1.e4 e5 have moves (and games);
 //              GET /explorer/lichess?fen=  any other position has none. Lichess's numbers are three times the
 //                                            masters' and it has recent games; without the bearer token it is 401
 //              GET /explorer/masters/pgn/{id}  a real, legal PGN for each of the top games' ids (a place as Site)
-//   Lichess    POST /api/games/export/_ids  the top and recent games' records by id, in a shuffled order (NDJSON)
+//   Lichess    POST /api/games/export/_ids  the top and recent games' records by id, and finished live games', in a
+//                                            shuffled order (NDJSON)
 //   Chess.com  GET /pub/player/{name}        erik; anyone else 404 (as do its stats and archives)
 //              …/stats, …/games/archives, …/games/{yyyy}/{mm}, /pub/match/{id}, /pub/tournament/{slug}
 //   control    GET /_fake/log                every request so far: { site, path, query, ua, status }
 //              GET /_fake/oauth-deny        the next consent is denied
-//              POST /_fake/lichess/game/start   a game in progress: its fields (gameId, opponent…), sent on the event
-//                                            stream as gameStart
+//              POST /_fake/lichess/game/start   a game in progress: its fields (gameId, compat, clock, color,
+//                                            opponent, replies…), sent on the event stream as gameStart
 //              POST /_fake/lichess/game/finish  {gameId}: it ends, sent as gameFinish
+//              POST /_fake/lichess/game/state   {gameId, …fields}: merges them into the game's state and pushes a
+//                                            gameState (type "opponentGone" pushes that line instead)
 //
 // Alone: `node fakesites.js [port]` serves until stopped, and prints where.
 const http = require("http");
@@ -229,6 +237,10 @@ let liSeq = 0, liDeny = false;
 // the games in progress (the event stream and /api/account/playing), and the open event streams (one at a time)
 const liPlaying = new Map();
 const liStreams = new Set();
+// the live games the Board API plays (state, open game streams, the opponent's scripted replies), and the finished
+// ones the id export gives
+const liLive = new Map();
+const liFinished = new Map();
 
 // the event stream's line for one event, to every open stream
 function liPush(type, game) {
@@ -249,12 +261,194 @@ function liFakeGame(body = {}) {
   };
 }
 
+// ── the Board API's live games ──
+const LI_START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+// whose turn it is: white starts, and each move changes it
+const liTurn = (g) => (g.moves.length % 2 === 0 ? "white" : "black");
+const liOver = (g) => g.status && g.status !== "started" && g.status !== "created";
+const liStatusID = (name) => ({ created: 10, started: 20, aborted: 25, noStart: 26, timeout: 30, resign: 31, outoftime: 32, mate: 33, draw: 34 }[name] || 30);
+
+// liStartGame(fields): a game in progress (compat, clock, colour, opponent, replies are the body's), sent on the
+// event stream as gameStart.
+function liStartGame(fields = {}) {
+  const id = fields.gameId || "qf9BRm9Q";
+  const color = fields.color || "white";
+  const clock = fields.clock === null ? null : fields.clock || { initial: 300000, increment: 0 };
+  const opp = fields.opponent || { id: "rival", username: "Rival", rating: 1800 };
+  const me = { id: LI_ACCOUNT.id, name: LI_ACCOUNT.username, title: LI_ACCOUNT.title, rating: 1900 };
+  const them = opp.ai ? { aiLevel: opp.ai } : { id: opp.id || "rival", name: opp.username || "Rival", rating: opp.rating || 1800 };
+  const g = {
+    id, fullId: fields.fullId || id + "abcd", color, speed: fields.speed || "rapid", perf: fields.perf || fields.speed || "rapid",
+    rated: !!fields.rated, compat: fields.compat || { board: true, bot: !!opp.ai },
+    clock, daysPerTurn: fields.daysPerTurn || 0, initialFen: fields.fen || "startpos",
+    white: color === "white" ? me : them, black: color === "white" ? them : me,
+    moves: [], wtime: clock?.initial || 0, btime: clock?.initial || 0, winc: clock?.increment || 0, binc: clock?.increment || 0,
+    status: "started", winner: "", wdraw: false, bdraw: false, wtakeback: false, btakeback: false,
+    gone: false, claimWinIn: 0, replies: (fields.replies || []).slice(), pgn: fields.pgn || "",
+    streams: new Set(), startedAt: Date.now(),
+  };
+  liLive.set(id, g);
+  liPlaying.set(id, liEventGame(g));
+  liPush("gameStart", liEventGame(g));
+  return g;
+}
+
+// liEventGame(g) is g as the event stream and /api/account/playing give it.
+function liEventGame(g) {
+  const opp = g.color === "white" ? g.black : g.white;
+  return {
+    gameId: g.id, fullId: g.fullId, color: g.color, speed: g.speed, perf: g.perf, rated: g.rated, source: "friend",
+    variant: "standard", compat: g.compat,
+    opponent: opp.aiLevel ? { id: null, username: "Stockfish level " + opp.aiLevel, ai: opp.aiLevel } : { id: opp.id || "", username: opp.name || "", rating: opp.rating || 0 },
+    status: { id: liStatusID(g.status), name: g.status }, fen: g.initialFen === "startpos" ? LI_START_FEN : g.initialFen,
+    isMyTurn: liTurn(g) === g.color,
+  };
+}
+
+// liGameState(g): the state a gameState and a gameFull's state carry.
+function liGameState(g) {
+  const st = { moves: g.moves.join(" "), wtime: g.wtime, btime: g.btime, winc: g.winc, binc: g.binc, status: g.status };
+  if (g.winner) st.winner = g.winner;
+  for (const k of ["wdraw", "bdraw", "wtakeback", "btakeback"]) if (g[k]) st[k] = true;
+  return st;
+}
+
+function liGameFull(g) {
+  return {
+    type: "gameFull", id: g.id, variant: { key: "standard" }, speed: g.speed, perf: { name: g.perf }, rated: g.rated,
+    createdAt: g.startedAt, white: g.white, black: g.black, initialFen: g.initialFen, clock: g.clock,
+    ...(g.daysPerTurn ? { daysPerTurn: g.daysPerTurn } : {}), state: liGameState(g),
+  };
+}
+
+// liPushGame writes one line to every open stream of g.
+function liPushGame(g, line) {
+  const text = JSON.stringify(line) + "\n";
+  for (const res of g.streams) if (!res.destroyed) res.write(text);
+}
+
+const liChanged = (g) => liPushGame(g, { type: "gameState", ...liGameState(g) });
+
+// liEnded: the game is over: the event stream hears gameFinish, the export keeps it, and the game streams end.
+function liEnded(g) {
+  liPlaying.delete(g.id);
+  liPush("gameFinish", liEventGame(g));
+  liFinished.set(g.id, g);
+  const streams = [...g.streams];
+  g.streams.clear();
+  setTimeout(() => { for (const res of streams) try { res.end(); } catch { /* gone */ } }, 100);
+}
+
+// liReply plays the opponent's next scripted move, 300 ms after ours.
+function liReply(g) {
+  if (!g.replies.length) return;
+  setTimeout(() => {
+    if (g.status !== "started" || liTurn(g) === g.color) return;
+    g.moves.push(g.replies.shift());
+    liChanged(g);
+  }, 300);
+}
+
+// liBoardAction answers one of a game's actions (POST /api/board/game/{id}/…), updating its state.
+function liBoardAction(req, res, url, log) {
+  if (req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
+  const m = /^\/api\/board\/game\/([^/]+)\/(.+)$/.exec(url.pathname);
+  const g = m && liLive.get(decodeURIComponent(m[1]));
+  if (!g) return json(res, 404, { error: "No such game" }, log);
+  const [action, arg] = m[2].split("/");
+  const ours = g.color, theirs = ours === "white" ? "black" : "white";
+  const refuse = (why) => json(res, 400, { error: why }, log);
+  if (action === "move") {
+    if (g.status !== "started" || liTurn(g) !== ours) return refuse("Not your turn, or game already over");
+    g.moves.push(arg);
+    if (url.searchParams.get("offeringDraw") === "true") g[ours === "white" ? "wdraw" : "bdraw"] = true;
+    liChanged(g);
+    liReply(g);
+  } else if (action === "resign") {
+    g.status = "resign";
+    g.winner = theirs;
+  } else if (action === "abort") {
+    g.status = "aborted";
+  } else if (action === "draw" || action === "takeback") {
+    const offer = action === "draw" ? { mine: ours === "white" ? "wdraw" : "bdraw", theirs: ours === "white" ? "bdraw" : "wdraw" } : { mine: ours === "white" ? "wtakeback" : "btakeback", theirs: ours === "white" ? "btakeback" : "wtakeback" };
+    if (arg === "yes") {
+      if (g[offer.theirs]) g.status = action === "draw" ? "draw" : g.status;
+      else g[offer.mine] = true;
+    } else {
+      g[offer.theirs] = false;
+    }
+  } else if (action === "claim-victory") {
+    g.status = "outoftime";
+    g.winner = ours;
+  } else if (action === "claim-draw") {
+    g.status = "draw";
+  } else {
+    return json(res, 404, { error: "Not found" }, log);
+  }
+  liChanged(g);
+  if (liOver(g)) liEnded(g);
+  return json(res, 200, { ok: true }, log);
+}
+
+// liControlState merges a test's fields into a game's state and pushes it (POST /_fake/lichess/game/state); a
+// type "opponentGone" body pushes that line instead.
+function liControlState(body) {
+  let fields = {};
+  try { fields = JSON.parse(body || "{}"); } catch { /* the defaults then */ }
+  const g = liLive.get(fields.gameId || "qf9BRm9Q");
+  if (!g) return "no game";
+  if (fields.type === "opponentGone") {
+    g.gone = fields.gone ?? true;
+    liPushGame(g, { type: "opponentGone", gone: g.gone, ...(g.gone ? { claimWinInSeconds: fields.claimWinInSeconds ?? 10 } : {}) });
+    return "ok";
+  }
+  for (const k of ["status", "winner", "wtime", "btime", "wdraw", "bdraw", "wtakeback", "btakeback", "gone", "winc", "binc"]) if (k in fields) g[k] = fields[k];
+  if ("moves" in fields) g.moves = Array.isArray(fields.moves) ? fields.moves : String(fields.moves).split(" ").filter(Boolean);
+  liChanged(g);
+  if (liOver(g)) liEnded(g);
+  return "ok";
+}
+
+// liExportLive(id) is a finished live game as the id export gives it (its PGN from the start's body, or a bare one).
+function liExportLive(id) {
+  const g = liFinished.get(id);
+  if (!g) return null;
+  const name = (p) => p.name || (p.aiLevel ? "Stockfish level " + p.aiLevel : "Lichess AI");
+  const pgn = g.pgn || `[Event "Live game"]\n[Site "https://lichess.org/${id}"]\n[White "${name(g.white)}"]\n[Black "${name(g.black)}"]\n[Result "*"]\n\n*\n`;
+  return {
+    id, rated: g.rated, variant: "standard", speed: g.speed, perf: g.perf, createdAt: g.startedAt, lastMoveAt: Date.now(),
+    status: g.status, ...(g.winner ? { winner: g.winner } : {}),
+    players: { white: { user: { name: name(g.white) }, rating: g.white.rating || 0 }, black: { user: { name: name(g.black) }, rating: g.black.rating || 0 } },
+    moves: g.moves.join(" "), pgn,
+  };
+}
+
 function redirect(res, to) {
   res.writeHead(302, { Location: to.toString() });
   res.end();
 }
 
 function lichess(req, res, url, log, body = "") {
+  // a live game's stream: gameFull first, then a gameState on every change, an empty keep-alive every second
+  const stream = /^\/api\/board\/game\/stream\/([^/]+)$/.exec(url.pathname);
+  if (stream && req.method === "GET") {
+    if (req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
+    const g = liLive.get(decodeURIComponent(stream[1]));
+    if (!g) return json(res, 404, { error: "No such game" }, log);
+    log.status = 200;
+    res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+    res.flushHeaders?.();
+    res.write(JSON.stringify(liGameFull(g)) + "\n");
+    g.streams.add(res);
+    const tick = setInterval(() => res.write("\n"), 1000);
+    req.on("close", () => { clearInterval(tick); g.streams.delete(res); });
+    return;
+  }
+  // a live game's actions: move, resign, abort, draw, takeback, claim-victory, claim-draw
+  if (url.pathname.startsWith("/api/board/game/") && req.method === "POST") {
+    return liBoardAction(req, res, url, log);
+  }
   // the consent page: approve at once (or deny), and send the browser back with a code and the state
   if (url.pathname === "/oauth" && req.method === "GET") {
     const q = url.searchParams, to = new URL(q.get("redirect_uri"));
@@ -272,7 +466,7 @@ function lichess(req, res, url, log, body = "") {
   // games by id (Other games' top Lichess games): Lichess answers in its own order, not the one asked for
   if (url.pathname === "/api/games/export/_ids" && req.method === "POST") {
     const ids = body.split(",").map((s) => s.trim()).filter(Boolean);
-    const records = ids.map(liExport).filter(Boolean).reverse();
+    const records = ids.map((id) => liExport(id) || liExportLive(id)).filter(Boolean).reverse();
     log.status = 200;
     res.writeHead(200, { "Content-Type": "application/x-ndjson" });
     for (const r of records) res.write(JSON.stringify(r) + "\n");
@@ -422,19 +616,29 @@ function start(port = 0) {
       if (url.pathname === "/_fake/lichess/game/start" && req.method === "POST") {
         let fields = {};
         try { fields = JSON.parse(body || "{}"); } catch { /* the defaults then */ }
-        const g = liFakeGame(fields);
-        liPlaying.set(g.gameId, g);
-        liPush("gameStart", g);
+        liStartGame(fields);
         return res.end("ok");
       }
       if (url.pathname === "/_fake/lichess/game/finish" && req.method === "POST") {
         let fields = {};
         try { fields = JSON.parse(body || "{}"); } catch { /* the defaults then */ }
         const id = fields.gameId || "qf9BRm9Q";
-        const g = liPlaying.get(id) || liFakeGame({ gameId: id });
-        liPlaying.delete(id);
-        liPush("gameFinish", { ...g, status: fields.status || { id: 30, name: "resign" } });
+        const g = liLive.get(id);
+        if (g) {
+          g.status = (typeof fields.status === "string" ? fields.status : fields.status?.name) || "resign";
+          if (fields.winner) g.winner = fields.winner;
+          liChanged(g);
+          liEnded(g);
+        } else {
+          const game = liPlaying.get(id) || liFakeGame({ gameId: id });
+          liPlaying.delete(id);
+          liPush("gameFinish", { ...game, status: fields.status || { id: 30, name: "resign" } });
+        }
         return res.end("ok");
+      }
+      // the live game suite's control: merge fields into a game's state and push it (or an opponentGone line)
+      if (url.pathname === "/_fake/lichess/game/state" && req.method === "POST") {
+        return res.end(liControlState(body));
       }
       if (site === "lichess") return lichess(req, res, url, log, body);
       json(res, 404, { error: "Not found" }, log);

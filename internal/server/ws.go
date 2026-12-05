@@ -28,6 +28,10 @@ import (
 //	                 {t:"analysis", …}, {t:"queue", …}   game analysis (analysis.go)
 //	                 {t:"sync", …}                     a Lichess or Chess.com sync's state (sync.go)
 //	                 {t:"account", …}                  the Lichess sign-in's state (auth.go)
+//	                 {t:"fairplay", …}                 the Lichess games in progress (live.go)
+//	                 {t:"lgame", game}                 a live game, on every change (board.go)
+//	                 {t:"lgame.gone", id}              a live game dropped
+//	                 {t:"lgame.saved", gameId, id?, error?}   a finished game saved, or why not
 //
 // There is one live engine: the newest live.start from any window takes it, and the window that had it is told
 // "replaced". A hint takes it too. Scores in live.info are from White's point of view, and SAN is made here. Each
@@ -111,6 +115,9 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 
 	c.send(map[string]any{"t": "hello", "engine": statusJSON(h.eng.Status(), h.words())})
 	c.send(s.live.message()) // the fair-play state, as it is now
+	for _, g := range s.boards.views() {
+		c.send(map[string]any{"t": "lgame", "game": g}) // the live games, as they are now
+	}
 	done := make(chan struct{})
 	go func() { c.writeLoop(); close(done) }()
 	c.readLoop()

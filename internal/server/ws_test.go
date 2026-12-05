@@ -46,6 +46,10 @@ type wsMsg struct {
 		Color          string `json:"color"`
 		Board          bool   `json:"board"`
 	} `json:"games"`
+	// the live games
+	Game   *boardView `json:"game"`
+	GameID string     `json:"gameId"`
+	ID     string     `json:"id"`
 }
 
 // dialWS opens the socket of s as a page of its own would (Origin = the server's address).
