@@ -53,10 +53,7 @@
 
 /* the progress: what it's doing, over a hairline that fills with ink ([ Stop ] is the head's button meanwhile) */
 .an-prog-row { margin: 0 0 0.375rem !important; }
-.an-pbar { position: relative; height: 0.125rem; background: var(--line); overflow: hidden; }
-.an-pbar i { position: absolute; inset: 0; background: var(--ink); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform .35s var(--ease); }
 .an-prog.wait .an-pbar i { width: 25%; transform: none; animation: an-wait 1.6s var(--ease) infinite alternate; }  /* queued: a short stroke that waits */
-@keyframes an-wait { from { translate: 0; } to { translate: 300%; } }
 :root[data-motion="off"] .an-prog.wait .an-pbar i { animation: none; }
 @media (prefers-reduced-motion: reduce) { .an-prog.wait .an-pbar i { animation: none; } }
 
@@ -89,6 +86,7 @@
   .an-sum-acc td { font-size: 1.125rem; }
   .an-r-ctl { width: 100%; justify-content: space-between; gap: 0.625rem 0.5rem; }  /* the depth and the button under the heading, spread */
   .an-dep { padding: 0.125rem 0.375rem; font-size: 0.75rem; line-height: 1.5; }
-  .an-sum-labs thead { display: none; }  /* under the numbers' table: its names say whose column it is */
+  /* the names stay for a screen reader; only the sight is hidden (the pattern of app.css's .sr) */
+  .an-sum-labs thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   .an-explore { white-space: normal; text-align: left; }  /* a long name may wrap rather than push the page wide */
 }

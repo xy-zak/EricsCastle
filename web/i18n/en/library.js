@@ -1,4 +1,4 @@
-// Eric's Castle in English: the Library (views/library.js): its title page, the Lichess players, the table of games
+// Eric's Castle in English: the Library (views/library.js): the Lichess players, the table of games
 // with its filters, sorting and paging, and its keys; and importing (views/import.js): pasting PGN or FEN, reading
 // files, and what an import found.
 //
@@ -7,20 +7,6 @@
 // .other forms is picked by the count {n}, and {count} is that count as the language writes it ("1,234"). Tags
 // (<code>) only where the code uses th().
 export default {
-  // ── the title page ──
-  "library.sub": "A chess library and analysis room.",
-  // the summary under the title, its parts joined by " · ": "1,234 games · newest from 28 Nov 2026 · 3 accounts ·
-  // last sync 2 h ago" (the accounts' part links to the Explorer; with none: "… · sync from Lichess or Chess.com")
-  "library.gameCount.one": "{count} game",
-  "library.gameCount.other": "{count} games",
-  "library.newest": "newest from {date}",
-  "library.noAccounts": "sync from Lichess or Chess.com",
-  "library.accountCount.one": "{count} account",
-  "library.accountCount.other": "{count} accounts",
-  // {when} is one of app.ago: "last sync 2 h ago"
-  "library.lastSync": "last sync {when}",
-  "library.syncTip": "The accounts kept in step, on the Explorer tab",
-
   // ── the games' bar and the empty library ──
   "library.games": "Games",
   "library.importButton": "+ Import ⌄",
@@ -80,9 +66,9 @@ export default {
   "library.sortBy.moves": "Sort by moves",
   "library.sortBy.whiteElo": "Sort by White's rating",
   "library.sortBy.blackElo": "Sort by Black's rating",
-  // {sort} is one of the library.sortBy words above
-  "library.sortTip": "{sort} · S next column, R reverse",
-  "library.sortTipOn": "{sort}, the other way · S next column, R reverse",
+  // {sort} is one of the library.sortBy words above; {next} and {reverse} name the S and R keys
+  "library.sortTip": "{sort} · {next} · {reverse}",
+  "library.sortTipOn": "{sort}, the other way · {next} · {reverse}",
   // the speeds, as the table and the Speed filter name them
   "library.speed.ultrabullet": "Ultrabullet",
   "library.speed.bullet": "Bullet",
@@ -97,7 +83,10 @@ export default {
 
   // ── the filters ──
   "library.filter.player": "Player",
-  "library.filter.colour": "Colour",
+  "library.filterGame": "The game",
+  "library.filterLibrary": "In the library",
+  "library.inAnalyse": "In Analyse",
+  "library.inAnalyseTip": "The game open in Analyse",
   "library.filter.result": "Result",
   "library.filter.speed": "Speed",
   "library.filter.opening": "Opening",
@@ -105,16 +94,12 @@ export default {
   "library.filters": "Filters",
   "library.filter.date": "Date",
   "library.any": "Any",
-  "library.eitherColour": "Either",
-  "library.colourTip": "The colour the player had: pick a player first",
   "library.playerPlaceholder": "Any player",
   "library.playerTip": "Type a name: the library's players are offered",
   "library.openingPlaceholder": "Any opening",
   "library.openingTip": "Type an opening, or an ECO code such as B90",
   // a note on a suggested player: you, or an engine
   "library.you": "you",
-  "library.asWhite": "As White",
-  "library.asBlack": "As Black",
   // the results: the player's (won, lost, drawn), or with no player chosen, White's and Black's
   "library.won": "Won",
   "library.lost": "Lost",
@@ -201,49 +186,25 @@ export default {
   "library.queue.queued.one": "{count} game queued for analysis.",
   "library.queue.queued.other": "{count} games queued for analysis.",
   "library.queue.nothing": "Nothing to analyse here: every game is analysed or queued.",
-  "library.key.analyseAll": "Analyse every game in the table that isn't analysed yet",
-  "library.key.phases": "The accuracy chart's phase lines: all or none",
+  "library.key.analyseAll": "Analyse the ticked games, or with none ticked every game in the table, that aren't analysed yet",
 
-  // ── the accuracy chart: your games (the tab), or a player's (the filter) ──
-  "library.chart.title": "Your accuracy over time",
-  "library.chart.titlePlayer": "{player}'s accuracy over time",
-  "library.chart.sum.one": "{count} analysed game · average {avg}",
-  "library.chart.sum.other": "{count} analysed games · average {avg}",
-  "library.chart.empty": "Your accuracy over time shows here once {min} of your games are analysed.",
-  "library.chart.emptyPlayer": "{player}'s accuracy over time shows here once {min} of their games are analysed.",
-  "library.chart.trend": "Trend",
-  "library.chart.game": "A game",
-  "library.chart.phases": "Lines for the phases",
-  "library.chart.opening": "Opening",
-  "library.chart.middlegame": "Middlegame",
-  "library.chart.endgame": "Endgame",
-  "library.chart.phaseTip": "The trend of the accuracy in the {phase}",
   // the card for a game: its date and result, the colour and the opponent, the numbers, how to open it
-  "library.chart.withWhite": "With White against {name}",
-  "library.chart.withBlack": "With Black against {name}",
-  "library.chart.unfinished": "Unfinished",
-  "library.chart.accuracy": "Accuracy",
-  "library.chart.perf": "Played like",
-  "library.chart.clickOpen": "Click to open it",
-  "library.chart.tapOpen": "Tap again to open it",
   // for a screen reader
-  "library.chart.aria.one": "Accuracy in {count} game, on {first}: {avg}.",
-  "library.chart.aria.other": "Accuracy in {count} games, from {first} to {last}: average {avg}, the trend going from {from} to {to}.",
 
   // ── importing (import.js) ──
   "library.import.reading": "Reading {name}…",
   "library.import.readingFiles": "Reading {count} files…",
   "library.import.emptyFile": "There's nothing in this file.",
-  // what an import found, its parts joined by " · ": "38 added · 2 duplicates"
+  // what an import found, its parts joined by app.listSep: "38 added · 2 duplicates"
   "library.import.added": "{count} added",
   "library.import.duplicates.one": "{count} duplicate",
   "library.import.duplicates.other": "{count} duplicates",
   "library.import.unread": "{count} couldn't be read",
   "library.import.none": "No games found",
-  "library.import.one": "1 game added. Here it is.",
+  "library.import.single": "1 game added. Here it is.",
   // the list of games that couldn't be read
   "library.import.unreadTitle.one": "1 game couldn't be read",
-  "library.import.unreadTitle.other": "{n} games couldn't be read",
+  "library.import.unreadTitle.other": "{count} games couldn't be read",
   "library.import.leftOut.one": "This game was left out; the rest were imported.",
   "library.import.leftOut.other": "These games were left out; the rest were imported.",
   "library.import.file": "File",
@@ -271,6 +232,9 @@ export default {
   "library.sel.all.one": "Select the {count} matching",
   "library.sel.all.other": "Select all {count} matching",
   "library.sel.allTip": "Every game the filters match, not only the ones shown",
+  "library.sel.analyse": "Analyse selected",
+  "library.sel.analyseTip": "Analyse the ticked games that aren't analysed yet, in the table's order",
+  "library.sel.analyseNone": "Nothing to analyse: every ticked game is analysed or already waiting.",
   "library.sel.fav": "★ Favourite",
   "library.sel.favTip": "Make the ticked games favourites",
   "library.sel.unfav": "☆ Unfavourite",
@@ -287,8 +251,8 @@ export default {
   "library.del.title.one": "Delete {count} game?",
   "library.del.title.other": "Delete {count} games?",
   "library.del.text": "Their files and analysis go. This can't be undone from here (a deleted game's file is in the data folder's trash).",
-  "library.del.kept.one": "{count} synced game will stay.",
-  "library.del.kept.other": "{count} synced games will stay.",
+  "library.del.textKept.one": "Their files and analysis go. This can't be undone from here (a deleted game's file is in the data folder's trash). {count} synced game will stay.",
+  "library.del.textKept.other": "Their files and analysis go. This can't be undone from here (a deleted game's file is in the data folder's trash). {count} synced games will stay.",
   "library.del.button": "− Delete",
   "library.del.done.one": "{count} game deleted.",
   "library.del.done.other": "{count} games deleted.",
@@ -310,4 +274,7 @@ export default {
   "library.key.delete": "Delete the ticked games (asks first)",
   "library.key.clearSel": "Untick every game",
   "library.key.cancelQueue": "Stop analysing: the game running now and every queued one",
+  "library.key.tickPage": "Tick every game shown",
+  "library.key.unfav": "Unfavourite the ticked games",
+  "library.key.favFilter": "Only your favourite games",
 };

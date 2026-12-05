@@ -45,9 +45,6 @@ func All() map[string]string {
 	return maps.Clone(all)
 }
 
-// Key is the sentence's key in the catalogs.
-func (m Msg) Key() string { return m.key }
-
 // With makes the sentence an error, filling its {name}s from name, value pairs.
 func (m Msg) With(args ...any) *Error { return &Error{msg: m, args: args} }
 
@@ -68,9 +65,6 @@ type Error struct {
 
 func (e *Error) Error() string { return e.In(nil) }
 func (e *Error) Unwrap() error { return e.err }
-
-// Key is the key of the error's sentence.
-func (e *Error) Key() string { return e.msg.key }
 
 // Words looks a key up in one language's catalog. nil is English.
 type Words func(key string) (string, bool)

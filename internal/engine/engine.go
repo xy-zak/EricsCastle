@@ -165,6 +165,7 @@ type Manager struct {
 	broken      error // why conf's engine can't be used, or nil
 	installErr  error // why the last install failed, or nil
 	installing  bool
+	swapping    bool // the install holds both slots and is replacing the engine's files
 	progress    *Progress
 	installDone chan struct{}
 	threads     int // as configured; 0 = the default
@@ -183,6 +184,7 @@ type slot struct {
 	p        *proc
 	lastUsed time.Time
 	timer    *time.Timer
+	cancel   context.CancelCauseFunc // the search using p, so an install can stop it (guarded by Manager.mu)
 }
 
 // New makes the manager for dir (the data folder's engine/ folder, created when needed) and reads engine.json.
@@ -325,6 +327,12 @@ func (m *Manager) Install() error {
 // UseCustom checks that path is a UCI engine (starts it, uci → uciok, within 10 s) and makes it the engine.
 // The error is a sentence for the user.
 func (m *Manager) UseCustom(ctx context.Context, path string) (Status, error) {
+	m.mu.Lock()
+	installing := m.installing
+	m.mu.Unlock()
+	if installing {
+		return m.Status(), ErrBusy
+	}
 	path = strings.TrimSpace(path)
 	if !filepath.IsAbs(path) {
 		return m.Status(), errFullPath.With()
@@ -351,9 +359,14 @@ func (m *Manager) UseCustom(ctx context.Context, path string) (Status, error) {
 	p.quit()
 	c := &conf{Name: name, Path: path, Custom: true}
 	m.mu.Lock()
-	if m.closed {
+	switch {
+	case m.closed:
 		m.mu.Unlock()
 		return m.Status(), errClosed
+	case m.installing:
+		// an install started while this program was being checked: it owns engine/ until it ends
+		m.mu.Unlock()
+		return m.Status(), ErrBusy
 	}
 	if err := writeConf(m.dir, c); err != nil {
 		m.mu.Unlock()
@@ -369,6 +382,10 @@ func (m *Manager) UseCustom(ctx context.Context, path string) (Status, error) {
 // ResetCustom goes back to the downloaded engine (missing if there is none).
 func (m *Manager) ResetCustom() (Status, error) {
 	m.mu.Lock()
+	if m.installing {
+		m.mu.Unlock()
+		return m.Status(), ErrBusy
+	}
 	if m.conf == nil || !m.conf.Custom {
 		m.mu.Unlock()
 		return m.Status(), nil
@@ -470,7 +487,8 @@ func (m *Manager) Hint(ctx context.Context, req Request) (Result, error) {
 }
 
 // Search runs req on the work engine and waits for its bestmove. Cancelling ctx stops the search (the engine
-// is still asked for its bestmove, as UCI requires) and returns ctx.Err().
+// is still asked for its bestmove, as UCI requires) and returns ctx.Err(); an install that replaces the engine
+// stops it the same way and returns errReinstalled.
 func (m *Manager) Search(ctx context.Context, req Request) (Result, error) {
 	mctx, done := m.merge(ctx)
 	defer done()
@@ -490,8 +508,12 @@ func (m *Manager) ctxError(mctx context.Context, err error) error {
 	if err == nil || mctx.Err() == nil || !errors.Is(err, mctx.Err()) {
 		return err
 	}
-	if cause := context.Cause(mctx); errors.Is(cause, errClosed) {
+	switch cause := context.Cause(mctx); {
+	case errors.Is(cause, errClosed):
 		return errClosed
+	case errors.Is(cause, errReinstalled):
+		// an install stopped this search: it is a sentence the analysis queue can report, not a bare cancel
+		return errReinstalled
 	}
 	return mctx.Err()
 }
@@ -502,17 +524,28 @@ func (m *Manager) use(ctx context.Context, s *slot, req Request, live bool, fn f
 	if err := validate(req); err != nil {
 		return Result{}, err
 	}
-	path, err := m.enginePath()
-	if err != nil {
-		return Result{}, err
-	}
 	select {
 	case s.sem <- struct{}{}:
 	case <-ctx.Done():
 		return Result{}, ctx.Err()
 	}
 	defer m.release(s)
-	if err := ctx.Err(); err != nil {
+	// The install may have replaced the engine while this search waited for the slot: the path is read after it.
+	path, err := m.enginePath()
+	if err != nil {
+		return Result{}, err
+	}
+	sctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	m.mu.Lock()
+	s.cancel = cancel
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		s.cancel = nil
+		m.mu.Unlock()
+	}()
+	if err := sctx.Err(); err != nil {
 		return Result{}, err
 	}
 	if s.p != nil && (s.p.hasExited() || s.p.path != path) {
@@ -520,7 +553,7 @@ func (m *Manager) use(ctx context.Context, s *slot, req Request, live bool, fn f
 		s.p = nil
 	}
 	if s.p == nil {
-		p, err := startProc(ctx, path)
+		p, err := startProc(sctx, path)
 		if err != nil {
 			var se *startError
 			if errors.As(err, &se) {
@@ -532,12 +565,12 @@ func (m *Manager) use(ctx context.Context, s *slot, req Request, live bool, fn f
 		s.p = p
 		m.setBroken(nil)
 	}
-	res, err := m.searchOn(ctx, s.p, req, live, fn)
+	res, err := m.searchOn(sctx, s.p, req, live, fn)
 	if s.p.dead {
 		s.p.kill()
 		s.p = nil
 	}
-	return res, err
+	return res, m.ctxError(sctx, err)
 }
 
 func (m *Manager) searchOn(ctx context.Context, p *proc, req Request, live bool, fn func(Info)) (Result, error) {
@@ -615,11 +648,13 @@ func (m *Manager) release(s *slot) {
 	<-s.sem
 }
 
+// idleCheck quits a process that has been idle for idle. It waits for the slot rather than giving up: the timer may
+// fire while another holder (a search, an install, retireIdle) has it, and nobody would re-arm the timer afterwards.
 func (m *Manager) idleCheck(s *slot, idle time.Duration) {
 	select {
 	case s.sem <- struct{}{}:
-	default:
-		return // in use; it is re-armed when released
+	case <-m.ctx.Done():
+		return
 	}
 	if s.p != nil && time.Since(s.lastUsed) >= idle {
 		s.p.quit()
@@ -651,19 +686,30 @@ func (m *Manager) retireIdle() {
 	}
 }
 
-// holdAll stops the live analysis (with cause) and takes both slots (waiting at most timeout for a running search),
-// quitting their processes, so files can be replaced. The returned function gives the slots back.
-func (m *Manager) holdAll(timeout time.Duration, cause error) func() {
+// holdAll stops the searches using both slots (with cause) and takes the slots, waiting at most timeout, quitting
+// their processes, so files can be replaced. ok is false when a slot couldn't be had by then: the returned function
+// still gives back whatever was held, and nothing may be replaced.
+func (m *Manager) holdAll(timeout time.Duration, cause error) (release func(), ok bool) {
 	m.mu.Lock()
 	if m.liveCancel != nil {
 		m.liveCancel(cause)
 		m.liveCancel = nil
 	}
 	m.liveGen++
+	for _, s := range []*slot{m.live, m.work} {
+		if s.cancel != nil {
+			s.cancel(cause) // the work search too: a Deep pass must not keep running on replaced files
+		}
+	}
 	m.mu.Unlock()
 	deadline, stop := context.WithTimeout(context.Background(), timeout) // one deadline for both slots; stays done
 	defer stop()
 	var held []*slot
+	release = func() {
+		for _, s := range held {
+			<-s.sem
+		}
+	}
 	for _, s := range []*slot{m.live, m.work} {
 		select {
 		case s.sem <- struct{}{}:
@@ -676,13 +722,10 @@ func (m *Manager) holdAll(timeout time.Duration, cause error) func() {
 				s.p = nil
 			}
 		case <-deadline.Done():
+			return release, false
 		}
 	}
-	return func() {
-		for _, s := range held {
-			<-s.sem
-		}
-	}
+	return release, true
 }
 
 // Close quits both processes (quit, then kill after 1 s) and stops a running install.
@@ -696,23 +739,27 @@ func (m *Manager) Close() {
 	installDone := m.installDone
 	m.mu.Unlock()
 	m.cancel()
-	m.holdAll(stopTimeout+5*time.Second, errClosed)() // searches see the cancel, stop, and give their slots back
+	release, _ := m.holdAll(stopTimeout+5*time.Second, errClosed) // searches see the cancel, stop, and give their slots back
+	release()
 	if installDone != nil {
 		select {
 		case <-installDone:
 		case <-time.After(10 * time.Second):
+			// An install in the middle of the swap owns engine/: leaving now could leave it half replaced.
+			m.mu.Lock()
+			swapping := m.swapping
+			m.mu.Unlock()
+			if swapping {
+				<-installDone
+			}
 		}
 	}
 }
 
-// validate keeps what goes to the engine to a FEN's characters and UCI moves, so nothing can add a command.
+// validate keeps what goes to the engine to a FEN's six fields and UCI moves, so nothing can add a command
+// (no "moves e2e4" can ride along in the FEN text).
 func validate(req Request) error {
-	for _, r := range req.FEN {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '/' || r == '-' || r == ' ') {
-			return errBadPosition
-		}
-	}
-	if req.FEN != "" && len(strings.Fields(req.FEN)) < 4 {
+	if req.FEN != "" && !validFEN(req.FEN) {
 		return errBadPosition
 	}
 	for _, mv := range req.Moves {
@@ -721,6 +768,46 @@ func validate(req Request) error {
 		}
 	}
 	return nil
+}
+
+// validFEN reports whether fen is exactly six fields, each with only the characters that field can hold.
+func validFEN(fen string) bool {
+	f := strings.Fields(fen)
+	if len(f) != 6 {
+		return false
+	}
+	digits := func(s string) bool {
+		if s == "" {
+			return false
+		}
+		for i := 0; i < len(s); i++ {
+			if s[i] < '0' || s[i] > '9' {
+				return false
+			}
+		}
+		return true
+	}
+	for _, r := range f[0] {
+		if !strings.ContainsRune("pnbrqkPNBRQK12345678/", r) {
+			return false
+		}
+	}
+	if f[1] != "w" && f[1] != "b" {
+		return false
+	}
+	if f[2] != "-" {
+		for _, r := range f[2] {
+			if !strings.ContainsRune("KQkq", r) {
+				return false
+			}
+		}
+	}
+	if f[3] != "-" {
+		if len(f[3]) != 2 || f[3][0] < 'a' || f[3][0] > 'h' || f[3][1] != '3' && f[3][1] != '6' {
+			return false
+		}
+	}
+	return digits(f[4]) && digits(f[5])
 }
 
 func isUCIMove(s string) bool {

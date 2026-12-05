@@ -1,42 +1,35 @@
-// The library: the title page (its summary names the accounts kept in step, a link to the Explorer; the table follows
-// the games their syncs bring), and every game in one table with filters, sorting and
-// paging. Importing (paste, files, drop) starts here; the work is in import.js. The filters live in the address (#/library/player=Zak&sort=…),
-// so reload, back and forward keep them.
+// The library: every game in one table with filters, sorting and paging (the table follows the games the accounts'
+// syncs bring). Importing (paste, files, drop) starts here; the work is in import.js. The filters live in the address
+// (#/library/player=Zak&sort=…), so reload, back and forward keep them. The title page is a view of its own (home.js).
 //
-// The title page fills the window (castle.js castles its pieces as it's scrolled, titleSteps steps from it to the
-// games); the games fill the window after it. Top to bottom there: the words search and Import, your games or the
-// others' (tabs), the filters in the table's column order (date, player, result, opening, speed, then where a game
-// came from), then the table. The top bar's name opens the title page, its Library tab the games. Your games are
+// Top to bottom: the words search and Import, then on paper your games or the others' (tabs) and the filters in two
+// rows (the game's, then the library's), then the table. Your games are
 // plain; everyone else's are grey; the score sits between the players in solid boxes. Every engine is one player
 // (Stockfish), its strength in the rating.
 //
 // Analysis (M4): the Accuracy column (both sides' accuracy, yours or the player's bold, and the notable labels as
 // marks), the Analysed and Label filters, the accuracy sort, Analyse all and the queue's line (live from the
-// socket's "queue" messages), and the accuracy chart for your games or a player's (/api/stats/accuracy).
-import { S, app } from "../state.js";
+// socket's "queue" messages). Your accuracy over time is the Progress tab's now.
+import { S, app, analysing } from "../state.js";
 import { api, el, esc, motion, toast, ask, dropdown, menuButton, combobox, key, withKey } from "../ui.js";
-import { longDate, resultText, tcText, typedDate, ago } from "../words.js";
+import { movesOf, resultText, scoreBox, shortDate, speedName, tcText, typedDate } from "../words.js";
 import { socket } from "../socket.js";
+import { queueShape } from "../queue.js";
 import { ensureEngine } from "../engine.js";
 import { label as labelOf, labelMark } from "../analysis/labels.js";
-import { AccuracyChart, PHASES } from "../analysis/accuracychart.js";
 import { importFiles, pastePGN, pasteFEN } from "./import.js";
-import { ENDED, keyOf, syncedWords } from "./players.js";
-import { castle, thinRun } from "./castle.js";
-import { t, th, num, has } from "../i18n/i18n.js";
+import { ENDED, keyOf, syncedWords } from "../accounts.js";
+import { t, th, num } from "../i18n/i18n.js";
 
-const TITLE = "Eric's Castle";
 const PAGE = 100;
 const LIMIT = 1000;  // the most rows the server sends at once (index.MaxLimit)
-const FILTERS = ["q", "owner", "player", "colour", "result", "opening", "speed", "source", "analysed", "label", "favourite", "from", "to"];
+const FILTERS = ["q", "owner", "player", "result", "opening", "speed", "source", "analysed", "label", "favourite", "from", "to"];
 const OWNERS = ["", "mine", "others"];
 const SPEEDS = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence", "untimed"];
 const SOURCES = { local: t("library.source.local"), import: t("library.source.import"), lichess: "Lichess", chesscom: "Chess.com" };
 // the notable labels: the Label filter's choices and the Accuracy column's marks, best to worst
 const MARKS = ["brilliant", "great", "inaccuracy", "mistake", "miss", "blunder"];
-const CHART_MIN = 3;  // games the accuracy chart needs before it's drawn (fewer: a quiet line says so)
 const SYNC_MS = 2000;  // while a sync brings games, the table follows at most this often
-const PHASES_KEY = "ericscastle.chartPhases";  // the chart's phase lines, remembered per browser
 // the sortable columns, the way each one sorts first (dates newest first, the rest A to Z), and their sort tooltip
 const COLUMNS = [
   { sort: "date", label: t("library.col.date"), by: t("library.sortBy.date"), first: "-date" },
@@ -50,54 +43,31 @@ const COLUMNS = [
   { sort: "plies", label: t("library.col.moves"), by: t("library.sortBy.moves"), first: "-plies", cls: "c-moves num" },
   { sort: "accuracy", label: t("library.col.accuracy"), by: t("library.sortBy.accuracy"), first: "-accuracy", cls: "c-acc" },
 ];
-// a speed's name: every one of SPEEDS has library.speed.<speed>; anything else as it came
-const speedName = (s) => (s && has("library.speed." + s) ? t("library.speed." + s) : cap(s));
+// a speed's name: every one of SPEEDS has library.speed.<speed>; anything else capitalised as it came
+const speedLabel = (s) => speedName(s) || cap(s);
 
 let lib = null;  // the library on screen, for the keys (registered once, below)
-let started = false, arrival = null;  // the library shown once already; where the next one should open ("top" | "games")
 // where the games were left (Library.place()), for coming back from another view: the same filters, rows, cursor and
 // scroll. Only while the page lives: a reload starts again from the address.
 let place = null;
-
-// the name in the top bar opens the title page; the Library tab opens the games (on the library already: scrolls there)
-document.addEventListener("click", (e) => {
-  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  const a = e.target.closest?.('.brand, .tab[data-view="library"]');
-  if (!a) return;
-  const where = a.classList.contains("brand") ? "top" : "games";
-  if (lib) {
-    e.preventDefault();  // the filters stay; only the place on the page changes
-    lib.steps.go(where);
-  } else arrival = where;
-});
 
 export default {
   title: t("app.view.library"),
   render(root, args) {
     root.innerHTML = `
-      <div class="hero-track"><section class="hero">
-        <div class="hero-main">
-          <div class="hero-head"><div class="castle" aria-hidden="true"></div><h1 class="title" aria-label="${TITLE}"></h1></div>
-          <p class="sub">${th("library.sub")}</p>
-          <p class="intro" data-summary>&nbsp;</p>
-        </div>
-      </section><div class="hero-run" aria-hidden="true"></div></div>
       <section class="db" id="games" aria-labelledby="h-games">
-      <div class="bar cur lib-bar"><h2 class="sr" id="h-games">${th("library.games")} <span data-count></span></h2><span class="lib-qhost" data-qhost></span>
+      <div class="bar cur lib-bar"><h1 class="sr" id="h-games">${th("library.games")} <span data-count></span></h1><span class="lib-qhost" data-qhost></span>
         <span class="bar-end"><button class="do add" type="button" data-import data-tip="${esc(withKey(t("library.importTip"), "i"))}">${th("library.importButton")}</button></span>
       </div>
       <input type="file" accept=".pgn,application/x-chess-pgn" multiple hidden data-files>
       <section class="pad lib" data-lib hidden>
-        <div class="lib-scope">
-          <div class="lib-owner" role="group" aria-label="${esc(t("library.owner.label"))}" data-owners></div>
-          <p class="lib-names faint" data-names></p>
+        <div class="lib-controls">
+          <div class="lib-scope">
+            <div class="lib-owner" role="group" aria-label="${esc(t("library.owner.label"))}" data-owners></div>
+            <p class="lib-names faint" data-names></p>
+          </div>
+          <div class="lib-filters" data-filters role="group" aria-label="${esc(t("library.filters"))}"></div>
         </div>
-        <div class="lib-filters" data-filters role="group" aria-label="${esc(t("library.filters"))}"></div>
-        <section class="lib-chart" data-chart hidden aria-labelledby="lib-chart-h">
-          <div class="lib-chart-head"><h3 class="label" id="lib-chart-h" data-chart-title></h3><span class="faint num" data-chart-sum></span></div>
-          <div data-chart-host></div>
-          <p class="lib-chart-empty faint" data-chart-empty hidden></p>
-        </section>
         <div class="lib-act">
           <p class="lib-queue" data-queue role="status" aria-live="polite"></p>
           <button class="do" type="button" data-analyse-all data-tip="${esc(withKey(t("library.analyseAllTip"), "a"))}">${th("library.analyseAll")}</button>
@@ -112,9 +82,6 @@ export default {
         <p class="row"><button class="do add" type="button" data-paste data-tip="${esc(withKey(t("library.pasteTip"), "i"))}">${th("library.pasteButton")}</button><button class="bk" type="button" data-choose data-tip="${esc(withKey(t("library.chooseTip"), "i"))}">${th("library.choose")}</button><a class="bk" href="#/play" data-tip="${esc(withKey(t("app.view.play"), "4"))}">${th("library.playGame")}</a><a class="bk" href="#/guide" data-tip="${esc(withKey(t("app.view.guide"), "6"))}">${th("library.howItWorks")}</a></p>
       </section>
       </section>`;
-    const stopTitle = thinTitle(root.querySelector(".title"), root.querySelector(".hero"), document.getElementById("brand"));
-    const stopCastle = castle(root.querySelector(".castle"), root.querySelector(".hero"));
-    const steps = titleSteps(root);
     // Back from another view: the bare #/library (the tab, its key, a link) is the library as it was left, its
     // filters put back in the address; the same filters (back from a game) are too. Other filters start afresh.
     let qs = filterQuery(parseFilters(args[0] || ""));
@@ -124,19 +91,10 @@ export default {
     }
     const kept = place?.qs === qs && place.rows ? place : null;
     lib = new Library(root, qs, kept);
-    lib.steps = steps;
-    // where it opens: the title page when the app starts or the name is clicked, else (the Library tab, back from a
-    // game, its key) the games, or the place in them it was left at. After app.js's own scroll to the top, hence the
-    // frame
-    const where = arrival ?? (started ? "games" : "top");
-    started = true;
-    arrival = null;
-    if (where === "games") requestAnimationFrame(() => (kept && kept.y > steps.gamesAt() ? scrollTo({ top: kept.y, behavior: "instant" }) : steps.go("games", true)));
+    // back to the place in the games it was left at, after app.js's own scroll to the top (hence the frame)
+    if (kept?.y) requestAnimationFrame(() => scrollTo({ top: kept.y, behavior: "instant" }));
     return () => {
       place = lib.place();
-      stopTitle();
-      stopCastle();
-      steps.stop();
       lib.destroy();
       lib = null;
     };
@@ -149,6 +107,15 @@ function parseFilters(qs) {
   for (const k of FILTERS) f[k] = (p.get(k) || "").trim();
   if (!f.opening && p.get("eco")) f.opening = p.get("eco").trim();  // an address from before the Opening field
   if (!OWNERS.includes(f.owner)) f.owner = "";
+  if (!SPEEDS.includes(f.speed)) f.speed = "";
+  if (!Object.hasOwn(SOURCES, f.source)) f.source = "";
+  // the result's words depend on the player filter: won/lost against one, a score without
+  if (!(f.player ? ["win", "loss", "draw"] : ["1-0", "0-1", "draw"]).includes(f.result)) f.result = "";
+  // a date as the date fields write it; an old partial or broken one is dropped
+  for (const k of ["from", "to"]) {
+    const d = typedDate(f[k], k === "to");
+    f[k] = d === null ? "" : d;
+  }
   if (!["", "yes", "no"].includes(f.analysed)) f.analysed = "";
   if (f.label && !MARKS.includes(f.label)) f.label = "";
   if (f.favourite !== "yes") f.favourite = "";
@@ -178,8 +145,9 @@ class Library {
     this.$ = (s) => root.querySelector(s);
     // the analysis queue as the socket tells it: the running job, how many wait (and which, from GET), auto or not
     this.queue = { running: null, queued: 0, ids: new Set(), auto: false };
+    this.queueSeq = 0;   // the newest queue answer: older ones are dropped
     this.games = new Map();  // id → "White – Black", for the queue's line
-    this.timers = {};        // the debounced reloads: rows, queue, chart
+    this.timers = {};        // the debounced reloads: rows, queue
     this.facets = {};
     this.syncTimer = 0;      // a sync brought games: the table again, at most every SYNC_MS
     this.syncAt = 0;
@@ -191,9 +159,7 @@ class Library {
     this.buildFilters();
     this.bind();
     this.dropZone();
-    this.makeChart();
     this.listen();
-    this.accounts = null;    // the accounts in Live sync (GET /api/players), for the summary
     this.syncs = new Map();  // site/name → its sync's last message, to tell when games arrive
     this.followSyncs();
     if (kept) this.restore(kept);
@@ -201,25 +167,24 @@ class Library {
   }
 
   // where the games are, for coming back to them: the filters, every row loaded with its total and facets, the
-  // summary's answer, the chart's, the cursor's game and the scroll (no rows yet: only the filters)
+  // library's size (all), the cursor's game and the scroll (no rows yet: only the filters)
   place() {
     const qs = filterQuery(this.f);
     if (!this.lastAll) return { qs };
-    return { qs, rows: this.rows, total: this.total, facets: this.facets, all: this.lastAll, chart: this.chartRes, cursor: this.rows[this.at]?.id, y: scrollY };
+    return { qs, rows: this.rows, total: this.total, facets: this.facets, all: this.lastAll, cursor: this.rows[this.at]?.id, y: scrollY };
   }
   // back to a place: drawn at once as it was left (so the page can scroll back to it), then fetched fresh with the
-  // cursor and the scroll kept (fresh(): the summary, again(): the rows and the chart)
+  // cursor and the scroll kept (fresh(): the library's size, again(): the rows)
   restore(k) {
     this.all = k.all.total;
-    this.summary(k.all);
+    this.lastAll = k.all;
     this.names();
     this.show({ rows: k.rows, total: k.total, facets: k.facets }, false, { keep: true, cursor: k.cursor });
-    if (k.chart) this.drawChart(k.chart);
     this.fresh();
   }
 
   // ── loading ──
-  // refresh(): the summary and the first page again (after an import or on arrival)
+  // refresh(): the library's size and the first page again (after an import or on arrival)
   async refresh() {
     if (this.ac.signal.aborted) return;
     const seq = ++this.seq;
@@ -235,16 +200,15 @@ class Library {
     }
     if (seq !== this.seq) return;
     this.all = all.total;
-    this.summary(all);
+    this.lastAll = all;
     this.names();
     this.show(page, false);
-    this.loadChart();
   }
   fetchPage(offset) {
     const q = filterQuery(this.f);
     return api(`/api/library?${q}${q ? "&" : ""}offset=${offset}&limit=${PAGE}`);
   }
-  // reload(): the filters changed, so the first page again (the summary stays)
+  // reload(): the filters changed, so the first page again
   async reload() {
     const seq = ++this.seq;
     this.loading++;
@@ -256,7 +220,6 @@ class Library {
     } finally {
       this.loading--;
     }
-    if (seq === this.seq) this.loadChart();
   }
   // again(): the same rows, fresh (an analysis finished): every row shown so far (in pages of up to 1000, the
   // server's most), the cursor (on the same game) and the scroll kept. It has its own sequence, so it never drops a
@@ -278,11 +241,11 @@ class Library {
     }
     if (seq !== this.seq || mine !== this.againSeq || this.ac.signal.aborted) return;
     this.show({ ...pages[0], rows: pages.flatMap((p) => p.rows) }, false, { keep: true, cursor: cur });
-    this.loadChart();
   }
   async more() {
     if (this.loadingMore || this.rows.length >= this.total) return;
     this.loadingMore = true;
+    this.againSeq++;  // an again() on its way would replace the page this appends
     const seq = this.seq;
     try {
       const page = await this.fetchPage(this.rows.length);
@@ -299,28 +262,7 @@ class Library {
     this.$("[data-body]").replaceChildren(el("p", "lede", err.message));
   }
 
-  // the line under the title: "4,212 games · newest from 28 Nov 2026 · 3 accounts · last sync 2 h ago", the accounts'
-  // part a link to the Explorer (all: the library's first row and its total; without it, the last one again, as the
-  // accounts change)
-  summary(all = this.lastAll) {
-    if (!all || this.ac.signal.aborted) return;
-    this.lastAll = all;
-    const n = all.total, newest = all.rows[0]?.date;
-    const parts = [esc(t("library.gameCount", { n, count: num(n) }))];
-    if (newest) parts.push(esc(t("library.newest", { date: longDate(newest) })));
-    if (this.accounts) {
-      const k = this.accounts.length, last = this.accounts.map((p) => p.synced).filter(Boolean).sort().pop();
-      const words = !k ? t("library.noAccounts") : [t("library.accountCount", { n: k, count: num(k) }), last ? t("library.lastSync", { when: ago(last) }) : ""].filter(Boolean).join(" · ");
-      parts.push(`<a class="lib-sum-sync" href="#/explorer" data-tip="${esc(withKey(t("library.syncTip"), "1"))}">${esc(words)}</a>`);
-    }
-    const html = parts.join(" · "), p = this.$("[data-summary]");
-    if (p.dataset.html !== html) {
-      p.innerHTML = html;
-      p.dataset.html = html;
-    }
-  }
-
-  // the accounts' syncs: their games come into the table as they arrive, and the summary follows their ends
+  // the accounts' syncs: their games come into the table as they arrive
   followSyncs() {
     const signal = this.ac.signal;
     const offs = [
@@ -329,30 +271,14 @@ class Library {
         this.syncs.set(k, m);
         const before = was && was.started === m.started && !ENDED.has(was.state) ? was.added || 0 : 0;
         if (ENDED.has(m.state)) {
-          if (!was || !ENDED.has(was.state) || was.started !== m.started) { this.gamesChanged(true); this.loadAccounts(); }
+          if (!was || !ENDED.has(was.state) || was.started !== m.started) this.gamesChanged(true);
         } else if ((m.added || 0) > before) this.gamesChanged(false);
       }),
-      socket.on("open", () => this.loadAccounts()),
     ];
     signal.addEventListener("abort", () => offs.forEach((off) => off()));
-    // "last sync 2 h ago" stays true while it's on screen
-    const tick = setInterval(() => { if (document.visibilityState === "visible") this.summary(); }, 30000);
-    signal.addEventListener("abort", () => clearInterval(tick));
-    this.loadAccounts();
-  }
-  async loadAccounts() {
-    let res;
-    try {
-      res = await api("/api/players");
-    } catch {
-      return;  // the socket's "open" asks again
-    }
-    if (this.ac.signal.aborted) return;
-    this.accounts = res.players || [];
-    this.summary();
   }
 
-  // a sync brought games: the summary and the rows shown again, at most every SYNC_MS while it runs, and once at the
+  // a sync brought games: the rows shown again, at most every SYNC_MS while it runs, and once at the
   // end (final)
   gamesChanged(final) {
     if (this.ac.signal.aborted) return;
@@ -363,7 +289,7 @@ class Library {
     }
     if (!this.syncTimer) this.syncTimer = setTimeout(go, Math.max(0, this.syncAt + SYNC_MS - Date.now()));
   }
-  // the summary and the same rows, fresh (again(): the cursor and the scroll kept); an empty library: everything
+  // the library's size and the same rows, fresh (again(): the cursor and the scroll kept); an empty library: everything
   async fresh() {
     if (!this.all) return this.refresh();
     let all;
@@ -374,7 +300,7 @@ class Library {
     }
     if (this.ac.signal.aborted) return;
     this.all = all.total;
-    this.summary(all);
+    this.lastAll = all;
     this.again();
   }
 
@@ -386,6 +312,7 @@ class Library {
     this.$("[data-lib]").hidden = empty;
     this.total = page.total;
     this.rows = append ? this.rows.concat(page.rows) : page.rows;
+    if (!append) this.anchor = -1;  // a new order: a shift-click starts from the row clicked, not an old index
     for (const r of page.rows) {
       this.games.set(r.id, t("library.queue.game", { white: r.white || "?", black: r.black || "?" }));
       this.known.set(r.id, r);
@@ -427,7 +354,7 @@ class Library {
   // what a row needs besides itself: the player filter (whose side is bold, whose marks count), the queue, and the
   // ticked games
   ctx() {
-    return { player: this.f.player.toLowerCase(), colour: this.f.colour, queue: this.queue, sel: this.sel };
+    return { player: this.f.player.toLowerCase(), queue: this.queue, sel: this.sel, here: analysing() };
   }
 
   headHTML() {
@@ -437,10 +364,10 @@ class Library {
       if (!c.sort) return `<th${cls}>${esc(c.label)}</th>`;
       const on = c.sort === key;
       const aria = on ? ` aria-sort="${desc ? "descending" : "ascending"}"` : "";
-      const tip = t(on ? "library.sortTipOn" : "library.sortTip", { sort: c.by });
+      const tip = t(on ? "library.sortTipOn" : "library.sortTip", { sort: c.by, next: withKey(t("library.key.sort"), "s"), reverse: withKey(t("library.key.reverse"), "r") });
       return `<th${cls}${aria}><button class="th-sort${on ? " on" : ""}" type="button" data-sort="${c.sort}" data-tip="${esc(tip)}">${esc(c.label)}<span class="th-dir" aria-hidden="true">${on ? (desc ? "↓" : "↑") : ""}</span></button></th>`;
     });
-    const pick = `<th class="c-pick"><input type="checkbox" data-tick-page aria-label="${esc(t("library.tickPage"))}" data-tip="${esc(t("library.tickPage"))}"></th>`;
+    const pick = `<th class="c-pick"><span class="lib-pick"><input type="checkbox" data-tick-page aria-label="${esc(t("library.tickPage"))}" data-tip="${esc(withKey(t("library.tickPage"), "b"))}"><span class="lib-star-gap" aria-hidden="true"></span></span></th>`;
     return `<thead><tr>${pick}${cells.join("")}</tr></thead>`;
   }
 
@@ -494,17 +421,25 @@ class Library {
       : `${th("library.namesNone")} <a class="inl add" href="#/settings">${th("library.namesAdd")}</a>`;
   }
 
-  // ── the filters, in the table's column order: each a label over its control ──
+  // ── the filters, each a label over its control, in two rows: the game itself (who played, the opening, the result,
+  //    the speed, when), then the library's own (where it came from, its analysis, its labels, favourites) ──
   buildFilters() {
     const box = this.$("[data-filters]");
     this.dd = {};
     this.opts = {};
+    let row = null;
+    const newRow = (name) => {
+      row = el("div", "lib-frow");
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", name);
+      box.appendChild(row);
+    };
     const slot = (label, control, cls = "") => {
       const f = el("div", ("lib-f " + cls).trim());
       const l = el(control.id ? "label" : "span", "label faint lib-f-l", label);
       if (control.id) l.htmlFor = control.id;
       f.append(l, control);
-      box.appendChild(f);
+      row.appendChild(f);
       return f;
     };
     const dd = (name, label, any, tip, k) => {
@@ -528,6 +463,15 @@ class Library {
       return input;
     };
 
+
+    // the game: the player (either side), the opening, the result, the speed, the dates
+    newRow(t("library.filterGame"));
+    const pl = field("player", t("library.filter.player"), t("library.playerPlaceholder"), t("library.playerTip"), "p");
+    this.player = combobox(pl, { suggest: (q) => this.suggest("player", q), pick: (v) => this.setFilter("player", v), first: true });
+    const op = field("opening", t("library.filter.opening"), t("library.openingPlaceholder"), t("library.openingTip"), "o");
+    this.opening = combobox(op, { suggest: (q) => this.suggest("opening", q), pick: (v) => this.setFilter("opening", v) });
+    dd("result", t("library.filter.result"), t("library.any"));
+    dd("speed", t("library.filter.speed"), t("library.any"));
     // the date: from and to
     const dates = el("span", "lib-dates");
     for (const [name, label, tip] of [["from", t("library.from"), t("library.fromTip")], ["to", t("library.to"), t("library.toTip")]]) {
@@ -544,26 +488,20 @@ class Library {
     }
     slot(t("library.filter.date"), dates, "lib-f-date");
 
-    // the player (either side), then which side
-    const pl = field("player", t("library.filter.player"), t("library.playerPlaceholder"), t("library.playerTip"), "p");
-    this.player = combobox(pl, { suggest: (q) => this.suggest("player", q), pick: (v) => this.setFilter("player", v), first: true });
-    dd("colour", t("library.filter.colour"), t("library.eitherColour"), t("library.colourTip"));
-    dd("result", t("library.filter.result"), t("library.any"));
-    const op = field("opening", t("library.filter.opening"), t("library.openingPlaceholder"), t("library.openingTip"), "o");
-    this.opening = combobox(op, { suggest: (q) => this.suggest("opening", q), pick: (v) => this.setFilter("opening", v) });
-    dd("speed", t("library.filter.speed"), t("library.any"));
+    // the library's own: where a game came from, its analysis and labels, favourites; Clear filters at the end
+    newRow(t("library.filterLibrary"));
     dd("source", t("library.filter.source"), t("library.any"));
     dd("analysed", t("library.filter.analysed"), t("library.any"), t("library.analysedTip"));
     dd("label", t("library.filter.label"), t("library.any"), t("library.labelTip"));
     // favourites: a box, with how many there are
     const fav = el("label", "check lib-fav");
-    fav.dataset.tip = t("library.favTip");
+    fav.dataset.tip = withKey(t("library.favTip"), "v");
     fav.innerHTML = `<input type="checkbox" data-fav-filter> <span class="lib-fav-s" aria-hidden="true">★</span> <span class="num faint" data-fav-n></span>`;
     fav.querySelector("input").setAttribute("aria-label", t("library.filter.favourite"));
     slot(t("library.filter.favourite"), fav, "lib-f-fav");
     const end = el("div", "lib-f lib-f-end");
     end.innerHTML = `<button class="inl" type="button" data-clear data-tip="${esc(withKey(t("library.clear"), "c"))}">${th("library.clear")}</button>`;
-    box.appendChild(end);
+    row.appendChild(end);
   }
 
   // what the Player and Opening fields offer as you type: the library's players (yours marked, engines too) and
@@ -572,11 +510,11 @@ class Library {
     const list = await api(`/api/library/suggest?field=${field}&q=${encodeURIComponent(q)}`);
     if (field === "player") {
       return list.map((x) => ({
-        value: x.value, text: x.value, cls: x.mine ? "mi-you" : x.bot ? "mi-bot" : "",
+        value: x.value, text: x.value, cls: x.bot ? "mi-bot" : "",
         note: [x.mine ? t("library.you") : x.bot ? t("library.bot") : "", num(x.count)].filter(Boolean).join(" · "),
       }));
     }
-    return list.map((x) => ({ value: x.value, text: x.value, note: num(x.count), cls: x.family ? "mi-fam" : "" }));
+    return list.map((x) => ({ value: x.value, text: x.value, note: num(x.count) }));
   }
 
   // the dropdowns' choices from the facets, with their counts as notes (each facet ignores its own filter, so the
@@ -597,14 +535,12 @@ class Library {
       input.classList.toggle("on", !!this.f[name]);
     }
     this.qBox.classList.toggle("on", !!this.f.q);
-    set("colour", [{ value: "white", text: t("library.asWhite") }, { value: "black", text: t("library.asBlack") }]);
-    this.dd.colour.disabled = !this.f.player;
     const res = facets.result || [];
     set("result", this.f.player
       ? [{ value: "win", text: t("library.won") }, { value: "loss", text: t("library.lost") }, { value: "draw", text: t("library.drawn"), note: note(count(res, "1/2-1/2")) }]
       : [{ value: "1-0", text: t("library.whiteWon"), note: note(count(res, "1-0")) }, { value: "0-1", text: t("library.blackWon"), note: note(count(res, "0-1")) }, { value: "draw", text: t("library.drawn"), note: note(count(res, "1/2-1/2")) }]);
     const speeds = facets.speed || [];
-    set("speed", SPEEDS.filter((s) => count(speeds, s) || this.f.speed === s).map((s) => ({ value: s, text: speedName(s), note: note(count(speeds, s)) })));
+    set("speed", SPEEDS.filter((s) => count(speeds, s) || this.f.speed === s).map((s) => ({ value: s, text: speedLabel(s), note: note(count(speeds, s)) })));
     const src = facets.source || [];
     set("source", Object.keys(SOURCES).filter((s) => count(src, s) || this.f.source === s).map((s) => ({ value: s, text: SOURCES[s], note: note(count(src, s)) })));
     const an = facets.analysed || [];
@@ -623,8 +559,7 @@ class Library {
     if (this.f[name] === value) return;
     this.f[name] = value;
     if (name === "player" && !value) {
-      // colour, won and lost only mean something for a player
-      this.f.colour = "";
+      // won and lost only mean something for a player
       if (this.f.result === "win" || this.f.result === "loss") this.f.result = "";
     }
     if (name === "player" && value && /^(1-0|0-1)$/.test(this.f.result)) this.f.result = "";
@@ -677,7 +612,7 @@ class Library {
       return;
     }
     input.value = v;
-    this.setFilter(name, v);
+    this.setFilter(name, v, { typing: true });
   }
 
   // ── the row cursor: j/k move it, Enter opens its game ──
@@ -712,6 +647,7 @@ class Library {
       if (t.matches("[data-tick-page]")) return this.tickPage(t.checked);
       if (t.closest("[data-star]")) return this.star(+t.closest("tr").dataset.i);
       if (t.closest("[data-sel-all]")) return this.selectAll();
+      if (t.closest("[data-sel-analyse]")) return this.analyseAll(false, [...this.sel]);
       if (t.closest("[data-sel-fav]")) return this.favourite(true);
       if (t.closest("[data-sel-unfav]")) return this.favourite(false);
       if (t.closest("[data-sel-del]")) return this.deleteSel();
@@ -745,7 +681,10 @@ class Library {
     }, { signal });
     root.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && e.target.matches("[data-date]")) e.target.blur();  // change fires on blur
-      if (e.key === "Escape" && e.target.matches("[data-date]")) e.target.blur();
+      if (e.key === "Escape" && e.target.matches("[data-date]")) {
+        e.target.value = this.f[e.target.dataset.date];  // Escape discards the half-typed date
+        e.target.blur();
+      }
     }, { signal });
     const imp = this.$("[data-import]");
     menuButton(imp, [
@@ -786,22 +725,24 @@ class Library {
     this.ac.signal.addEventListener("abort", () => veil.remove());
   }
 
-  // ── analysis: Analyse all, the queue's line, and the rows it changes ──
-  // Analyse all: every game the filters show that has no analysis, in the table's order, to the back of the queue.
-  // Without an engine (409) the install dialog opens, and once it's ready it asks again, once.
-  async analyseAll(again = false) {
+  // ── analysis: Analyse all, Analyse selected, the queue's line, and the rows it changes ──
+  // Analyse all: every game the filters show that has no analysis, in the table's order, to the back of the queue;
+  // ids (Analyse selected): only the ticked ones of them. Without an engine (409) the install dialog opens, and once
+  // it's ready it asks again, once.
+  async analyseAll(again = false, ids = null) {
     const body = {};
     for (const k of FILTERS) if (this.f[k]) body[k] = this.f[k];
     body.sort = this.f.sort;
+    if (ids) body.ids = ids;
     try {
       const res = await api("/api/analyse-all", { method: "POST", body });
       if (this.ac.signal.aborted) return;
-      toast(res.queued ? t("library.queue.queued", { n: res.queued, count: num(res.queued) }) : t("library.queue.nothing"));
+      toast(res.queued ? t("library.queue.queued", { n: res.queued, count: num(res.queued) }) : t(ids ? "library.sel.analyseNone" : "library.queue.nothing"));
       this.loadQueue();
     } catch (err) {
       if (this.ac.signal.aborted) return;
       if (err.status === 409 && !again) {
-        if (await ensureEngine("analyse")) this.analyseAll(true);
+        if (await ensureEngine("analyse")) this.analyseAll(true, ids);
         return;
       }
       toast(err.message);
@@ -833,22 +774,23 @@ class Library {
     this.timers[name] = setTimeout(fn, ms);
   }
   async loadQueue() {
+    const seq = ++this.queueSeq;
     let st;
     try {
       st = await api("/api/analysis/queue");
     } catch {
       return;
     }
-    if (this.ac.signal.aborted) return;
+    if (seq !== this.queueSeq || this.ac.signal.aborted) return;
     const was = this.queue;
     this.queue = { running: st.running, queued: st.queued.length, ids: new Set(st.queued), auto: st.auto };
     this.queueChanged(was, true);
   }
   onQueue(m) {
     const was = this.queue;
-    this.queue = { running: m.running, queued: m.queued, ids: was.ids, auto: m.auto };
-    // which games wait isn't in the message: ask when the count or the running game changes
-    if (m.queued !== was.queued || m.running?.id !== was.running?.id) this.later("queue", () => this.loadQueue(), 300);
+    this.queue = { running: m.running, queued: m.queuedCount, ids: was.ids, auto: m.auto };
+    // which games wait isn't in the message: ask when the queue's shape changes
+    if (queueShape(this.queue) !== queueShape(was)) this.later("queue", () => this.loadQueue(), 300);
     this.queueChanged(was, false);
   }
   queueChanged(was, ids) {
@@ -935,64 +877,6 @@ class Library {
     }
   }
 
-  // ── the accuracy chart: for your games (the tab) or a player's (the filter) ──
-  makeChart() {
-    let phases = [];
-    try { phases = JSON.parse(localStorage.getItem(PHASES_KEY) || "[]"); } catch { /* none remembered */ }
-    this.chart = new AccuracyChart(this.$("[data-chart-host]"), {
-      phases: Array.isArray(phases) ? phases : [],
-      phaseKey: "g",
-      onPick: (id) => app.go("analyse", id),
-      onPhases: (list) => { try { localStorage.setItem(PHASES_KEY, JSON.stringify(list)); } catch { /* not kept */ } },
-    });
-    this.ac.signal.addEventListener("abort", () => this.chart.destroy());
-    this.chartSeq = 0;
-  }
-  async loadChart() {
-    const box = this.$("[data-chart]"), f = this.f;
-    const want = f.owner === "mine" || !!f.player;
-    const seq = ++this.chartSeq;
-    if (!want) {
-      box.hidden = true;
-      this.chart.set(null);
-      this.chartRes = null;
-      return;
-    }
-    let res;
-    try {
-      res = await api(`/api/stats/accuracy?${filterQuery(f, { withSort: false })}`);
-    } catch {
-      return;
-    }
-    if (seq !== this.chartSeq || this.ac.signal.aborted) return;
-    this.drawChart(res);
-  }
-  // the chart from its answer, which is kept for place()
-  drawChart(res) {
-    const box = this.$("[data-chart]"), f = this.f;
-    this.chartRes = res;
-    const pts = res.points || [], n = pts.length;
-    box.hidden = !n && !this.total;  // no games at all here: the table's own words say so
-    if (box.hidden) return this.chart.set(null);
-    this.$("[data-chart-title]").textContent = f.player ? t("library.chart.titlePlayer", { player: f.player }) : t("library.chart.title");
-    const avg = n ? pts.reduce((a, p) => a + p.accuracy, 0) / n : 0;
-    this.$("[data-chart-sum]").textContent = n ? t("library.chart.sum", { n, count: num(n), avg: num(Math.round(avg * 10) / 10, 1) }) : "";
-    const empty = this.$("[data-chart-empty]");
-    empty.hidden = n >= CHART_MIN;
-    this.$("[data-chart-host]").hidden = n < CHART_MIN;
-    if (n < CHART_MIN) {
-      empty.textContent = f.player ? t("library.chart.emptyPlayer", { player: f.player, min: CHART_MIN }) : t("library.chart.empty", { min: CHART_MIN });
-      this.chart.set(null);
-      return;
-    }
-    this.chart.set(pts.map(chartPoint));
-  }
-  togglePhases() {
-    if (this.$("[data-chart]").hidden) return;
-    const all = this.chart.phases().length === PHASES.length;
-    this.chart.phases(all ? [] : PHASES);
-    try { localStorage.setItem(PHASES_KEY, JSON.stringify(this.chart.phases())); } catch { /* not kept */ }
-  }
 
   // ── ticking games: the first column; a shift-click ticks the range from the last one ticked ──
   tick(i, on, shift = false) {
@@ -1053,8 +937,8 @@ class Library {
     }
     this.drawSel();
   }
-  // "12 selected · Select all 4,212 matching · ★ Favourite · ☆ Unfavourite · Clear · − Delete" (Delete last, as
-  // every red action is)
+  // "12 selected · Select all 4,212 matching · Analyse · ★ Favourite · ☆ Unfavourite · Clear · − Delete" (Delete
+  // last, as every red action is)
   drawSel() {
     const bar = this.$("[data-sel]"), n = this.sel.size;
     bar.hidden = !n;
@@ -1064,24 +948,27 @@ class Library {
     bar.dataset.shape = shape;
     bar.innerHTML = `<span class="lib-sel-n num">${th("library.sel.count", { n, count: num(n) })}</span>` +
       (this.total > n ? `<button class="inl add" type="button" data-sel-all data-tip="${esc(withKey(t("library.sel.allTip"), "*"))}">${th("library.sel.all", { n: this.total, count: num(this.total) })}</button>` : "") +
-      `<span class="lib-sel-do"><button class="bk" type="button" data-sel-fav data-tip="${esc(withKey(t("library.sel.favTip"), "f"))}">${th("library.sel.fav")}</button>` +
-      `<button class="bk" type="button" data-sel-unfav data-tip="${esc(t("library.sel.unfavTip"))}">${th("library.sel.unfav")}</button>` +
+      `<span class="lib-sel-do"><button class="bk" type="button" data-sel-analyse data-tip="${esc(withKey(t("library.sel.analyseTip"), "a"))}">${th("library.sel.analyse")}</button>` +
+      `<button class="bk" type="button" data-sel-fav data-tip="${esc(withKey(t("library.sel.favTip"), "f"))}">${th("library.sel.fav")}</button>` +
+      `<button class="bk" type="button" data-sel-unfav data-tip="${esc(withKey(t("library.sel.unfavTip"), "u"))}">${th("library.sel.unfav")}</button>` +
       `<button class="bk" type="button" data-sel-clear data-tip="${esc(withKey(t("library.sel.clearTip"), "Escape"))}">${th("library.sel.clear")}</button>` +
       `<button class="do del" type="button" data-sel-del data-tip="${esc(withKey(t("library.sel.deleteTip"), "Delete"))}">${th("library.sel.delete")}</button></span>`;
   }
 
   // ── favourites: the ticked games (or one, its star) ──
   async favourite(on, ids = [...this.sel], words = true) {
-    if (!ids.length) return;
+    if (!ids.length) return false;
     try {
       await api("/api/games/favourite", { method: "POST", body: { ids, favourite: on } });
     } catch (err) {
-      return toast(err.message);
+      toast(err.message);
+      return false;
     }
-    if (this.ac.signal.aborted) return;
+    if (this.ac.signal.aborted) return false;
     for (const id of ids) { const r = this.known.get(id); if (r) r.favourite = on; }
     if (words) toast(t(on ? "library.sel.faved" : "library.sel.unfaved", { n: ids.length, count: num(ids.length) }));
     this.again();
+    return true;
   }
   // f: the ticked games, else the one under the cursor; favourites unless every one is already
   favKey() {
@@ -1089,14 +976,20 @@ class Library {
     const ids = [...this.sel];
     this.favourite(!ids.every((id) => this.known.get(id)?.favourite), ids);
   }
-  // a row's star: that one game, at once (the server's answer redraws it)
+  // a row's star: that one game, at once (the server's answer redraws it, or puts it back on a failure)
   star(i) {
     const r = this.rows[i];
     if (!r) return;
-    const on = !r.favourite, b = this.root.querySelector(`.lib-table tbody tr[data-i="${i}"] [data-star]`);
+    const on = !r.favourite, sel = `.lib-table tbody tr[data-id="${CSS.escape(r.id)}"] [data-star]`;
+    const b = this.root.querySelector(sel), hadFocus = b && document.activeElement === b;
     if (b) b.outerHTML = starHTML({ ...r, favourite: on });
-    this.favourite(on, [r.id], false);
-    toast(t(on ? "library.fav.added" : "library.fav.removed"));
+    if (hadFocus) this.root.querySelector(sel)?.focus();
+    this.favourite(on, [r.id], false).then((ok) => {
+      if (this.ac.signal.aborted) return;
+      if (ok) return toast(t(on ? "library.fav.added" : "library.fav.removed"));
+      const back = this.root.querySelector(sel);  // failed: the error toast is the server's
+      if (back) back.outerHTML = starHTML(r);
+    });
   }
 
   // ── deleting the ticked games: asks first, unless every one is synced from an account in Live sync (those stay,
@@ -1107,7 +1000,7 @@ class Library {
     const kept = this.keptOf(ids);
     if (kept.exact && kept.n === ids.length) return this.deleteNow(ids);  // nothing would go: the server says whose they are
     const go = ids.length - kept.n;
-    const text = t("library.del.text") + (kept.n ? " " + t("library.del.kept", { n: kept.n, count: num(kept.n) }) : "");
+    const text = kept.n ? t("library.del.textKept", { n: kept.n, count: num(kept.n) }) : t("library.del.text");
     if (!(await ask(t("library.del.title", { n: go, count: num(go) }), text, t("library.del.button"), "do del"))) return;
     this.deleteNow(ids);
   }
@@ -1145,41 +1038,24 @@ class Library {
     clearTimeout(this.syncTimer);
     for (const k in this.timers) clearTimeout(this.timers[k]);
     this.seq++;
-    this.chartSeq++;
     this.ac.abort();
   }
 }
 
-// a point on the accuracy chart, in words: the date, the result for that side, who it was against
-function chartPoint(p) {
-  const won = p.result === (p.side === "white" ? "1-0" : "0-1"), lost = p.result === (p.side === "white" ? "0-1" : "1-0");
-  const [y, m] = String(p.date || "").split(".");
-  return {
-    id: p.id, acc: p.accuracy, perf: p.perf ?? null, phases: p.phases || {},
-    date: longDate(p.date), tick: longDate(/^\d\d$/.test(m || "") ? `${y}.${m}` : y),
-    head: p.result === "1/2-1/2" ? t("library.drawn") : won ? t("library.won") : lost ? t("library.lost") : t("library.chart.unfinished"),
-    sub: t(p.side === "white" ? "library.chart.withWhite" : "library.chart.withBlack", { name: p.opponent || "?" }),
-    note: speedName(p.speed),
-  };
-}
 
 // ── a table row. Every value from a game goes through esc(). ──
 // Your games are plain (r-mine); everyone else's are grey. An engine's name is marked Bot (r-bot); your side's name
 // carries .you (not bold: nothing in a row is bold but the Accuracy it speaks for). Each name
 // is plain; between the two players, each side's score in a solid box: green won, red lost, grey drew.
-// your side: one of your names, or the person against the bot here (a game for two here has two of you)
+// your side, as the server says it (row.you: the one rule the filters and sorts use too)
 function yourSides(r) {
-  const names = new Set((S.settings.names || []).map((n) => n.toLowerCase()));
-  const you = (name, isBot, otherBot) => !isBot && (names.has(String(name || "").toLowerCase()) || (r.source === "local" && otherBot));
-  return { white: you(r.white, r.whiteBot, r.blackBot), black: you(r.black, r.blackBot, r.whiteBot) };
+  return { white: r.you === "white" || r.you === "both", black: r.you === "black" || r.you === "both" };
 }
 // the sides the Accuracy column speaks for (bold, and whose label marks it counts): the player filter's side when the
 // player is in the game, else yours; neither: both sides' marks, nothing bold (as the Label filter counts)
 function sidesOf(r, ctx) {
   if (ctx.player) {
     let white = String(r.white || "").toLowerCase() === ctx.player, black = String(r.black || "").toLowerCase() === ctx.player;
-    if (ctx.colour === "white") black = false;
-    if (ctx.colour === "black") white = false;
     if (white || black) return { white, black, bold: true };
   }
   const y = yourSides(r);
@@ -1193,19 +1069,21 @@ function rowHTML(r, i, ctx) {
     `<td class="c-player c-${side[0]}"><span class="pn${yours ? " you" : ""}">${esc(name || "?")}</span>${isBot ? ` <span class="lib-bot">${th("library.bot")}</span>` : ""}</td>`;
   const rating = (side, elo, level) => `<td class="c-elo c-${side}elo num">${elo ? elo : level ? esc(t("library.level", { n: level })) : ""}</td>`;
   // the score between the players: White's then Black's, each in a solid box for how that side did
-  const sc = { "1-0": [["1", "win"], ["0", "loss"]], "0-1": [["0", "loss"], ["1", "win"]], "1/2-1/2": [["½", "draw"], ["½", "draw"]] }[r.result];
+  const sc = scoreBox(r.result);
   const score = `<td class="c-score num" aria-label="${esc(resultText(r.result))}">` +
     (sc ? sc.map(([v, o]) => `<span class="sc sc-${o}" aria-hidden="true">${v}</span>`).join("") : `<span class="faint" aria-hidden="true">–</span>`) + `</td>`;
-  const tc = tcText(r.timeControl);
-  const ticked = ctx.sel.has(r.id), rc = (cls + (ticked ? " sel" : "")).trim();
-  return `<tr data-i="${i}" data-id="${esc(r.id)}"${rc ? ` class="${rc}"` : ""}>` +
-    `<td class="c-pick"><input type="checkbox" data-tick${ticked ? " checked" : ""} aria-label="${esc(t("library.tick"))}" data-tip="${esc(t("library.tickTip"))}">${starHTML(r)}</td>` +
-    `<td class="num c-date"><a href="#/analyse/${encodeURIComponent(r.id)}" tabindex="-1">${esc(shortDate(r.date))}</a></td>` +
+  const tc = tcText(r.base, r.inc);
+  const ticked = ctx.sel.has(r.id), here = ctx.here === r.id;
+  const rc = (cls + (ticked ? " sel" : "") + (here ? " r-here" : "")).trim();
+  return `<tr data-i="${i}" data-id="${esc(r.id)}"${rc ? ` class="${rc}"` : ""}${here ? ` aria-current="true"` : ""}>` +
+    `<td class="c-pick"><span class="lib-pick"><input type="checkbox" data-tick${ticked ? " checked" : ""} aria-label="${esc(t("library.tick"))}" data-tip="${esc(t("library.tickTip"))}">${starHTML(r)}</span></td>` +
+    `<td class="num c-date"><a href="#/analyse/${encodeURIComponent(r.id)}" tabindex="-1">${esc(shortDate(r.date))}</a>` +
+    (here ? `<span class="lib-here" data-tip="${esc(t("library.inAnalyseTip"))}">${th("library.inAnalyse")}</span>` : "") + `</td>` +
     player(r.white, "white", r.whiteBot, yours.white) + rating("w", r.whiteElo, r.whiteLevel) + score +
     player(r.black, "black", r.blackBot, yours.black) + rating("b", r.blackElo, r.blackLevel) +
     `<td class="c-open">${r.opening ? esc(r.opening) : `<span class="faint">—</span>`}${r.eco ? ` <span class="faint num nw">${esc(r.eco)}</span>` : ""}</td>` +
-    `<td class="c-speed">${esc(speedName(r.speed))}${tc ? ` <span class="faint num">${esc(tc)}</span>` : ""}</td>` +
-    `<td class="c-moves num">${Math.ceil(r.plies / 2)}</td>` +
+    `<td class="c-speed">${esc(speedLabel(r.speed))}${tc ? ` <span class="faint num">${esc(tc)}</span>` : ""}</td>` +
+    `<td class="c-moves num">${movesOf(r.plies)}</td>` +
     accHTML(r, ctx, sidesOf(r, ctx)) + `</tr>`;
 }
 
@@ -1248,16 +1126,11 @@ function accHTML(r, ctx, sides) {
 
 // a row's star: filled when it's a favourite (the glyph says it as well as the colour)
 function starHTML(r) {
-  const tip = t(r.favourite ? "library.fav.on" : "library.fav.off");
+  const tip = withKey(t(r.favourite ? "library.fav.on" : "library.fav.off"), "f");
   return `<button class="lib-star${r.favourite ? " on" : ""}" type="button" data-star aria-pressed="${!!r.favourite}" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${r.favourite ? "★" : "☆"}</button>`;
 }
 
 // ── small words ──
-// "2026.11.28" → "2026-11-28", the table's sortable form
-function shortDate(d) {
-  if (!d) return "—";
-  return d.replace(/\./g, "-").replace(/-\?\?/g, "");
-}
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
 // ── the library's keys (registered once; they act on the library on screen) ──
@@ -1282,221 +1155,8 @@ key({ keys: ["s"], label: t("library.key.sort"), group: LIB, view: "library", ru
 key({ keys: ["r"], label: t("library.key.reverse"), group: LIB, view: "library", run: on((l) => l.reverse()) });
 key({ keys: ["n"], label: t("library.key.more", { page: PAGE }), group: LIB, view: "library", run: on((l) => l.more()) });
 key({ keys: ["i"], label: t("library.key.import"), group: LIB, view: "library", run: on((l) => { const b = l.$("[data-import]"); b.focus(); b.click(); }) });
-key({ keys: ["a"], label: t("library.key.analyseAll"), group: LIB, view: "library", run: on((l) => l.analyseAll()) });
+key({ keys: ["a"], label: t("library.key.analyseAll"), group: LIB, view: "library", run: on((l) => (l.sel.size ? l.analyseAll(false, [...l.sel]) : l.analyseAll())) });
 key({ keys: ["q"], label: t("library.key.cancelQueue"), group: LIB, view: "library", when: () => !!(lib && (lib.queue.running || lib.queue.queued)), run: on((l) => l.cancelQueue()) });
-key({ keys: ["g"], label: t("library.key.phases"), group: LIB, view: "library", when: () => !!lib && !lib.$("[data-chart]").hidden, run: on((l) => l.togglePhases()) });
-
-// The title page and the games in steps (a wide screen): the title page fills the window, pinned while the castling
-// plays over its run, and the games fill it after. Between the two, one turn of the wheel goes all the way: down, the
-// title thins and the pieces castle on the way to the games; up from the games' top, back to the heavy title page,
-// uncastling on the way. One gesture, one step, at a pace the castling can be seen at. A key, the scrollbar or a
-// finger let go between the two goes on the way it was going (or settles on the one it ended near). A scroll nobody made (a focused field brought into view) is left alone. Narrow screens scroll
-// freely.
-//
-// It must never leave a scroll with nowhere to go: a wheel or key is taken only when there is a stop to go to, a list
-// or field under the pointer that can scroll keeps its wheel, a turn against a glide turns it round, and a trackpad
-// still pushing once a step is done (its glide runs on) steps again, rather than being swallowed until it pauses.
-const WIDE = matchMedia("(min-width: 901px)");
-const STEP_MS = { through: 1600, near: 700 };  // through the castling's run (slower, so it can be seen); a short way
-function titleSteps(root) {
-  const run = root.querySelector(".hero-run"), db = root.querySelector(".db");
-  let raf = 0, animEnd = 0, animDown = true, lastWheel = 0, wheelDown = true, push = 0, lastY = scrollY, dir = 1;
-  let userAt = -1e9, held = false;  // the last key, pointer or touch the user let go of; one held now
-  // where an element is on the page, by layout (the view's arrival slide is a transform, which this ignores)
-  const docTop = (el) => { let y = 0; for (let e = el; e; e = e.offsetParent) y += e.offsetTop; return y; };
-  // the two stops (the title page, the games under the top bar), and where the castling's run ends (castled)
-  const stops = () => {
-    const bar = document.getElementById("top")?.offsetHeight || 56;
-    return [0, Math.max(0, docTop(db) - bar)];
-  };
-  const castledAt = () => Math.max(0, docTop(run) + run.offsetHeight - innerHeight);
-  const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
-  function to(y, ms, instant = false) {
-    cancelAnimationFrame(raf);
-    raf = 0;
-    animDown = y > scrollY;
-    if (instant || motion() === "off" || Math.abs(y - scrollY) < 2) return scrollTo({ top: y, behavior: "instant" });
-    const y0 = scrollY, t0 = performance.now();
-    const frame = (now) => {
-      const p = Math.min(1, (now - t0) / ms);
-      scrollTo({ top: y0 + (y - y0) * ease(p), behavior: "instant" });
-      if (p < 1) raf = requestAnimationFrame(frame);
-      else { raf = 0; animEnd = performance.now(); }
-    };
-    raf = requestAnimationFrame(frame);
-  }
-  // the stop from here, down or up (none: the page scrolls as it would); in the games only up, from their top
-  function next(down) {
-    const [top, games] = stops(), y = scrollY;
-    if (down) return y < games - 1 ? games : null;
-    return y <= games + 1 && y > 2 ? top : null;
-  }
-  // there; how long the way takes (through the castling: slower, so it can be seen)
-  function step(down, at = next(down)) {
-    if (at == null) return;
-    to(at, Math.min(scrollY, at) < castledAt() - 2 ? STEP_MS.through : STEP_MS.near);
-  }
-  // a list, field or dialog under the pointer that can scroll this way keeps the wheel
-  const ownScroll = (el, down) => {
-    for (let e = el instanceof Element ? el : null; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
-      if (e.matches("dialog, [role=dialog], [role=listbox], [role=menu]")) return true;
-      const oy = getComputedStyle(e).overflowY;
-      if ((oy === "auto" || oy === "scroll") && e.scrollHeight > e.clientHeight + 1 &&
-        (down ? e.scrollTop + e.clientHeight < e.scrollHeight - 1 : e.scrollTop > 0)) return true;
-    }
-    return false;
-  };
-  const LINE_PX = 40;  // a wheel that counts in lines (Firefox's): about this many pixels a line
-  const wheel = (e) => {
-    if (!WIDE.matches || e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX) || !e.deltaY) return;
-    const down = e.deltaY > 0;
-    if (ownScroll(e.target, down)) return;
-    const now = performance.now(), gap = now - lastWheel, turned = down !== wheelDown;
-    lastWheel = now;
-    wheelDown = down;
-    if (raf) {  // gliding: the same way, nothing more to do; the other way, turn round
-      if (down !== animDown) { const at = next(down); if (at != null) { e.preventDefault(); step(down, at); push = 0; } else return; }
-      else e.preventDefault();
-      return;
-    }
-    const at = next(down);
-    if (at == null) return;  // nowhere to step to: the page's own scroll
-    e.preventDefault();
-    const d = Math.abs(e.deltaY) * (e.deltaMode === 1 ? LINE_PX : e.deltaMode === 2 ? innerHeight : 1);
-    // a new gesture (a pause, or the other way) or a mouse's notch steps at once; a trackpad still going once the
-    // last step is done steps again when it has pushed a notch's worth more (a glide dying out rarely does)
-    if (gap > 180 || turned || (d >= 50 && now - animEnd > 120)) { push = 0; step(down, at); return; }
-    if (now - animEnd < 150) return;
-    push += d;
-    if (push > 140) { push = 0; step(down, at); }
-  };
-  // the scrolling keys step too, while there's a stop their way (not in a field, a menu or a dialog, not with Ctrl/Alt)
-  const SCROLL_KEYS = { ArrowDown: true, PageDown: true, " ": true, ArrowUp: false, PageUp: false, Home: false };
-  const keyStep = (e) => {
-    if (!WIDE.matches || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !(e.key in SCROLL_KEYS)) return;
-    const el = document.activeElement;
-    if (el && (el.isContentEditable || el.matches("input, textarea, select, [role=listbox], [role=menu], dialog *") || (e.key === " " && el.matches("button, a, summary")))) return;
-    if (document.querySelector("dialog[open]")) return;
-    const down = e.key === " " ? !e.shiftKey : SCROLL_KEYS[e.key];
-    const at = e.key === "Home" ? (scrollY > 1 && scrollY <= stops()[1] + 1 ? 0 : null) : next(down);
-    if (at == null) return;
-    e.preventDefault();
-    if (raf && down === animDown && e.key !== "Home") return;
-    step(down, at);
-  };
-  const scrolled = () => {
-    if (Math.abs(scrollY - lastY) > 0.5) dir = scrollY > lastY ? 1 : -1;
-    lastY = scrollY;
-  };
-  const ended = () => {
-    if (!WIDE.matches || raf || held || performance.now() - userAt > 2500) return;
-    const st = stops(), y = scrollY;
-    if (y <= 1 || y >= st[1] - 1) return;
-    const near = st.find((v) => Math.abs(v - y) < innerHeight * 0.15);
-    if (near != null) to(near, STEP_MS.near);
-    else step(dir > 0);
-  };
-  const key = (e) => { if (!e.repeat) userAt = performance.now(); };
-  // a press counts only if the page scrolled while it was held (the scrollbar dragged, a finger): a click doesn't
-  let pressY = 0;
-  const press = () => { held = true; pressY = scrollY; };
-  const release = () => {
-    if (!held) return;
-    held = false;
-    if (Math.abs(scrollY - pressY) < 2) return;
-    userAt = performance.now();
-    ended();
-  };
-  addEventListener("wheel", wheel, { passive: false });
-  addEventListener("scroll", scrolled, { passive: true });
-  addEventListener("scrollend", ended);
-  addEventListener("keydown", key, true);
-  addEventListener("keydown", keyStep);
-  addEventListener("pointerdown", press, true);
-  addEventListener("pointerup", release, true);
-  addEventListener("pointercancel", release, true);
-  addEventListener("touchstart", press, { passive: true, capture: true });
-  addEventListener("touchend", release, { passive: true, capture: true });
-  return {
-    // "top" | "games": there, gliding (instant: at once)
-    go(where, instant = false) {
-      const st = stops(), y = where === "games" ? st[1] : 0;
-      to(y, Math.min(scrollY, y) < castledAt() - 2 ? STEP_MS.through : STEP_MS.near, instant);
-    },
-    // the scroll that puts the games under the top bar
-    gamesAt: () => stops()[1],
-    stop() {
-      cancelAnimationFrame(raf);
-      removeEventListener("wheel", wheel);
-      removeEventListener("scroll", scrolled);
-      removeEventListener("scrollend", ended);
-      removeEventListener("keydown", key, true);
-      removeEventListener("keydown", keyStep);
-      removeEventListener("pointerdown", press, true);
-      removeEventListener("pointerup", release, true);
-      removeEventListener("pointercancel", release, true);
-      removeEventListener("touchstart", press, { capture: true });
-      removeEventListener("touchend", release, { capture: true });
-    },
-  };
-}
-
-// The title. Allo is variable in weight (wght 100–900) and roundness (ROND 0–100): the title rests heavy and round, and
-// thins (to wght 180, a little opened up) in a wave from left to right as the page scrolls through the title page's pinned run (thinRun, shared with
-// the castling's pieces, which thin with it). It moves only with the scroll. The top bar's name gains
-// weight and rounds off as the title leaves (from the VOPUS Design Changelog).
-function thinTitle(h, hero, brand) {
-  const REST = 900, THIN = 180;
-  const spacing = (w) => (0.012 - (0.012 * (w - THIN)) / (REST - THIN)).toFixed(4) + "em";  // thin letters get a little air
-  const set = (node, w, r, opsz) => (node.style.fontVariationSettings = `"wght" ${w.toFixed(1)}, "ROND" ${r.toFixed(1)}` + (opsz ? `, "opsz" ${opsz}` : ""));
-  const L = Array.from(TITLE).map((ch) => {
-    const s = document.createElement("span");
-    s.className = "ch";
-    s.setAttribute("aria-hidden", "true");
-    s.textContent = ch;
-    h.appendChild(s);
-    return { el: s, w: REST };
-  });
-  const setL = (l) => { set(l.el, l.w, 100, 32); l.el.style.letterSpacing = spacing(l.w); };
-  L.forEach(setL);
-  const clamp = (x) => Math.max(0, Math.min(1, x));
-  const ease = (x) => x * x * (3 - 2 * x);
-  let raf = 0, last = 0, bw = 400, br = 30, hot = false;
-  const still = () => motion() === "off";
-
-  function frame(now) {
-    const p = clamp(scrollY / thinRun(hero)), n = L.length;
-    const f = still() ? 1 : 1 - Math.exp(-Math.min(100, last ? now - last : 16.7) / 90);  // follow by time, not by frame: the same glide at any frame rate
-    last = now;
-    let moving = false;
-    L.forEach((l, i) => {
-      const wave = ease(clamp((p - (0.4 * i) / Math.max(1, n - 1)) / 0.6));  // each letter a little after the one before
-      const w = REST + (THIN - REST) * wave;
-      l.w += (w - l.w) * f;  // follow, never jump
-      if (Math.abs(w - l.w) > 0.5) moving = true;
-      setL(l);
-    });
-    const tw = 400 + 250 * p, tr = hot ? 100 : 30 + 70 * p;
-    bw += (tw - bw) * f;
-    br += (tr - br) * f;
-    if (Math.abs(tw - bw) > 0.5 || Math.abs(tr - br) > 0.3) moving = true;
-    set(brand, bw, br);
-    raf = moving ? requestAnimationFrame(frame) : 0;
-    if (!raf) last = 0;
-  }
-  const kick = () => { if (!raf) raf = requestAnimationFrame(frame); };
-  const home = brand.parentNode;
-  const on = () => { hot = true; kick(); }, off = () => { hot = false; kick(); };
-  addEventListener("scroll", kick, { passive: true });
-  home.addEventListener("pointerenter", on);
-  home.addEventListener("pointerleave", off);
-  kick();
-
-  return () => {  // leaving the library: the top bar's name goes back to rest
-    removeEventListener("scroll", kick);
-    home.removeEventListener("pointerenter", on);
-    home.removeEventListener("pointerleave", off);
-    cancelAnimationFrame(raf);
-    brand.style.fontVariationSettings = "";
-  };
-}
+key({ keys: ["b"], label: t("library.key.tickPage"), group: LIB, view: "library", run: on((l) => { const box = l.$("[data-tick-page]"); box.checked = !box.checked; l.tickPage(box.checked); }) });
+key({ keys: ["u"], label: t("library.key.unfav"), group: LIB, view: "library", when: () => !!lib?.sel.size, run: on((l) => l.favourite(false)) });
+key({ keys: ["v"], label: t("library.key.favFilter"), group: LIB, view: "library", run: on((l) => l.setFilter("favourite", l.f.favourite ? "" : "yes")) });

@@ -42,6 +42,16 @@ func Divide(positions []*chess.Position) Phases {
 	return Phases{Middlegame: mid, Endgame: end}
 }
 
+// PhasesOf is Divide over g's positions (each one a move was played from), for a game with no analysis of its own
+// (Progress reads Lichess's evaluations with it).
+func PhasesOf(g Game) (Phases, error) {
+	_, positions, err := replay(g)
+	if err != nil {
+		return Phases{}, err
+	}
+	return Divide(positions[:len(g.Moves)]), nil
+}
+
 // PhaseOf is the phase of the move with ply number ply (1-based): that of the position it was played from.
 func PhaseOf(ph Phases, ply int) string {
 	from := ply - 1

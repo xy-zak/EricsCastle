@@ -6,7 +6,7 @@
 // own engine (POST / DELETE /api/engine/custom), and Stockfish's licence and source.
 import { S, app, THEMES, MOTIONS, PRESETS, languages } from "../state.js";
 import { api, ask, dropdown, openDropdown, esc, key, toast, withKey } from "../ui.js";
-import { onEngine, ensureEngine, progressWords } from "../engine.js";
+import { onEngine, ensureEngine, progressWords, mb } from "../engine.js";
 import { t, th } from "../i18n/i18n.js";
 
 let live = null;  // the engine section's actions while Settings is on screen, for its keys
@@ -29,12 +29,11 @@ key({ ...SET, keys: ["d"], label: t("app.set.key.install"), when: () => !!live?.
 key({ ...SET, keys: ["n"], label: t("app.set.key.threads"), run: () => live && openDropdown(live.threads) });
 key({ ...SET, keys: ["h"], label: t("app.set.key.hash"), run: () => live && openDropdown(live.hash) });
 key({ ...SET, keys: ["u"], label: t("app.set.key.own"), run: () => live?.focusPath() });
-key({ ...SET, keys: ["x"], label: t("app.set.key.reset"), when: () => !!live?.status?.custom, run: () => live.reset() });
+key({ ...SET, keys: ["x"], label: t("app.set.key.reset"), when: () => !!live?.status?.custom && live.status.state !== "installing", run: () => live.reset() });
 key({ ...SET, keys: ["g"], label: t("app.set.key.licence"), when: () => !!live?.status?.licence, run: () => live.open("licence") });
 key({ ...SET, keys: ["s"], label: t("app.set.key.source"), when: () => !!live?.status?.source, run: () => live.open("source") });
 
 const HASHES = [64, 128, 256, 512, 1024, 2048];
-const mbOf = (bytes) => Math.round(bytes / 1048576);
 
 export default {
   title: t("app.view.settings"),
@@ -233,14 +232,18 @@ export default {
       } else {
         stateEl.append(para("faint", t("app.set.missing")));
         noteEl.append(para("faint", !st.supported ? t("app.set.noDownload")
-          : st.asset ? t("app.set.missingNoteSize", { version, mb: mbOf(st.asset.size) }) : t("app.set.missingNote", { version })));
+          : st.asset ? t("app.set.missingNoteSize", { version, mb: mb(st.asset.size) }) : t("app.set.missingNote", { version })));
         if (st.error) noteEl.append(para("set-bad", st.error));
         if (st.supported) noteEl.append(actionRow(t("app.engine.download"), "install", withKey(t("app.set.downloadTip"), "d")));
       }
-      // your own engine: Reset when it's in use
+      // your own engine: Reset when it's in use; neither Use nor Reset while an install owns the engine folder
       const reset = $('[data-eng="reset"]');
       if (st.custom && !reset) $(".set-path").append(action(t("app.set.reset"), "reset", withKey(t("app.set.resetTip"), "x")));
       if (!st.custom && reset) reset.remove();
+      const installing = st.state === "installing";
+      $('[data-eng="use"]').disabled = installing;
+      const resetNow = $('[data-eng="reset"]');
+      if (resetNow) resetNow.disabled = installing;
       if (st.custom && !pathEl.value && document.activeElement !== pathEl) pathEl.value = st.path || "";
       // licence and source
       const links = $(".set-eng-links");
@@ -295,7 +298,7 @@ export default {
       if (!status || status.state === "installing") return;
       if (status.state !== "ready") return ensureEngine("all");
       const version = status.version || "Stockfish";
-      const text = status.asset ? t("app.set.againTextSize", { version, mb: mbOf(status.asset.size) }) : t("app.set.againText", { version });
+      const text = status.asset ? t("app.set.againTextSize", { version, mb: mb(status.asset.size) }) : t("app.set.againText", { version });
       if (!(await ask(t("app.set.againTitle"), text, t("app.set.againButton")))) return;
       try {
         const st = await api("/api/engine/install", { method: "POST", body: {} });

@@ -10,6 +10,7 @@ import (
 
 	"ericscastle/internal/analysis"
 	"ericscastle/internal/msg"
+	"ericscastle/internal/openings"
 )
 
 // Query is a page of the library: filters, a sort and a window.
@@ -63,7 +64,6 @@ var (
 	results  = []string{"win", "loss", "draw", "1-0", "0-1", "1/2-1/2"}
 	owners   = []string{"mine", "others"}
 	isoDate  = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-	ecoLike  = regexp.MustCompile(`^[A-Ea-e]\d{0,2}$`)
 )
 
 // Why a query is refused (the server capitalises them).
@@ -182,22 +182,8 @@ func (x *Index) Query(q Query) Page {
 		ignore["player"] = append(ignore["player"], dimResult)
 	}
 	var hits []hit
-	x.mu.RLock()
-	m.fav = x.meta.favs
-	for _, e := range x.entries {
-		if e.Broken {
-			continue
-		}
-		var failed []int
-		for d := range dims {
-			if !m.match(d, e) {
-				failed = append(failed, d)
-			}
-		}
-		if len(failed) == 0 {
-			h := hit{Row: x.withMeta(e.Row), time: e.Time}
-			h.Mine = m.mine(&e.Row)
-			h.acc, h.hasAcc = m.accuracy(&e.Row)
+	x.eachHit(m, func(e *entry, h hit, failed []int, ok bool) {
+		if ok {
 			hits = append(hits, h)
 		}
 		for name, ign := range ignore {
@@ -205,8 +191,7 @@ func (x *Index) Query(q Query) Page {
 				countFacet(counts[name], name, e.Row, m)
 			}
 		}
-	}
-	x.mu.RUnlock()
+	})
 
 	sortHits(hits, q.Sort)
 	page := Page{Total: len(hits), Facets: map[string][]Facet{}, Rows: []Row{}}
@@ -219,6 +204,32 @@ func (x *Index) Query(q Query) Page {
 		page.Facets[name] = topOf(c, name == "player" || name == "eco")
 	}
 	return page
+}
+
+// eachHit walks the index's entries and calls fn for each one that isn't broken, with its hit (ok) and the
+// dimensions it failed (for the facets). Query and Match share the one loop.
+func (x *Index) eachHit(m *matcher, fn func(e *entry, h hit, failed []int, ok bool)) {
+	entries, meta := x.snapshot()
+	m.fav = meta.favs
+	for _, e := range entries {
+		if e.Broken {
+			continue
+		}
+		var failed []int
+		for d := range dims {
+			if !m.match(d, e) {
+				failed = append(failed, d)
+			}
+		}
+		h := hit{}
+		ok := len(failed) == 0
+		if ok {
+			h = hit{Row: meta.with(e.Row), time: e.Time}
+			m.mark(&h.Row)
+			h.acc, h.hasAcc = m.accuracy(&e.Row)
+		}
+		fn(e, h, failed, ok)
+	}
 }
 
 // allIn reports whether every dimension in failed is one of ign.
@@ -296,13 +307,32 @@ func (m *matcher) sides(r *Row) (white, black bool) {
 	return true, true
 }
 
-// mySide is which sides of r you play: in a game played here, every side no engine plays (both in a game
-// against a friend); otherwise the sides one of your names plays, if no engine plays them.
+// mySide is which sides of r you play: the sides one of your names plays, if no engine plays them; in a game played
+// here where neither name is yours, every side no engine plays (the person against the bot, both people in a game
+// for two). It is the one rule for "your side": the label filter, the accuracy sort, the accuracy chart, Progress
+// and the library's Accuracy column (through Row.You) all use it.
 func (m *matcher) mySide(r *Row) (white, black bool) {
-	if r.Source == "local" {
+	white, black = !r.WhiteBot && m.names[strings.ToLower(r.White)], !r.BlackBot && m.names[strings.ToLower(r.Black)]
+	if r.Source == "local" && !white && !black {
 		return !r.WhiteBot, !r.BlackBot
 	}
-	return !r.WhiteBot && m.names[strings.ToLower(r.White)], !r.BlackBot && m.names[strings.ToLower(r.Black)]
+	return white, black
+}
+
+// mark sets h's Mine and You for your names.
+func (m *matcher) mark(h *Row) {
+	h.Mine, h.You = m.mine(h), ""
+	if !h.Mine {
+		return
+	}
+	switch w, b := m.mySide(h); {
+	case w && b:
+		h.You = "both"
+	case w:
+		h.You = "white"
+	case b:
+		h.You = "black"
+	}
 }
 
 // hasLabel reports whether r has at least one move labelled label on the sides the filter looks at.
@@ -351,9 +381,9 @@ func topOf(c map[string]int, limit bool) []Facet {
 type matcher struct {
 	q        Query
 	words    []string
-	from, to string   // as PGN dates, 2026.12.03
-	eco      string   // the Opening filter as an ECO prefix
-	opening  []string // or as words in the opening's name
+	from, to string // as PGN dates, 2026.12.03
+	eco      string // the Opening filter as an ECO prefix
+	opening  string // or as words in the opening's name
 	names    map[string]bool
 	fav      map[string]bool // the favourites (Index.meta), for the favourite filter
 }
@@ -366,10 +396,10 @@ func newMatcher(q Query) *matcher {
 		to:    strings.ReplaceAll(q.To, "-", "."),
 		names: map[string]bool{},
 	}
-	if ecoLike.MatchString(q.Opening) {
+	if openings.ECOLike(q.Opening) {
 		m.eco = strings.ToUpper(q.Opening)
 	} else {
-		m.opening = strings.Fields(strings.ToLower(q.Opening))
+		m.opening = q.Opening
 	}
 	for _, n := range q.Names {
 		m.names[strings.ToLower(strings.TrimSpace(n))] = true
@@ -383,9 +413,9 @@ func (m *matcher) mine(r *Row) bool {
 	return r.Source == "local" || !r.WhiteBot && m.names[strings.ToLower(r.White)] || !r.BlackBot && m.names[strings.ToLower(r.Black)]
 }
 
-// IsMine reports whether r is one of your games, as Query's Mine says, for your names.
-func IsMine(r Row, names []string) bool {
-	return newMatcher(Query{Names: names}).mine(&r)
+// Mark sets r's Mine and You for your names, as Query does.
+func Mark(r *Row, names []string) {
+	newMatcher(Query{Names: names}).mark(r)
 }
 
 // OpeningFilter is the Opening filter (Query.Opening: an ECO prefix, or words in the name) as a test of one row,
@@ -441,13 +471,8 @@ func (m *matcher) match(d int, e *entry) bool {
 		if !strings.HasPrefix(r.ECO, q.ECO) || !strings.HasPrefix(r.ECO, m.eco) {
 			return false
 		}
-		if len(m.opening) > 0 {
-			name := strings.ToLower(r.Opening)
-			for _, w := range m.opening {
-				if !strings.Contains(name, w) {
-					return false
-				}
-			}
+		if m.opening != "" && !openings.Match(r.Opening, m.opening) {
+			return false
 		}
 	case dimSource:
 		return q.Source == "" || r.Source == q.Source

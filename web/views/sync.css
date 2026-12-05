@@ -73,7 +73,9 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
 .sy-contact { border-top: 0.0625rem solid var(--line); }
 
 /* ── 3. other games: the form (the fields, and the position on its right), the progress line, the results ── */
-.sy-find { padding-bottom: 2.5rem; }
+/* at least a screen under its bar: the last section, so a jump to Other games (Analyse's Explore other games) puts
+   its heading at the top even before any results are drawn */
+.sy-find { padding-bottom: 2.5rem; min-height: calc(100svh - var(--top-h, 3.5rem) - var(--bar-h)); }
 .sy-form { display: grid; max-width: 66rem; grid-template-columns: minmax(0, 1fr) 15.5rem; align-items: start; gap: 1.5rem 3.5rem; }
 .sy-fields { display: grid; gap: 1.125rem; min-width: 0; }
 .sy-row { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem 1.75rem; }

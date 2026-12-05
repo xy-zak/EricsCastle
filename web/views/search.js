@@ -13,17 +13,18 @@
 // the game beside the table (below it when narrow): a board stepping through the moves (← →), its move list, the
 // players and result, and + Add this game.
 import { S, app } from "../state.js";
-import { api, el, esc, toast, dropdown, combobox, withKey } from "../ui.js";
-import { longDate, resultText, tcText, typedDate } from "../words.js";
+import { api, el, esc, toast, dropdown, combobox, withKey, stored } from "../ui.js";
+import { MONTHS, longDate, movesOf, resultText, scoreBox, shortDate, speedName, tcText, typedDate } from "../words.js";
 import { socket } from "../socket.js";
 import { Board } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
 import { START, checkPosition, checkSquare, pinned, startPly } from "../position.js";
-import { SITES, mmss } from "./players.js";
-import { t, th, num, has } from "../i18n/i18n.js";
+import { SITES, mmss } from "../accounts.js";
+import { t, th, num } from "../i18n/i18n.js";
 
 const KEEP = "ericscastle.search";  // the form's last params, per browser
+const SEP = t("app.listSep");  // between the parts of a progress line, as this language writes it
 const SPEEDS = {
   lichess: ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence"],
   chesscom: ["bullet", "blitz", "rapid", "correspondence"],  // Chess.com's daily is the speed word correspondence
@@ -33,23 +34,18 @@ const FINAL = new Set(["done", "error", "cancelled"]);
 const FETCH_MS = 500;   // while a search runs, its results are fetched at most this often
 const SUGGEST = 20;     // openings suggested as you type
 
-const speedWord = (s, site) => (site === "chesscom" && s === "correspondence" ? t("sync.find.daily") : has("library.speed." + s) ? t("library.speed." + s) : s);
+const speedWord = (s, site) => speedName(s, site) || s;
 const num0 = (v) => { const n = parseInt(String(v || "").trim(), 10); return isFinite(n) && n > 0 ? n : 0; };
 // "Mar 2023": the oldest game's month the search has looked at
 const monthYear = (iso) => {
   const d = new Date(iso || "");
   if (!isFinite(d)) return "";
-  return t("app.date.my", { month: t("app.months").split(" ")[d.getUTCMonth()], y: d.getUTCFullYear() });
+  return t("app.date.my", { month: MONTHS[d.getUTCMonth()], y: d.getUTCFullYear() });
 };
-const shortDate = (d) => (d ? d.replace(/\./g, "-").replace(/-\?\?/g, "") : "—");
 
 function loadKept() {
-  try {
-    const p = JSON.parse(localStorage.getItem(KEEP) || "null");
-    return p && typeof p === "object" ? p : {};
-  } catch {
-    return {};
-  }
+  const p = stored.get(KEEP, null);
+  return p && typeof p === "object" ? p : {};
 }
 
 export class Search {
@@ -58,6 +54,7 @@ export class Search {
     this.signal = signal;
     this.state = null;        // the search's newest State (null: none since the app started)
     this.results = [];        // its results so far, newest first
+    this.resultsSeq = 0;      // the results list's generation: an older fetch's answer is dropped
     this.ticked = new Set();  // ids ticked to add
     this.pre = null;          // the game previewed: { id, game, ply }
     this.timers = {};
@@ -112,7 +109,7 @@ export class Search {
               <input class="field num" name="to" inputmode="numeric" autocomplete="off" placeholder="${esc(t("library.datePlaceholder"))}" aria-label="${esc(t("sync.find.to"))}" data-tip="${esc(t("sync.find.toTip"))}"></span></div>
           </div>
           <div class="lib-f sy-f sy-f-speeds"><span class="label faint lib-f-l" id="sy-l-speeds">${th("sync.find.speeds")}</span>
-            <span class="sy-chips" role="group" aria-labelledby="sy-l-speeds" data-tip="${esc(t("sync.find.speedsTip"))}" data-chips></span></div>
+            <span class="sy-chips" role="group" aria-labelledby="sy-l-speeds" data-tip="${esc(withKey(t("sync.find.speedsTip"), "f"))}" data-chips></span></div>
           <div class="sy-row">
             <div class="lib-f sy-f"><span class="label faint lib-f-l" id="sy-l-rated">${th("sync.find.rated")}</span><span data-slot="rated"></span></div>
             ${fld("opponent", "sync.find.opponent", "sync.find.opponentPlaceholder", "sync.find.opponentTip")}
@@ -132,7 +129,7 @@ export class Search {
           <p class="sy-pos-name" data-posname aria-live="polite"></p>
           <input class="field num sy-pos-fen" name="fen" spellcheck="false" autocomplete="off" placeholder="${esc(t("sync.pos.fenPlaceholder"))}" aria-label="${esc(t("sync.pos.fen"))}" data-tip="${esc(t("sync.pos.fenTip"))}">
           <p class="plr-bad sy-pos-bad" data-posbad role="alert" hidden></p>
-          <p class="row sy-pos-acts"><button class="bk" type="button" data-posback data-tip="${esc(t("sync.pos.backTip"))}">${th("sync.pos.back")}</button><button class="bk" type="button" data-posclear data-tip="${esc(t("sync.pos.clearTip"))}">${th("sync.pos.clear")}</button></p>
+          <p class="row sy-pos-acts"><button class="bk" type="button" data-posback data-tip="${esc(withKey(t("sync.pos.backTip"), "Backspace"))}">${th("sync.pos.back")}</button><button class="bk" type="button" data-posclear data-tip="${esc(withKey(t("sync.pos.clearTip"), "Delete"))}">${th("sync.pos.clear")}</button></p>
           <p class="faint sy-pos-note">${th("sync.pos.note")}</p>
         </div>
       </form>
@@ -331,7 +328,7 @@ export class Search {
     for (const r of ["rating", "oppRating"]) this.p[r] = { min: num0(f[r + "Min"].value), max: num0(f[r + "Max"].value) };
   }
   keep() {
-    try { localStorage.setItem(KEEP, JSON.stringify({ ...this.p, pos: { base: this.pos.base, moves: this.pos.moves } })); } catch { /* not kept */ }
+    stored.set(KEEP, { ...this.p, pos: { base: this.pos.base, moves: this.pos.moves } });
   }
   // the line under Search: what's wrong (bad: with its ×), or a plain word on what to do
   say(text, { bad = true } = {}) {
@@ -346,9 +343,18 @@ export class Search {
     u.focus();
     u.select();
   }
+  focusSpeeds() {
+    const c = this.$("[data-speed]");
+    c?.scrollIntoView({ block: "center", behavior: "instant" });
+    c?.focus();
+  }
+  // the preview's game, added (the key for its + Add this game)
+  addPreview() {
+    if (this.pre && !this.results.find((r) => r.id === this.pre.id)?.inLibrary) this.add([this.pre.id]);
+  }
   async suggest(q) {
     const res = await api(`/api/openings/suggest?q=${encodeURIComponent(q)}&limit=${SUGGEST}`);
-    return (res?.openings || []).map((o) => ({ value: o.name, text: o.name, note: o.eco, cls: o.family ? "mi-fam" : "" }));
+    return (res?.openings || []).map((o) => ({ value: o.name, text: o.name, note: o.eco }));
   }
 
   // only(site, fen, user): this position on this site, every other filter cleared (Analyse's Explore other games,
@@ -447,6 +453,7 @@ export class Search {
     // the same search, which the socket has said ended since this was asked: its end stays
     const keep = this.state && res.search.id === this.state.id && FINAL.has(this.state.state) && !FINAL.has(res.search.state);
     if (!keep) this.state = res.search;
+    this.resultsSeq++;
     this.results = res.results || [];
     this.ticked = new Set([...this.ticked].filter((id) => this.results.some((r) => r.id === id && !r.inLibrary)));
     this.drawState();
@@ -457,6 +464,7 @@ export class Search {
   fresh(st) {
     this.state = st;
     this.results = [];
+    this.resultsSeq++;
     this.ticked.clear();
     this.closePreview();
     this.drawState();
@@ -481,17 +489,18 @@ export class Search {
     if (this.fetching) return void (this.fetchAgain = true);
     this.fetching = true;
     this.lastFetch = Date.now();
-    const id = this.state?.id;
+    const id = this.state?.id, seq = this.resultsSeq, off = this.results.length;
     let res;
     try {
-      res = await api(`/api/search?offset=${this.results.length}`);
+      res = await api(`/api/search?offset=${off}`);
     } catch {
       res = null;
     } finally {
       this.fetching = false;
     }
     if (this.signal.aborted) return;
-    if (res?.search && res.search.id === id && id === this.state?.id && res.results?.length) {
+    // a load() or fresh() reset the list while this was in flight: its offset no longer matches
+    if (seq === this.resultsSeq && off === this.results.length && res?.search && res.search.id === id && id === this.state?.id && res.results?.length) {
       this.results.push(...res.results);
       this.drawRows(false, res.results);
     }
@@ -543,9 +552,9 @@ export class Search {
         p01 = total ? Math.min(1, done / total) : 0;
       }
       if (kind !== "end" && !scanned && !months) bits.splice(0, bits.length, t("sync.prog.start", { site }));
-      words = bits.join(" · ");
+      words = bits.join(SEP);
     }
-    if (st.paused && kind !== "end" && kind !== "error") words += " · " + t("sync.prog.paused", { name: st.paused });
+    if (st.paused && kind !== "end" && kind !== "error") words += SEP + t("sync.prog.paused", { name: st.paused });
     if (text.textContent !== words) text.textContent = words;
     if (bar) {
       if (p01 == null) bar.removeAttribute("aria-valuenow");
@@ -569,9 +578,9 @@ export class Search {
     this.drawBar();
   }
   rowHTML(r) {
-    const sc = { "1-0": [["1", "win"], ["0", "loss"]], "0-1": [["0", "loss"], ["1", "win"]], "1/2-1/2": [["½", "draw"], ["½", "draw"]] }[r.result];
+    const sc = scoreBox(r.result);
     const score = sc ? sc.map(([v, o]) => `<span class="sc sc-${o}" aria-hidden="true">${v}</span>`).join("") : `<span class="faint" aria-hidden="true">–</span>`;
-    const tc = tcText(r.timeControl), on = this.ticked.has(r.id), cur = this.pre?.id === r.id;
+    const tc = tcText(r.base, r.inc), on = this.ticked.has(r.id), cur = this.pre?.id === r.id;
     const pick = r.inLibrary
       ? `<span class="sy-in" data-tip="${esc(t("sync.res.inTip"))}">${th("sync.res.in")}</span>`
       : `<input type="checkbox" data-stick${on ? " checked" : ""} aria-label="${esc(t("sync.res.pickTip"))}">`;
@@ -583,15 +592,15 @@ export class Search {
       `<td class="c-player c-b"><span class="pn">${esc(r.black || "?")}</span></td><td class="c-elo c-belo num">${r.blackElo || ""}</td>` +
       `<td class="c-open">${r.opening ? esc(r.opening) : `<span class="faint">—</span>`}${r.eco ? ` <span class="faint num nw">${esc(r.eco)}</span>` : ""}</td>` +
       `<td class="c-speed">${esc(speedWord(r.speed, site))}${tc ? ` <span class="faint num">${esc(tc)}</span>` : ""}</td>` +
-      `<td class="c-moves num">${Math.ceil((r.plies || 0) / 2)}</td></tr>`;
+      `<td class="c-moves num">${movesOf(r.plies)}</td></tr>`;
   }
   drawBar() {
     const bar = this.$("[data-sbar]"), n = this.ticked.size, open = this.results.filter((r) => !r.inLibrary).length;
     const shape = `${n} ${open}`;
     if (bar.dataset.shape === shape) return;
     bar.dataset.shape = shape;
-    bar.innerHTML = `<span class="sy-res-sel"><button class="inl" type="button" data-sall ${open ? "" : "disabled"} data-tip="${esc(t("sync.res.allTip"))}">${th("sync.res.all")}</button>` +
-      `<button class="inl" type="button" data-snone ${n ? "" : "disabled"} data-tip="${esc(t("sync.res.noneTip"))}">${th("sync.res.none")}</button>` +
+    bar.innerHTML = `<span class="sy-res-sel"><button class="inl" type="button" data-sall ${open ? "" : "disabled"} data-tip="${esc(withKey(t("sync.res.allTip"), "*"))}">${th("sync.res.all")}</button>` +
+      `<button class="inl" type="button" data-snone ${n ? "" : "disabled"} data-tip="${esc(withKey(t("sync.res.noneTip"), "n"))}">${th("sync.res.none")}</button>` +
       `<span class="faint num">${th("sync.res.ticked", { n, count: num(n) })}</span></span>` +
       `<button class="do add" type="button" data-sadd ${n ? "" : "disabled"} data-tip="${esc(withKey(t("sync.res.addTip"), "a"))}">${n ? th("sync.res.add", { n, count: num(n) }) : th("sync.res.addNone")}</button>`;
   }
@@ -659,7 +668,7 @@ export class Search {
     const side = (name, elo) => `<span class="sy-pre-pl"><span class="pn">${esc(name || "?")}</span>${elo ? ` <span class="faint num">${elo}</span>` : ""}</span>`;
     const act = r.inLibrary
       ? `<span class="faint">${th("sync.pre.inLibrary")}</span><a class="bk" href="#/analyse/${encodeURIComponent(pr.id)}" data-tip="${esc(t("sync.pre.openTip"))}">${th("sync.pre.open")}</a>`
-      : `<button class="do add" type="button" data-pre-add data-tip="${esc(t("sync.pre.addOneTip"))}">${th("sync.pre.addOne")}</button>`;
+      : `<button class="do add" type="button" data-pre-add data-tip="${esc(withKey(t("sync.pre.addOneTip"), "p"))}">${th("sync.pre.addOne")}</button>`;
     const head = `<div class="sy-pre-head"><h3 class="label" id="sy-pre-h">${th("sync.pre.h")}</h3><button class="bk" type="button" data-pre-close data-tip="${esc(withKey(t("sync.pre.closeTip"), "Escape"))}">${th("sync.pre.close")}</button></div>
       <p class="sy-pre-who">${side(r.white, r.whiteElo)}<span class="num sy-pre-res">${esc(resultText(r.result))}</span>${side(r.black, r.blackElo)}</p>
       <p class="faint sy-pre-meta">${esc([longDate(r.date), r.opening].filter(Boolean).join(" · "))}</p>`;

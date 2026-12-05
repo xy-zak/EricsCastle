@@ -23,7 +23,7 @@ import (
 //	                 {t:"live.stop"}
 //	server → client  {t:"hello", engine}               on connect
 //	                 {t:"engine", engine}              whenever the engine's status changes
-//	                 {t:"live.info", fen, depth, seldepth, nodes, nps, lines: [{multipv, depth, uci, san, cp?, mate?}]}
+//	                 {t:"live.info", fen, depth, lines: [{multipv, uci, san, cp?, mate?}]}
 //	                 {t:"live.stopped", fen, reason: "replaced" | "missing" | "error", error}
 //	                 {t:"analysis", …}, {t:"queue", …}   game analysis (analysis.go)
 //	                 {t:"sync", …}                     a Lichess or Chess.com sync's state (sync.go)
@@ -116,7 +116,12 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	<-done
 	h.mu.Lock()
 	delete(h.conns, c)
+	goingAway := h.closed
 	h.mu.Unlock()
+	// The hub already closed it with 1001 when the app is shutting down; closing again here would race that.
+	if goingAway {
+		return
+	}
 	ws.Close(websocket.StatusNormalClosure, "")
 }
 
@@ -381,7 +386,6 @@ func (c *wsConn) next(last time.Time) (*outMsg, time.Duration) {
 // liveLine is one line of live.info: scores from White's point of view, the moves as UCI and as SAN.
 type liveLine struct {
 	MultiPV int      `json:"multipv"`
-	Depth   int      `json:"depth"`
 	UCI     []string `json:"uci"`
 	SAN     []string `json:"san"`
 	CP      *int     `json:"cp,omitempty"`
@@ -393,15 +397,14 @@ func liveInfo(s *liveSnapshot) map[string]any {
 	lines := make([]liveLine, 0, len(s.info.Lines))
 	for _, l := range s.info.Lines {
 		san := sanLine(s.pos, l.PV)
-		ll := liveLine{MultiPV: l.MultiPV, Depth: l.Depth, UCI: l.PV[:len(san)], SAN: san, CP: whiteView(l.CP, black), Mate: whiteView(l.Mate, black)}
+		ll := liveLine{MultiPV: l.MultiPV, UCI: l.PV[:len(san)], SAN: san, CP: whiteView(l.CP, black), Mate: whiteView(l.Mate, black)}
 		if ll.UCI == nil {
 			ll.UCI = []string{}
 		}
 		lines = append(lines, ll)
 	}
 	return map[string]any{
-		"t": "live.info", "fen": s.fen, "depth": s.info.Depth, "seldepth": s.info.SelDepth,
-		"nodes": s.info.Nodes, "nps": s.info.NPS, "lines": lines,
+		"t": "live.info", "fen": s.fen, "depth": s.info.Depth, "lines": lines,
 	}
 }
 

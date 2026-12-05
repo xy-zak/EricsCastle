@@ -1,6 +1,9 @@
 // Eric's Castle auf Deutsch: das Schachbrett (board/board.js), wie ein Screenreader es vorliest: das Brett selbst,
 // der Cursor und die Züge darauf, und das Menü der Umwandlung. Übersetzt aus en/board.js (docs/TRANSLATING.md).
 export default {
+  // was für ein Ding das Brett ist, gesagt nach seiner Rolle (ein Schachbrett, in der Sprache des Lesers)
+  "board.roledescription": "Schachbrett",
+
   // die Beschriftung des Bretts, nach der Seite unten; …Live, wenn man die Figuren ziehen kann
   "board.label.white": "Schachbrett, Weiß unten",
   "board.label.black": "Schachbrett, Schwarz unten",

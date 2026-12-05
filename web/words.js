@@ -1,9 +1,13 @@
 // A game's values in words, shared by the views: sides, dates, results, time controls and clocks.
-import { t, num } from "./i18n/i18n.js";
+import { t, num, has } from "./i18n/i18n.js";
 
 export const colourName = (c) => t(c === "w" ? "app.white" : "app.black");  // "w" | "b"
 
-const MONTHS = t("app.months").split(" ");
+// the language's date lists, split once: a language writes each as one space-joined sentence
+export const MONTHS = t("app.months").split(" ");
+export const MONTHS_LONG = t("app.monthsLong").split(" ");
+export const WEEKDAYS = t("progress.weekdays").split(" ");
+export const WEEKDAYS_LONG = t("progress.weekdaysLong").split(" ");
 
 // a PGN date: "2026.11.28" → "28 Nov 2026" (in German "28. Nov. 2026"); "2026.??.??" → "2026"; nothing readable → ""
 export function longDate(d) {
@@ -30,6 +34,9 @@ export function typedDate(v, end = false) {
 // an ISO time's day as the library writes dates: "2023-03-04T…" → "4 Mar 2023"
 export const isoDate = (iso) => longDate(String(iso || "").slice(0, 10).replace(/-/g, "."));
 
+// a row's PGN date as a table shows it: "2026.11.28" → "2026-11-28"; "2026.??.??" loses the unknown parts; none → "—"
+export const shortDate = (d) => (d ? d.replace(/\./g, "-").replace(/-\?\?/g, "") : "—");
+
 // how long ago an ISO time was, in words: "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago", "on 4 Mar 2023"
 export function ago(iso) {
   const at = Date.parse(iso || "");
@@ -48,13 +55,25 @@ export function resultText(r) {
   return r === "1/2-1/2" ? "½–½" : r === "1-0" ? "1–0" : r === "0-1" ? "0–1" : "*";
 }
 
-// a PGN TimeControl: "300+3" → "5+3" (minutes + seconds), as players say it; "-" or anything else → ""
-export function tcText(tc) {
-  const m = /^(\d+)\+(\d+)$/.exec(tc || "");
-  if (!m) return "";
-  const base = +m[1];
+// a result's two score boxes, White's then Black's, each [value, outcome]; undefined for an unfinished game
+export const scoreBox = (r) =>
+  ({ "1-0": [["1", "win"], ["0", "loss"]], "0-1": [["0", "loss"], ["1", "win"]], "1/2-1/2": [["½", "draw"], ["½", "draw"]] }[r]);
+
+// plies to the move number a table shows ("1" for one or two plies); a row without a count is 0
+export const movesOf = (plies) => Math.ceil((plies || 0) / 2);
+
+// a speed's name from the catalog: "" when it has no word for it, so the caller can say the raw value.
+// site: Chess.com calls correspondence "daily", as the live sync does
+export const speedName = (s, site) =>
+  s === "daily" || (site === "chesscom" && s === "correspondence") ? t(site === "chesscom" ? "sync.find.daily" : "sync.pl.daily")
+  : s && has("library.speed." + s.toLowerCase()) ? t("library.speed." + s.toLowerCase()) : "";
+
+// a game's clock as players say it, minutes + seconds: base 300, inc 3 → "5+3". base and inc are the row's (the
+// server reads the TimeControl tag, index.ClockOf); no base (untimed, daily) → ""
+export function tcText(base, inc) {
+  if (!(base > 0)) return "";
   const min = { 15: "¼", 30: "½", 45: "¾" }[base] || (base % 60 ? (base / 60).toFixed(1) : String(base / 60));
-  return `${min}+${m[2]}`;
+  return `${min}+${inc || 0}`;
 }
 
 // a clock in ms: 298000 → "4:58"; under 10 s with tenths: "0:09.4"; an hour or more: "1:02:03"

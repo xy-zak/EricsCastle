@@ -15,7 +15,7 @@
 // server.js, which only the server reads.
 
 // the catalog files the browser loads, in each language's folder (the tests check every folder has them)
-export const FILES = ["app", "board", "library", "analyse", "play", "sync"];
+export const FILES = ["app", "board", "library", "analyse", "play", "sync", "progress"];
 const SOURCE = "en";
 
 async function load(code) {

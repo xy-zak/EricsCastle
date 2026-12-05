@@ -268,8 +268,9 @@ export default {
   "analyse.review.ready": "The analysis is ready.",
   "analyse.review.tryAgain": "Try again",
   "analyse.review.tryAgainTip": "Analyse the game again",
-  // under the summary: {engine} as it names itself, {preset} the depth, {date} when
+  // under the summary: {engine} as it names itself, {preset} the depth, {date} when (byNoDate when it has no date)
   "analyse.review.by": "{engine} · {preset} · {date}",
+  "analyse.review.byNoDate": "{engine} · {preset}",
   "analyse.review.accuracy": "Accuracy",
   "analyse.review.accuracyTip": "How close the moves came to the engine's best, from 0 to 100 (Lichess's method)",
   "analyse.review.perf": "Performance",
@@ -287,15 +288,9 @@ export default {
   "analyse.review.cantCopy": "The browser didn't allow copying.",
   // {file}: "li-abcdEFGH.pgn"
   "analyse.review.downloaded": "Downloading {file}.",
-  "analyse.preset.quick": "Quick",
-  "analyse.preset.standard": "Standard",
-  "analyse.preset.deep": "Extensive",
-  "analyse.presetNote.quick": "the fastest",
-  "analyse.presetNote.standard": "the usual",
-  "analyse.presetNote.deep": "the slowest and most thorough",
   // the depth switch in the section's head: it is the Settings' analysis depth, so Analyse all and auto-analyse use it
   "analyse.depth": "Analysis depth",
-  // {preset}: Quick, Standard or Extensive; {note}: its analyse.presetNote
+  // {preset}: Quick, Standard or Extensive; {note}: its app.preset.*Note ("fastest")
   "analyse.depthTip": "{preset}: {note}. The depth for every analysis, in Settings too",
   "analyse.depthIs": "Analysis depth: {preset}",
 

@@ -68,11 +68,9 @@ function reach(code, angle) {
   return Math.max(r[(i + RAYS - 1) % RAYS], r[i % RAYS], r[(i + 1) % RAYS]);
 }
 
-export const ARROW_COLOURS = ["ink", "green", "blue", "orange", "pink", "violet", "cyan", "faint"];
-
 // strength 0–1 → the arrow's opacity: 1 is opaque, 0 a faint 20%. The whole arrow fades as one, so where its line
 // meets its outline nothing doubles up.
-export const strengthOpacity = (strength) => +(0.2 + 0.8 * Math.min(1, Math.max(0, strength))).toFixed(3);
+const strengthOpacity = (strength) => +(0.2 + 0.8 * Math.min(1, Math.max(0, strength))).toFixed(3);
 
 const key = (a) => a.from + a.to + (a.colour || "green") + (a.wave ? "~" : "");
 const f1 = (v) => v.toFixed(1);

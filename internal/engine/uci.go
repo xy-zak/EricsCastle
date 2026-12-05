@@ -78,6 +78,7 @@ func startProc(ctx context.Context, path string) (*proc, error) {
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		stdin.Close() // the parent's end, or it leaks
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
@@ -304,7 +305,8 @@ func (p *proc) search(ctx context.Context, req Request, fn func(Info)) (Result, 
 			}
 			if best, ponder, ok := parseBestMove(l); ok {
 				res := Result{Best: best, Ponder: ponder, Info: snap.info()}
-				if stopWait != nil {
+				// Cancellation wins even when bestmove was already buffered: a cancelled search is never a success.
+				if stopWait != nil || ctx.Err() != nil {
 					return res, ctx.Err()
 				}
 				return res, nil

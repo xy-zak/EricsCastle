@@ -13,6 +13,7 @@
 //                                        best: { san: [...], eval } }],
 //                              phases: { middlegame: ply | null, endgame: ply | null },   the position each starts at
 //                              phaseAccuracy: { white: { opening, middlegame, endgame }, black: {...} } | null,
+//                              accuracy: { white, black } | null,   the whole game's, if the server has it
 //                              times: [ms | null, one per ply] | null,
 //                              labels: [label ids drawn as marks] }  (default: the notable seven)
 //                            null: no analysis, just the graph's place
@@ -29,57 +30,32 @@
 import { esc, motion, dropdown, withKey } from "../ui.js";
 import { label as labelOf, labelMark } from "./labels.js";
 import { scoreText } from "./enginepanel.js";
-import { t, th, num } from "../i18n/i18n.js";
+import { evalScore } from "./evalbar.js";
+import { clamp, round1 as f1, tangents } from "../format.js";
+import { t, th, num, LANG } from "../i18n/i18n.js";
+import { EASE, areaPath, axisTicks, bandXs, curve, dotSVG, easeTimeAt, inOut, p2, placeMarks, timeCap, timeTicks, timeY, ysFor } from "./evalgeom.js";
 
 // the labels drawn on the line, and which wins when two crowd one spot (the other shrinks to a dot)
 const NOTABLE = ["book", "brilliant", "great", "miss", "inaccuracy", "mistake", "blunder"];
-const RANK = { blunder: 7, brilliant: 6, mistake: 5, miss: 4, great: 3, inaccuracy: 2, book: 1 };
 const LEGEND = ["book", "brilliant", "great", "inaccuracy", "mistake", "miss", "blunder"];  // best to worst
-// the eval axis: pawns through asinh (linear near 0, logarithmic further out), ±10 at 90% of the half height, a mate
-// at the edge. MATE_CP: a cp this big is a mate written as cp (the spec's 10000 − 10 × n)
-const EVAL_SOFT = 1.5, EVAL_CAP = 10, EVAL_EDGE = 0.9, MATE_CP = 9000;
-const EVAL_TICKS = [10, 3, 0, -3, -10], WIN_TICKS = [100, 50, 0];
-const WIN_K = 0.00368208;  // Lichess's win % curve (evalbar.js winPct)
-// the time graph: the square root of the time, capped at 1.6 × the 90th percentile so one long think doesn't flatten
-// the rest (a capped move gets a ring at the top). TIME_TICKS: the gridlines it may label (ms)
-const TIME_Q = 0.9, TIME_OVER = 1.6, TIME_FLOOR = 1000;
-const TIME_TICKS = [1000, 5000, 10000, 30000, 60000, 120000, 300000, 600000, 1800000, 3600000];
 // motion (ms): the draw-in sweep, a mark's pop, the change of axis
 const SWEEP = { expressive: 950, calm: 450 }, POP = { expressive: 460, calm: 220 }, MORPH = { expressive: 520, calm: 280 };
 const GROW = 240;  // a live line's new stretch drawn in (shorter than the server's 250 ms between reports)
-const EASE = [0.2, 0.8, 0.2, 1];  // --ease
 const SPRING = "cubic-bezier(.34, 1.56, .64, 1)";  // --spring
 
 // the dots on the line (rem). evalgraph.css's --eg-s is this over the opened mark's width, so a mark opens from a dot
 // exactly this size
 const DOT = 0.5625, DOT_NARROW = 0.4375;
 const PHASE_WORD = { opening: t("analyse.graph.opening"), middlegame: t("analyse.graph.middlegame"), endgame: t("analyse.graph.endgame") };
+const listFormat = new Intl.ListFormat(LANG, { type: "unit" });  // the marks in the summary, separated as this language does
 const NARROW = matchMedia("(max-width: 560px)");
 let seq = 0;
 
-const f1 = (n) => Math.round(n * 10) / 10;
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-
-// where an eval or a win % sits, from −1 (Black's edge) to 1 (White's)
-const unitWin = (w) => clamp(((w ?? 50) - 50) / 50, -1, 1);
-function unitEval(e, w) {
-  if (e && e.mate != null) return e.mate > 0 ? 1 : e.mate < 0 ? -1 : (w ?? 50) >= 50 ? 1 : -1;  // mate 0: mated on the board
-  let cp = e?.cp;
-  if (cp == null) {  // no eval: Lichess's curve backwards from the win %
-    const p = clamp(w ?? 50, 0.1, 99.9) / 100;
-    cp = Math.log(p / (1 - p)) / WIN_K;
-  }
-  if (Math.abs(cp) >= MATE_CP) return Math.sign(cp);
-  return (EVAL_EDGE * Math.asinh(clamp(cp / 100, -EVAL_CAP, EVAL_CAP) / EVAL_SOFT)) / Math.asinh(EVAL_CAP / EVAL_SOFT);
-}
 // an eval in words: "+0.34", "−1.20", "+M3", "#"
-function evalText(e, w) {
-  if (!e) return "";
-  if (e.mate === 0 || (e.cp != null && Math.abs(e.cp) >= 9999)) return "#";
-  if (e.cp != null && Math.abs(e.cp) >= MATE_CP) return scoreText({ mate: Math.sign(e.cp) * Math.round((10000 - Math.abs(e.cp)) / 10) });
-  return scoreText(e);
+function evalText(e) {
+  const s = evalScore(e);
+  return s ? scoreText(s) : "";
 }
-const tickText = (v) => (v > 0 ? "+" + v : v < 0 ? "−" + -v : "0");
 
 // the time a move took: "4.2 s", "38 s", "1:05"
 function timeText(ms) {
@@ -87,49 +63,6 @@ function timeText(ms) {
   if (s < 60) return t("analyse.graph.seconds", { n: num(s < 10 ? f1(s) : Math.round(s), s < 10 ? 1 : 0) });
   const r = Math.round(s);
   return Math.floor(r / 60) + ":" + String(r % 60).padStart(2, "0");
-}
-
-// the time along --ease at which it has covered p of the way (so a mark pops as the sweep reaches it)
-function bez(a, b, s) { return 3 * (1 - s) * (1 - s) * s * a + 3 * (1 - s) * s * s * b + s * s * s; }
-function easeTimeAt(p) {
-  let lo = 0, hi = 1;
-  for (let i = 0; i < 18; i++) {
-    const s = (lo + hi) / 2;
-    if (bez(EASE[1], EASE[3], s) < p) lo = s; else hi = s;
-  }
-  return bez(EASE[0], EASE[2], (lo + hi) / 2);
-}
-const inOut = (p) => (p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2);
-
-// a monotone cubic through the points (Fritsch–Carlson, as d3's curveMonotoneX): smooth, and never overshoots a point
-function tangents(xs, ys) {
-  const n = xs.length, s = [], m = new Array(n).fill(0);
-  if (n < 2) return m;
-  for (let i = 0; i < n - 1; i++) s[i] = (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i] || 1);
-  m[0] = s[0];
-  m[n - 1] = s[n - 2];
-  for (let i = 1; i < n - 1; i++) {
-    if (s[i - 1] * s[i] <= 0) continue;
-    const h0 = xs[i] - xs[i - 1], h1 = xs[i + 1] - xs[i];
-    m[i] = (3 * (h0 + h1)) / ((2 * h1 + h0) / s[i - 1] + (h1 + 2 * h0) / s[i]);
-  }
-  return m;
-}
-const p2 = (n) => n.toFixed(2);
-function curve(xs, ys, m, a = 0, b = xs.length - 1) {
-  let d = `M${p2(xs[a])} ${p2(ys[a])}`;
-  for (let i = a; i < b; i++) {
-    const h = (xs[i + 1] - xs[i]) / 3;
-    d += `C${p2(xs[i] + h)} ${p2(ys[i] + m[i] * h)} ${p2(xs[i + 1] - h)} ${p2(ys[i + 1] - m[i + 1] * h)} ${p2(xs[i + 1])} ${p2(ys[i + 1])}`;
-  }
-  return d;
-}
-
-// a label's dot, D across, centred on 0 0, on a paper halo that lifts it off the line and its neighbours. A slip
-// (Inaccuracy) is a ring with labelMark's proportions: the ring 0.3 of the width, so the hole is 0.4 of it.
-function dotSVG(l, D) {
-  return `<circle class="eg-halo" r="${p2(D / 2 + 1.5)}"/>` +
-    (l.outline ? `<circle class="eg-dm" r="${p2(D * 0.35)}" stroke-width="${p2(D * 0.3)}"/>` : `<circle class="eg-dm" r="${p2(D / 2)}"/>`);
 }
 
 export class EvalGraph {
@@ -168,7 +101,8 @@ export class EvalGraph {
         <div class="eg-xax" aria-hidden="true"></div>
         <div class="eg-legend" role="list" aria-label="${esc(t("analyse.graph.legend"))}"></div>
       </div>
-      <div class="eg-card" aria-hidden="true"></div>`;
+      <div class="eg-card" aria-hidden="true"></div>
+      <p class="sr" data-eg-marks></p>`;
     const $ = (s) => root.querySelector(s);
     this.chart = $(".eg-chart");
     [this.back, this.data, this.top] = this.chart.querySelectorAll("svg");
@@ -182,6 +116,7 @@ export class EvalGraph {
     this.capTime = $(".eg-cap-time");
     this.tax = $(".eg-tax");
     this.card = $(".eg-card");
+    this.sr = $("[data-eg-marks]");
     this.chart.setAttribute("aria-label", t("analyse.graph.empty"));
 
     // the axis: the dropdown kind, as the y axis's title
@@ -257,6 +192,7 @@ export class EvalGraph {
       this.d = null;
       this.root.classList.add("eg-empty");
       this.chart.setAttribute("aria-label", t("analyse.graph.empty"));
+      this.sr.textContent = "";
       this.chart.removeAttribute("tabindex");
       this.layout();
       return;
@@ -297,6 +233,7 @@ export class EvalGraph {
     this.root.classList.toggle("eg-live", live);
     this.chart.tabIndex = 0;
     this.chart.setAttribute("aria-label", live ? t("analyse.graph.live", { n: Math.max(0, A), total: N }) : this.summary(data));
+    this.sr.textContent = live ? "" : this.marksSummary();
     this.renderLegend();
     if (live && !was?.live) this.more.style.transition = "none";  // the … appears at the line's end, not flying there
     this.layout(true);
@@ -310,13 +247,16 @@ export class EvalGraph {
     else if (!live && was?.live) this.reveal();
   }
 
-  // the chart's words for a screen reader: what it shows, both accuracies, and the marks
+  // the chart's words for a screen reader: what it shows and both accuracies; the marks are their own sentence
   summary(data) {
     const acc = (v) => (v == null ? "–" : num(Math.round(v)));
+    return t("analyse.graph.summary", { n: this.d.N, white: acc(data.accuracy?.white ?? this.meanAcc("w")), black: acc(data.accuracy?.black ?? this.meanAcc("b")) });
+  }
+  // the marks, as their own sentence in their own element (never glued to the summary with a hard-coded space)
+  marksSummary() {
     const counts = this.counts();
     const list = LEGEND.filter((id) => counts[id]).map((id) => t("analyse.graph.count", { label: labelOf(id).word, n: counts[id] }));
-    return t("analyse.graph.summary", { n: this.d.N, white: acc(data.accuracy?.white ?? this.meanAcc("w")), black: acc(data.accuracy?.black ?? this.meanAcc("b")) }) +
-      (list.length ? " " + t("analyse.graph.summaryLabels", { list: list.join(", ") }) : "");
+    return list.length ? t("analyse.graph.summaryLabels", { list: listFormat.format(list) }) : "";
   }
   meanAcc(side) {
     const v = this.d.pts.filter((p) => p.side === side && p.acc != null).map((p) => p.acc);
@@ -350,7 +290,7 @@ export class EvalGraph {
     this.m = m;
     this.dd.value = m;
     if (!this.d || !this.g) return this.m;
-    const from = this.ys, to = this.ysFor(m);
+    const from = this.ys, to = ysFor(this.g, this.d.pts, m);
     const mo = motion();
     if (mo === "off" || !from) {
       this.layout(true);
@@ -370,11 +310,6 @@ export class EvalGraph {
     };
     this.raf = requestAnimationFrame(step);
     return this.m;
-  }
-
-  ysFor(m) {
-    const g = this.g;
-    return this.d.pts.map((p) => g.mid - (m === "eval" ? unitEval(p.eval, p.win) : unitWin(p.win)) * g.half);
   }
 
   // ── the cursor and hovering ──
@@ -423,7 +358,7 @@ export class EvalGraph {
     const padX = size / 2 + 3, padY = rem * (narrow ? 0.5625 : 0.6875);  // room for a dot at the edges, and an opened mark at the top
     const xs = this.d.pts.map((p) => padX + (N ? p.k / N : 0) * (W - 2 * padX));
     this.g = { W, H, rem, narrow, size, padX, plotH, mid: plotH / 2, half: plotH / 2 - padY, timeTop, timeH, xs, step: (W - 2 * padX) / N };
-    this.ys = this.ysFor(this.m);
+    this.ys = ysFor(this.g, this.d.pts, this.m);
     this.renderBack();
     this.renderAxis();
     this.renderPhases();
@@ -439,30 +374,17 @@ export class EvalGraph {
     }
   }
 
-  // the time graph's y for a time: its square root, capped, from the baseline up; the top part of its row is room for
-  // its caption (the gutter's)
-  timeY() {
-    const g = this.g, cap = this.d.cap, top = g.timeTop + (g.narrow ? 1.125 : 1.25) * g.rem, bot = g.timeTop + g.timeH - 1;
-    return (ms) => bot - Math.sqrt(Math.min(Math.max(ms, 0), cap) / cap) * (bot - top);
-  }
-
   // the static layer: the phase bands, the axis's hairlines, the time graph's
   renderBack() {
     const g = this.g, d = this.d;
     let h = "";
-    for (const b of this.bandXs()) if (b.id === "middlegame") h += `<rect class="eg-band" x="${p2(b.x0)}" y="0" width="${p2(b.x1 - b.x0)}" height="${p2(g.H)}"/>`;
-    for (const b of this.bandXs()) if (b.x0 > 0) h += `<line class="eg-bound" x1="${p2(b.x0)}" x2="${p2(b.x0)}" y1="0" y2="${p2(g.H)}"/>`;
+    for (const b of bandXs(g, d.N, d.bands)) if (b.id === "middlegame") h += `<rect class="eg-band" x="${p2(b.x0)}" y="0" width="${p2(b.x1 - b.x0)}" height="${p2(g.H)}"/>`;
+    for (const b of bandXs(g, d.N, d.bands)) if (b.x0 > 0) h += `<line class="eg-bound" x1="${p2(b.x0)}" x2="${p2(b.x0)}" y1="0" y2="${p2(g.H)}"/>`;
     h += `<g class="eg-ticks"></g>`;
     if (d.times && g.timeH) {
       // the time graph's axis: its baseline, and a gridline or two with their times in the gutter
-      const ty = this.timeY(), base = ty(0), lines = [base];
-      const ticks = [];
-      for (const ms of [...TIME_TICKS].reverse()) {
-        if (ms > d.cap || ticks.length === 2) continue;
-        const y = ty(ms);
-        if (base - y < 0.75 * g.rem || ticks.some((o) => y - o.y < 0.75 * g.rem)) continue;
-        ticks.push({ ms, y });
-      }
+      const ty = timeY(g, d.cap), base = ty(0), lines = [base];
+      const ticks = timeTicks(d.cap, ty, g.rem);
       for (const k of ticks) lines.push(k.y);
       h += lines.map((y, i) => `<line class="${i ? "eg-tick" : "eg-tbase"}" x1="0" x2="${p2(g.W)}" y1="${p2(y)}" y2="${p2(y)}"/>`).join("");
       const word = (ms) => (ms < 60000 ? t("analyse.graph.tickS", { n: ms / 1000 }) : t("analyse.graph.tickM", { n: ms / 60000 }));
@@ -473,22 +395,19 @@ export class EvalGraph {
 
   // the y axis: its numbers in the gutter and its hairlines across the plot
   renderAxis() {
-    const g = this.g, ev = this.m === "eval";
-    const ticks = (ev ? EVAL_TICKS : WIN_TICKS).map((v) => ({ y: g.mid - (ev ? unitEval({ cp: v * 100 }) : unitWin(v)) * g.half, text: ev ? tickText(v) : String(v), mid: v === (ev ? 0 : 50) }));
+    const g = this.g;
+    const ticks = axisTicks(g, this.m);
     this.back.querySelector(".eg-ticks").innerHTML = ticks.map((k) => `<line class="${k.mid ? "eg-mid" : "eg-tick"}" x1="0" x2="${p2(g.W)}" y1="${p2(k.y)}" y2="${p2(k.y)}"/>`).join("");
     this.yax.innerHTML = ticks.map((k) => `<span class="num" style="top:${p2(k.y)}px">${esc(k.text)}</span>`).join("");
-  }
-
-  bandXs() {
-    const g = this.g, N = this.d.N, X = (pos) => g.padX + (pos / N) * (g.W - 2 * g.padX);
-    return this.d.bands.map((b) => ({ ...b, x0: b.s === 0 ? 0 : clamp(X(b.s + 0.5), 0, g.W), x1: b.e >= N ? g.W : clamp(X(b.e + 0.5), 0, g.W) }));
   }
 
   // the phases' names and both sides' accuracy in each, over its band (shortened when the band is narrow)
   renderPhases() {
     const g = this.g, acc = (v) => (v == null ? "–" : num(Math.round(v)));
     const side = (c, v) => `<span class="eg-pa"><i class="eg-sw ${c}"></i>${acc(v)}</span>`;
-    this.phasesEl.innerHTML = this.bandXs().map((b) => {
+    // xs[k] is the position after move k, and a move belongs to the phase of the position it was played from, so a
+    // band [s, e) starts at xs[s], not half a ply later (the hover card finds bands by k - 1 the same way)
+    this.phasesEl.innerHTML = bandXs(g, this.d.N, this.d.bands).map((b) => {
       const w = b.x1 - b.x0, fit = w < 2.75 * g.rem ? " eg-ph-none" : w < 6.5 * g.rem ? " eg-ph-tight" : "";
       const words = t("analyse.graph.phaseAcc", { phase: PHASE_WORD[b.id], white: b.w == null ? t("analyse.graph.noAcc") : acc(b.w), black: b.b == null ? t("analyse.graph.noAcc") : acc(b.b) });
       return `<div class="eg-ph eg-ph-${b.id}${b.x0 > 0 ? " eg-ph-rule" : ""}${fit}" style="left:${p2(b.x0)}px;width:${p2(w)}px" role="note" aria-label="${esc(words)}">` +
@@ -511,7 +430,7 @@ export class EvalGraph {
     // the time graph: each side's moves joined by a line (White light and solid over a tint, Black darker and
     // dashed); a gap where a time is missing; a capped move rings the top; the longest think says how long it was
     if (d.times && g.timeH) {
-      const ty = this.timeY(), base = ty(0);
+      const ty = timeY(g, d.cap), base = ty(0);
       h += `<g class="eg-times">`;
       for (const c of ["w", "b"]) {
         const runs = [];
@@ -548,26 +467,10 @@ export class EvalGraph {
   // violet, a dot on each book move when there's room, otherwise where theory ends. Two dots too close: the
   // lower-ranked one shrinks to a small dot (the card still says what it is; hovered, it opens in full).
   placeMarks() {
-    const g = this.g, d = this.d, xs = g.xs, ys = this.ys;
-    const disc = g.size, marks = [];
-    this.runs = [];
-    let run = null;
-    for (const p of d.pts) {
-      const book = p.label === "book" && d.shown.has("book");
-      if (book && run && run.b === p.k - 1) run.b = p.k;
-      else if (book) this.runs.push((run = { a: p.k, b: p.k }));
-      if (!book) run = null;
-    }
-    const roomy = g.step >= disc + 3;
-    for (const r of this.runs) for (let k = roomy ? r.a : r.b; k <= r.b; k++) marks.push({ k, id: "book", rank: RANK.book, s: disc });
-    for (const p of d.pts) if (p.label && p.label !== "book" && d.shown.has(p.label)) marks.push({ k: p.k, id: p.label, rank: RANK[p.label], s: g.size });
-    const placed = [];
-    for (const m of [...marks].sort((a, b) => b.rank - a.rank || a.k - b.k)) {
-      m.small = placed.some((o) => Math.hypot(xs[o.k] - xs[m.k], ys[o.k] - ys[m.k]) < ((o.s + m.s) / 2) * 0.8);
-      if (!m.small) placed.push(m);
-    }
-    const order = [...marks].sort((a, b) => (a.small === b.small ? a.rank - b.rank : a.small ? -1 : 1));
-    this.data.querySelector(".eg-marks").innerHTML = order.map((m) => {
+    const g = this.g;
+    const { runs, marks } = placeMarks(this.d.pts, this.d.shown, g, this.ys);
+    this.runs = runs;
+    this.data.querySelector(".eg-marks").innerHTML = marks.map((m) => {
       const l = labelOf(m.id);
       return `<g class="eg-m${l.outline ? " o" : ""}${m.small ? " eg-small" : ""}" data-k="${m.k}" data-l="${m.id}" style="--c: var(--${l.colour})"><g class="eg-mi">` +
         (m.small ? `<circle class="eg-dot" r="${p2(g.narrow ? 1.75 : 2.25)}"/>` : dotSVG(l, m.s)) + `</g></g>`;
@@ -580,7 +483,7 @@ export class EvalGraph {
     const g = this.g, xs = g.xs, ys = this.ys, m = tangents(xs, ys);
     const line = curve(xs, ys, m);
     this.lineEl.setAttribute("d", line);
-    const area = line + `L${p2(xs[xs.length - 1])} ${p2(g.mid)}L${p2(xs[0])} ${p2(g.mid)}Z`;
+    const area = areaPath(line, xs, g.mid);
     this.areaEls.forEach((a) => a.setAttribute("d", area));
     this.data.querySelector(".eg-books").innerHTML = this.runs.map((r) => `<path class="eg-book" d="${curve(xs, ys, m, r.a - 1, r.b)}"/>`).join("");
     for (const [el, k] of this.markEls) el.setAttribute("transform", `translate(${p2(xs[k])} ${p2(ys[k])})`);
@@ -637,7 +540,7 @@ export class EvalGraph {
     td.style.display = show ? "" : "none";
     if (show) {
       td.setAttribute("cx", p2(x));
-      td.setAttribute("cy", p2(this.timeY()(p.time)));
+      td.setAttribute("cy", p2(timeY(this.g, this.d.cap)(p.time)));
       td.setAttribute("class", `eg-tdot eg-tdot-${which} ${p.side}`);
     }
   }
@@ -670,12 +573,12 @@ export class EvalGraph {
   cardHTML(k) {
     const d = this.d, p = d.pts[k];
     if (!k) {
-      return `<p class="eg-c-head"><b>${esc(t("analyse.graph.start"))}</b></p><p class="eg-c-ev"><b class="num">${esc(evalText(p.eval, p.win) || "0.00")}</b></p>`;
+      return `<p class="eg-c-head"><b>${esc(t("analyse.graph.start"))}</b></p><p class="eg-c-ev"><b class="num">${esc(evalText(p.eval) || "0.00")}</b></p>`;
     }
     const l = p.label && labelOf(p.label);
     let h = `<p class="eg-c-head"><b class="num">${esc(p.no + (p.side === "w" ? ". " : "… ") + p.san)}</b>` +
       (l ? `<span class="eg-c-lab">${labelMark(l.id, "open")}${esc(l.word)}</span>` : "") + `</p>`;
-    h += `<p class="eg-c-ev"><b class="num">${esc(evalText(p.eval, p.win))}</b>` +
+    h += `<p class="eg-c-ev"><b class="num">${esc(evalText(p.eval))}</b>` +
       (p.loss != null && p.loss >= 0.05 ? `<span class="faint">${esc(t("analyse.graph.lost", { n: num(f1(p.loss), 1) }))}</span>` : "") + `</p>`;
     const best = p.best?.san?.[0];
     if (best && best !== p.san && p.label !== "book") {
@@ -746,12 +649,5 @@ export class EvalGraph {
     this.root.remove();
     this.d = this.g = null;
   }
-}
-
-function timeCap(times) {
-  const v = times.filter((x) => x != null && x > 0).sort((a, b) => a - b);
-  if (!v.length) return TIME_FLOOR;
-  const q = v[Math.min(v.length - 1, Math.floor(v.length * TIME_Q))];
-  return Math.max(TIME_FLOOR, Math.min(v[v.length - 1], q * TIME_OVER));
 }
 

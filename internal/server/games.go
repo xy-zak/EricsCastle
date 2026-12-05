@@ -106,22 +106,18 @@ func (s *Server) apiGetGame(w http.ResponseWriter, r *http.Request) {
 
 // parseGameFile is the first game of a game's text, or false once it has answered why there's none (422).
 func (s *Server) parseGameFile(w http.ResponseWriter, b []byte) (*pgn.Game, bool) {
-	games, errs := pgn.Parse(string(b))
-	if len(games) == 0 {
-		why := errNoGameInFile.With()
-		if len(errs) > 0 {
-			why = errUnreadable.With("why", errs[0])
-		}
-		s.fail(w, http.StatusUnprocessableEntity, why)
+	g, err := parseFirst(b)
+	if err != nil {
+		s.fail(w, http.StatusUnprocessableEntity, err)
 		return nil, false
 	}
-	return games[0], true
+	return g, true
 }
 
 // gamePayload is game id's GET /api/games/{id} payload from its parsed PGN g and its row: for a library game, and
 // for a game a search found (GET /api/search/games/{id}).
 func (s *Server) gamePayload(id string, g *pgn.Game, row index.Row) game {
-	row.Mine = index.IsMine(row, s.store.Settings().Names)
+	index.Mark(&row, s.store.Settings().Names)
 	out := game{
 		ID: id, Headers: map[string]string{}, Tags: [][2]string{},
 		Start: g.Start, Comment: g.Comment, Result: g.Result, Source: row.Source,
@@ -175,7 +171,10 @@ func (s *Server) apiDeleteGame(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
-	s.index.LoadMeta()
+	if err := s.index.LoadMeta(); err != nil {
+		s.storeError(w, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -305,13 +304,19 @@ func (s *Server) apiDeleteGames(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.GamesDeleted(deleted); err != nil && failed == nil {
 		failed = err
 	}
-	s.index.LoadMeta()
+	if err := s.index.LoadMeta(); err != nil && failed == nil {
+		failed = err
+	}
 	if failed != nil {
 		s.storeError(w, failed)
 		return
 	}
 	out := []account{}
-	players, _ := s.store.Players()
+	players, err := s.store.Players()
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
 	for _, p := range players { // in the list's order and spelling
 		if keeping[p.Site+":"+strings.ToLower(p.Name)] {
 			out = append(out, account{p.Site, p.Name})
@@ -351,7 +356,10 @@ func (s *Server) apiFavourite(w http.ResponseWriter, r *http.Request) {
 			s.storeError(w, err)
 			return
 		}
-		s.index.LoadMeta()
+		if err := s.index.LoadMeta(); err != nil {
+			s.storeError(w, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"changed": len(change)})
 }
@@ -416,7 +424,7 @@ func (s *Server) apiImport(w http.ResponseWriter, r *http.Request) {
 			res.Errors = append(res.Errors, importError{g.Number, g.Line, errNotSaved.With("why", err).In(words)})
 		default:
 			res.Added = append(res.Added, id)
-			s.index.Refresh(id)
+			s.index.RefreshGame(id, g)
 		}
 	})
 	if found == 0 && len(errs) == 0 {

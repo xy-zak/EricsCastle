@@ -16,7 +16,7 @@ import (
 	"ericscastle/internal/store"
 )
 
-// readMsg waits for a message of type typ that ok accepts (any, for nil).
+// readMsg waits for a message of type typ (any, for "") that ok accepts (any, for nil).
 func readMsg(t *testing.T, c *websocket.Conn, typ string, ok func(map[string]any) bool) map[string]any {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -26,7 +26,7 @@ func readMsg(t *testing.T, c *websocket.Conn, typ string, ok func(map[string]any
 		if err := wsjson.Read(ctx, c, &m); err != nil {
 			t.Fatalf("waiting for %s: %v", typ, err)
 		}
-		if m["t"] == typ && (ok == nil || ok(m)) {
+		if (typ == "" || m["t"] == typ) && (ok == nil || ok(m)) {
 			return m
 		}
 	}
@@ -172,6 +172,16 @@ func TestSearchRoutes(t *testing.T) {
 	if got := decode[searchBody](t, do(s, "GET", "/api/search?offset=2", "", nil).Body); !slices.Equal(resultIDs(got.Results), []string{"li-game0000"}) {
 		t.Errorf("offset 2: %+v", got.Results)
 	}
+	// your games say so, as the library's rows do: mine, and your side
+	if w := do(s, "PATCH", "/api/settings", `{"names":["Z_sl"]}`, jsonHdr); w.Code != http.StatusOK {
+		t.Fatalf("names: %d %s", w.Code, w.Body)
+	}
+	got = decode[searchBody](t, do(s, "GET", "/api/search", "", nil).Body)
+	for _, r := range got.Results {
+		if r["mine"] != true || r["you"] != "white" {
+			t.Errorf("your game %v not marked: mine %v, you %v", r["id"], r["mine"], r["you"])
+		}
+	}
 	if w := do(s, "GET", "/api/search?offset=-1", "", nil); w.Code != http.StatusBadRequest {
 		t.Errorf("offset -1: %d", w.Code)
 	}
@@ -226,11 +236,21 @@ func TestSearchPausesSync(t *testing.T) {
 	do(s, "POST", "/api/players", `{"site":"lichess","name":"Z_sl"}`, jsonHdr)
 	<-f.block
 	do(s, "POST", "/api/search", `{"site":"lichess","user":"someone"}`, jsonHdr)
-	paused := readMsg(t, c, "sync", func(m map[string]any) bool { return m["paused"] == true })
+	// the sync's paused state (throttled per player) and the search's "paused Z_sl" may come in either order
+	var paused map[string]any
+	for searchSaid := false; paused == nil || !searchSaid; {
+		m := readMsg(t, c, "", func(m map[string]any) bool {
+			return m["t"] == "sync" && m["paused"] == true || m["t"] == "search" && m["paused"] == "Z_sl"
+		})
+		if m["t"] == "sync" {
+			paused = m
+		} else {
+			searchSaid = true
+		}
+	}
 	if paused["state"] != "queued" || paused["added"] != 1.0 {
 		t.Errorf("paused: %v", paused)
 	}
-	readMsg(t, c, "search", func(m map[string]any) bool { return m["paused"] == "Z_sl" })
 	got := decode[playersBody](t, do(s, "GET", "/api/players", "", nil).Body)
 	if sy := got.Players[0]["sync"].(map[string]any); sy["state"] != "queued" || sy["paused"] != true {
 		t.Errorf("player's sync: %v", sy)

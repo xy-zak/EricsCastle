@@ -3,10 +3,10 @@ package server
 import (
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
 	"time"
 
+	"ericscastle/internal/index"
 	"ericscastle/internal/msg"
 	"ericscastle/internal/search"
 	"ericscastle/internal/store"
@@ -91,6 +91,11 @@ func (s *Server) apiGetSearch(w http.ResponseWriter, r *http.Request) {
 		offset = n
 	}
 	st, results, ok := s.search.Get(offset)
+	// a result's row is marked as the library's rows are: whose game it is, and your side
+	names := s.store.Settings().Names
+	for i := range results {
+		index.Mark(&results[i].Row, names)
+	}
 	var view *searchView
 	if ok {
 		view = s.searchView(st)
@@ -132,22 +137,30 @@ func (s *Server) apiSearchAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var added, in []string
+	seen := map[string]bool{}
 	var failed error
 	for _, id := range body.IDs {
 		text, _, ok := s.search.Game(id)
-		if !ok || slices.Contains(in, id) {
+		if !ok || seen[id] {
 			continue // not among the results (a new search since), or twice: passed over
 		}
 		err := s.store.AddGame(id, []byte(text))
 		if errors.Is(err, store.ErrExists) {
+			seen[id] = true
 			in = append(in, id)
 			continue
 		} else if err != nil {
 			failed = err
 			break
 		}
-		s.index.Refresh(id)
+		// the text is in hand: put it in the index from that, without reading it back
+		if g, err := parseFirst([]byte(text)); err == nil {
+			s.index.RefreshGame(id, g)
+		} else {
+			s.index.Refresh(id)
+		}
 		added = append(added, id)
+		seen[id] = true
 		in = append(in, id)
 	}
 	s.search.MarkInLibrary(in)

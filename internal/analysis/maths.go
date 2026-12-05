@@ -88,9 +88,7 @@ func Weights(wins []float64) []float64 {
 	}
 	out := make([]float64, moves)
 	for i := range out {
-		if i < len(windows) {
-			out[i] = min(max(stddev(windows[i]), weightMin), weightMax)
-		}
+		out[i] = min(max(stddev(windows[i]), weightMin), weightMax)
 	}
 	return out
 }

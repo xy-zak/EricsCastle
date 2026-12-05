@@ -10,11 +10,12 @@ import (
 )
 
 // Game ids are file names (games/<id>.pgn), so they are checked before
-// anything touches the disk. The app makes three kinds:
+// anything touches the disk. The app makes these kinds:
 //
 //	pl-20261203-k3x9q2   a game played here (date, then 6 random letters/digits)
 //	im-3fa94c0d12ab      an import (from the game's moves, players and date)
 //	li-abcdEFGH          a Lichess game (its Lichess id)
+//	cc-live-123 / cc-daily-123   a Chess.com game (its Chess.com id)
 //
 // A file added to games/ by hand may have any name that fits idPattern.
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
@@ -45,15 +46,10 @@ func checkID(id string) error {
 	return nil
 }
 
-const idLetters = "abcdefghijklmnopqrstuvwxyz0123456789"
-
 // NewLocalID makes an id for a game played here on day t:
 // pl-<yyyymmdd>-<6 random lowercase letters and digits>.
 func NewLocalID(t time.Time) string {
-	b := make([]byte, 6)
-	rand.Read(b)
-	for i := range b {
-		b[i] = idLetters[int(b[i])%len(idLetters)]
-	}
-	return "pl-" + t.UTC().Format("20060102") + "-" + string(b)
+	// rand.Text is cryptographically random, unbiased and never fails; its base32 letters are a-z and 2-7.
+	s := strings.ToLower(rand.Text())
+	return "pl-" + t.UTC().Format("20060102") + "-" + s[:6]
 }

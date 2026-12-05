@@ -2,7 +2,6 @@ package openings
 
 import (
 	"cmp"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -27,9 +26,6 @@ type nameCodes struct {
 	lower string
 }
 
-// ecoLike is a query that is an ECO prefix ("B", "B9", "B90"), as the library's Opening filter reads it.
-var ecoLike = regexp.MustCompile(`^[A-Ea-e]\d{0,2}$`)
-
 func loadNames() {
 	names.once.Do(func() {
 		load()
@@ -48,7 +44,7 @@ func loadNames() {
 		}
 		for name, cs := range codes {
 			fam, _, ok := strings.Cut(name, ":")
-			if fam = strings.TrimSpace(fam); !ok || codes[fam] != nil {
+			if fam = Family(fam); !ok || codes[fam] != nil {
 				continue
 			}
 			if families[fam] == nil {
@@ -89,7 +85,7 @@ func Suggest(q string, limit int) []Suggestion {
 	q = strings.TrimSpace(q)
 	eco := ""
 	var words []string
-	if ecoLike.MatchString(q) {
+	if ECOLike(q) {
 		eco = strings.ToUpper(q)
 	} else {
 		words = strings.Fields(strings.ToLower(q))
@@ -106,11 +102,8 @@ func Suggest(q string, limit int) []Suggestion {
 				s.ECO = n.codes[i]
 			}
 		} else {
-			for _, w := range words {
-				if !strings.Contains(n.lower, w) {
-					ok = false
-					break
-				}
+			if !matchLower(n.lower, words) {
+				ok = false
 			}
 		}
 		if ok {

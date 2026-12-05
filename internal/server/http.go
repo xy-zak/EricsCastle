@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"mime"
 	"net/http"
 	"strings"
@@ -96,7 +97,17 @@ func decodeBodyLimit(w http.ResponseWriter, r *http.Request, v any, limit int64)
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
-	return dec.Decode(v)
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return errors.New("server: more than one JSON value in the body")
+		}
+		return err
+	}
+	return nil
 }
 
 // bodyError answers a body decodeBody refused: 415 without the JSON content type, 413 over the limit, and 400

@@ -70,7 +70,7 @@ export async function ensureEngine(why = "") {
 
 // the install's progress in words: "Downloading · 12.5 of 80 MB", "Unpacking…" (Settings shows it too)
 const STAGES = ["download", "verify", "extract", "check"];
-const mb = (n) => num(n / 1048576, n < 10 * 1048576 ? 1 : 0);
+export const mb = (n) => num(n / 1048576, n < 10 * 1048576 ? 1 : 0);
 export function progressWords(p) {
   const stage = t("app.engine.stage." + (STAGES.includes(p?.stage) ? p.stage : "start"));
   return p?.stage === "download" && p.total > 0 ? t("app.engine.progress", { stage, done: mb(p.done), total: mb(p.total) }) : t("app.engine.waiting", { stage });
@@ -94,6 +94,7 @@ function installDialog(why) {
   body.append(intro, offer, bar, words, bad, row);
 
   let ok = false, polling = 0;
+  const poll = () => { if (!polling) polling = setInterval(() => refresh().catch(() => {}), 1000); };
   const shown = dialog({ title: t("app.engine.title"), body, cls: "eng-ask", closeLabel: t("app.cancel") });
   const reason = (fallback) => t(WHY.includes(why) ? "app.engine.why." + why : fallback);
   const d = body.closest("dialog");
@@ -104,7 +105,10 @@ function installDialog(why) {
       ? (st.error ? t("app.engine.brokenWhy", { error: st.error.replace(/\.$/, ""), why: reason("app.engine.why.here") }) : t("app.engine.broken", { why: reason("app.engine.why.here") }))
       : t("app.engine.missing", { why: reason("app.engine.why.this") });
     if (st.supported && st.asset) {
-      const licence = `<a class="inl" href="${esc(st.licence)}" target="_blank" rel="noopener noreferrer">${esc(t("app.engine.licence"))}</a>`;
+      // only a real https link: the URL comes from the server, and a javascript: one would run on click
+      const licence = /^https:/i.test(st.licence || "")
+        ? `<a class="inl" href="${esc(st.licence)}" target="_blank" rel="noopener noreferrer">${esc(t("app.engine.licence"))}</a>`
+        : esc(t("app.engine.licence"));
       offer.innerHTML = th("app.engine.offer", { version: st.version || "Stockfish", mb: Math.round(st.asset.size / 1048576), licence: { html: licence } });
     } else {
       offer.textContent = t("app.engine.noDownload");
@@ -123,7 +127,7 @@ function installDialog(why) {
     if (go.hidden && document.activeElement === go) d?.querySelector(".ask-head button")?.focus();
     go.textContent = t(st.error || st.state === "broken" ? "app.engine.tryAgain" : "app.engine.download");
     // without the socket, ask for progress every second
-    if (installing && !socket.connected && !polling) polling = setInterval(() => refresh().catch(() => {}), 1000);
+    if (installing && !socket.connected) poll();
     if ((!installing || socket.connected) && polling) { clearInterval(polling); polling = 0; }
     if (st.state === "ready") { ok = true; d?.close(); }
   }
@@ -142,9 +146,12 @@ function installDialog(why) {
   }
 
   const off = onEngine(draw);
+  // a socket that drops mid-install runs no draw: poll from here instead
+  const offClose = socket.on("close", () => { if (status?.state === "installing") poll(); });
   if (!go.hidden) go.focus();
   return shown.then(() => {
     off();
+    offClose();
     clearInterval(polling);
     if (!ok && status?.state === "installing") toast(t("app.engine.carriesOn"));
     if (ok) toast(t("app.engine.ready", { name: status?.name || "Stockfish" }));

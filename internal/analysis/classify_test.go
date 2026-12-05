@@ -289,4 +289,18 @@ func TestClassifyRules(t *testing.T) {
 	if got := see(s, chess.E5, 0); got != 1 {
 		t.Errorf("see on an undefended e5 = %d, want 1", got)
 	}
+	// A king doesn't win a defended piece, and does win an undefended one.
+	s = pos("4k3/8/4p3/3p4/4K3/8/8/8 w - - 0 1")
+	if got := see(s, chess.D5, 0); got != 0 {
+		t.Errorf("see on a pawn defended by a pawn, taken by the king = %d, want 0", got)
+	}
+	s = pos("4k3/8/8/3p4/4K3/8/8/8 w - - 0 1")
+	if got := see(s, chess.D5, 0); got != 1 {
+		t.Errorf("see on an undefended pawn, taken by the king = %d, want 1", got)
+	}
+	// An en passant capture wins the pawn it takes, which isn't on the target square.
+	s = pos("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1")
+	if got := see(s, chess.D6, 0); got != 1 {
+		t.Errorf("see on an en passant capture = %d, want 1", got)
+	}
 }

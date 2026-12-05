@@ -25,14 +25,8 @@ import (
 // engine to ask.
 type engineStatus struct {
 	engine.Status
-	Asset   *engineAsset `json:"asset,omitempty"`
-	Version string       `json:"version"`
-}
-
-type engineAsset struct {
-	Name   string `json:"name"`
-	SHA256 string `json:"sha256"`
-	Size   int64  `json:"size"`
+	Asset   *engine.Asset `json:"asset,omitempty"`
+	Version string        `json:"version"`
 }
 
 // statusJSON is st to send now: its error (Status.Err) said in words, the language at the moment it's sent.
@@ -41,9 +35,7 @@ func statusJSON(st engine.Status, words msg.Words) engineStatus {
 		st.Error = msg.Say(st.Err, words)
 	}
 	out := engineStatus{Status: st, Version: engine.Version}
-	if a := st.Asset; a != nil {
-		out.Asset = &engineAsset{Name: a.Name, SHA256: a.SHA256, Size: a.Size}
-	}
+	out.Asset = st.Asset
 	return out
 }
 
@@ -199,12 +191,21 @@ func (s *Server) playPosition(w http.ResponseWriter, start string, moves []strin
 // wtime/btime, so sending both would make every move take the cap. maxBotTime bounds every case.
 const maxBotTime = 15 * time.Second
 
+// The bot's feel in the UI: the shortest and longest wait before its move shows, and the share of its clock that
+// wait is capped at (the same 50th the short-clock thinking time starts from). /api/info sends them, so the browser
+// doesn't copy the numbers.
+const (
+	botWaitMin    = 600 * time.Millisecond
+	botWaitMax    = 1200 * time.Millisecond
+	botClockShare = 50
+)
+
 func botMoveTime(elo int) time.Duration {
 	return time.Duration(1000+(elo-store.MinElo)*1000/(store.MaxElo-store.MinElo)) * time.Millisecond
 }
 
 func botClockTime(left, inc time.Duration, elo int) time.Duration {
-	t := left/50 + inc*3/4
+	t := left/botClockShare + inc*3/4
 	t = min(t, left/4, 3*botMoveTime(elo), maxBotTime)
 	return max(t, 50*time.Millisecond)
 }

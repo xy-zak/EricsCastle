@@ -17,6 +17,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if runStubEngine() {
+		return
+	}
 	if enginetest.IsEngine() {
 		enginetest.Run()
 	}
@@ -252,6 +255,36 @@ func TestBadRequest(t *testing.T) {
 	}
 	if _, err := m.Search(ctxT(t), Request{Moves: []string{"e2e4 quit"}}); !errors.Is(err, errBadMoves) {
 		t.Errorf("bad move: %v", err)
+	}
+	for _, fen := range []string{
+		"8/8/8/8/8/8/8/8 w - - 0 1 moves e2e4", // a UCI clause smuggled after the FEN
+		"8/8/8/8/8/8/8/8 w - - 0 1 x",          // seven fields
+		"8/8/8/8/8/8/8/8 w - - 0",              // five fields
+		"8/8/8/8/8/8/8/8 x - - 0 1",            // not a side to move
+		"8/8/8/8/8/8/8/8 w - z9 0 1",           // not an en-passant square
+	} {
+		if _, err := m.Search(ctxT(t), Request{FEN: fen, Limits: Limits{Nodes: 1}}); !errors.Is(err, errBadPosition) {
+			t.Errorf("FEN %q: %v", fen, err)
+		}
+	}
+}
+
+type nopWriteCloser struct{}
+
+func (nopWriteCloser) Write(p []byte) (int, error) { return len(p), nil }
+func (nopWriteCloser) Close() error                { return nil }
+
+// A bestmove already buffered when the context is cancelled must not turn into a successful search.
+func TestSearchCancelWins(t *testing.T) {
+	for range 50 {
+		lines := make(chan string, 1)
+		lines <- "bestmove e2e4"
+		p := &proc{stdin: nopWriteCloser{}, lines: lines}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if _, err := p.search(ctx, Request{}, nil); !errors.Is(err, context.Canceled) {
+			t.Fatalf("a cancelled search returned %v", err)
+		}
 	}
 }
 
@@ -503,6 +536,45 @@ func TestIdleStop(t *testing.T) {
 	<-m.work.sem
 	if _, err := m.Search(ctxT(t), Request{Limits: Limits{Nodes: 1}}); err != nil {
 		t.Errorf("after idle stop: %v", err)
+	}
+}
+
+// A timer that fires while the slot is held still stops the process once the holder lets go.
+func TestIdleStopAfterBusyTimer(t *testing.T) {
+	m := fakeManager(t, Options{IdleStop: 100 * time.Millisecond})
+	if _, err := m.Search(ctxT(t), Request{Limits: Limits{Nodes: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	m.work.sem <- struct{}{}
+	p := m.work.p
+	if p == nil {
+		t.Fatal("no process after a search")
+	}
+	time.Sleep(250 * time.Millisecond) // the timer fires while we hold the slot
+	<-m.work.sem                       // let go without release re-arming it
+	select {
+	case <-p.exited:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the idle process didn't stop after the timer fired while busy")
+	}
+}
+
+// A broken engine.json that can't be set aside is an error (the engine is not silently missing), and the broken
+// file stays where it is.
+func TestBrokenConfThatCantBeSetAside(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can rename in a folder it can't write")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, confFile)
+	os.WriteFile(path, []byte("{broken"), 0o644)
+	os.Chmod(dir, 0o555)
+	defer os.Chmod(dir, 0o755)
+	if _, err := readConf(dir); err == nil {
+		t.Fatal("the rename failure was ignored")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("broken engine.json lost: %v", err)
 	}
 }
 

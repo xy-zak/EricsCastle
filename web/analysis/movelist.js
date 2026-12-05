@@ -71,7 +71,7 @@ export class MoveList {
     plies.forEach((m, i) => {
       const abs = this.start + at + i + 1, white = abs % 2 === 1;
       if (white || i === 0) h += `<span class="ml-vn">${Math.ceil(abs / 2)}${white ? "." : "…"}</span>`;
-      h += `<button class="ml-vm" type="button" tabindex="-1" data-vi="${i + 1}">${esc(m.san)}</button>`;
+      h += `<button class="ml-vm" type="button" data-vi="${i + 1}">${esc(m.san)}</button>`;
     });
     row.innerHTML = h;
     const grid = this.root.querySelector(".ml-grid");
@@ -94,6 +94,10 @@ export class MoveList {
       b = this.root.querySelector(`[data-vi="${this.vi}"]`);
     }
     const behavior = instant || motion() === "off" ? "instant" : "smooth";
+    // The mainline is one tab stop: the move on show (the view's ← → move it). A variation's moves are each a stop,
+    // so they can be picked without a pointer.
+    const stop = main || this.root.querySelector("[data-ply]");
+    this.root.querySelectorAll("[data-ply]").forEach((x) => x.setAttribute("tabindex", x === stop ? "0" : "-1"));
     if (!b) {
       this.root.scrollTo({ top: 0, behavior });
       return;

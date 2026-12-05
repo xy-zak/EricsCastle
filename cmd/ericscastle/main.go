@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	_ "time/tzdata" // the browser's time zone for Progress, also where the OS has no zone files (Windows)
 
 	"ericscastle/internal/engine"
 	"ericscastle/internal/index"

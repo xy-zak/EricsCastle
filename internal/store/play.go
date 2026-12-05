@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/corentings/chess/v2"
 
+	"ericscastle/internal/fsutil"
 	"ericscastle/internal/msg"
 	"ericscastle/internal/pgn"
 )
@@ -206,8 +208,10 @@ func (s *Store) Play() (PlayState, error) {
 	}
 	if _, err := ps.check(); err != nil {
 		// Edited by hand into something that can't be played: set it aside.
-		aside := fmt.Sprintf("%s.broken-%s", s.path(playFile), time.Now().Format("20060102-150405"))
-		os.Rename(s.path(playFile), aside)
+		if _, err := fsutil.SetAside(s.path(playFile)); err != nil {
+			return PlayState{}, err
+		}
+		fsutil.SyncDir(filepath.Dir(s.path(playFile)))
 		return PlayState{}, errNoPlay
 	}
 	return ps, nil
@@ -238,9 +242,13 @@ func (s *Store) ClearPlay() error {
 }
 
 func (s *Store) clearPlay() error {
-	if err := os.Remove(s.path(playFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	if err := os.Remove(s.path(playFile)); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
 	}
+	fsutil.SyncDir(filepath.Dir(s.path(playFile))) // a cleared game stays cleared after a crash
 	return nil
 }
 
@@ -269,8 +277,8 @@ func (s *Store) FinishPlayBy(ps PlayState, result, termination, engine string) (
 	key := ""
 	if known {
 		key = ps.Started + "|" + ps.Start + "|" + strings.Join(ps.Moves, " ")
-		if s.lastFinish.key == key {
-			return s.lastFinish.id, nil
+		if id, ok := s.finished[key]; ok {
+			return id, nil
 		}
 	}
 	started, _ := time.Parse(time.RFC3339, ps.Started)
@@ -310,10 +318,30 @@ func (s *Store) FinishPlayBy(ps PlayState, result, termination, engine string) (
 		if err != nil {
 			return "", err
 		}
-		s.lastFinish.key, s.lastFinish.id = key, id
+		if known {
+			s.rememberFinish(key, id)
+		}
 		return id, s.clearPlay()
 	}
 	return "", err
+}
+
+// finishedKept is how many finished games FinishPlay remembers, for a repeat finish.
+const finishedKept = 32
+
+// rememberFinish records key's id, forgetting the oldest once there are more than finishedKept.
+func (s *Store) rememberFinish(key, id string) {
+	if s.finished == nil {
+		s.finished = map[string]string{}
+	}
+	if _, ok := s.finished[key]; !ok {
+		s.finishedOrder = append(s.finishedOrder, key)
+		if len(s.finishedOrder) > finishedKept {
+			delete(s.finished, s.finishedOrder[0])
+			s.finishedOrder = s.finishedOrder[1:]
+		}
+	}
+	s.finished[key] = id
 }
 
 // checkEnding refuses a result that doesn't fit how the game ended. A

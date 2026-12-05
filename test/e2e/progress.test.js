@@ -1,0 +1,229 @@
+// Progress browser test: seeds a player's synced games straight into the data folder (the watcher picks them up),
+// then checks the tab: the career card against the API, the accounts' tabs (switching, the address, "these are X's
+// games"), the filters and their keys, the rating chart's hover, the calendar (its days, hover card, years, measure),
+// the sunburst (opening out a move and going back), the openings' table to the Library, the opponents' charts, the
+// flow, the galleries opening Analyse at the move, the year in review, then and now, the empty state, the keys list,
+// and console errors; screenshots in both themes and at 390 px. No engine: the analysis comes as Lichess's evals.
+const fs = require('fs');
+const path = require('path');
+const { ok, done, until, still, launch, watch, request } = require('./lib.js');
+const BASE = process.argv[2] || 'http://localhost:8484/';
+const OUT = __dirname + '/shots/';
+
+const api = (route, opt) => request(BASE, route, opt);
+
+// the games: Zak's Lichess account, 40 blitz and rapid games over two years (a mate now and then, clocks, some with
+// Lichess's evals), and a friend's account with a few
+const SCHOLAR = ['e4', 'e5', 'Bc4', 'Nc6', 'Qh5', 'Nf6', 'Qxf7#'];
+const ITALIAN = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'O-O', 'Nf6', 'd3', 'O-O', 'c3', 'd6'];
+const SICILIAN = ['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6'];
+const pad = (n) => String(n).padStart(2, '0');
+function pgn(g) {
+  const tags = { Event: 'Rated game', Site: `https://lichess.org/${g.id.slice(3)}`, Date: g.date, White: g.white, Black: g.black, Result: g.result,
+    UTCDate: g.date, UTCTime: g.time, WhiteElo: g.we, BlackElo: g.be, WhiteRatingDiff: g.wd, BlackRatingDiff: g.bd, Variant: 'Standard',
+    TimeControl: g.tc, EricsCastleRated: 'true', EricsCastleEnding: g.ending, EricsCastleSource: g.account };
+  let s = Object.entries(tags).map(([k, v]) => `[${k} "${v}"]`).join('\n') + '\n\n';
+  let clock = +g.tc.split('+')[0];
+  g.moves.forEach((m, i) => {
+    if (i % 2 === 0) s += `${i / 2 + 1}. `;
+    clock -= 2;
+    const ev = g.evals && i < g.moves.length - 1 ? `[%eval ${(0.2 + (i % 3) / 10).toFixed(2)}] ` : '';
+    s += `${m} { ${ev}[%clk 0:${pad(Math.floor(clock / 60))}:${pad(clock % 60)}] } `;
+  });
+  return s + g.result + '\n';
+}
+function seed() {
+  const games = [];
+  let rating = 1400;
+  for (let i = 0; i < 40; i++) {
+    const day = new Date(Date.UTC(2025, 0, 3) + i * 17 * 86400000);
+    const date = `${day.getUTCFullYear()}.${pad(day.getUTCMonth() + 1)}.${pad(day.getUTCDate())}`;
+    const white = i % 2 === 0, mate = i % 5 === 0, win = i % 3 !== 1, draw = !mate && i % 7 === 3;
+    const moves = mate ? SCHOLAR : i % 2 ? SICILIAN : ITALIAN;
+    // a mate is always the mover's win: White mates in the scholar's mate
+    const result = mate ? '1-0' : draw ? '1/2-1/2' : (win === white ? '1-0' : '0-1');
+    const zakWon = result === (white ? '1-0' : '0-1');
+    const diff = result === '1/2-1/2' ? 0 : zakWon ? 9 : -7;
+    const opp = ['Anna', 'Ben', 'Cara', 'Anna', 'Dev'][i % 5];
+    const gap = [-150, -60, 0, 40, 120, 200][i % 6];  // the opponent's rating against Zak's
+    games.push({
+      id: `li-zk${String(i).padStart(6, '0')}`, date, time: `${pad(18 + (i % 4))}:${pad((i * 7) % 60)}:00`, tc: i % 4 === 3 ? '600+0' : '180+2',
+      white: mate || white ? 'Zak' : opp, black: mate || white ? opp : 'Zak', result, ending: mate ? 'checkmate' : draw ? 'repetition' : 'resignation',
+      we: mate || white ? rating : rating + gap, be: mate || white ? rating + gap : rating, wd: (mate || white) ? diff : -diff, bd: (mate || white) ? -diff : diff,
+      account: 'lichess:zak', moves, evals: i % 3 === 0,
+    });
+    rating += diff;
+  }
+  for (let i = 0; i < 4; i++) {
+    games.push({ id: `li-fr${String(i).padStart(6, '0')}`, date: `2026.0${i + 1}.10`, time: '10:00:00', tc: '180+2', white: 'Friend', black: 'Zak', result: '1-0',
+      ending: 'resignation', we: 1500, be: 1500, wd: 5, bd: -5, account: 'lichess:friend', moves: ITALIAN });
+  }
+  return games;
+}
+
+(async () => {
+  const info = (await api('/api/info')).body;
+  const games = seed();
+  fs.mkdirSync(path.join(info.data, 'games'), { recursive: true });
+  for (const g of games) fs.writeFileSync(path.join(info.data, 'games', g.id + '.pgn'), pgn(g));
+  await api('/api/settings', { method: 'PATCH', body: { names: ['Zak'], autoAnalyse: false } });
+  // the watcher looks every 2 s
+  await until(async () => ((await api('/api/stats/progress')).body?.games || 0) >= 40, 15000);
+  const p = (await api('/api/stats/progress?tz=UTC')).body;
+  ok(p.games === 44 && p.accounts.length === 3, `the API counts 44 of Zak's games, 3 choices (${p.games}, ${p.accounts.map((a) => a.key).join(' ')})`);
+  ok(p.coverage.lichess >= 10 && p.flow.n === p.coverage.evals, `Lichess's evals give win % (${p.coverage.lichess})`);
+
+  const { browser, page } = await launch({ viewport: { width: 1280, height: 900 } });
+  const errors = watch(page, { response: false, dialog: false, levels: ['error'], ignoreFailed: () => false });
+  const hash = () => page.evaluate(() => location.hash);
+  const settle = async () => { await page.waitForFunction(() => !document.querySelector('.pg-busy')); await still(page); };
+
+  await page.goto(BASE + '#/progress');
+  await page.waitForSelector('.pg-career');
+  await settle();
+  // the career card
+  ok((await page.textContent('.pg-games .pg-num')).trim() === '44', 'the career card has the games');
+  ok((await page.locator('.pg-results .pg-wdl i').count()) >= 2, 'the W/D/L bar');
+  ok((await page.locator('.pg-rate').count()) === 2, 'a tile per rating (blitz, rapid)');
+  // the accounts
+  const tabs = await page.locator('[data-account]').allTextContents();
+  ok(tabs.length === 3 && /All your games/.test(tabs[0]) && /zak · Lichess/i.test(tabs[1]), `the accounts' tabs: ${tabs.join(' | ')}`);
+  await page.click('[data-account="lichess:friend"]');
+  await settle();
+  ok((await hash()) === '#/progress/account=lichess:friend', 'a tab puts the account in the address');
+  ok(await page.isVisible('[data-whose]'), "someone else's account says whose games these are");
+  ok((await page.textContent('.pg-games .pg-num')).trim() === '4', "the friend's 4 games");
+  await page.keyboard.press('y');
+  await settle();
+  ok((await hash()) === '#/progress', 'y goes round to your games');
+  await page.reload();
+  await page.waitForSelector('.pg-career');
+  // the filters: s opens the speed, picking one narrows the numbers and goes in the address; c clears
+  await page.keyboard.press('s');
+  await page.waitForSelector('.menu .mi');
+  await page.click('.menu .mi:has-text("Rapid")');
+  await settle();
+  ok(/speed=rapid/.test(await hash()) && (await page.textContent('.pg-games .pg-num')).trim() === '10', 'the speed filter (10 rapid games)');
+  await page.keyboard.press('c');
+  await settle();
+  ok((await hash()) === '#/progress', 'c clears the filters');
+
+  // the rating: a line per series, the chosen one in ink; hovering follows it with a card
+  await page.locator('.pg-rating').scrollIntoViewIfNeeded();
+  await page.waitForSelector('.pg-rating .pg-line-s');
+  // (a rating is broken where it wasn't played for a long while, and a lone game is a dot)
+  ok((await page.locator('.pg-rating .pg-line-s').count()) >= 1 && (await page.locator('.pg-rating :is(.pg-line-o, .pg-lone)').count()) >= 1, 'the rating chart: the chosen line and the other');
+  const rb = await page.locator('.pg-rating').boundingBox();
+  await page.mouse.move(rb.x + rb.width * 0.5, rb.y + rb.height * 0.6);
+  await page.waitForSelector('.pg-card.on');
+  ok(/Rating/i.test(await page.textContent('.pg-card')) && await page.isVisible('.pg-card.on'), 'hovering the rating shows its card');
+  const was = await page.locator('.pg-series .lib-own.on').textContent();
+  await page.keyboard.press('e');
+  await page.waitForFunction((was) => document.querySelector('.pg-series .lib-own.on')?.textContent !== was, was);
+  ok((await page.locator('.pg-series .lib-own.on').textContent()) !== was, 'e picks the next rating');
+
+  // the calendar: a square a day, a card on hover; [ and ] step the years; h shows wins less losses
+  await page.locator('.pg-cal').scrollIntoViewIfNeeded();
+  await page.waitForSelector('.pg-cal .pg-day');
+  const year = +(await page.textContent('[data-year-now]'));
+  ok((await page.locator('.pg-cal .pg-day').count()) >= 365, `a square for every day of ${year}`);
+  await page.locator('.pg-cal .pg-day[data-c]').first().hover();
+  await page.waitForFunction(() => /won|drawn|lost/.test(document.querySelector('.pg-card')?.textContent || ''));
+  ok(/won|drawn|lost/.test(await page.textContent('.pg-card')), "a day's card");
+  await page.keyboard.press('[');
+  await page.waitForFunction((year) => document.querySelector('[data-year-now]')?.textContent.trim() === String(year - 1), year);
+  ok(+(await page.textContent('[data-year-now]')) === year - 1, '[ goes back a year');
+  await page.keyboard.press('h');
+  await page.waitForFunction(() => /More wins/.test(document.querySelector('[data-cal-legend]')?.textContent || ''));
+  ok(/More wins/.test(await page.textContent('[data-cal-legend]')), 'h: wins less losses, with its legend');
+  await page.keyboard.press('h');
+
+  // the sunburst: a click opens a move out, the middle goes back
+  await page.locator('.pg-sun').scrollIntoViewIfNeeded();
+  await page.waitForSelector('.pg-arc');
+  await page.locator('.pg-arc').first().dispatchEvent('click');
+  await page.waitForFunction(() => /1\. e4/.test(document.querySelector('.pg-sun-line')?.textContent || ''));
+  ok(/1\. e4/.test(await page.textContent('.pg-sun-line')), 'clicking an arc opens it out (1. e4)');
+  await page.locator('.pg-sun-back').dispatchEvent('click');
+  await page.waitForFunction(() => !document.querySelector('.pg-sun-line'));
+  ok((await page.locator('.pg-sun-line').count()) === 0, 'the middle goes back');
+  await page.keyboard.press('b');
+  await page.waitForFunction(() => /As Black/.test(document.querySelector('.pg-sides .lib-own.on')?.textContent || ''));
+  ok(/As Black/.test(await page.textContent('.pg-sides .lib-own.on')), 'b shows your moves as Black');
+
+  // the opponents, the flow, the galleries
+  ok((await page.locator('.pg-expect .pg-xp').count()) >= 3, 'expected and actual: the dots');
+  ok((await page.locator('.pg-canvas canvas').count()) === 1, "the opponents' ratings on a canvas");
+  ok((await page.locator('.pg-rival').count()) >= 3, 'rivals');
+  ok((await page.locator('.pg-flow .pg-rib').count()) >= 1, 'the flow from move 20');
+  ok((await page.locator('.pg-gallery .pg-gal').count()) >= 3, 'the mates you gave, as boards');
+
+  // the openings' table opens the library on that opening
+  await page.locator('.pg-table tr[data-opening]').first().click();
+  await page.waitForSelector('.lib-table tbody tr');
+  ok(/#\/library\/.*opening=/.test(await hash()), "an opening's row opens the library on it");
+  await page.goBack();
+  await page.waitForSelector('.pg-gallery .pg-gal');
+  await page.locator('.pg-gallery .pg-gal').first().click();
+  await page.waitForSelector('.an-wait, .board', { timeout: 10000 });
+  await page.waitForFunction(() => /^#\/analyse\/li-zk\d+$/.test(location.hash));
+  ok(/^#\/analyse\/li-zk\d+$/.test(await hash()), `a mate opens its game in Analyse (${await hash()})`);
+  await page.goto(BASE + '#/progress');
+  await page.waitForSelector('.pg-career');
+  await settle();
+
+  // the year in review: w opens the years, Enter picks the newest; the cards step with →
+  await page.keyboard.press('w');
+  await page.waitForSelector('.menu .mi');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.pg-yir-card');
+  const first = await page.textContent('.pg-yir-card .label');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction((first) => document.querySelector('.pg-yir-card .label')?.textContent !== first && document.querySelector('.pg-yir-dots i:nth-child(2)')?.className === 'on', first);
+  ok((await page.textContent('.pg-yir-card .label')) !== first && (await page.locator('.pg-yir-dots i').nth(1).getAttribute('class')) === 'on', 'the year in review steps through its cards');
+  await page.screenshot({ path: OUT + 'progress-review.png' });
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[open]', { state: 'hidden' });
+
+  // then and now: two stretches, compared once scrolled to
+  await page.locator('#pg-cmp-h').scrollIntoViewIfNeeded();
+  await page.waitForSelector('.pg-cmp tbody tr', { timeout: 10000 });
+  ok((await page.locator('.pg-cmp tbody tr').count()) >= 10, 'then and now: the table');
+  await page.keyboard.press('n');
+  await page.waitForSelector('.menu .mi');
+  await page.click('.menu .mi:has-text("Your first half")');
+  await page.waitForFunction(() => /Then ·/.test(document.querySelector('.pg-cmp thead')?.textContent || ''));
+  ok(/Then ·/.test(await page.textContent('.pg-cmp thead')), 'another pair of stretches');
+
+  // the keys list has Progress's keys
+  await page.keyboard.press('?');
+  await page.waitForSelector('.ask.keys');
+  const keys = await page.textContent('.ask.keys');
+  ok(/Year in review/.test(keys) && /Next player/.test(keys), "the keys list names Progress's keys");
+  await page.keyboard.press('Escape');
+
+  // screenshots: both themes, and a phone
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((th) => { document.documentElement.dataset.theme = th; }, theme);
+    await page.evaluate(() => scrollTo(0, 0));
+    await still(page);
+    await page.screenshot({ path: OUT + `progress-${theme}.png`, fullPage: true });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'nothing runs off the side at 390 px');
+  await page.screenshot({ path: OUT + 'progress-390.png', fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // nothing matches: the empty state, and Clear filters brings everything back
+  await page.goto(BASE + '#/progress/from=2030-01-01');
+  await page.waitForSelector('.pg-empty');
+  ok(/No games match/.test(await page.textContent('.pg-empty')), 'filters that match nothing say so');
+  await page.click('[data-clear2]');
+  await page.waitForSelector('.pg-career');
+  ok((await hash()) === '#/progress', 'and clearing them brings the games back');
+
+  ok(errors.length === 0, 'no console errors' + (errors.length ? ': ' + errors.join(' / ') : ''));
+  await browser.close();
+  done();
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -2,7 +2,7 @@
 // exercises set() (castling, en passant, promotion, captures), long jumps, interruption, flip, arrows, marks, badges,
 // mouse drag / click-click / illegal drop / promotion menu, keyboard moves, motion modes and the move list.
 // Screenshots go to ./shots/t-*.png.
-const { chromium } = require('playwright');
+const { ok, done, until, launch, watch } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
@@ -13,18 +13,11 @@ const LONG = ('e4 d6 d4 Nf6 Nc3 g6 Be3 Bg7 Qd2 c6 f3 b5 Nge2 Nbd7 Bh6 Bxh6 Qxh6 
   'b4+ Ka4 Qc3 Qxd5 Ra7 Bb7 Rxb7 Qc4 Qxf6 Kxa3 Qxa6+ Kxb4 c3+ Kxc3 Qa1+ Kd2 Qb2+ Kd1 Bf1 Rd2 Rd7 Rxd7 Bxc4 bxc4 Qxh8 ' +
   'Rd3 Qa8 c3 Qa4+ Ke1 f4 f5 Kc1 Rd2 Qa7').split(' ');
 
-let fails = 0;
-const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if (!cond) fails++; };
-
 (async () => {
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
-  const page = await ctx.newPage();
-  const errors = [];
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text()); });
-  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  const { browser, page } = await launch();
+  const errors = watch(page, { response: false, dialog: false });
   await page.goto(BASE);
-  await page.waitForTimeout(1200);
+  await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() !== '');
 
   // the test container, the modules, and helpers on window.T
   await page.evaluate(async ({ GAME, LONG }) => {
@@ -114,7 +107,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   // ── 1. a short game through set(): capture, check, castling, en passant, promotion ──
   if (run('game')) {
     await page.evaluate(() => T.mk());
-    await page.waitForTimeout(1100);  // the intro wipe
+    await page.evaluate(() => T.settled());  // the intro wipe
     await shot('start-light');
     for (let i = 0; i < GAME.length; i++) {
       const san = GAME[i];
@@ -151,7 +144,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   // ── 2. 40-ply jumps backwards and forwards ──
   if (run('jump')) {
     await page.evaluate(() => { T.mk(); T.F = T.fens(T.LONG); });
-    await page.waitForTimeout(1100);
+    await page.evaluate(() => T.settled());
     for (const [to, label] of [[40, 'fwd40'], [0, 'back0'], [80, 'fwd80'], [40, 'back40']]) {
       await page.evaluate((to) => { const f = T.F[to]; T.b.set(f.fen, { lastMove: f.last, check: f.check }); }, to);
       if (label === 'fwd40') { await page.evaluate(() => T.freeze(130)); await shot('mid-jump40'); await page.evaluate(() => T.thaw()); }
@@ -164,7 +157,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   // ── 3. fast repeated set(): stepping with → held down (every 50 ms), then back ──
   if (run('fast')) {
     await page.evaluate(() => { T.mk(); T.F = T.fens(T.LONG); });
-    await page.waitForTimeout(300);
+    await page.evaluate(() => T.settled());
     const durs = await page.evaluate(async () => {
       const seen = [];
       for (let i = 1; i <= 30; i++) {
@@ -172,7 +165,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
         T.b.set(f.fen, { lastMove: f.last, check: f.check });
         const a = T.b.root.getAnimations({ subtree: true }).filter((x) => !(x instanceof CSSAnimation)).map((x) => x.effect.getTiming().duration).filter((d) => typeof d === 'number');
         seen.push(Math.max(0, ...a));
-        await new Promise((r) => setTimeout(r, 50));
+        await new Promise((r) => setTimeout(r, 50));  // the step rate under test (→ held down)
       }
       return seen;
     });
@@ -185,7 +178,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     ok(durs.slice(3).every((d) => d <= 260), 'fast stepping shortens durations');
     // back again even faster, interrupting mid-flight each time
     await page.evaluate(async () => {
-      for (let i = 29; i >= 0; i--) { const f = T.F[i]; T.b.set(f.fen, { lastMove: f.last, check: f.check }); await new Promise((r) => setTimeout(r, 20)); }
+      for (let i = 29; i >= 0; i--) { const f = T.F[i]; T.b.set(f.fen, { lastMove: f.last, check: f.check }); await new Promise((r) => setTimeout(r, 20)); }  // the step rate under test
     });
     await page.evaluate(() => T.settled());
     ok(await page.evaluate(() => T.matches(T.F[0].fen)) === 'same', 'fast stepping back: board matches the start');
@@ -224,7 +217,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     ok(await page.evaluate(() => { const m = T.b.hlL.querySelector('.hl-mark'); return m.style.left === '50%' && m.style.top === '50%'; }), 'flip: the d5 mark moved to its flipped place');
     await shot('flipped');
     await theme('dark');
-    await page.waitForTimeout(400);
+    await page.waitForFunction(() => document.getAnimations().length === 0);
     await shot('flipped-dark');
     await theme('light');
     await page.evaluate(() => T.b.flip('white'));
@@ -283,7 +276,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     await page.mouse.move(a.x, a.y);
     await page.mouse.down();
     await page.mouse.move(b.x, b.y, { steps: 6 });
-    await page.waitForTimeout(150);
+    await page.waitForSelector('.hl-pin[data-sq="d2"]');
     await shot('pinned-held');
     const held = await page.evaluate(() => ({
       pin: !!T.b.hlL.querySelector('.hl-pin[data-sq="d2"]'), ghost: !!T.b.dragL.querySelector('.b-ghost'), sel: T.b.sel,
@@ -304,7 +297,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   // ── 5. mouse: drag, click-click, illegal drop, right-drag arrows and marks ──
   if (run('mouse')) {
     await page.evaluate(() => T.mk());
-    await page.waitForTimeout(300);
+    await page.evaluate(() => T.settled());
     const c = (sq) => page.evaluate((sq) => T.center(sq), sq);
     // drag e2 → e4, with a midway screenshot
     let a = await c('e2'), b = await c('e4');
@@ -312,7 +305,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     await page.mouse.down();
     await page.mouse.move(a.x + 10, a.y - 10, { steps: 3 });
     await page.mouse.move((a.x + b.x) / 2 + 30, (a.y + b.y) / 2, { steps: 6 });
-    await page.waitForTimeout(80);
+    await page.waitForFunction(() => T.b.hlL.querySelectorAll('.hl-dot').length === 2);
     await shot('drag-mid');
     ok(await page.evaluate(() => T.b.hlL.querySelectorAll('.hl-dot').length) === 2, 'drag: two legal-move dots for e2');
     await page.mouse.move(b.x, b.y, { steps: 6 });
@@ -323,7 +316,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     // click-click d7, d5
     a = await c('d7'); b = await c('d5');
     await page.mouse.click(a.x, a.y);
-    await page.waitForTimeout(100);
+    await page.waitForFunction(() => T.b.sel === 'd7');
     await shot('click-selected');
     await page.mouse.click(b.x, b.y);
     await page.evaluate(() => T.settled());
@@ -362,14 +355,15 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     // the arrow following the pointer glides to its new square instead of jumping there
     const e5 = await c('e5'), h5 = await c('h5');
     await page.mouse.move(a.x, a.y); await page.mouse.down({ button: 'right' });
-    await page.mouse.move(e5.x, e5.y, { steps: 3 }); await page.waitForTimeout(350);
+    await page.mouse.move(e5.x, e5.y, { steps: 3 });
+    await page.waitForFunction(() => { const pv = T.b.ar.preview, t = T.b.xy('e5'); return pv && pv.at[0] === t[0] && pv.at[1] === t[1] && !pv.raf; });
     await page.mouse.move(h5.x, h5.y);
-    await page.waitForTimeout(40);
+    await page.waitForFunction(() => { const pv = T.b.ar.preview, e = T.b.xy('e5'), h = T.b.xy('h5'); return pv && pv.at[0] > e[0] + 0.05 && pv.at[0] < h[0] - 0.05; });
     const mid = await page.evaluate(() => ({ at: T.b.ar.preview?.at, e: T.b.xy('e5'), h: T.b.xy('h5') }));
     const glide = !!mid.at && mid.at[0] > mid.e[0] + 0.05 && mid.at[0] < mid.h[0] - 0.05;
-    await page.waitForTimeout(450);
+    await page.waitForFunction(() => { const pv = T.b.ar.preview, t = T.b.xy('h5'); return pv.at[0] === t[0] && pv.at[1] === t[1] && !pv.raf; });
     const there = await page.evaluate(() => { const pv = T.b.ar.preview, t = T.b.xy('h5'); return pv.at[0] === t[0] && pv.at[1] === t[1] && !pv.raf; });
-    ok(glide && there, `the arrow following the pointer glides to the new square (after 40 ms its head is at column ${mid.at?.[0]?.toFixed(2)}, between ${mid.e[0]} and ${mid.h[0]}; there and still after 500)`);
+    ok(glide && there, `the arrow following the pointer glides to the new square (mid-glide its head is at column ${mid.at?.[0]?.toFixed(2)}, between ${mid.e[0]} and ${mid.h[0]}; there and still after the glide)`);
     await page.mouse.up({ button: 'right' });  // an arrow b8 → h5
     // picked, then Esc: nothing
     await page.mouse.click(a.x, a.y, { button: 'right' });
@@ -392,11 +386,11 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   // ── 6. promotion menu ──
   if (run('promo')) {
     await page.evaluate(() => T.mk({}, '4k3/1P6/8/8/8/8/6p1/4K3 w - - 0 1'));
-    await page.waitForTimeout(300);
+    await page.evaluate(() => T.settled());
     const c = (sq) => page.evaluate((sq) => T.center(sq), sq);
     let a = await c('b7'), b = await c('b8');
     await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 6 }); await page.mouse.up();
-    await page.waitForTimeout(400);
+    await page.waitForFunction(() => !!T.b.root.querySelector('.b-promo') && document.activeElement.dataset.p === 'q');
     await shot('promo-menu');
     ok(await page.evaluate(() => !!T.b.root.querySelector('.b-promo') && document.activeElement.dataset.p === 'q'), 'promotion: the menu is open, queen focused');
     // keyboard: ↓ ↓ ↓ = knight, Enter
@@ -412,7 +406,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     // black promotes by click-click; Esc on the menu puts the pawn back
     a = await c('g2'); b = await c('g1');
     await page.mouse.click(a.x, a.y); await page.mouse.click(b.x, b.y);
-    await page.waitForTimeout(350);
+    await page.waitForSelector('.b-promo');
     await shot('promo-menu-black');
     await page.keyboard.press('Escape');
     await page.evaluate(() => T.settled());
@@ -420,7 +414,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     ok(await page.evaluate(() => T.matches(T.g.fen())) === 'same' && await page.evaluate(() => !T.b.root.querySelector('.b-promo')), 'promotion: Esc closes the menu and the pawn goes back');
     // and again, picking the queen with the mouse
     await page.mouse.click(a.x, a.y); await page.mouse.click(b.x, b.y);
-    await page.waitForTimeout(350);
+    await page.waitForSelector('.b-promo [data-p="q"]');
     await page.click('.b-promo [data-p="q"]');
     await page.evaluate(() => T.settled());
     ok(await page.evaluate(() => T.parseFen(T.g.fen()).get('g1')) === 'bQ' && await page.evaluate(() => T.matches(T.g.fen())) === 'same', 'promotion by mouse: a black queen on g1');
@@ -429,7 +423,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
   // ── 7. keyboard: Tab to the board, move the cursor, Enter, Enter ──
   if (run('keys')) {
     await page.evaluate(() => T.mk());
-    await page.waitForTimeout(300);
+    await page.evaluate(() => T.settled());
     await page.evaluate(() => { document.body.focus(); });
     await page.keyboard.press('Tab');  // the board is the first focusable thing in the container? focus it surely:
     await page.evaluate(() => T.b.root.focus());
@@ -440,7 +434,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     await page.keyboard.press('ArrowUp');     // g2
     await page.keyboard.press('ArrowUp');     // g3
     await page.keyboard.press('ArrowLeft');   // f3
-    await page.waitForTimeout(150);
+    await page.waitForFunction(() => T.b.cursor === 'f3');
     await shot('keys-cursor');
     await page.keyboard.press('Enter');
     await page.evaluate(() => T.settled());
@@ -479,7 +473,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
       T.ml.set(T.LONG.slice(0, 44).map((san, i) => ({ san, label: labels[i + 1] })), 0);
       T.ml.current(37);
     });
-    await page.waitForTimeout(600);
+    await until(() => page.evaluate(() => { const b = T.ml.root.querySelector('[data-ply="37"]'), r = b.getBoundingClientRect(), v = T.ml.root.getBoundingClientRect(); return r.top >= v.top && r.bottom <= v.bottom; }));
     await shot('movelist');
     ok(await page.evaluate(() => { const b = T.ml.root.querySelector('[data-ply="37"]'), r = b.getBoundingClientRect(), v = T.ml.root.getBoundingClientRect(); return r.top >= v.top && r.bottom <= v.bottom; }), 'move list: the current move is scrolled into view');
     const lab = await page.$('#mh [data-ply="5"]');
@@ -489,7 +483,7 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     await page.evaluate(() => T.ml.set([{ san: 'e5' }, { san: 'Nf3' }, { san: 'Nc6', label: 'book' }], 1));
     ok(await page.evaluate(() => T.ml.root.textContent.replace(/\s+/g, ' ').trim()) === '1.…e52.Nf3Nc6□', 'move list: a black-first start shows "1. … e5"');
     await page.evaluate(() => T.ml.current(2));
-    await page.waitForTimeout(200);
+    await page.waitForFunction(() => T.ml.root.querySelector('[aria-current="step"]')?.dataset.ply === '2');
     await shot('movelist-blackfirst');
     await page.evaluate(() => {
       const labels = { 1: 'book', 2: 'book', 5: 'brilliant', 8: 'inaccuracy', 11: 'mistake', 14: 'blunder', 16: 'great', 19: 'best', 23: 'miss', 26: 'excellent', 29: 'good' };
@@ -505,14 +499,14 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
     await page.evaluate(() => T.settled());
     await shot('looks-light');
     await theme('dark');
-    await page.waitForTimeout(500);
+    await page.waitForFunction(() => document.getAnimations().length === 0);
     await shot('looks-dark');
     await page.evaluate(() => T.b.select(null));
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(500);
+    await page.waitForFunction(() => document.getAnimations().length === 0);
     await shot('phone-dark');
     await theme('light');
-    await page.waitForTimeout(400);
+    await page.waitForFunction(() => document.getAnimations().length === 0);
     await shot('phone-light');
     await page.setViewportSize({ width: 1280, height: 820 });
   }
@@ -526,6 +520,5 @@ const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if 
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ':\n  ' + errors.join('\n  ') : ''));
   await browser.close();
-  console.log(fails ? `${fails} FAILED` : 'all passed');
-  process.exit(fails ? 1 : 0);
+  done();
 })();

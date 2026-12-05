@@ -98,8 +98,9 @@ const REASONS = [
 ];
 
 // checkPosition(fen) → { ok: true, fen, chess, over } or { ok: false, error: "<a sentence>" }.
-// Legal here means what the server will accept as a start: chess.js's checks, castling rights that the pieces
-// allow, an en passant square behind a pawn, and the side not to move not in check. over: "checkmate" or
+// Legal here is deliberately stricter than the server about castling and en passant: Go drops rights the pieces
+// don't allow (pgn.tidyRights), while a start the user typed should be refused with a sentence rather than quietly
+// become a different position. It also checks that the side not to move isn't in check. over: "checkmate" or
 // "stalemate" when there is nothing left to play.
 export function checkPosition(raw) {
   const fen = fullFen(raw);
@@ -129,6 +130,18 @@ export function checkPosition(raw) {
     return { ok: false, error: t(turn === "w" ? "play.pos.checkW" : "play.pos.checkB") };
   }
   return { ok: true, fen: chess.fen(), chess, over: chess.isCheckmate() ? "checkmate" : chess.isStalemate() ? "stalemate" : null };
+}
+
+// Replay UCI moves on a game: the ones that were legal, each with its SAN and the FEN after it. A saved or pasted
+// line can hold a move that no longer is, so a bad move ends the line instead of throwing.
+export function replayLine(chess, ucis) {
+  const moves = [];
+  for (const u of ucis || []) {
+    let m;
+    try { m = chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch { break; }
+    moves.push({ san: m.san, uci: u, fen: chess.fen(), from: m.from, to: m.to });
+  }
+  return moves;
 }
 
 // A usable position in words, for the check line under a FEN: "A legal position, White to move." turn: "w" | "b";

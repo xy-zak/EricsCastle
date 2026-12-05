@@ -113,6 +113,8 @@ export function initSoon() {
 const KEYS = [];
 let currentView = () => null;
 export function key(spec) { KEYS.push(spec); return spec; }
+// every registered key, in the order the views registered them (the Guide shows them all, ? the current view's)
+export function keyList() { return KEYS.slice(); }
 
 const KEY_NAMES = {
   " ": t("app.key.space"), ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Escape: t("app.key.escape"), Enter: t("app.key.enter"),
@@ -123,10 +125,11 @@ export function keyName(k) { return KEY_NAMES[k] || (k.length === 1 ? k.toUpperC
 // "Settings · 5": a tooltip that names its key
 export function withKey(label, k) { return label + " · " + keyName(k); }
 
-// typing in a field, or picking from an open dropdown: the keys are theirs. A closed dropdown, a checkbox (Space
-// ticks it, nothing else is typed) and a slider (the arrows, Page Up/Down, Home and End move it) leave the rest to the app.
+// typing in a field, or picking from an open dropdown or menu: the keys are theirs. A closed dropdown, a checkbox
+// (Space ticks it, nothing else is typed) and a slider (the arrows, Page Up/Down, Home and End move it) leave the rest
+// to the app.
 function typing(t) {
-  return t.closest?.("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable], [aria-haspopup='listbox'][aria-expanded='true']");
+  return t.closest?.("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable], [aria-haspopup][aria-expanded='true']");
 }
 
 export function initKeys(viewNow) {
@@ -165,8 +168,9 @@ export function showKeys() {
 }
 
 // ── the app's own dialog (never the browser's). picks: [[label, class, value]] after Cancel; resolves the value
-//    picked, else false. With a body and no picks it just shows something, with Close in its head. ──
-export function dialog({ title, text, body, picks = [], cls = "", closeLabel }) {
+//    picked, else false. With a body and no picks it just shows something, with Close in its head. enter: Enter in a
+//    field (Ctrl/⌘+Enter in a text area) takes the first pick, so a view needs no knowledge of the buttons. ──
+export function dialog({ title, text, body, picks = [], cls = "", closeLabel, enter = false }) {
   return new Promise((done) => {
     const d = el("dialog", "ask " + cls);
     let said = false;
@@ -186,6 +190,13 @@ export function dialog({ title, text, body, picks = [], cls = "", closeLabel }) 
       picks.forEach(([label, c, value]) => row.appendChild(button(label, () => { said = value; d.close(); }, c || "do")));
       d.appendChild(row);
     }
+    d.addEventListener("keydown", (e) => {
+      if (enter && picks.length && e.target.matches?.("input, textarea") && e.key === "Enter" && (e.target.tagName !== "TEXTAREA" || e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        said = picks[0][2];
+        d.close();
+      }
+    });
     d.addEventListener("click", (e) => { if (e.target === d) d.close(); });  // a click on the veil around it
     d.addEventListener("close", () => { setTimeout(() => d.remove(), 300); done(said); });
     document.body.appendChild(d);
@@ -204,21 +215,24 @@ export function button(label, onClick, cls = "bk") {
   return b;
 }
 
-// ── the shared menu: one list serves every dropdown. It opens under its owner, focus stays on the owner, and
-//    ↑ ↓ Enter Esc work as in a <select>. A long list filters as you type. ──
+// ── the shared menu: one list serves every dropdown and action menu. It opens under its owner, focus stays on the
+//    owner, and ↑ ↓ Enter Esc work as in a <select>. A long list filters as you type. A dropdown (which picks a
+//    value) is a listbox of options; an action menu is a menu of menu items. ──
 const menuEl = el("div", "menu");
 menuEl.id = "menu";
 menuEl.setAttribute("role", "listbox");
 menuEl.setAttribute("popover", "manual");
-let menuFor = null, menuAll = [], menuItems = [], menuAt = -1, menuPick = null, menuQ = "", menuN = 0, menuTyped = false, menuStart = 0;
+let menuFor = null, menuAll = [], menuItems = [], menuAt = -1, menuPick = null, menuQ = "", menuN = 0, menuTyped = false, menuStart = 0, menuRole = "listbox";
 
 // opts: [{ value, text, note, cls }]. typed: the owner is a field, which keeps what's typed (no type-to-filter, Space
-// is a space); start: the choice highlighted at first (-1 none), when none is the owner's value
-function menuOpen(owner, opts, pick, { typed = false, start = 0 } = {}) {
+// is a space); start: the choice highlighted at first (-1 none), when none is the owner's value; role: "menu" for an
+// action menu ("listbox", the default, for one that picks a value)
+function menuOpen(owner, opts, pick, { typed = false, start = 0, role = "listbox" } = {}) {
   if (!menuEl.isConnected) document.body.appendChild(menuEl);
   if (menuFor && menuFor !== owner) menuClose();
   if (menuFor !== owner) menuQ = "";
-  menuFor = owner; menuAll = opts; menuPick = pick; menuTyped = typed; menuStart = start;
+  menuFor = owner; menuAll = opts; menuPick = pick; menuTyped = typed; menuStart = start; menuRole = role;
+  menuEl.setAttribute("role", role);
   if (!menuEl.matches(":popover-open")) menuEl.showPopover();
   owner.setAttribute("aria-expanded", "true");
   owner.setAttribute("aria-controls", menuEl.id);
@@ -236,8 +250,8 @@ function menuRender() {
     it.appendChild(el("span", null, o.text));
     if (o.note) it.appendChild(el("span", "mi-d", o.note));
     it.id = "mi-" + ++menuN;
-    it.setAttribute("role", "option");
-    it.setAttribute("aria-selected", String(o.value === owner.value));
+    it.setAttribute("role", menuRole === "menu" ? "menuitem" : "option");
+    if (menuRole !== "menu") it.setAttribute("aria-selected", String(o.value === owner.value));
     it.addEventListener("pointerdown", (e) => e.preventDefault());  // focus stays on the owner
     it.addEventListener("pointermove", () => menuMove(i));
     it.addEventListener("click", () => { menuClose(); menuPick(o.value); });
@@ -296,12 +310,12 @@ addEventListener("scroll", (e) => { if (e.target !== menuEl) menuClose(); }, { p
 // menuButton(button, opts, pick): an action button that opens the shared menu (+ Import ⌄). It has no value of its
 // own: pick(value) runs the chosen action. The button's text stays as it is.
 export function menuButton(b, opts, pick) {
-  b.setAttribute("aria-haspopup", "listbox");
+  b.setAttribute("aria-haspopup", "menu");
   b.setAttribute("aria-expanded", "false");
-  b.addEventListener("click", () => (menuFor === b ? menuClose() : menuOpen(b, opts, pick)));
+  b.addEventListener("click", () => (menuFor === b ? menuClose() : menuOpen(b, opts, pick, { role: "menu" })));
   b.addEventListener("keydown", (e) => {
     if (menuKey(e, b)) return;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); menuOpen(b, opts, pick); }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); menuOpen(b, opts, pick, { role: "menu" }); }
   });
   b.addEventListener("blur", menuClose);
   return b;
@@ -415,3 +429,20 @@ export function combobox(input, { suggest, pick, first = false }) {
     },
   };
 }
+
+// localStorage can be missing or refuse (private windows, blocked storage), so every access goes through here.
+// get/set keep JSON; text/setText keep a plain string, as a site's name.
+export const stored = {
+  get(key, fallback = null) {
+    try { const v = localStorage.getItem(key); return v == null ? fallback : (JSON.parse(v) ?? fallback); } catch { return fallback; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* not kept; nothing depends on it */ }
+  },
+  text(key, fallback = "") {
+    try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+  },
+  setText(key, value) {
+    try { localStorage.setItem(key, value); } catch { /* not kept */ }
+  },
+};

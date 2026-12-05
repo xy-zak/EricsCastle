@@ -34,15 +34,15 @@ func (s *Server) guard(next http.Handler) http.Handler {
 	}))
 	inner := csrf.Handler(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !loopbackHost(r.Host) && !s.allowed[hostName(r.Host)] {
-			s.statusPage(w, r, http.StatusForbidden, pageRefused, errHost)
-			return
-		}
 		h := w.Header()
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		if !loopbackHost(r.Host) && !s.allowed[hostName(r.Host)] {
+			s.statusPage(w, r, http.StatusForbidden, pageRefused, errHost)
+			return
+		}
 		inner.ServeHTTP(w, r)
 	})
 }

@@ -18,7 +18,8 @@
 // The options are described at DEFAULTS; docs/ARCHITECTURE.md has the whole contract.
 import { motion } from "../ui.js";
 import { label, labelMark } from "../analysis/labels.js";
-import { parseFen, diff, preset, currentXY, at, clamp, sqFR, sqName, FILES } from "./anim.js";
+import { parseFen, diff, preset, currentXY, at, sqFR, sqName, FILES } from "./anim.js";
+import { clamp } from "../format.js";
 import { Arrows } from "./arrows.js";
 import { t } from "../i18n/i18n.js";
 
@@ -74,12 +75,14 @@ export class Board {
     this.rapid = false;            // the last set() came while scrolling fast
     this.paced = null;             // scrolling fast: { until, timer, next } — the step in flight, the position waiting
     this.drag = null; this.rdrag = null; this.rarm = null; this.promo = null; this.raf = 0;
+    this.trySeq = 0;               // the latest tryMove: a slow answer from an older one is ignored
+    this.rect = null;              // the board's box on screen, read once and kept until it moves or changes size
     this.dead = false;
 
     const root = (this.root = document.createElement("div"));
     root.className = "board";
     root.setAttribute("role", "application");
-    root.setAttribute("aria-roledescription", "chessboard");
+    root.setAttribute("aria-roledescription", t("board.roledescription"));
     root.innerHTML = `<div class="b-hl"></div><div class="b-coords" aria-hidden="true"></div><div class="b-pieces"></div>` +
       `<svg class="b-arrows" viewBox="0 0 800 800" aria-hidden="true"></svg><div class="b-top" aria-hidden="true"></div>` +
       `<div class="b-drag" aria-hidden="true"></div><span class="b-sr" aria-live="polite"></span>`;
@@ -109,6 +112,11 @@ export class Board {
       focus: () => this.showCursor(),
     };
     for (const [ev, fn] of Object.entries(this.on)) root.addEventListener(ev, fn);
+    // the box is cached (hit-testing and interrupted animations read it a lot); a resize or a scroll can change it
+    this.ro = new ResizeObserver(() => { this.rect = null; });
+    this.ro.observe(root);
+    this.onScroll = () => { this.rect = null; };
+    addEventListener("scroll", this.onScroll, { passive: true, capture: true });
     this.applyInteractive();
     this.renderCoords();
   }
@@ -127,9 +135,12 @@ export class Board {
   }
   // the square under a point on the screen (client coordinates), or null off the board
   sqAt(cx, cy) {
-    const r = this.root.getBoundingClientRect();
+    const r = this.boardRect();
     return this.sqOf(Math.floor(((cx - r.left) / r.width) * 8), Math.floor(((cy - r.top) / r.height) * 8));
   }
+  // the board's box, measured once (the board is a size container: only a resize or a scroll moves it)
+  boardRect() { return this.rect || (this.rect = this.root.getBoundingClientRect()); }
+  sqPx() { return this.boardRect().width / 8; }
   placeEl(el, sq) {
     const [x, y] = this.xy(sq);
     el.style.left = x * 12.5 + "%";
@@ -160,7 +171,7 @@ export class Board {
   takeOver(pc) {
     const anims = pc.el.getAnimations({ subtree: true });
     if (!anims.length) return;
-    if (anims.some((a) => a.effect?.target === pc.el && a.playState !== "finished")) pc.at = currentXY(pc.el);
+    if (anims.some((a) => a.effect?.target === pc.el && a.playState !== "finished")) pc.at = currentXY(pc.el, this.sqPx());
     anims.forEach((a) => a.cancel());
     pc.el.classList.remove("mv");
     if (pc.at) pc.el.style.transform = at(...pc.at);
@@ -462,6 +473,7 @@ export class Board {
     this.unpace();
     const pc = this.pos.get(from);
     if (!pc) return;
+    const seq = ++this.trySeq;  // a later move wins over this one's slow answer
     const p = preset(motion());
     const colour = pc.code[0];
     const promo = pc.code[1] === "P" && sqFR(to)[1] === (colour === "w" ? 7 : 0);
@@ -481,7 +493,7 @@ export class Board {
     if (promo && this.o.promote !== null) {
       const ask = typeof this.o.promote === "function" ? this.o.promote : (sq, c) => this.askPromotion(sq, c);
       piece = await ask(to, colour === "w" ? "white" : "black");
-      if (this.dead) return;
+      if (this.dead || seq !== this.trySeq) return;
       if (!piece) { this.revert(); return; }
     }
     let ok;
@@ -491,7 +503,7 @@ export class Board {
       ok = false;
       console.error(err);
     }
-    if (ok === false && !this.dead) this.revert();
+    if (ok === false && !this.dead && seq === this.trySeq) this.revert();
   }
 
   revert() {
@@ -806,7 +818,8 @@ export class Board {
 
   startDrag(d) {
     d.on = true;
-    d.r = this.root.getBoundingClientRect();
+    this.rect = this.root.getBoundingClientRect();  // a drag may measure: take the box fresh
+    d.r = this.rect;
     d.sq = d.r.width / 8;
     d.ghost = document.createElement("div");
     d.ghost.className = "b-ghost";
@@ -823,9 +836,10 @@ export class Board {
     d.pc.el.classList.add("origin");
     this.root.classList.add("dragging");
     this.root.style.cursor = "grabbing";
-    // the ghost chases the pointer a little behind it, and leans into the direction it travels (±8°)
+    // the ghost chases the pointer a little behind it, and leans into the direction it travels (±8°). The preset is
+    // read once: it costs a getComputedStyle, and it only changes with the motion setting or the theme.
+    const p = preset(motion());
     const step = () => {
-      const p = preset(motion());
       const k = !p ? 1 : p.mode === "expressive" ? 0.4 : 0.65;
       const lift = d.touch ? d.sq * 0.45 : 0;  // under a finger, show the piece above it
       const px = d.cx;
@@ -972,6 +986,8 @@ export class Board {
     this.paced = null;
     this.dead = true;
     cancelAnimationFrame(this.raf);
+    this.ro?.disconnect();
+    removeEventListener("scroll", this.onScroll, { capture: true });
     for (const [ev, fn] of Object.entries(this.on)) this.root.removeEventListener(ev, fn);
     this.root.getAnimations({ subtree: true }).forEach((a) => a.cancel());
     this.root.remove();

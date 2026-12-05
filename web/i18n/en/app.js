@@ -11,6 +11,8 @@ export default {
   "app.skip": "Skip to content",
   "app.nav": "Views",
   "app.top": "Top",
+  // between the parts of a line (home's library line, a sync's progress), as this language writes it
+  "app.listSep": " · ",
   "app.offline": "Eric's Castle isn't answering. Is it still running?",
   "app.soon": "{what} isn't built yet. It's on the way.",
   "app.comingSoon": "Coming soon",
@@ -18,6 +20,7 @@ export default {
   "app.close": "Close",
 
   // the views, as the tabs, the keys and the window's title name them
+  "app.view.home": "Home",
   "app.view.explorer": "Explorer",
   "app.view.library": "Library",
   "app.view.analyse": "Analyse",
@@ -27,8 +30,22 @@ export default {
   "app.view.settings": "Settings",
   "app.view.editor": "Board editor",
 
+  // ── the title page (views/home.js) ──
+  "app.home.sub": "A chess library and analysis room.",
+  // the summary under the title, its parts joined by " · ": "1,234 games · newest from 28 Nov 2026 · 3 accounts ·
+  // last sync 2 h ago" (the accounts' part links to the Explorer; with none: "… · sync from Lichess or Chess.com")
+  "app.home.gameCount.one": "{count} game",
+  "app.home.gameCount.other": "{count} games",
+  "app.home.newest": "newest from {date}",
+  "app.home.noAccounts": "sync from Lichess or Chess.com",
+  "app.home.accountCount.one": "{count} account",
+  "app.home.accountCount.other": "{count} accounts",
+  // {when} is one of app.ago: "last sync 2 h ago"
+  "app.home.lastSync": "last sync {when}",
+  "app.home.syncTip": "The accounts kept in step, on the Explorer tab",
 
   // a setting and its value: the toast after T and M
+  "app.viewFailed": "This page couldn't be shown: {error}",
   "app.themeIs": "Theme: {value}",
   "app.motionIs": "Motion: {value}",
 
@@ -72,6 +89,7 @@ export default {
   "app.white": "White",
   "app.black": "Black",
   "app.months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
+  "app.monthsLong": "January February March April May June July August September October November December",
   "app.date.dmy": "{d} {month} {y}",
   "app.date.my": "{month} {y}",
   // how long ago (words.js ago): "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago", then "on 4 Mar 2023"
@@ -110,10 +128,6 @@ export default {
   "app.engine.carriesOn": "Stockfish carries on downloading. Settings shows how far it's got.",
   "app.engine.ready": "{name} is ready.",
 
-  // ── Progress (only its page so far) ──
-  "app.progress.title": "How your play is going",
-  "app.progress.lede": "Progress will show how your games change over time: your win rate, your rating on each site, your accuracy's trend by phase, and how you fare in each opening you play.",
-
   // ── Guide ──
   "app.guide.title": "How Eric's Castle works",
   "app.guide.lede": "Eric's Castle is one program on this computer. It runs while its window is open and shows itself in your browser. Nothing is sent anywhere unless you sync from Lichess. The one download is Stockfish, from its official release, the first time it's needed.",
@@ -122,7 +136,7 @@ export default {
   "app.guide.play": "A friend on this screen, or the bot: Stockfish at any strength from 1320 to 3190 Elo, with hints if you allow them. Clocks and takebacks either way, from the start or any position. The bot plays every game out, so it declines draw offers.",
   "app.guide.analyse": "One game, move by move: the opening's name as it's played, Book moves marked, the clocks and the captured pieces. Move a piece to explore a variation; it isn't saved. Turn the engine on for Stockfish's eval bar and its three best lines; click a move in a line to see that position.",
   "app.guide.explorer": "Your Lichess and Chess.com accounts, kept in step with the library (when you ask, and when the app starts if you like), and a search of anyone's games there: find them, tick the ones worth keeping, add them. Analyse sends a position here to find the games that reach it.",
-  "app.guide.progress": "How your play changes over time. It isn't built yet.",
+  "app.guide.progress": "Your games taken apart: your ratings and their eras, a calendar of the days you played, the hours you play best, your openings as a sunburst, your opponents and rivals, how games are won and lost, your accuracy and the clock, your style, your milestones and a year in review. Switch between your accounts at the top.",
   "app.guide.editor": "Set up any position, then play it or analyse it. Open it from Play's start choice or from Analyse.",
   "app.guide.settings": "Theme, motion, language, the board, the data folder, and the engine: its threads and memory, or an engine of your own.",
   "app.guide.importing": "Importing games",
@@ -132,39 +146,7 @@ export default {
   "app.guide.dataText": "Everything is kept as ordinary files in one folder, safe to back up or copy to another computer:",
   "app.guide.dataNote": "Each game is a standard <code>.pgn</code> file in <code>games</code>, which opens in any chess program. A deleted game moves to <code>trash</code>. Settings are in <code>config.json</code>.",
   "app.guide.keys": "Keys",
-  "app.guide.keysText": "Every action has a key, named in its tooltip. <kbd>?</kbd> lists every key for the view you're in, <kbd>1</kbd>–<kbd>7</kbd> change view, and <kbd>Esc</kbd> closes the top-most thing.",
-  // the keys worth knowing, per view (? lists every one)
-  "app.guide.key.libraryCursor": "move the cursor down and up the table",
-  "app.guide.key.libraryOpen": "open the game under the cursor",
-  "app.guide.key.librarySearch": "search the games by any words (in the top bar); c clears every filter",
-  "app.guide.key.libraryFields": "type a player or an opening: the library's are offered as you type",
-  "app.guide.key.libraryOwner": "all games, your games, other games",
-  "app.guide.key.librarySort": "sort by the next column; reverse the order",
-  "app.guide.key.libraryMore": "show the next 100 games",
-  "app.guide.key.libraryImport": "import: paste PGN or FEN, choose files",
-  "app.guide.key.libraryTick": "tick the game under the cursor (Shift-click ticks a range); select every game matching",
-  "app.guide.key.libraryFav": "favourite the ticked games; the Favourites filter shows them",
-  "app.guide.key.analyseStep": "step back and forward",
-  "app.guide.key.analyseEnds": "the start and the end (Home and End too)",
-  "app.guide.key.analyseFlip": "flip the board",
-  "app.guide.key.analyseEngine": "the engine on or off: the eval bar, the best lines and the best move as an arrow",
-  "app.guide.key.analyseLine": "preview the engine's best line; ← → walk it, Esc comes back",
-  "app.guide.key.analyseBook": "the Book tab, or back to the Engine tab",
-  "app.guide.key.analyseArrows": "your arrows on or off (right-drag, or right-click two squares, draws one); the engine's stay",
-  "app.guide.key.analyseBack": "back to the game from a variation",
-  "app.guide.key.analyseAnalyse": "analyse the game with Stockfish at the depth chosen beside it (analysed: again; running: stop)",
-  "app.guide.key.analyseDepth": "the depth: Quick, Standard, Extensive (Settings has the same one)",
-  "app.guide.key.analyseSlips": "the next and the previous slip: an inaccuracy, mistake, miss or blunder",
-  "app.guide.key.analyseBest": "on a slip, preview the better move's line; ← → walk it, Esc comes back",
-  "app.guide.key.analyseAxis": "the eval graph as win % or as the engine's eval",
-  "app.guide.key.analyseExport": "download or copy the annotated PGN",
-  "app.guide.key.analyseExplore": "find other games that reach this position, in the Explorer",
-  "app.guide.key.analyseEditor": "set this position up in the board editor",
-  "app.guide.key.analyseNew": "a new analysis: the free board at the start position (Analyse otherwise keeps what it showed)",
-  "app.guide.key.syncAdd": "add a Lichess or Chess.com account",
-  "app.guide.key.syncAll": "sync every account",
-  "app.guide.key.syncUser": "search: type the player's username; Enter in the form searches",
-  "app.guide.key.syncAddTicked": "add the ticked games to the library",
+  "app.guide.keysText": "Every action has a key, named in its tooltip. <kbd>?</kbd> lists every key for the view you're in, <kbd>1</kbd>–<kbd>7</kbd> change view, <kbd>0</kbd> opens the title page, and <kbd>Esc</kbd> closes the top-most thing.",
 
   // ── Settings ──
   "app.set.appearance": "Appearance",

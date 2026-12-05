@@ -11,6 +11,7 @@ package openings
 import (
 	"embed"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -27,6 +28,33 @@ type Opening struct {
 	ECO  string `json:"eco"`
 	Name string `json:"name"`
 }
+
+// Family is an opening's family: its name before the ":" ("Sicilian Defense").
+func Family(name string) string {
+	f, _, _ := strings.Cut(name, ":")
+	return strings.TrimSpace(f)
+}
+
+// ECOLike reports whether s is an ECO code or prefix ("B", "B9", "B90"), as the Opening filters read it.
+func ECOLike(s string) bool { return ecoLike.MatchString(s) }
+
+// Match reports whether every word of q (any case) appears in name (any case); an empty q matches.
+func Match(name, q string) bool {
+	return matchLower(strings.ToLower(name), strings.Fields(strings.ToLower(q)))
+}
+
+// matchLower is Match on a name and words already lowercased.
+func matchLower(lower string, words []string) bool {
+	for _, w := range words {
+		if !strings.Contains(lower, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// ecoLike is a query that is an ECO prefix ("B", "B9", "B90"), as the Opening filters read it.
+var ecoLike = regexp.MustCompile(`^[A-Ea-e]\d{0,2}$`)
 
 type entry struct {
 	Opening
@@ -121,27 +149,6 @@ func LookupKey(key string) (o Opening, named, book bool) {
 	load()
 	e, ok := table.byKey[key]
 	return e.Opening, e.named, ok
-}
-
-// Lookup names the position fen. It reports false for a position that has
-// no name, including a book position on the way to a named one.
-func Lookup(fen string) (Opening, bool) {
-	key, err := pgn.KeyFromFEN(fen)
-	if err != nil {
-		return Opening{}, false
-	}
-	o, named, _ := LookupKey(key)
-	return o, named
-}
-
-// Book reports whether fen lies on a line of the list.
-func Book(fen string) bool {
-	key, err := pgn.KeyFromFEN(fen)
-	if err != nil {
-		return false
-	}
-	_, _, book := LookupKey(key)
-	return book
 }
 
 // ForMoves names a game from its start (a FEN, "" for the standard start)

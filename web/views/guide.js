@@ -1,52 +1,20 @@
 // The guide: how Eric's Castle works, in short: the views, importing, the keys for each view, and the data folder.
 import { S } from "../state.js";
-import { esc, keyName, showKeys, withKey } from "../ui.js";
+import { esc, keyList, keyName, showKeys, withKey } from "../ui.js";
 import { t, th } from "../i18n/i18n.js";
-
-// [keys, what they do (app.guide.key.<name>)]: the keys worth knowing per view, in the tabs' order (? lists every
-// one, for the view you're in)
-const KEYS = {
-  explorer: [
-    [["+"], "syncAdd"],
-    [["u"], "syncAll"],
-    [["/"], "syncUser"],
-    [["a"], "syncAddTicked"],
-  ],
-  library: [
-    [["j", "k"], "libraryCursor"],
-    [["Enter"], "libraryOpen"],
-    [["/"], "librarySearch"],
-    [["p", "o"], "libraryFields"],
-    [["y"], "libraryOwner"],
-    [["s", "r"], "librarySort"],
-    [["n"], "libraryMore"],
-    [["i"], "libraryImport"],
-    [["x", "*"], "libraryTick"],
-    [["f"], "libraryFav"],
-  ],
-  analyse: [
-    [["←", "→"], "analyseStep"],
-    [["↑", "↓"], "analyseEnds"],
-    [["f"], "analyseFlip"],
-    [["e"], "analyseEngine"],
-    [["l"], "analyseLine"],
-    [["b"], "analyseBook"],
-    [["x"], "analyseArrows"],
-    [["⌫"], "analyseBack"],
-    [["a"], "analyseAnalyse"],
-    [["q"], "analyseDepth"],
-    [["n", "p"], "analyseSlips"],
-    [["h"], "analyseBest"],
-    [["v"], "analyseAxis"],
-    [["d", "c"], "analyseExport"],
-    [["w"], "analyseExplore"],
-    [["o"], "analyseEditor"],
-    [["z"], "analyseNew"],
-  ],
-};
 
 // a view in the list of views: its name, and what it's for (the tabs' order; the editor, which has no tab, after Play)
 const VIEWS = ["explorer", "library", "analyse", "play", "editor", "progress", "settings"];
+
+// the keys, grouped as the registry groups them (so the guide can't drift from ?): Map(group → [{ keys, label }])
+function keyGroups() {
+  const groups = new Map();
+  for (const s of keyList()) {
+    if (!groups.has(s.group)) groups.set(s.group, []);
+    groups.get(s.group).push(s);
+  }
+  return groups;
+}
 
 export default {
   title: t("app.view.guide"),
@@ -77,9 +45,9 @@ export default {
           <section class="guide-card">
             <h2>${th("app.guide.keys")}</h2>
             <p>${th("app.guide.keysText")}</p>
-            ${Object.entries(KEYS).map(([view, list]) => `
-              <h3 class="label faint guide-keys-h">${th("app.view." + view)}</h3>
-              <dl class="ruled-dl guide-keys">${list.map(([ks, what]) => `<dt>${ks.map((k) => `<kbd>${esc(keyName(k))}</kbd>`).join(" ")}</dt><dd>${th("app.guide.key." + what)}</dd>`).join("")}</dl>`).join("")}
+            ${[...keyGroups()].map(([group, list]) => `
+              <h3 class="label faint guide-keys-h">${esc(group)}</h3>
+              <dl class="ruled-dl guide-keys">${list.map((s) => `<dt>${s.keys.map((k) => `<kbd>${esc(keyName(k))}</kbd>`).join(" ")}</dt><dd>${esc(s.label)}</dd>`).join("")}</dl>`).join("")}
             <p class="row"><button class="bk" type="button" data-keys data-tip="${esc(withKey(t("app.keys.show"), "?"))}">${th("app.keys.show")}</button></p>
           </section>
         </div>

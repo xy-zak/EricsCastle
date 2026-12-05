@@ -3,8 +3,7 @@
 // board. lib: the library on screen, refreshed after games are added (null is fine).
 import { app } from "../state.js";
 import { api, el, toast, dialog } from "../ui.js";
-import { validateFen } from "../vendor/chess.js";
-import { fullFen } from "../position.js";
+import { fullFen, checkPosition } from "../position.js";
 import { t, num } from "../i18n/i18n.js";
 
 // items: [{ name, text }]; name is the file's, or "" for pasted text
@@ -29,7 +28,7 @@ async function importTexts(lib, items) {
 
 export async function importFiles(lib, files) {
   if (!files.length) return;
-  toast(files.length === 1 ? t("library.import.reading", { name: files[0].name }) : t("library.import.readingFiles", { count: files.length }));
+  toast(files.length === 1 ? t("library.import.reading", { name: files[0].name }) : t("library.import.readingFiles", { count: num(files.length) }));
   const items = await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text().catch(() => "") })));
   importTexts(lib, items);
 }
@@ -42,11 +41,12 @@ function report(lib, { added, duplicates, errors }, byFile) {
   if (errors.length) parts.push(t("library.import.unread", { count: errors.length }));
   if (!parts.length) parts.push(t("library.import.none"));
   if (added.length === 1 && !duplicates.length && !errors.length) {
-    toast(t("library.import.one"));
+    toast(t("library.import.single"));
     app.go("analyse", added[0]);
     return;
   }
-  toast(parts.join(" · "));
+  // the separator is the language's: Intl.ListFormat would drop the app's " · " idiom the tests know
+  toast(parts.join(t("app.listSep")));
   if (lib && added.length) lib.refresh();
   if (errors.length) showErrors(errors, byFile);
 }
@@ -67,7 +67,7 @@ function showErrors(errors, byFile) {
     tb.appendChild(tr);
   }
   body.appendChild(table);
-  dialog({ title: t("library.import.unreadTitle", { n: errors.length }), body, cls: "imp-dlg" });
+  dialog({ title: t("library.import.unreadTitle", { n: errors.length, count: num(errors.length) }), body, cls: "imp-dlg" });
 }
 
 // Paste PGN: a dialog with a text area. Ctrl+Enter imports.
@@ -78,10 +78,7 @@ export async function pastePGN(lib) {
   ta.spellcheck = false;
   ta.setAttribute("aria-label", "PGN");
   body.append(ta, el("p", "faint imp-hint", t("library.paste.hint")));
-  ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ta.closest("dialog").querySelector(".ask-row .do")?.click(); }
-  });
-  const go = dialog({ title: t("library.pastePGN"), body, picks: [[t("library.paste.import"), "do add", true]], cls: "imp-dlg" });
+  const go = dialog({ title: t("library.pastePGN"), body, picks: [[t("library.paste.import"), "do add", true]], cls: "imp-dlg", enter: true });
   ta.focus();
   if (!(await go)) return;
   if (!ta.value.trim()) return toast(t("library.paste.nothing"));
@@ -99,17 +96,14 @@ export async function pasteFEN(text = "", problem = "") {
   input.autocomplete = "off";
   body.appendChild(input);
   if (problem) body.appendChild(el("p", "imp-bad", problem));
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); input.closest("dialog").querySelector(".ask-row .do")?.click(); }
-  });
-  const go = dialog({ title: t("library.pasteFEN"), text: t("library.fen.text"), body, picks: [[t("library.fen.analyse"), "do", true]], cls: "imp-dlg" });
+  const go = dialog({ title: t("library.pasteFEN"), text: t("library.fen.text"), body, picks: [[t("library.fen.analyse"), "do", true]], cls: "imp-dlg", enter: true });
   input.focus();
   input.select();
   if (!(await go)) return;
   const fen = fullFen(input.value);
   if (!fen) return;
-  const ok = validateFen(fen);
-  // chess.js says what's wrong in English
-  if (!ok.ok) return pasteFEN(input.value, t("library.fen.bad", { error: ok.error.replace(/^Invalid FEN: /, "").replace(/\.?$/, "") }));
+  // the same check as Play's setup: the pieces must allow the castling rights and en passant the FEN claims
+  const c = checkPosition(fen);
+  if (!c.ok) return pasteFEN(input.value, t("library.fen.bad", { error: c.error.replace(/\.$/, "") }));
   app.go("analyse", "fen", fen);
 }

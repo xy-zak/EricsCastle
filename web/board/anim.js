@@ -1,29 +1,30 @@
 // The board's motion: the position diff (what moved, morphed, was captured or arrived between two positions), the
 // spring easing, and the presets for each motion setting (docs/PLAN.md, "the board and its animation").
 // Nothing here touches the DOM except reading a CSS token and a piece's current transform.
+import { clamp } from "../format.js";
 
 export const FILES = "abcdefgh";
 
 // "e4" → [4, 3] (file 0–7, rank 0–7); [4, 3] → "e4"
 export const sqFR = (sq) => [sq.charCodeAt(0) - 97, sq.charCodeAt(1) - 49];
 export const sqName = (f, r) => FILES[f] + (r + 1);
-export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 // The placement field of a FEN (a full FEN is fine) → Map("e4" → "wP"). Anything unreadable gives an empty board.
 export function parseFen(fen) {
   const map = new Map();
   const rows = String(fen || "").trim().split(/\s+/)[0].split("/");
   if (rows.length !== 8) return map;
-  rows.forEach((row, i) => {
+  for (let i = 0; i < 8; i++) {
     let f = 0;
-    for (const ch of row) {
+    for (const ch of rows[i]) {
       if (ch >= "1" && ch <= "8") { f += +ch; continue; }
       const t = ch.toUpperCase();
-      if (!"KQRBNP".includes(t) || f > 7) return;
+      if (!"KQRBNP".includes(t) || f > 7) return new Map();
       map.set(sqName(f, 7 - i), (ch === t ? "w" : "b") + t);
       f++;
     }
-  });
+    if (f !== 8) return new Map();  // a row that doesn't add up to eight squares is not a position
+  }
   return map;
 }
 
@@ -89,7 +90,7 @@ export function diff(a, b, lastMove) {
 // A damped spring: spring(t) for t in 0–1, sampled into a CSS linear() easing. ζ 0.67 overshoots by ~6% (PLAN asks
 // for ζ≈0.72 and ~6%; 0.72 gives 4%, so the overshoot wins). ω is picked so it has settled (within 0.4%) at t = 1.
 const ZETA = 0.67, ZW = Math.log(250), WD = (ZW / ZETA) * Math.sqrt(1 - ZETA * ZETA);
-export const spring = (t) => (t >= 1 ? 1 : 1 - Math.exp(-ZW * t) * (Math.cos(WD * t) + (ZW / WD) * Math.sin(WD * t)));
+const spring = (t) => (t >= 1 ? 1 : 1 - Math.exp(-ZW * t) * (Math.cos(WD * t) + (ZW / WD) * Math.sin(WD * t)));
 let springCache = null;
 export function springEasing() {
   if (springCache) return springCache;
@@ -117,10 +118,11 @@ export function preset(mode) {
   return { mode, move: 260, ease: cssVar("--ease") || "cubic-bezier(.2,.8,.2,1)", spring, lift: true, stagger: 25, land: 0.32, settle: 220, flip: 600, fade: 180 };
 }
 
-// Where a piece element is right now, in squares from the board's top left corner: mid-animation too.
-export function currentXY(el) {
+// Where a piece element is right now, in squares from the board's top left corner: mid-animation too. size: the
+// square's size in px, when the caller already knows it (the board's cached width), so no layout is read.
+export function currentXY(el, size) {
   const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
-  const w = el.offsetWidth || 1, h = el.offsetHeight || 1;
+  const w = size || el.offsetWidth || 1, h = size || el.offsetHeight || 1;
   return [m.e / w, m.f / h];
 }
 

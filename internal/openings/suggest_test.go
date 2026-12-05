@@ -68,3 +68,21 @@ func TestSuggest(t *testing.T) {
 		t.Errorf("nothing: %#v", got)
 	}
 }
+
+func TestFamilyMatchECO(t *testing.T) {
+	for name, want := range map[string]string{
+		"Sicilian Defense: Najdorf Variation": "Sicilian Defense",
+		" Sicilian Defense ":                  "Sicilian Defense",
+		"King's Gambit":                       "King's Gambit",
+	} {
+		if got := Family(name); got != want {
+			t.Errorf("Family(%q) = %q, want %q", name, got, want)
+		}
+	}
+	if !ECOLike("b9") || !ECOLike("B") || !ECOLike("B90") || ECOLike("B900") || ECOLike("sicilian") {
+		t.Error("ECOLike")
+	}
+	if !Match("Sicilian Defense: Najdorf", "najdorf sicilian") || Match("Sicilian Defense", "najdorf") || !Match("anything", "") {
+		t.Error("Match")
+	}
+}

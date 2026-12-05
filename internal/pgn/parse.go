@@ -156,9 +156,10 @@ func (p *parser) cutOff(line int) {
 
 func (p *parser) finish() {
 	g := p.g
-	if !p.failed && len(g.Tags) == 0 && len(g.Plies) == 0 && g.Result == "" {
-		// Only comments: an exporter's note before the first game, or a
-		// comment after a result. That isn't a game of its own.
+	if !p.failed && len(g.Tags) == 0 && len(g.Plies) == 0 {
+		// Only comments, or a stray result: an exporter's note before the
+		// first game, a comment or a repeated result after one. None of
+		// these is a game of its own, even with a result.
 		p.g = nil
 		p.number--
 		return
@@ -170,11 +171,17 @@ func (p *parser) finish() {
 	if p.failed {
 		return
 	}
-	if r := g.Tags.Get("Result"); slices.Contains(Results, r) {
-		g.Result = r
-	} else if r := strings.ReplaceAll(g.Result, "½", "1/2"); slices.Contains(Results, r) {
-		g.Result = r
-	} else {
+	// A stale [Result "*"] must not hide the movetext's finished result; a decisive tag still wins.
+	tag := g.Tags.Get("Result")
+	move := strings.ReplaceAll(g.Result, "½", "1/2")
+	switch {
+	case slices.Contains(Results, tag) && tag != "*":
+		g.Result = tag
+	case slices.Contains(Results, move):
+		g.Result = move
+	case slices.Contains(Results, tag):
+		g.Result = tag
+	default:
 		g.Result = "*"
 	}
 	g.Raw = strings.TrimSpace(p.text[p.start:p.end])
@@ -185,7 +192,7 @@ func (p *parser) finish() {
 // other than standard chess.
 func (p *parser) setup(line int) {
 	g := p.g
-	switch v := strings.ToLower(g.Tags.Get("Variant")); v {
+	switch v := strings.ToLower(strings.TrimSpace(g.Tags.Get("Variant"))); v {
 	case "", "standard", "chess", "from position", "fromposition":
 	default:
 		p.fail(p.lineOf("Variant", line), errVariant.With("variant", g.Tags.Get("Variant")))

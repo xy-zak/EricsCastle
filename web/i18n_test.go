@@ -7,8 +7,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"ericscastle/internal/index"
 )
 
 // The catalogs in i18n/: every language has the same files and keys as the source, with the same {holes} and tags,
@@ -39,12 +42,41 @@ func readCatalogs(t *testing.T, code string) map[string]map[string]string {
 var (
 	holeRe = regexp.MustCompile(`\{\w+\}`)
 	tagRe  = regexp.MustCompile(`</?[a-z]+[^>]*>`)
+	// a language folder's name is used as a BCP-47 tag (Intl.PluralRules(LANG)), so it needs a hyphen, not an underscore
+	langTag = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$`)
 )
 
 func sorted(s []string) []string { slices.Sort(s); return s }
 
 // a key's .zero/.two/.few/.many forms may be added by a language whose plurals need them (Polish, Arabic…)
 var pluralForm = regexp.MustCompile(`\.(zero|two|few|many)$`)
+
+// Space-joined lists a module splits on " ": one word more or less shifts every entry after it.
+var wordLists = map[string]int{"app.months": 12, "app.monthsLong": 12, "progress.weekdays": 7, "progress.weekdaysLong": 7}
+
+// holesMatch: s has English's {holes}, except that a .one form may drop the count ("a game", "yesterday").
+func holesMatch(en, s string, one bool) bool {
+	a, b := sorted(holeRe.FindAllString(en, -1)), sorted(holeRe.FindAllString(s, -1))
+	if !one {
+		return slices.Equal(a, b)
+	}
+	if len(b) > len(a) {
+		return false
+	}
+	for _, h := range b {
+		i := slices.Index(a, h)
+		if i < 0 {
+			return false
+		}
+		a = slices.Delete(a, i, i+1)
+	}
+	for _, h := range a {
+		if h != "{n}" && h != "{count}" {
+			return false
+		}
+	}
+	return true
+}
 
 func TestCatalogs(t *testing.T) {
 	src := readCatalogs(t, Source)
@@ -73,6 +105,18 @@ func TestCatalogs(t *testing.T) {
 		if l.Name == l.Code {
 			t.Errorf("i18n/%s: app.language should name the language in itself (Deutsch, Français…)", l.Code)
 		}
+		if !langTag.MatchString(l.Code) {
+			t.Errorf("i18n/%s: a language folder must be a BCP-47 tag like pt-BR (a hyphen, not an underscore)", l.Code)
+		}
+	}
+	for file, words := range src {
+		for k, n := range wordLists {
+			if s, ok := words[k]; ok && len(strings.Fields(s)) != n {
+				t.Errorf("i18n/%s/%s.js: %s should be %d space-separated words, has %d", Source, file, k, n, len(strings.Fields(s)))
+			}
+		}
+	}
+	for _, l := range langs {
 		if l.Code == Source {
 			continue
 		}
@@ -93,19 +137,26 @@ func TestCatalogs(t *testing.T) {
 				if k == "app.language" {
 					continue
 				}
-				if a, b := sorted(holeRe.FindAllString(en, -1)), sorted(holeRe.FindAllString(s, -1)); !slices.Equal(a, b) && !strings.Contains(k, ".one") {
-					t.Errorf("i18n/%s/%s.js: %s has %v, English has %v", l.Code, file, k, b, a)
+				if !holesMatch(en, s, strings.HasSuffix(k, ".one")) {
+					t.Errorf("i18n/%s/%s.js: %s has %v, English has %v", l.Code, file, k, sorted(holeRe.FindAllString(s, -1)), sorted(holeRe.FindAllString(en, -1)))
+				}
+				if n, ok := wordLists[k]; ok && len(strings.Fields(s)) != n {
+					t.Errorf("i18n/%s/%s.js: %s should be %d space-separated words, has %d", l.Code, file, k, n, len(strings.Fields(s)))
 				}
 				if a, b := sorted(tagRe.FindAllString(en, -1)), sorted(tagRe.FindAllString(s, -1)); !slices.Equal(a, b) {
 					t.Errorf("i18n/%s/%s.js: %s has the tags %v, English has %v", l.Code, file, k, b, a)
 				}
 			}
-			for k := range theirs {
+			for k, s := range theirs {
 				if _, ok := words[k]; ok {
 					continue
 				}
 				if base := pluralForm.ReplaceAllString(k, ""); base != k {
-					if _, ok := words[base+".other"]; ok {
+					if other, ok := words[base+".other"]; ok {
+						// a form the language adds for its plurals: the same holes as the .other form
+						if a, b := sorted(holeRe.FindAllString(other, -1)), sorted(holeRe.FindAllString(s, -1)); !slices.Equal(a, b) {
+							t.Errorf("i18n/%s/%s.js: %s has %v, English's %s.other has %v", l.Code, file, k, b, base, a)
+						}
 						continue
 					}
 				}
@@ -121,6 +172,56 @@ func TestCatalogs(t *testing.T) {
 		for file := range cats {
 			if _, ok := src[file]; !ok {
 				t.Errorf("i18n/%s/%s.js: English has no such file", l.Code, file)
+			}
+		}
+	}
+}
+
+// Every ending and speed the index can name has its catalog word in every language, since the views build the key
+// from the server's word: Analyse writes analyse.ending.<ending> with no fallback, Progress's endings tally shows
+// every ending but the two it leaves out (aborted, noStart), and a speed is named in Library and Analyse.
+func TestCatalogEndingsAndSpeeds(t *testing.T) {
+	var need []string
+	for _, e := range index.Endings {
+		need = append(need, "analyse.ending."+e)
+		if e != "aborted" && e != "noStart" {
+			need = append(need, "progress.ending."+e)
+		}
+	}
+	for _, s := range index.Speeds {
+		need = append(need, "library.speed."+s, "analyse.speed."+s)
+	}
+	for _, l := range Languages() {
+		all := map[string]string{}
+		for _, c := range readCatalogs(t, l.Code) {
+			maps.Copy(all, c)
+		}
+		for _, k := range need {
+			if all[k] == "" {
+				t.Errorf("i18n/%s: no words for %q, which the index can name", l.Code, k)
+			}
+		}
+	}
+}
+
+// Progress's bins are Go constants (index.MoveBins, Stretches, ClockBins) with catalog words the JS builds the key
+// for: one word per bin. A changed constant fails here instead of drawing an undefined label.
+func TestCatalogProgressBins(t *testing.T) {
+	var need []string
+	for i := range index.Stretches {
+		need = append(need, "progress.spent.s"+strconv.Itoa(i))
+	}
+	for i := 0; i <= len(index.ClockBins); i++ {
+		need = append(need, "progress.clock.c"+strconv.Itoa(i), "progress.clock.c"+strconv.Itoa(i)+"Long")
+	}
+	for _, l := range Languages() {
+		all := map[string]string{}
+		for _, c := range readCatalogs(t, l.Code) {
+			maps.Copy(all, c)
+		}
+		for _, k := range need {
+			if all[k] == "" {
+				t.Errorf("i18n/%s: no words for %q, a bin the index sends", l.Code, k)
 			}
 		}
 	}

@@ -114,6 +114,7 @@ export default {
 
   // ── the game (play.js) ──
   "play.loading": "Loading…",
+  "play.unplayable": "That saved game can't be replayed: one of its moves isn't legal here.",
   "play.clock": "{colour}'s clock",
   "play.takeback": "Takeback",
   "play.takebackTip": "Take back the last move",

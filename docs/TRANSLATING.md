@@ -12,6 +12,8 @@ web/i18n/
     library.js       the library and importing
     analyse.js       Analyse, the move list, the engine panel, the eval bar, move labels
     play.js          Play, its setup, the board editor, start positions
+    sync.js          the Explorer: Live sync, Other games
+    progress.js      Progress: the charts, the year in review, then and now
     server.js        the server's sentences (errors, the engine's state, its pages); made from the Go code
   de/              German: the same files and keys
 ```
@@ -21,7 +23,7 @@ writes it into `<html lang>`, so the page knows it before any script runs; chang
 
 ## Adding a language
 
-1. Copy `web/i18n/en/` to `web/i18n/<code>/` (`fr`, `nl`, `pt-BR`…).
+1. Copy `web/i18n/en/` to `web/i18n/<code>/` (`fr`, `nl`, `pt-BR`…). The folder's name is the language tag browsers get, with a hyphen (`pt-BR`, not `pt_BR`); the catalog test checks it.
 2. Translate every value. Keep the keys, every `{name}`, and every tag (`<b>`, `<kbd>`, `<code>`) as they are.
    `app.language` is the language's name in itself (`Français`), as Settings lists it.
 3. `go test ./web` lists every key that is missing, extra, or has different `{holes}` or tags than English.

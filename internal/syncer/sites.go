@@ -118,12 +118,7 @@ func (r *run) chesscom(ctx context.Context) error {
 // tournament isn't asked for again).
 func (r *run) chesscomGame(ctx context.Context, cl ChessCom, g chesscom.Game, events map[string]string) error {
 	t := time.Unix(g.EndTime, 0).UTC()
-	id := chesscom.ID(g)
-	switch chesscom.Variant(g) {
-	case "", "Standard", "From Position":
-	default:
-		id = ""
-	}
+	id := chesscom.LibraryID(g)
 	if id == "" { // a variant, or no address to make an id from
 		r.progress(&r.st.Skipped, t)
 		return nil

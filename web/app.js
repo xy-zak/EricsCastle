@@ -1,8 +1,9 @@
 // The entry module: loads the info and settings, then runs the views (one at a time, by the address's #/view),
-// the top bar and the app-wide keys. The middle of the top bar is the view's own (#top-mid), empty for now.
+// the top bar and the app-wide keys. The middle of the top bar (#top-mid) is empty: no view writes it now.
 import { S, app, THEMES, MOTIONS } from "./state.js";
 import { t } from "./i18n/i18n.js";
 import { api, toast, initTips, initSoon, initKeys, key, showKeys, withKey, motion } from "./ui.js";
+import home from "./views/home.js";
 import library from "./views/library.js";
 import play from "./views/play.js";
 import analyse from "./views/analyse.js";
@@ -12,8 +13,9 @@ import guide from "./views/guide.js";
 import settings from "./views/settings.js";
 import editor from "./views/editor.js";
 
-const VIEWS = { explorer, library, analyse, play, progress, guide, settings, editor };  // editor: no tab (not in ORDER)
-// the tabs' order, and so their keys, 1–7 (the app still opens on the Library: an empty address is the library)
+const VIEWS = { home, explorer, library, analyse, play, progress, guide, settings, editor };  // home, editor: no tab (not in ORDER)
+// the tabs' order, and so their keys, 1–7. The app opens on the title page (an empty address is #/home), which the
+// name in the top bar opens, and 0 (home.js)
 const ORDER = ["explorer", "library", "analyse", "play", "progress", "guide", "settings"];
 const root = document.documentElement;
 const main = document.getElementById("view");
@@ -44,12 +46,15 @@ app.setSettings = async (patch, { raise = false } = {}) => {
   return S.settings;
 };
 
-// the next value of a setting, round its list: T and M
+// the next value of a setting, round its list: T and M. setSettings returns the settings it has (the old ones on a
+// failed save, after its error toast), so only the new value means it saved.
 app.cycle = (name) => {
   const list = name === "theme" ? THEMES : MOTIONS;
   const i = list.findIndex((o) => o.value === S.settings[name]);
   const next = list[(i + 1) % list.length];
-  app.setSettings({ [name]: next.value }).then(() => toast(t(name === "theme" ? "app.themeIs" : "app.motionIs", { value: next.text })));
+  app.setSettings({ [name]: next.value }).then((set) => {
+    if (set[name] === next.value) toast(t(name === "theme" ? "app.themeIs" : "app.motionIs", { value: next.text }));
+  });
 };
 
 // A new language reloads the page: every module looks its words up as it loads (i18n.js), and the server writes
@@ -68,7 +73,7 @@ app.revealData = async () => {
   }
 };
 
-// ── views: #/explorer, #/library, #/analyse, #/play, #/progress, #/guide, #/settings, each with optional arguments:
+// ── views: #/home, #/explorer, #/library, #/analyse, #/play, #/progress, #/guide, #/settings, each with optional arguments:
 //    #/analyse/<game id> ──
 let cleanup = null, first = true, shown = null;
 
@@ -93,8 +98,9 @@ app.setArgs = (args, { replace = false } = {}) => {
 
 function wanted() {
   const m = location.hash.match(/^#\/([a-z]+)((?:\/[^/]*)*)$/);
-  if (!m || !VIEWS[m[1]]) return { id: "library", args: [] };
+  if (!m || !VIEWS[m[1]]) return { id: "home", args: [] };
   const args = m[2].split("/").slice(1).map((a) => { try { return decodeURIComponent(a); } catch { return a; } });
+  while (args.length && args[args.length - 1] === "") args.pop();  // #/analyse/ is #/analyse, not game ""
   return { id: m[1], args };
 }
 
@@ -106,15 +112,26 @@ function show() {
   const key = id + "/" + args.join("/");
   if (key === shown) return;
   const same = id === S.view;
-  if (cleanup) cleanup();
+  if (cleanup) {
+    try { cleanup(); } catch (err) { console.error(err); }  // a half-destroyed view must not block the next one
+  }
   cleanup = null;
   shown = key;
   S.view = id;
   const v = VIEWS[id];
   main.replaceChildren();
   main.className = "view view-" + id;
-  cleanup = v.render(main, args) || null;
-  document.title = id === "library" ? "Eric's Castle" : v.title + " · Eric's Castle";  // the name isn't translated
+  try {
+    cleanup = v.render(main, args) || null;
+  } catch (err) {
+    console.error(err);
+    shown = null;  // the same address can try again
+    const p = document.createElement("p");
+    p.className = "pad lede";
+    p.textContent = t("app.viewFailed", { error: String(err?.message || err) });
+    main.replaceChildren(p);
+  }
+  document.title = id === "home" ? "Eric's Castle" : v.title + " · Eric's Castle";  // the name isn't translated
   document.querySelectorAll(".tab").forEach((t) => {
     if (t.dataset.view === id) t.setAttribute("aria-current", "page");
     else t.removeAttribute("aria-current");
@@ -145,9 +162,9 @@ key({ keys: ["m"], label: t("app.keys.motion"), group: ANY, run: () => app.cycle
 
 // ── the top bar ──
 // The name, the view's middle (#top-mid) and the tabs share one row while they fit. When they don't (seven tabs in a
-// window under a laptop's width, longer words as in German, Analyse's New analysis in the middle), the tabs go on a
-// second row of their own, as on a phone (.top.tight in theme.css). Measured on the row's own terms, so it doesn't
-// flip back and forth: the name and the middle as they are, the tabs from the first one's left to the last one's right.
+// window under a laptop's width, longer words as in German), the tabs go on a second row of their own, as on a phone
+// (.top.tight in theme.css). Measured on the row's own terms, so it doesn't flip back and forth: the name and the
+// middle as they are, the tabs from the first one's left to the last one's right.
 const tabs = top.querySelector(".tabs"), brand = top.querySelector(".brand"), mid = document.getElementById("top-mid");
 function topFit() {
   const all = tabs.querySelectorAll(".tab"), rem = parseFloat(getComputedStyle(root).fontSize);
@@ -202,7 +219,7 @@ async function start() {
   }
   apply(S.settings);
   document.querySelectorAll(".tab").forEach((t) => (t.dataset.tip = withKey(VIEWS[t.dataset.view].title, String(ORDER.indexOf(t.dataset.view) + 1))));
-  document.querySelector(".brand").dataset.tip = withKey(t("app.view.library"), String(ORDER.indexOf("library") + 1));
+  document.querySelector(".brand").dataset.tip = withKey(t("app.view.home"), "0");
   document.getElementById("foot-l").textContent = "Eric's Castle " + S.info.version;
   document.getElementById("to-top").addEventListener("click", () => scrollTo({ top: 0, behavior: motion() === "off" ? "instant" : "smooth" }));
   initTips();

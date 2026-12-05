@@ -26,8 +26,8 @@ import (
 // Limits of the install; variables so tests can shorten them.
 var (
 	stallTimeout          = 60 * time.Second // a download that receives nothing for this long fails
+	holdTimeout           = 30 * time.Second // how long an install waits for both engine processes to stop
 	progressEvery         = 250 * time.Millisecond
-	maxDownload           = int64(512 << 20)
 	maxExecutable         = int64(1 << 30)
 	maxCopying            = int64(4 << 20)
 	errStalled      error = msg.New("server.engine.stalled", "The download stopped receiving data. Check your internet connection and try again.").With()
@@ -35,6 +35,9 @@ var (
 	errNoExecutable error = msg.New("server.engine.noExecutable", "The download doesn't contain a Stockfish program.").With()
 	errReinstalled  error = msg.New("server.engine.reinstalled", "The engine was replaced by the new download; ask it again.").With()
 )
+
+// maxDownload is the most the engine download may bring.
+const maxDownload = int64(512 << 20)
 
 // Why an install failed.
 var (
@@ -150,8 +153,28 @@ func (m *Manager) install(ctx context.Context, a Asset) error {
 	}
 
 	// Replace the old download. Its processes are stopped first: Windows can't replace a running program.
-	release := m.holdAll(30*time.Second, errReinstalled)
+	release, ok := m.holdAll(holdTimeout, errReinstalled)
 	defer release()
+	if ctx.Err() != nil {
+		return ctx.Err() // Close cancelled the install while it waited for the slots
+	}
+	if !ok {
+		// A search wouldn't stop in time: keep the working engine and drop this download.
+		return errReplaceOld.With()
+	}
+	m.mu.Lock()
+	if m.closed {
+		// decided under the lock Close sets closed with: either Close sees swapping and waits, or we don't swap
+		m.mu.Unlock()
+		return errClosed
+	}
+	m.swapping = true
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.swapping = false
+		m.mu.Unlock()
+	}()
 	final := filepath.Join(m.dir, installDir)
 	old := ""
 	if _, err := os.Stat(final); err == nil {
@@ -334,7 +357,8 @@ func extractTarGz(archive, dir string) (string, error) {
 		if !safeName(hdr.Name) {
 			return "", errUnsafeName
 		}
-		if !hdr.FileInfo().Mode().IsRegular() {
+		// A hardlink's FileInfo is regular too, but it carries no data: only real files hold the executable.
+		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
 			continue
 		}
 		base := path.Base(strings.ReplaceAll(hdr.Name, `\`, "/"))

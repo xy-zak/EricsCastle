@@ -5,6 +5,9 @@
 // "key": "text", where the key starts with this file's name. {name} is filled in by the code. Squares (e4) are
 // never translated.
 export default {
+  // what kind of thing the board is, said after its role (a chessboard, in the reader's language)
+  "board.roledescription": "Chessboard",
+
   // the board's own label, by the side at the bottom; …Live when its pieces can be moved
   "board.label.white": "Chessboard, white at the bottom",
   "board.label.black": "Chessboard, black at the bottom",

@@ -1,16 +1,16 @@
 // The Explorer's Live sync, against the fake sites (fakesites.js). Run by run.js on a server with an EMPTY data
 // folder that asks the fakes; or: node sync.test.js <baseURL> <fakeSitesURL> (the app started with
 // ERICSCASTLE_LICHESS_URL=<fakeSitesURL>lichess ERICSCASTLE_CHESSCOM_URL=<fakeSitesURL>chesscom/pub).
-// The tabs (their order, keys 1–7, the app opening on the Library), Progress and the old #/sync address; the Explorer
+// The tabs (their order, keys 1–7, the app opening on Home), Progress and the old #/sync address; the Explorer
 // (key 1) and the Lichess sign-in card; your Lichess username in the first-run fields (the site's spelling,
-// yours, synced when the app starts, the games in the library and its summary); + Account with an unknown name (the
+// yours, synced when the app starts, the games in the library and Home's summary); + Account with an unknown name (the
 // sentence in the form), the same name again, Esc; Sync again (nothing new, from the cursor on); a Chess.com
 // account (It's me ticked by default, as you have none there), "Sync when the app starts" unticked on its row
 // (PATCH); a site asking us to slow down (the countdown, then Stop); the contact email (moved here from Settings:
 // refused when it isn't one, then sent in the User-Agent); Sync all; a synced game can't be deleted (the toast, the
 // game stays) until its account leaves Live sync; removing an account (asks first; the games stay); the keys; and
 // console errors. Screenshots go to ./shots/.
-const { chromium } = require('playwright');
+const { ok, done, until, still, frames, launch, watch, api: pageApi, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const FAKE = process.argv[3];
 const OUT = __dirname + '/shots/';  // gitignored
@@ -18,9 +18,6 @@ if (!FAKE) {
   console.error('Usage: node sync.test.js <baseURL> <fakeSitesURL> (run.js starts both)');
   process.exit(2);
 }
-
-let fails = 0;
-const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if (!cond) fails++; };
 const SITE = { lichess: 'Lichess', chesscom: 'Chess.com' };
 const ENDED = ['done', 'error', 'cancelled'];
 // the User-Agent every request carries: the app, its version and its address; a contact only once one is set
@@ -30,40 +27,19 @@ const UA_CONTACT = /^EricsCastle\/\S+ \(\+https:\/\/github\.com\/xy-zak\/EricsCa
 const NEWEST = 1795636441790 + 2 * 3600e3;
 
 (async () => {
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, colorScheme: 'light' });
-  const page = await ctx.newPage();
-  const errors = [];
+  const { browser, page } = await launch();
   // the refusals asked for below (an unknown name 404, the same name again 409, a bad email 400): the browser logs each
   // (and the deleted game asked for, below: 404)
-  const expected = (url) => /\/api\/players$/.test(url) || /\/api\/settings$/.test(url) || /\/api\/games\/cc-/.test(url);
-  page.on('console', (m) => {
-    if (m.type() !== 'error' && m.type() !== 'warning') return;
-    if (/Failed to load resource/.test(m.text()) && expected(m.location().url || '')) return;
-    errors.push(m.type() + ': ' + m.text());
-  });
-  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-  page.on('response', (r) => { if (r.status() >= 400 && !(expected(r.url()) && (r.request().method() !== 'GET' || /\/api\/games\//.test(r.url())))) errors.push(r.status() + ' ' + r.url()); });
-  page.on('dialog', (d) => { errors.push('browser dialog: ' + d.message()); d.dismiss(); });
-  const shot = (name, opts = {}) => page.screenshot({ path: OUT + name + '.png', ...opts });
-  const wait = (ms) => page.waitForTimeout(ms);
-  const api = (path, opt = {}) => page.evaluate(async ([path, opt]) => {
-    const res = await fetch(path, { method: opt.method || 'GET', headers: opt.body ? { 'Content-Type': 'application/json' } : {}, body: opt.body ? JSON.stringify(opt.body) : undefined });
-    return { status: res.status, body: res.status === 204 ? null : await res.json().catch(() => null) };
-  }, [path, opt]);
+  const expectedUrl = (url) => /\/api\/players$/.test(url) || /\/api\/settings$/.test(url) || /\/api\/games\/cc-/.test(url);
+  const errors = watch(page, { expected: (status, url, method) => expectedUrl(url) && (method !== 'GET' || /\/api\/games\//.test(url)) });
+  const shot = (name, opts = {}) => snap(page, OUT + name + '.png', opts);
+  const api = (path, opt) => pageApi(page, path, opt);
   const fakeLog = async () => (await fetch(FAKE + '_fake/log')).json();
   const toast = () => page.locator('.toast .toast-t').textContent();
   const players = async () => (await api('/api/players')).body?.players || [];
   const player = async (site, name) => (await players()).find((p) => p.site === site && p.name.toLowerCase() === name.toLowerCase());
   const row = (site, name) => `li[data-key="${site}/${name.toLowerCase()}"]`;
   const total = async (q) => (await api('/api/library?limit=1' + (q ? '&' + q : ''))).body.total;
-  // until(fn): polls fn until it's truthy (or the time is up); its last answer
-  const until = async (fn, ms = 20000) => {
-    const end = Date.now() + ms;
-    let v;
-    while (!(v = await fn()) && Date.now() < end) await wait(200);
-    return v;
-  };
   // an account's sync has ended (done, error or cancelled): its state
   const ended = async (site, name, ms) => (await until(async () => {
     const p = await player(site, name);
@@ -96,35 +72,33 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   };
   const sayText = () => page.evaluate(() => { const p = document.querySelector('[data-plr-say]'); return p && !p.hidden ? p.textContent : ''; });
 
-  // ── the tabs: Explorer, Library, Analyse, Play, Progress | Guide, Settings, keys 1–7; the app opens on the Library ──
+  // ── the tabs: Explorer, Library, Analyse, Play, Progress | Guide, Settings, keys 1–7; the app opens on Home ──
   await page.goto(BASE);
-  await page.waitForSelector('.view-library');
-  await wait(500);
+  await page.waitForSelector('.view-home');
+  await still(page);
   ok((await page.evaluate(() => [...document.querySelectorAll('.tabs .tab')].map((t) => t.textContent.trim()).join(' '))) === 'Explorer Library Analyse Play Progress Guide Settings', 'the tabs: Explorer Library Analyse Play Progress Guide Settings');
-  ok(await page.getAttribute('.tab[aria-current="page"]', 'data-view') === 'library' && (await page.title()) === 'Eric\'s Castle', 'an empty address: the Library');
+  ok(!(await page.$('.tab[aria-current="page"]')) && (await page.title()) === 'Eric\'s Castle', 'an empty address: Home (the title page), no tab current');
   ok(await page.getAttribute('.tab-set', 'data-view') === 'guide', 'Guide and Settings set apart, after the rule');
   const TABS = [['explorer', 'Explorer'], ['library', 'Library'], ['analyse', 'Analyse'], ['play', 'Play'], ['progress', 'Progress'], ['guide', 'Guide'], ['settings', 'Settings']];
   for (const [i, [id, name]] of TABS.entries()) {
     ok(await page.getAttribute(`.tab[data-view="${id}"]`, 'data-tip') === `${name} · ${i + 1}`, `the ${name} tab's tooltip names its key: ${await page.getAttribute(`.tab[data-view="${id}"]`, 'data-tip')}`);
   }
-  ok(await page.getAttribute('.brand', 'data-tip') === 'Library · 2', 'the name in the top bar: Library · 2');
+  ok(await page.getAttribute('.brand', 'data-tip') === 'Home · 0' && await page.getAttribute('.brand', 'href') === '#/home', 'the name in the top bar: Home · 0');
   for (const [i, [id, name]] of [...TABS.entries()].reverse()) {
     await page.evaluate(() => document.activeElement?.blur());
     await page.keyboard.press(String(i + 1));
     await page.waitForSelector('.view-' + id);
-    ok(page.url().endsWith('#/' + id) && (await page.title()) === (id === 'library' ? 'Eric\'s Castle' : `${name} · Eric's Castle`) && await page.getAttribute('.tab[aria-current="page"]', 'data-view') === id, `${i + 1}: ${name}`);
+    ok(page.url().endsWith('#/' + id) && (await page.title()) === `${name} · Eric's Castle` && await page.getAttribute('.tab[aria-current="page"]', 'data-view') === id, `${i + 1}: ${name}`);
   }
-  // Progress: its name and what it will show, nothing asked of the server
+  // Progress: its page (taken apart in progress.test.js), asking for its numbers
   const asks = [];
   const onAsk = (r) => { if (/\/api\//.test(r.url())) asks.push(r.url()); };
   page.on('request', onAsk);
   await page.keyboard.press('5');
   await page.waitForSelector('.view-progress');
-  await wait(700);
+  await until(async () => asks.some((u) => u.includes('/api/stats/progress')), 5000);
   page.off('request', onAsk);
-  ok((await page.textContent('.view-progress h1')) === 'How your play is going' && (await page.$$('.view-progress p')).length === 2 && /win rate.+rating.+accuracy.+opening/.test(await page.textContent('.view-progress .lede')),
-    'Progress: its title and one paragraph on what it will show: ' + await page.textContent('.view-progress .lede'));
-  ok(!(await page.$('.view-progress button, .view-progress a, .view-progress input')) && !asks.length, 'Progress: nothing else, and nothing asked of the server' + (asks.length ? ': ' + asks.join(' ') : ''));
+  ok(asks.some((u) => u.includes('/api/stats/progress')), 'Progress: asks for its numbers: ' + asks.join(' '));
   await shot('progress');
   await shot('tabs', { clip: { x: 0, y: 0, width: 1280, height: 64 } });
   // the Explorer was the Sync tab: an old address goes on to it, in place (no step of its own in the history)
@@ -142,13 +116,16 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   // ── the Explorer: the sign-in card; no accounts yet: your usernames' fields ──
   await page.goto(BASE + '#/library');
   await page.waitForSelector('.view-library');
-  await wait(500);
+  await still(page);
   ok(!(await page.$('aside.players')), 'the Library has no Players aside any more');
-  ok(/sync from Lichess or Chess\.com/.test(await page.textContent('[data-summary]')), 'the summary, with no accounts: ' + await page.textContent('[data-summary]'));
+  await page.goto(BASE + '#/home');
+  await page.waitForFunction(() => /sync from/.test(document.querySelector('[data-summary]')?.textContent || ''));
+  ok(/sync from Lichess or Chess\.com/.test(await page.textContent('[data-summary]')), 'Home\'s summary, with no accounts: ' + await page.textContent('[data-summary]'));
   await page.keyboard.press('1');
   await page.waitForSelector('.view-explorer [data-players]');
   ok(page.url().endsWith('#/explorer') && (await page.title()) === 'Explorer · Eric\'s Castle', '1: the Explorer');
-  await wait(600);
+  await page.waitForSelector('.sy-card');
+  await page.waitForSelector('[data-plr-first] input[name=lichess]');
   ok(/Signing in to Lichess will bring/i.test(await page.textContent('.sy-card')) && await page.getAttribute('.sy-card .bk', 'aria-disabled') === 'true', 'the sign-in card: what it will bring, its button not built yet');
   ok(await page.isVisible('[data-plr-first] input[name=lichess]') && await page.isVisible('[data-plr-first] input[name=chesscom]'), 'no accounts: your Lichess and Chess.com usernames\' fields');
   await shot('sync-tab-empty', { fullPage: true });
@@ -175,13 +152,14 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   const games1 = log.filter((r) => r.site === 'lichess' && /^\/api\/games\/user\/drnykterstein$/i.test(r.path));
   ok(games1.length === 1 && (!games1[0].query.since || games1[0].query.since === '0'), 'the first sync asks for every game (no since)');
   ok(log.length > 0 && log.every((r) => UA.test(r.ua)), 'every request names the app, its version and its address, and nothing else: ' + (log[0] || {}).ua);
-  // the library: the games, and the summary's link to the Explorer
+  // the library: the games; Home's summary and its link to the Explorer
   await page.goto(BASE + '#/library');
   await page.waitForSelector('.lib-table tbody tr');
-  await until(async () => /1 account · last sync just now/.test(await page.textContent('[data-summary]')));
-  ok(/^3 games · newest from .+ · 1 account · last sync just now$/.test(await page.textContent('[data-summary]')), 'the library\'s summary: ' + await page.textContent('[data-summary]'));
-  ok(await page.getAttribute('[data-summary] a', 'href') === '#/explorer', 'the accounts\' part links to the Explorer');
   ok((await page.$$('.lib-table tbody tr[data-id^="li-"]')).length === 3, 'the 3 games in the table');
+  await page.goto(BASE + '#/home');
+  await until(async () => /1 account · last sync just now/.test(await page.textContent('[data-summary]')));
+  ok(/^3 games · newest from .+ · 1 account · last sync just now$/.test(await page.textContent('[data-summary]')), 'Home\'s summary: ' + await page.textContent('[data-summary]'));
+  ok(await page.getAttribute('[data-summary] a', 'href') === '#/explorer', 'the accounts\' part links to the Explorer');
   await page.click('[data-summary] a');
   await page.waitForSelector('.view-explorer [data-players]');
   ok(page.url().endsWith('#/explorer'), 'the link opens the Explorer');
@@ -244,8 +222,10 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
     return /Lichess asked us to slow down: going on in 0:[0-5]\d|1:00/.test(tx || '') ? tx : '';
   }, 15000);
   ok(!!waiting, 'a 429: "Lichess asked us to slow down: going on in …": ' + waiting);
-  await wait(1200);
-  const later = await page.textContent(slow).catch(() => '');
+  const later = await until(async () => {
+    const tx = await page.textContent(slow).catch(() => '');
+    return tx && tx !== waiting ? tx : '';
+  }, 10000) || '';
   ok(later !== waiting, 'the countdown goes down: ' + later);
   await page.locator('.view-explorer [data-players]').screenshot({ path: OUT + 'sync-waiting.png' });
   await page.click(`${row('lichess', 'SlowPoke')} [data-plr-stop]`);
@@ -300,14 +280,14 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   await until(async () => (await askedOf()).length === 3 && (await players()).every((p) => p.sync && ENDED.includes(p.sync.state)), 60000);
   const all = await players();
   ok((await askedOf()).length === 3 && all.length === 3 && all.every((p) => p.sync?.state === 'done'), 'u, Sync all: every account synced again: ' + all.map((p) => `${p.name} ${p.sync?.state}`).join(', ') + ' · asked ' + (await askedOf()).join(' '));
-  await wait(400);
+  await still(page);
   await shot('sync-tab', { fullPage: true });
 
   // ── a synced game can't be deleted while its account is in Live sync ──
   await page.goto(BASE + '#/library/source=chesscom');
   await page.waitForSelector('.lib-table tbody tr[data-id^="cc-"]');
   await page.evaluate(() => document.getElementById('games')?.scrollIntoView({ behavior: 'instant' }));
-  await wait(300);
+  await page.waitForFunction(() => document.querySelector('.lib-table tbody tr:first-child')?.dataset.id?.startsWith('cc-'));
   const ccId = await page.getAttribute('.lib-table tbody tr:first-child', 'data-id');
   ok((await api('/api/library?source=chesscom&limit=5')).body.rows.every((r) => r.synced), 'erik\'s games are synced (protected)');
   await page.click('.lib-table tbody tr:first-child [data-tick]');
@@ -330,7 +310,7 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   const q = await page.textContent('dialog[open]');
   ok(q.includes('Remove erik?') && q.includes('Their games stay in the library.'), 'remove asks first: ' + q.replace(/\s+/g, ' ').trim());
   await page.click('dialog[open] .ask-row .bk');
-  await wait(400);
+  await page.waitForSelector('dialog[open]', { state: 'hidden' });
   ok(await page.isVisible(row('chesscom', 'erik')) && !!(await player('chesscom', 'erik')), 'Cancel: the account stays');
   await page.click(`${row('chesscom', 'erik')} [data-plr-rm]`);
   await page.waitForSelector('dialog[open]');
@@ -374,17 +354,17 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   await page.goto(BASE + '#/explorer');
   await page.reload();
   await page.waitForSelector(row('lichess', 'DrNykterstein'));
-  await wait(500);
+  await still(page);
   await shot('sync-tab-dark', { fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
-  await wait(400);
+  await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   ok(wide <= 0, `390 px: nothing wider than the window (${wide} px over)`);
   await shot('sync-tab-390-dark', { fullPage: true });
   await api('/api/settings', { method: 'PATCH', body: { theme: 'light' } });
   await page.reload();
   await page.waitForSelector(row('lichess', 'DrNykterstein'));
-  await wait(500);
+  await still(page);
   await shot('sync-tab-390', { fullPage: true });
   // Progress and the tabs, both themes, 390 px (the tabs scroll sideways there, the current one in view)
   for (const theme of ['light', 'dark']) {
@@ -392,7 +372,13 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
     await page.goto(BASE + '#/progress');
     await page.reload();
     await page.waitForSelector('.view-progress');
-    await wait(500);
+    await still(page);
+    await page.waitForFunction(() => {
+      const t = document.querySelector('.tabs'), c = t?.querySelector('[aria-current="page"]');
+      if (!t || !c) return false;
+      const tr = t.getBoundingClientRect(), cr = c.getBoundingClientRect();
+      return cr.left >= tr.left - 0.5 && cr.right <= tr.right + 0.5;
+    });
     const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     ok(over <= 0 && await page.evaluate(() => { const t = document.querySelector('.tabs').getBoundingClientRect(), c = document.querySelector('.tab[aria-current="page"]').getBoundingClientRect(); return c.left >= t.left - 0.5 && c.right <= t.right + 0.5; }),
       `390 px, ${theme}: Progress fits, its tab in view (${over} px over)`);
@@ -401,7 +387,7 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.reload();
   await page.waitForSelector('.view-progress');
-  await wait(500);
+  await still(page);
   await shot('progress-dark');
   // the top bar: one row while the name, the view's middle and the tabs fit; else the tabs on a second row. A button
   // in the middle stands in for Analyse's New analysis. Nothing overlaps, nothing wider than the window.
@@ -414,7 +400,7 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   for (const [w, on, tight] of [[1280, false, false], [1280, true, false], [900, true, false], [720, false, false], [720, true, true], [640, false, true], [600, true, true]]) {
     await page.setViewportSize({ width: w, height: 820 });
     await fill(on);
-    await wait(300);
+    await frames(page);
     const s = await bar();
     ok(s.tight === tight && !s.overlap && s.over <= 0, `the top bar at ${w} px${on ? ', a button in the middle' : ''}: ${tight ? 'the tabs on a second row' : 'one row'}, nothing overlapping: ${JSON.stringify(s)}`);
     if (w === 720 && on) await shot('top-bar-720');
@@ -425,6 +411,5 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();
-  console.log(fails ? `\n${fails} FAILED` : '\nall passed');
-  process.exit(fails ? 1 : 0);
+  done();
 })().catch((err) => { console.error(err); process.exit(1); });

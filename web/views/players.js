@@ -11,47 +11,27 @@
 // It follows the server: GET /api/players, then the socket's {t:"sync"} messages (at most 4 a second per account,
 // always with the last one).
 import { S, app } from "../state.js";
-import { api, el, esc, toast, ask, dropdown, withKey } from "../ui.js";
-import { ago, isoDate } from "../words.js";
+import { api, el, esc, toast, ask, dropdown, withKey, stored } from "../ui.js";
+import { MONTHS_LONG, ago, isoDate, speedName } from "../words.js";
 import { socket } from "../socket.js";
-import { t, th, num, LANG } from "../i18n/i18n.js";
+import { t, th, num } from "../i18n/i18n.js";
+import { SITES, ACTIVE, ENDED, keyOf, mmss } from "../accounts.js";
 
-export const SITES = { lichess: "Lichess", chesscom: "Chess.com" };
 // the ratings a row shows, the first three an account has, in this order (Lichess: ultraBullet…correspondence;
 // Chess.com: bullet, blitz, rapid, daily)
 const SPEEDS = ["bullet", "blitz", "rapid", "classical", "daily", "correspondence", "ultraBullet"];
 const SHOWN = 3;
-export const ACTIVE = new Set(["queued", "running", "waiting"]);
-export const ENDED = new Set(["done", "error", "cancelled"]);
 const SITE_KEY = "ericscastle.addSite";  // the site the form last added from, remembered per browser
+const SEP = t("app.listSep");  // between the parts of a line, as this language writes it
 
-export const keyOf = (site, name) => site + "/" + String(name || "").toLowerCase();
 const path = (p) => `/api/players/${encodeURIComponent(p.site)}/${encodeURIComponent(p.name)}`;
-const speedWord = (s) => (s === "daily" ? t("sync.pl.daily") : t("library.speed." + s.toLowerCase()));
 const isMine = (name) => (S.settings.names || []).some((n) => n.toLowerCase() === String(name || "").toLowerCase());
-
-// Games synced from an account in Live sync can't be deleted (the library and Analyse say so): "… Remove Z_sl and
-// erik from Live sync on the Explorer tab first …". accounts: [{ site, name }]
-export function syncedWords(accounts) {
-  const names = [...new Set(accounts.map((a) => a.name).filter(Boolean))];
-  const list = names.length > 1 ? t("library.del.and", { list: names.slice(0, -1).join(", "), last: names.at(-1) }) : names[0] || "";
-  return t("library.del.synced", { names: list });
-}
-// that, as a toast with Open the Explorer
-export function syncedToast(accounts) {
-  toast(syncedWords(accounts), { action: [t("library.del.openSync"), () => app.go("explorer")] });
-}
 
 // "2023-03" → "March 2023", in the app's language
 const monthName = (ym) => {
   const [y, m] = String(ym || "").split("-").map(Number);
   if (!y || !m) return "";
-  return new Intl.DateTimeFormat(LANG, { month: "long", year: "numeric", timeZone: "UTC" }).format(Date.UTC(y, m - 1, 1));
-};
-// seconds left as "0:42", "1:05"
-export const mmss = (ms) => {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  return t("app.date.my", { month: MONTHS_LONG[m - 1], y });
 };
 
 export class Players {
@@ -179,7 +159,8 @@ export class Players {
     this.firstForm = $("[data-plr-first]");
     this.nameIn = this.form.elements.name;
     let site = "lichess";
-    try { if (SITES[localStorage.getItem(SITE_KEY)]) site = localStorage.getItem(SITE_KEY); } catch { /* the first */ }
+    const keptSite = stored.text(SITE_KEY);
+    if (SITES[keptSite]) site = keptSite;
     this.site = dropdown(Object.entries(SITES).map(([value, text]) => ({ value, text })), site, { name: t("sync.add.site"), cls: "plr-site-dd" });
     this.site.dataset.tip = t("sync.add.siteTip");
     $('[data-slot="site"]').replaceWith(this.site);
@@ -226,7 +207,7 @@ export class Players {
       : `<button class="bk plr-btn" type="button" data-plr-sync data-tip="${esc(t("sync.pl.syncTip", { name: p.name }))}">${th("sync.pl.sync")}</button>`;
     const rm = `<button class="inl x plr-rm" type="button" data-plr-rm aria-label="${esc(t("sync.pl.removeTip", { name: p.name }))}" data-tip="${esc(t("sync.pl.removeTip", { name: p.name }))}">−</button>`;
     const r = p.ratings || {};
-    const rates = SPEEDS.filter((s) => r[s]).slice(0, SHOWN).map((s) => `<span class="plr-r"><span class="faint">${esc(speedWord(s))}</span> ${esc(String(r[s]))}</span>`).join("");
+    const rates = SPEEDS.filter((s) => r[s]).slice(0, SHOWN).map((s) => `<span class="plr-r"><span class="faint">${esc(speedName(s))}</span> ${esc(String(r[s]))}</span>`).join("");
     const auto = `<label class="check plr-auto-row" data-tip="${esc(t("sync.pl.autoTip", { name: p.name }))}"><input type="checkbox" data-plr-auto${p.auto ? " checked" : ""}> ${th("sync.pl.auto")}</label>`;
     const head = `<div class="plr-headrow"><p class="plr-head">${link}</p><span class="plr-do">${btn}${rm}</span></div>` +
       (rates ? `<p class="plr-rates num">${rates}</p>` : "") +
@@ -251,7 +232,7 @@ export class Players {
     const parts = [];
     if (p.games) parts.push(th("sync.pl.games", { n: p.games, count: num(p.games) }));
     parts.push(p.synced ? `<span data-ago="${esc(p.synced)}">${th("sync.pl.synced", { when: ago(p.synced) })}</span>` : th("sync.pl.never"));
-    return parts.join(" · ");
+    return parts.join(SEP);
   }
 
   // the sync's line under the row. Its kind (queued, paused, a Lichess stream, Chess.com's months, a wait, an error)
@@ -292,7 +273,7 @@ export class Players {
       }
       if (st.added || kind === "stream") bits.push(t("sync.run.new", { n: st.added || 0, count: num(st.added || 0) }));
       if (st.latest && kind === "stream") bits.push(t("sync.run.upTo", { date: isoDate(st.latest) }));
-      words = st.added || st.latest || kind === "months" ? bits.join(" · ") : t("sync.run.start", { site: SITES[p.site] || p.site });
+      words = st.added || st.latest || kind === "months" ? bits.join(SEP) : t("sync.run.start", { site: SITES[p.site] || p.site });
     }
     if (text.textContent !== words) text.textContent = words;
     if (p01 == null) bar.removeAttribute("aria-valuenow");
@@ -353,7 +334,7 @@ export class Players {
     this.site.addEventListener("change", () => {
       this.say("");
       this.form.elements.me.checked = !this.hasMine(this.site.value);
-      try { localStorage.setItem(SITE_KEY, this.site.value); } catch { /* not kept */ }
+      stored.setText(SITE_KEY, this.site.value);
     }, { signal });
   }
   rowOf(node) {

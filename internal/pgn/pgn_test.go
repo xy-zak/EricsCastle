@@ -177,6 +177,12 @@ func TestSetUpStart(t *testing.T) {
 	if g.Plies[1].FEN != "8/3k4/8/8/4P3/8/8/4K3 b - - 0 13" {
 		t.Errorf("FEN after 13. e4 = %s (no en-passant square: nothing can take)", g.Plies[1].FEN)
 	}
+	// Hand-written exports often leave space around the Variant value.
+	for _, variant := range []string{" Standard ", "FROM POSITION", " fromposition "} {
+		if got := parseOK(t, "[Variant \""+variant+"\"]\n\n1. e4 *"); len(got) != 1 || len(got[0].Plies) != 1 {
+			t.Errorf("Variant %q: %d games", variant, len(got))
+		}
+	}
 }
 
 func TestGameBoundaries(t *testing.T) {
@@ -194,6 +200,37 @@ func TestGameBoundaries(t *testing.T) {
 	}
 	if g, e := Parse("  \n\n"); len(g) != 0 || len(e) != 0 {
 		t.Error("blank text should have no games and no errors")
+	}
+}
+
+func TestResultTagAndMovetext(t *testing.T) {
+	cases := []struct{ text, want string }{
+		{"[Result \"*\"]\n\n1. e4 e5 1-0", "1-0"},
+		{"[Result \"*\"]\n\n1. e4 e5 1/2-1/2", "1/2-1/2"},
+		{"[Result \"*\"]\n\n1. e4 e5 *", "*"},
+		{"[Result \"0-1\"]\n\n1. e4 e5 1-0", "0-1"}, // a decisive tag still wins
+		{"1. e4 e5 0-1", "0-1"},
+	}
+	for _, c := range cases {
+		if g := parseOK(t, c.text)[0]; g.Result != c.want {
+			t.Errorf("Parse(%q).Result = %q, want %q", c.text, g.Result, c.want)
+		}
+	}
+}
+
+func TestStrayResultIsNotAGame(t *testing.T) {
+	// A result with nothing before it (or a repeated one) isn't a zero-move game.
+	if games := parseOK(t, "1-0\n1-0\n"); len(games) != 0 {
+		t.Errorf("stray results made %d games", len(games))
+	}
+	games := parseOK(t, "[Event \"a\"]\n\n1. e4 e5 1-0\n\n1-0\n[Event \"b\"]\n\n1. d4 *")
+	if len(games) != 2 || games[0].Result != "1-0" || games[1].Number != 2 {
+		t.Errorf("after a game: %d games, %+v", len(games), games)
+	}
+	// A game with no tags but with moves is still a game.
+	g := parseOK(t, "1. e4 e5 2. Nf3 0-1")[0]
+	if len(g.Plies) != 3 || g.Result != "0-1" {
+		t.Errorf("movetext only: %d plies, result %q", len(g.Plies), g.Result)
 	}
 }
 
@@ -358,6 +395,11 @@ func TestCheckFEN(t *testing.T) {
 		"4k3/8/8/8/8/8/8/3KK3 w - - 0 1":     false,
 		"P3k3/8/8/8/8/8/8/4K3 w - - 0 1":     false,
 		"4k3/4Q3/8/8/8/8/8/4K3 w - - 0 1":    false, // black, not to move, is in check
+		"2r5/8/8/8/8/4k3/2N5/2K5 w - - 0 1":  false, // the knight is pinned, but still checks
+		"4k3/8/8/7B/8/8/8/4K3 w - - 0 1":     false, // bishop check
+		"4k3/8/8/8/8/8/4R3/4K3 w - - 0 1":    false, // rook check
+		"8/8/8/4k3/3P4/8/8/4K3 w - - 0 1":    false, // pawn check
+		"4k3/8/8/8/8/8/4P3/K3R3 w - - 0 1":   true,  // the pawn blocks the rook
 		"4k3/8/8/8/8/8/8/4K3 x - - 0 1":      false,
 		"rubbish":                            false,
 		"4k3/8/8/8/8/8/8/4K3  w  -  -  0  1": true,

@@ -3,7 +3,7 @@
 // while a preview is shown the lines hold still (new snapshots are kept and shown when it ends).
 //
 //   const p = new EnginePanel(el, { onPreview(lineIndex, ply, line) {…}, lines: 3, plies: 14 })
-//   p.set(info)               a live.info message: { fen, depth, lines: [{ multipv, depth, uci, san, cp?, mate? }] }
+//   p.set(info)               a live.info message: { fen, depth, lines: [{ multipv, uci, san, cp?, mate? }] }
 //   p.state(text, { button: { label, tip, run }, stale })   a state in words instead of the depth, with an optional
 //                             quiet button; stale keeps the lines on show, faint (otherwise they go). state(null): thinking
 //   p.clear()                 no lines (a new position)
@@ -13,14 +13,14 @@
 // The move buttons are updated in place rather than redrawn, so a click isn't lost to a snapshot arriving between
 // the press and the release.
 import { esc } from "../ui.js";
-import { t } from "../i18n/i18n.js";
+import { t, num } from "../i18n/i18n.js";
 
 // "+0.34", "−1.20", "+M3" (White mates in 3), "−M2", "0.00"
 export function scoreText(l) {
   if (!l) return "";
   if (l.mate != null) return l.mate === 0 ? "#" : (l.mate > 0 ? "+M" : "−M") + Math.abs(l.mate);
   const v = (l.cp || 0) / 100, a = Math.abs(v);
-  return (v > 0 ? "+" : v < 0 ? "−" : "") + (a < 9.995 ? a.toFixed(2) : a.toFixed(1));
+  return (v > 0 ? "+" : v < 0 ? "−" : "") + num(a, a < 9.995 ? 2 : 1);
 }
 
 // each move of a line from fen, with the number to print before it: "12." before White's, "12…" before Black's first

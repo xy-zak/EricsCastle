@@ -10,20 +10,15 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { chromium } = require('playwright');
+const { ok, done, wait, frames: paint, still, until, launch, watch, request, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
 const STOCKFISH = process.env.ERICSCASTLE_STOCKFISH || path.join(os.homedir(), '.cache/ericscastle-dev/stockfish/stockfish-linux-arm64-universal');
 
-let fails = 0;
-const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if (!cond) fails++; };
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
 async function call(method, route, body) {
-  const res = await fetch(BASE + route, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(`${method} ${route}: ${res.status} ${JSON.stringify(data)}`);
-  return data;
+  const res = await request(BASE, route, { method, body });
+  if (res.status >= 400) throw new Error(`${method} ${route}: ${res.status} ${JSON.stringify(res.body)}`);
+  return res.body;
 }
 
 const MATE_IN_1 = '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1';        // Ra8#
@@ -40,30 +35,35 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   ok(!!GAME, 'the fixture game is in the library');
   const plies = (await call('GET', 'api/games/' + GAME)).plies;
 
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, colorScheme: 'light' });
+  const { browser, ctx, page } = await launch({ viewport: { width: 1360, height: 860 } });
   const errors = [];
   const sockets = [];  // every WebSocket any page opened
   const frames = [];   // { page, dir: "sent" | "got", msg }
-  const watch = (page, name) => {
-    page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`${name} ${m.type()}: ${m.text()}`); });
-    page.on('pageerror', (e) => errors.push(`${name} pageerror: ${e.message}`));
-    page.on('response', (r) => { if (r.status() >= 400) errors.push(`${name} ${r.status()} ${r.url()}`); });
-    page.on('requestfailed', (r) => { if (!/\/ws$/.test(r.url())) errors.push(`${name} failed request ${r.url()} ${r.failure()?.errorText}`); });
-    page.on('dialog', (d) => { errors.push(`${name} browser dialog: ${d.message()}`); d.dismiss(); });
-    page.on('websocket', (ws) => {
+  const watchPage = (page, name) => watch(page, {
+    errors, name,
+    ignoreFailed: (url) => /\/ws$/.test(url),
+    websocket: (ws) => {
       sockets.push({ page: name, url: ws.url() });
       const add = (dir) => (f) => { try { frames.push({ page: name, dir, msg: JSON.parse(f.payload), at: Date.now() }); } catch { /* not JSON */ } };
       ws.on('framesent', add('sent'));
       ws.on('framereceived', add('got'));
-    });
-  };
-  const page = await ctx.newPage();
-  watch(page, 'A');
+    },
+  });
+  watchPage(page, 'A');
 
-  const shot = (name, p = page) => p.screenshot({ path: OUT + name + '.png' });
+  const shot = (name, p = page) => snap(p, OUT + name + '.png');
   const sent = (t, name = 'A') => frames.filter((f) => f.page === name && f.dir === 'sent' && f.msg.t === t);
   const got = (t, name = 'A') => frames.filter((f) => f.page === name && f.dir === 'got' && f.msg.t === t);
+  // the live.info count once no new line has arrived for a moment: an in-flight engine result can still land just
+  // after live.stop, and the negative checks below need a quiet baseline (they then check nothing NEW arrives)
+  const infoSettled = async () => {
+    let n = got('live.info').length, at = Date.now();
+    while (Date.now() - at < 400) {
+      await wait(50);
+      if (got('live.info').length !== n) { n = got('live.info').length; at = Date.now(); }
+    }
+    return n;
+  };
   const lines = (p = page) => p.$$eval('.ep-line:not(.ep-none)', (ls) => ls.map((l) => ({
     ev: l.querySelector('.ep-ev').textContent,
     moves: [...l.querySelectorAll('.ep-mv')].map((b) => b.textContent),
@@ -106,7 +106,7 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
     const f = sq.charCodeAt(0) - 97, rk = +sq[1] - 1, x = black ? 7 - f : f, y = black ? rk : 7 - rk;
     return { x: r.left + (x + 0.5) * r.width / 8, y: r.top + (y + 0.5) * r.height / 8 };
   }, sq);
-  const click = async (sq, p = page) => { const c = await center(sq, p); await p.mouse.click(c.x, c.y); await wait(150); };
+  const click = async (sq, p = page) => { const c = await center(sq, p); await p.mouse.click(c.x, c.y); await paint(p); };
   const lastInfo = (name = 'A') => got('live.info', name).at(-1)?.msg;
   // the newest live.start's FEN, and wait for an info about it
   const infoFor = (fen, name = 'A', timeout = 15000) => new Promise((resolve) => {
@@ -127,7 +127,7 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   // ── off the very first time: no socket, an empty dashed slot for the bar ──
   await page.goto(BASE + '#/analyse/' + GAME);
   await page.waitForSelector('.movelist .ml-m');
-  await wait(600);
+  await page.waitForFunction(() => /Off/.test(document.querySelector('.ep-state')?.textContent || '') && document.querySelector('.evalbar')?.classList.contains('eb-off'));
   ok(!(await page.isChecked('[data-eng-toggle]')), 'the engine is off the first time');
   ok((await bar()).off, 'off: the eval bar is an empty slot');
   ok(/Off/.test(await state()), 'off: the panel says so');
@@ -154,12 +154,8 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   const engArrows = () => page.evaluate(() => [...document.querySelectorAll('.b-arrows .ar.c-green:not(.ar-out)')]
     .map((g) => ({ wave: g.classList.contains('ar-wave'), o: +g.style.opacity })));
   const graded = (ea) => ea.length >= 1 && ea.length <= 3 && ea.every((a) => a.wave);
-  let ea;
-  for (let t = 0; t < 20; t++) {  // the lines change as it deepens: look until no arrow is on its way in or out
-    ea = await engArrows();
-    if (graded(ea)) break;
-    await wait(100);
-  }
+  // the lines change as it deepens: wait until no arrow is on its way in or out
+  const ea = (await until(async () => { const a = await engArrows(); return graded(a) ? a : null; }, 3000)) || [];
   ok(graded(ea), 'a wavy green arrow for each line: ' + ea.map((a) => (a.wave ? '~' : '|')).join(''));
   ok(ea.every((a, i) => a.o > 0 && a.o <= 1 && (i === 0 || a.o >= ea[i - 1].o)) && ea[ea.length - 1].o === 1,
     'each engine arrow is graded by opacity, the best opaque (weakest first): ' + ea.map((a) => a.o).join(' / '));
@@ -176,7 +172,10 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await page.keyboard.press('ArrowRight');  // 4. Ng5
   const fenNg5 = plies[6].fen;
   ok(!!(await infoFor(fenNg5)), 'stepping: a live.start and lines for the new position');
-  await page.waitForFunction(() => document.querySelector('.ep-line:not(.ep-none) .ep-mv')?.textContent.startsWith('4…'), null, { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(() => {
+    const ms = [...(document.querySelector('.ep-line:not(.ep-none)')?.querySelectorAll('.ep-mv') || [])];
+    return ms.length >= 2 && ms[0].textContent.startsWith('4…');
+  }, null, { timeout: 8000 }).catch(() => {});
   ls = await lines();
   ok(/^4…/.test(ls[0]?.moves[0] || '') && /^5\./.test(ls[0]?.moves[1] || ''), 'Black to move: "4… d5 5. exd5": ' + (ls[0]?.moves.slice(0, 2).join(' ') || '-'));
   const hs = await page.evaluate(() => { cancelAnimationFrame(window.__ehRaf); return [...window.__eh]; });
@@ -184,10 +183,12 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   ok(sent('live.start').at(-1).msg.fen === fenNg5, 'the newest live.start is the cursor\'s position');
   // debounce: five quick steps ask once (or twice) for the position stopped on
   const before = sent('live.start').length;
-  for (let i = 0; i < 5; i++) { await page.keyboard.press('ArrowRight'); await wait(30); }
-  await wait(700);
-  const burst = sent('live.start').slice(before);
+  for (let i = 0; i < 5; i++) { await page.keyboard.press('ArrowRight'); await wait(30); }  // rapid presses: the debounce is what's tested
   const fen5 = plies[11].fen;
+  const burst = (await until(() => {
+    const b = sent('live.start').slice(before);
+    return b.length && b.at(-1).msg.fen === fen5 ? b : null;
+  }, 5000)) || sent('live.start').slice(before);
   ok(burst.length >= 1 && burst.length <= 2 && burst.at(-1).msg.fen === fen5, `stepping fast asks for the last position only (${burst.length} live.start)`);
   ok(await waitLines(), 'lines after the fast steps');
   // the lines' first moves are legal in the cursor's position, the green arrow is the best move
@@ -212,61 +213,83 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await page.waitForFunction(() => document.querySelectorAll('.b-arrows .ar.c-green').length === 1, null, { timeout: 8000 }).catch(() => {});
   const a1 = await center('a2'), a2 = await center('a4');
   await page.mouse.move(a1.x, a1.y); await page.mouse.down({ button: 'right' }); await page.mouse.move(a2.x, a2.y, { steps: 4 }); await page.mouse.up({ button: 'right' });
-  await wait(400);
+  const inks = (has) => page.waitForFunction((has) => [...document.querySelectorAll('.b-arrows .ar:not(.ar-preview):not(.ar-out)')].map((a) => a.getAttribute('class')).some((c) => c.includes('c-ink')) === has, has);
+  await inks(true);
   ar = await arrows();
   ok(ar.includes('ink') && ar.includes('green'), 'your arrow and the engine\'s together: ' + ar.join(','));
-  await page.keyboard.press('x'); await wait(400);
+  await page.keyboard.press('x');
+  await inks(false);
   ar = await arrows();
   ok(!ar.includes('ink') && ar.includes('green'), 'x hides yours, the engine\'s stay: ' + ar.join(','));
-  await page.keyboard.press('x'); await wait(300);
+  await page.keyboard.press('x');
+  await inks(true);
 
   // ── preview a line: click its third move, walk it, come back ──
   const cursorFen = plies[3].fen;
   await page.waitForFunction(() => document.querySelector('.ep-line:not(.ep-none) .ep-mv')?.textContent.startsWith('3.'), null, { timeout: 8000 }).catch(() => {});
+  const pvOn = () => page.waitForSelector('[data-pvrow]', { state: 'visible' });
+  const pvOff = () => page.waitForSelector('[data-pvrow]', { state: 'hidden' });
+  const at = (fen) => until(async () => (await placement()) === fen.split(' ')[0]);
   await page.click('.ep-line:first-child .ep-mv[data-p="3"]');
-  await wait(700);
+  await pvOn();
+  await page.waitForFunction(() => document.querySelector('.ep-line:first-child .ep-mv[data-p="3"]')?.classList.contains('cur'));
   ls = await lines();  // read after the click: the preview freezes the lines, which may have changed just before
   const want3 = await after(cursorFen, ls[0].sans.slice(0, 3));
+  await at(want3);
   ok((await placement()) === want3.split(' ')[0], 'clicking a line\'s third move shows that position');
   ok(await page.isVisible('[data-pvrow]') && /Previewing line 1/.test(await page.textContent('[data-pvrow]')), 'a row says it\'s a preview: ' + (await page.textContent('[data-pvtext]')));
   ok(await page.$('.ep-line:first-child .ep-mv[data-p="3"].cur') !== null, 'the previewed move is inked');
   ok((await arrows()).length === 0, 'no engine arrows on a preview');
   // the line as the preview froze it (it may have changed after ls was read, past the clicked move)
   const frozen = (await lines())[0], held = frozen.moves.join(' ');
-  await wait(1200);
+  await wait(1200);  // a negative check: the lines must hold still while previewing
   ok((await lines())[0].moves.join(' ') === held, 'the lines hold still while previewing');
-  await page.keyboard.press('ArrowLeft'); await wait(600);
+  await page.keyboard.press('ArrowLeft');
+  await at(await after(cursorFen, frozen.sans.slice(0, 2)));
   ok((await placement()) === (await after(cursorFen, frozen.sans.slice(0, 2))).split(' ')[0] && await page.$('.ep-mv[data-p="2"].cur') !== null, '← steps back along the line');
-  await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await wait(600);
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+  await at(await after(cursorFen, frozen.sans.slice(0, 4)));
   ok((await placement()) === (await after(cursorFen, frozen.sans.slice(0, 4))).split(' ')[0], '→ walks on along the line');
-  await page.keyboard.press('Escape'); await wait(600);
+  await page.keyboard.press('Escape');
+  await pvOff();
+  await at(cursorFen);
   ok((await placement()) === cursorFen.split(' ')[0] && !(await page.isVisible('[data-pvrow]')), 'Esc comes back to the position');
   ok((await arrows()).includes('green'), 'the engine\'s arrows are back');
   // the current move in the move list comes back too
-  await page.click('.ep-line:nth-child(2) .ep-mv[data-p="1"]'); await wait(500);
+  await page.click('.ep-line:nth-child(2) .ep-mv[data-p="1"]');
+  await pvOn();
   ok(await page.isVisible('[data-pvrow]'), 'clicking line 2\'s first move previews it');
-  await page.click('.movelist .ml-m.cur'); await wait(500);
+  await page.click('.movelist .ml-m.cur');
+  await pvOff();
+  await at(cursorFen);
   ok((await placement()) === cursorFen.split(' ')[0] && !(await page.isVisible('[data-pvrow]')), 'clicking the current move comes back');
   // l previews the best line from the keyboard; ← from its first move comes back
-  await page.keyboard.press('l'); await wait(500);
+  await page.keyboard.press('l');
+  await page.waitForFunction(() => document.querySelector('.ep-line:first-child .ep-mv[data-p="1"]')?.classList.contains('cur'));
   ok(await page.$('.ep-line:first-child .ep-mv[data-p="1"].cur') !== null, 'l previews the best line\'s first move');
-  await page.keyboard.press('ArrowLeft'); await wait(500);
+  await page.keyboard.press('ArrowLeft');
+  await pvOff();
+  await at(cursorFen);
   ok(!(await page.isVisible('[data-pvrow]')) && (await placement()) === cursorFen.split(' ')[0], '← from the first move comes back');
   await shot('engine-light-lines');
   // a move made on a preview explores from there: the line's moves, then yours, as a variation
-  await page.click('.ep-line:first-child .ep-mv[data-p="2"]'); await wait(500);
+  await page.click('.ep-line:first-child .ep-mv[data-p="2"]');
+  await pvOn();
   ls = await lines();  // as frozen by the preview
   const pvFen = await after(cursorFen, ls[0].sans.slice(0, 2));
   const mv = await page.evaluate(async (fen) => { const { Chess } = await import('/static/vendor/chess.js'); const m = new Chess(fen).moves({ verbose: true }).find((m) => !m.promotion); return { from: m.from, to: m.to, san: m.san }; }, pvFen);
-  await click(mv.from); await click(mv.to); await wait(600);
-  const varText = await page.textContent('.ml-var').catch(() => '');
+  await click(mv.from); await click(mv.to);
+  await pvOff();
   const varFen = await after(pvFen, [mv.san]);
+  await at(varFen);
+  const varText = await page.textContent('.ml-var').catch(() => '');
   ok(!(await page.isVisible('[data-pvrow]')) && varText.includes(mv.san) && (await placement()) === varFen.split(' ')[0],
     `a move on a preview explores from there: the line's moves, then yours (${varText.replace(/\s+/g, ' ').trim()})`);
 
   // ── a variation is analysed too ──
   ok(!!(await infoFor(varFen)), 'the variation\'s position is analysed');
-  await page.keyboard.press('Backspace'); await wait(300);
+  await page.keyboard.press('Backspace');
+  await paint(page);
 
   // ── mate in one: +M1 and M1 on the bar; then the mate on the board ──
   await openFen(MATE_IN_1);
@@ -278,7 +301,8 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   ok(b.text === 'M1' && b.p === 1, `the bar is full for White with M1 (${b.text}, ${b.p})`);
   await shot('engine-mate-in-1');
   const startsBefore = sent('live.start').length;
-  await click('a1'); await click('a8'); await wait(700);
+  await click('a1'); await click('a8');
+  await page.waitForFunction(() => /Checkmate\. White wins\./.test(document.querySelector('.ep-state').textContent));
   ok(/Checkmate\. White wins\./.test(await state()), 'a mate on the board: "Checkmate. White wins."');
   b = await bar();
   ok(b.p === 1 && b.text === '#', `the bar is White's (${b.text}, ${b.p})`);
@@ -300,7 +324,8 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   b = await bar();
   ok(/^−/.test(ls[0]?.ev || '') && b.blackAhead && b.p < 0.4, `it's − for White (${ls[0]?.ev}, bar ${b.p.toFixed(2)})`);
   // flipping turns the bar with the board
-  await page.keyboard.press('f'); await wait(300);
+  await page.keyboard.press('f');
+  await page.waitForFunction(() => !document.querySelector('.evalbar').classList.contains('eb-flip'));
   ok(!(await bar()).flip, 'f flips the bar with the board');
 
   // ── the free board: a move made is analysed ──
@@ -311,8 +336,9 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await page.waitForFunction(() => location.hash === '#/analyse' && !document.querySelector('.an-moves .ml-m'));
   await page.waitForSelector('.board .pc');
   ok(await waitLines(), 'the free board is analysed from the start');
-  await click('e2'); await click('e4'); await wait(300);
   const e4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+  await click('e2'); await click('e4');
+  await at(e4);
   const i4 = await infoFor(e4);
   ok(!!i4, 'after 1. e4 on the free board the new position is analysed');
   await page.waitForFunction(() => document.querySelector('.ep-line:not(.ep-none) .ep-mv')?.textContent.startsWith('1…'), null, { timeout: 8000 }).catch(() => {});
@@ -323,7 +349,7 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await page.waitForSelector('.movelist .ml-m');
   ok(await waitLines(), 'window A analyses');
   const pageB = await ctx.newPage();
-  watch(pageB, 'B');
+  watchPage(pageB, 'B');
   await pageB.goto(BASE + '#/analyse');
   await pageB.waitForSelector('.board .pc');
   ok(await waitLines(pageB), 'window B (engine on, remembered) analyses');
@@ -334,7 +360,7 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   ok(got('live.stopped').some((f) => f.msg.reason === 'replaced'), 'A got live.stopped replaced');
   await shot('engine-replaced');
   const nA = got('live.info').length;
-  await wait(800);
+  await wait(800);  // a negative check: A may get no more lines while replaced
   ok(got('live.info').length === nA, 'A gets no more lines while replaced');
   await page.keyboard.press('r');
   await page.waitForFunction(() => /depth/.test(document.querySelector('.ep-state').textContent), null, { timeout: 8000 }).catch(() => {});
@@ -353,24 +379,24 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   const setVis = (v) => page.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, v);
   const hidAt = Date.now();
   await setVis('hidden');
-  await wait(300);
+  await until(() => sent('live.stop').some((f) => f.at >= hidAt - 50), 5000);
   ok(sent('live.stop').some((f) => f.at >= hidAt - 50), 'hidden: live.stop');
-  const nHid = got('live.info').length;
-  await wait(1000);
+  const nHid = await infoSettled();
+  await wait(1000);  // a negative check: no live.info while hidden
   ok(got('live.info').length === nHid, 'hidden: no live.info');
   const backAt = Date.now();
   await setVis('visible');
-  await wait(800);
+  await until(() => sent('live.start').some((f) => f.at >= backAt - 50) && got('live.info').length > nHid, 8000);
   ok(sent('live.start').some((f) => f.at >= backAt - 50) && got('live.info').length > nHid, 'visible again: live.start, and lines again');
   await page.evaluate(() => delete document.visibilityState);
 
   // ── off: live.stop, no more live.info; leaving the view stops it too ──
   const offAt = Date.now();  // before the key: the stop can go out while press() is still returning
   await page.keyboard.press('e');
-  await wait(300);
+  await until(() => sent('live.stop').some((f) => f.at >= offAt - 50), 5000);
   ok(sent('live.stop').some((f) => f.at >= offAt - 50), 'turning off sends live.stop');
-  const nOff = got('live.info').length;
-  await wait(1500);
+  const nOff = await infoSettled();
+  await wait(1500);  // a negative check: no live.info may follow the stop
   ok(got('live.info').length === nOff, 'no more live.info after turning off');
   ok((await bar()).off && (await arrows()).length === 0 && (await lines()).length === 0, 'off: no bar, no arrows, no lines');
   ok(await page.evaluate(() => localStorage.getItem('ericscastle.analyse.engine')) === 'off', 'off is remembered');
@@ -379,10 +405,10 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await page.goto(BASE + '#/library');
   await page.waitForSelector('.lib-table, .lib-empty, .empty-big');
   const leftAt = Date.now();
-  await wait(300);
+  await until(() => sent('live.stop').some((f) => f.at >= leftAt - 400), 5000);
   ok(sent('live.stop').some((f) => f.at >= leftAt - 400), 'leaving Analyse sends live.stop');
-  const nLeft = got('live.info').length;
-  await wait(1200);
+  const nLeft = await infoSettled();
+  await wait(1200);  // a negative check: no live.info after leaving
   ok(got('live.info').length === nLeft, 'no live.info after leaving');
 
   // ── missing: the panel offers the install; turning it on opens the dialog (nothing is downloaded here) ──
@@ -394,23 +420,28 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   ok(/Stockfish isn't installed yet/.test(await state()), 'the engine gone: "Stockfish isn\'t installed yet…"');
   ok(/Install Stockfish/.test(await page.textContent('.ep-act')), 'with [ Install Stockfish ]');
   ok(!(await page.$('dialog[open]')), 'no dialog opens by itself while it was already on');
-  await wait(600);  // the arrows fade out
+  await page.waitForFunction(() => !document.querySelector('.b-arrows .ar:not(.ar-preview):not(.ar-out)') && document.querySelector('.evalbar .eb-n')?.textContent === '');
   ok((await arrows()).length === 0 && (await bar()).text === '', 'no arrows, no number: ' + (await arrows()).join(',') + ' / ' + (await bar()).text);
   await shot('engine-missing');
   await page.click('.ep-act');
   await page.waitForSelector('dialog[open] .eng-dlg', { timeout: 5000 }).catch(() => {});
   ok(!!(await page.$('dialog[open] .eng-dlg')), '[ Install Stockfish ] opens the install dialog');
   await shot('engine-install-dialog');
-  await page.keyboard.press('Escape'); await wait(400);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
   ok(!(await page.$('dialog[open]')), 'Esc closes it (nothing downloaded)');
   await page.keyboard.press('i');
   await page.waitForSelector('dialog[open] .eng-dlg', { timeout: 5000 }).catch(() => {});
   ok(!!(await page.$('dialog[open] .eng-dlg')), 'i opens it too');
-  await page.keyboard.press('Escape'); await wait(400);
-  await page.keyboard.press('e'); await wait(200); await page.keyboard.press('e');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
+  await page.keyboard.press('e');
   await page.waitForSelector('dialog[open] .eng-dlg', { timeout: 5000 }).catch(() => {});
+  await page.keyboard.press('e');
+  await paint(page);
   ok(!!(await page.$('dialog[open] .eng-dlg')), 'turning it on while missing opens the dialog once');
-  await page.keyboard.press('Escape'); await wait(400);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
   await call('POST', 'api/engine/custom', { path: STOCKFISH });
   ok(await waitLines(), 'the engine back: lines again, by themselves');
 
@@ -421,11 +452,14 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   ok(await waitLines(), 'motion off: lines');
   const anims = [];
   for (let i = 0; i < 3; i++) {
+    const ply = await page.evaluate(() => +(document.querySelector('.movelist .ml-m.cur')?.dataset.ply || 0));
     await page.keyboard.press('ArrowRight');
-    await wait(400);
+    await page.waitForFunction((ply) => +(document.querySelector('.movelist .ml-m.cur')?.dataset.ply || 0) !== ply, ply);
+    await paint(page);
     anims.push(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length));
   }
   await page.click('.ep-line:first-child .ep-mv[data-p="2"]').catch(() => {});
+  await paint(page);
   anims.push(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length));
   await page.keyboard.press('Escape');
   ok(anims.every((n) => n === 0), 'motion off: no running animations (' + anims.join(',') + ')');
@@ -436,12 +470,13 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await page.reload();
   await page.waitForSelector('.movelist .ml-m');
   for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowRight');
-  await waitLines(); await wait(1500);
+  await waitLines(); await waitDepth(10);
+  await still(page);
   await page.emulateMedia({ colorScheme: 'dark' });
-  await wait(300);
+  await still(page);
   await shot('engine-dark');
   await page.setViewportSize({ width: 390, height: 844 });
-  await wait(600);
+  await paint(page);
   await shot('engine-390-dark');
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390), '390 px: no sideways scroll');
   const geo = await page.evaluate(() => {
@@ -451,24 +486,26 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   ok(geo.ew >= 12 && Math.abs(geo.eh - geo.bh) < 2 && geo.gap >= 0 && geo.left >= 0, `390 px: the bar sits beside the board, as tall (${JSON.stringify(geo)})`);
   await page.emulateMedia({ colorScheme: 'light' });
   await page.evaluate(() => document.querySelector('.an-tools').scrollIntoView());
-  await wait(300);
+  await paint(page);
   await shot('engine-390-light');
   await page.click('.ep-line:first-child .ep-mv[data-p="3"]');
+  await page.waitForSelector('[data-pvrow]', { state: 'visible' });
   await page.evaluate(() => scrollTo(0, 0));
-  await wait(500);
+  await paint(page);
   await shot('engine-390-preview');
   ok(await page.isVisible('[data-pvrow]'), '390 px: a preview works');
   await page.keyboard.press('Escape');
   // the Book tab: b switches, b again comes back
-  await page.keyboard.press('b'); await wait(200);
+  await page.keyboard.press('b');
+  await page.waitForSelector('[data-book]', { state: 'visible' });
   ok(await page.isVisible('[data-book]') && !(await page.isVisible('[data-engine]')), 'b shows the Book tab');
-  await page.keyboard.press('b'); await wait(200);
+  await page.keyboard.press('b');
+  await page.waitForSelector('[data-engine]', { state: 'visible' });
   ok(await page.isVisible('[data-engine]'), 'b again: back to the Engine tab');
   await page.keyboard.press('e');  // leave it off for whoever comes next
-  await wait(300);
+  await page.waitForFunction(() => !document.querySelector('[data-eng-toggle]')?.checked);
 
   ok(errors.length === 0, 'no console errors or failed requests' + (errors.length ? ':\n  ' + errors.join('\n  ') : ''));
   await browser.close();
-  console.log(fails ? `\n${fails} FAILED` : '\nall ok');
-  process.exit(fails ? 1 : 0);
+  done();
 })().catch((err) => { console.error(err); process.exit(1); });

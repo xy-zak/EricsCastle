@@ -3,6 +3,8 @@ package store
 import (
 	"encoding/json"
 	"path/filepath"
+
+	"ericscastle/internal/fsutil"
 )
 
 // The cache folder holds files the app can always rebuild (cache/<name>.json),
@@ -26,5 +28,5 @@ func (s *Store) WriteCache(name string, v any) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(s.cachePath(name), b)
+	return fsutil.WriteAtomic(s.cachePath(name), b)
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"ericscastle/internal/fsutil"
 	"ericscastle/internal/msg"
 )
 
@@ -31,7 +32,12 @@ func (s *Store) gamePath(id string) string {
 // ListGames lists games/*.pgn with their sizes and times. Files whose
 // names aren't valid ids, and hidden or temporary files, are left out.
 func (s *Store) ListGames() ([]GameFile, error) {
-	entries, err := os.ReadDir(filepath.Join(s.root, gamesDir))
+	return s.listFiles(gamesDir, ".pgn")
+}
+
+// listFiles lists dir's files with suffix and a valid-id name, with their sizes and times.
+func (s *Store) listFiles(dir, suffix string) ([]GameFile, error) {
+	entries, err := os.ReadDir(filepath.Join(s.root, dir))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -40,7 +46,7 @@ func (s *Store) ListGames() ([]GameFile, error) {
 	}
 	out := make([]GameFile, 0, len(entries))
 	for _, e := range entries {
-		id, ok := strings.CutSuffix(e.Name(), ".pgn")
+		id, ok := strings.CutSuffix(e.Name(), suffix)
 		if !ok || !e.Type().IsRegular() || !ValidID(id) {
 			continue
 		}
@@ -91,7 +97,7 @@ func (s *Store) AddGame(id string, pgn []byte) error {
 	if _, err := os.Stat(s.gamePath(id)); err == nil {
 		return errExists.Wrap(ErrExists, "id", id)
 	}
-	return writeAtomic(s.gamePath(id), pgn)
+	return fsutil.WriteAtomic(s.gamePath(id), pgn)
 }
 
 // DeleteGame moves game id (and its analysis, if any) to trash/<stamp>-<id>/,
@@ -121,15 +127,28 @@ func (s *Store) DeleteGame(id string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if err := os.Rename(src, filepath.Join(dir, id+".pgn")); err != nil {
+	fsutil.SyncDir(filepath.Dir(dir)) // the new folder in trash/ is durable too
+	// its analysis goes first, so a failure leaves the game and its analysis together: one left behind would be
+	// orphaned (no route deletes an analysis alone), and a game moved before an error would still be in the index
+	a, aside := s.analysisPath(id), filepath.Join(dir, id+".json")
+	moved := false
+	switch err := os.Rename(a, aside); {
+	case err == nil:
+		moved = true
+	case !errors.Is(err, fs.ErrNotExist):
 		return err
 	}
-	syncDir(filepath.Dir(src))
-	// its analysis goes with it
-	if a := s.analysisPath(id); os.Rename(a, filepath.Join(dir, id+".json")) == nil {
-		syncDir(filepath.Dir(a))
+	if err := os.Rename(src, filepath.Join(dir, id+".pgn")); err != nil {
+		if moved {
+			os.Rename(aside, a)
+		}
+		return err
 	}
-	syncDir(dir)
+	fsutil.SyncDir(filepath.Dir(src))
+	if moved {
+		fsutil.SyncDir(filepath.Dir(a))
+	}
+	fsutil.SyncDir(dir)
 	return nil
 }
 

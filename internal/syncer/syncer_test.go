@@ -27,9 +27,16 @@ type fakeLichess struct {
 	onWait  func(time.Duration)         // the sync's, as the client gets it
 	since   []int64                     // each Games call's Since
 	before  func(g lichess.Synced) bool // optional: called before each game goes out
+	// optional: User signals it has been called, then waits, so a test can look at the world mid-look-up
+	userEntered, userRelease chan struct{}
+	afterCancel              chan struct{} // optional: Games waits for it after ctx ends, before returning
 }
 
 func (f *fakeLichess) User(ctx context.Context, name string) (lichess.Profile, error) {
+	if f.userEntered != nil {
+		close(f.userEntered)
+		<-f.userRelease
+	}
 	if f.noUser {
 		return lichess.Profile{}, lichess.ErrNoPlayer
 	}
@@ -64,6 +71,9 @@ func (f *fakeLichess) Games(ctx context.Context, user string, opt lichess.GamesO
 		if f.block != nil {
 			close(f.block)
 			<-ctx.Done()
+			if f.afterCancel != nil {
+				<-f.afterCancel
+			}
 			return ctx.Err()
 		}
 	}
@@ -112,7 +122,7 @@ func newHarness(t *testing.T) *harness {
 			},
 			ChessCom: func(func(time.Duration)) ChessCom { return h.cc },
 		},
-		Added: func(id string) {
+		Added: func(id, _ string) {
 			h.mu.Lock()
 			h.added = append(h.added, id)
 			h.mu.Unlock()
@@ -362,6 +372,59 @@ func TestLookup(t *testing.T) {
 	}
 }
 
+// A look-up while a sync runs pauses the sync first (one request at a time to Lichess), then lets it resume.
+func TestLookupPausesSync(t *testing.T) {
+	h := newHarness(t)
+	h.add(t, store.Lichess, "Z_sl")
+	h.li.games = lichessGames(0, 3)
+	h.li.block = make(chan struct{})
+	h.m.Start(store.Lichess, "Z_sl")
+	<-h.li.block // the sync is streaming: its own User call is behind it
+	h.li.userEntered, h.li.userRelease = make(chan struct{}), make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		h.m.Lookup(context.Background(), store.Lichess, "z_sl")
+		close(done)
+	}()
+	<-h.li.userEntered // User is asking, so the sync was stopped first
+	if st, _ := h.m.State(store.Lichess, "Z_sl"); st.State != StateQueued || !st.Paused {
+		t.Errorf("sync during the look-up: %+v", st)
+	}
+	h.li.userEntered = nil // the resumed sync's User call mustn't block
+	h.li.block = nil
+	close(h.li.userRelease)
+	<-done
+	if st := h.wait(t); st.State != StateDone || st.Added != 3 {
+		t.Errorf("resumed: %+v", st)
+	}
+}
+
+// Cancelled and started again quickly: the old run's final "cancelled" must not overwrite the new "queued".
+func TestRestartAfterCancel(t *testing.T) {
+	h := newHarness(t)
+	h.add(t, store.Lichess, "Z_sl")
+	h.li.games = lichessGames(0, 3)
+	h.li.block = make(chan struct{})
+	h.li.afterCancel = make(chan struct{})
+	h.m.Start(store.Lichess, "Z_sl")
+	<-h.li.block
+	h.m.Cancel(store.Lichess, "Z_sl")
+	if st, _ := h.m.Start(store.Lichess, "Z_sl"); st.State != StateQueued {
+		t.Fatalf("restarted: %+v", st)
+	}
+	h.li.block = nil
+	close(h.li.afterCancel)
+	for {
+		st := h.wait(t)
+		if st.State == StateCancelled {
+			t.Fatal("the old run's cancelled state came after the new queued one")
+		}
+		if st.State == StateDone {
+			break
+		}
+	}
+}
+
 // fakeChessCom is Chess.com with a player's monthly archives in memory.
 type fakeChessCom struct {
 	mu         sync.Mutex
@@ -407,7 +470,7 @@ func (f *fakeChessCom) EventName(ctx context.Context, g chesscom.Game) (string, 
 
 func ccGame(n int, m chesscom.Month, rules, tournament string) chesscom.Game {
 	return chesscom.Game{
-		URL: fmt.Sprintf("https://www.chess.com/game/live/%d", n), Rules: rules, TimeClass: "blitz", Rated: true,
+		URL: fmt.Sprintf("https://www.chess.com/game/live/%d", n), Rules: rules, Rated: true,
 		EndTime:    time.Date(m.Year, time.Month(m.Month), 10, 12, 0, n, 0, time.UTC).Unix(),
 		PGN:        fmt.Sprintf("[Event \"Live Chess\"]\n[Link \"https://www.chess.com/game/live/%d\"]\n[Result \"*\"]\n\n1. d4 *", n),
 		White:      chesscom.Player{Username: "Eric", Result: "win"},

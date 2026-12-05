@@ -79,20 +79,6 @@ func TestHandEditedUnknownValueFallsBack(t *testing.T) {
 	}
 }
 
-func TestWriteAtomicLeavesNoTempFiles(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "x.json")
-	for i := 0; i < 3; i++ {
-		if err := writeAtomic(p, []byte("{}")); err != nil {
-			t.Fatal(err)
-		}
-	}
-	entries, _ := os.ReadDir(dir)
-	if len(entries) != 1 {
-		t.Fatalf("folder has %d entries, want 1", len(entries))
-	}
-}
-
 func TestOldConfigGetsNewDefaults(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, configFile), []byte(`{"theme":"dark","motion":"calm"}`), 0o644)

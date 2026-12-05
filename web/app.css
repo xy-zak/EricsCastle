@@ -1,4 +1,4 @@
-/* The plain views' layout: the view frame, the library's title page, Guide and Settings. Shared components are in
+/* The plain views' layout: the view frame, the title page (Home), the library's bar, Guide and Settings. Shared components are in
    theme.css; the board in board/board.css; Library and Analyse in views/library.css; Play and the editor in views/play.css. */
 
 /* ── a view: one at a time under the top bar. Changing view fades the new one in and lifts it a little, on the spring
@@ -12,22 +12,16 @@
 .lede { margin: 0 0 1.375rem; max-width: 62ch; color: var(--ink-2); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; margin: 0; }
 
-/* ── the library's title page: paper, the title heavy and round at the bottom ── */
+/* ── the title page (views/home.js): paper filling the window, the title heavy and round at the bottom ── */
+.view-home { background: var(--fill); }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; gap: 2rem 3.5rem;
-  min-height: calc(72svh - var(--top-h, 3.5rem)); padding: 8vh var(--gutter) 5vh; background: var(--fill);
-  position: sticky; top: var(--hero-top, var(--bar-h)); overflow-x: clip; }  /* clip: a piece never makes the page scroll sideways */
-/* the title page stays pinned under the top bar for this much scrolling (the castling plays over it), then goes */
-.hero-track { background: var(--fill); }  /* the run in sight under a short title page is the same paper */
-.hero-run { height: 45svh; }
+  min-height: calc(100svh - var(--top-h, 3.5rem)); padding: 8vh var(--gutter) 5vh; overflow-x: clip; }  /* clip: a piece never makes the page scroll sideways */
 /* the games: the search and Import at their head (the section's heading is for screen readers: the page says it) */
-.lib-bar { gap: 1.5rem; }
-.lib-qhost { flex: 1 1 auto; min-width: 0; display: flex; }
-.lib-q { width: min(28rem, 100%); }
-/* a wide screen: the title page and the games each fill the window, and views/library.js steps between them */
-@media (min-width: 901px) {
-  .hero { min-height: calc(100svh - var(--top-h, 3.5rem)); }
-  .db { min-height: calc(100svh - var(--top-h, 3.5rem)); }
-}
+/* the search in the middle of the bar, Import at its end */
+.lib-bar { display: grid; grid-template-columns: 1fr minmax(0, 30rem) 1fr; gap: 1.5rem; }
+.lib-qhost { grid-column: 2; min-width: 0; display: flex; justify-content: center; }
+.lib-q { width: 100%; }
+.lib-bar .bar-end { grid-column: 3; justify-self: end; margin-left: 0; }
 .hero-main { min-width: 0; --ts: clamp(3.25rem, min(10.5vw, 16vh), 10rem); }
 .hero-head { display: inline-block; max-width: 100%; }  /* as wide as the title, so the castling centres over it */
 .title { margin: 0; font-size: var(--ts); line-height: .9; font-weight: 900; white-space: nowrap; }
@@ -54,9 +48,9 @@
 .title .ch { display: inline-block; white-space: pre; }  /* pre: the space between words keeps its width */
 .sub { margin: 1rem 0 0; font-size: clamp(1.125rem, 2.2vw, 1.5rem); letter-spacing: -.01em; }
 .intro { margin: 0.5rem 0 0; color: var(--ink-2); }
-/* the accounts kept in step: a link to the Sync tab, its hairline inking in when pointed at */
-.lib-sum-sync { border-bottom: 0.0625rem solid var(--line-2); transition: border-color .2s, color .2s, --rond .3s var(--ease); }
-.lib-sum-sync:hover, .lib-sum-sync:focus-visible { border-bottom-color: var(--ink); color: var(--ink); --rond: 100; }
+/* the accounts kept in step: a link to the Explorer tab, its hairline inking in when pointed at */
+.home-sync { border-bottom: 0.0625rem solid var(--line-2); transition: border-color .2s, color .2s, --rond .3s var(--ease); }
+.home-sync:hover, .home-sync:focus-visible { border-bottom-color: var(--ink); color: var(--ink); --rond: 100; }
 .ruled { list-style: none; margin: 0 0 1rem; padding: 0; border-bottom: 0.0625rem solid var(--line-2); }
 .ruled li { padding: 0.5625rem 0; border-top: 0.0625rem solid var(--line-2); font-size: 0.9375rem; line-height: 1.4; }
 .empty-big { margin: 1.25rem 0 0.5rem; font-size: 1.625rem; font-weight: 450; letter-spacing: -.01em; }
@@ -109,6 +103,9 @@
   .set-row > p { grid-column: 2; }
 }
 @media (max-width: 560px) {
+  .lib-bar { grid-template-columns: minmax(0, 1fr) auto; }
+  .lib-qhost { grid-column: 1; justify-content: flex-start; }
+  .lib-bar .bar-end { grid-column: 2; }
   .hero { padding: 7vh var(--gutter) 5vh; }
   .title { white-space: normal; }
   .set-row { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }

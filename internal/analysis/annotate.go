@@ -50,7 +50,7 @@ func Annotate(g *pgn.Game, a *Analysis, words msg.Words) (string, error) {
 		tags = append(tags, annotator)
 	}
 	for _, t := range tags {
-		fmt.Fprintf(&b, "[%s \"%s\"]\n", t.Name, escapeTag(t.Value))
+		fmt.Fprintf(&b, "[%s \"%s\"]\n", t.Name, pgn.EscapeTag(t.Value))
 	}
 	b.WriteByte('\n')
 
@@ -69,7 +69,7 @@ func Annotate(g *pgn.Game, a *Analysis, words msg.Words) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		words2 = append(words2, moveNumber(pos, needNumber)...)
+		words2 = append(words2, pgn.MoveNumber(pos, needNumber)...)
 		needNumber = false
 		words2 = append(words2, p.SAN)
 		var ap *Ply
@@ -106,7 +106,7 @@ func Annotate(g *pgn.Game, a *Analysis, words msg.Words) (string, error) {
 		pos = pos.Update(m)
 	}
 	words2 = append(words2, g.Result)
-	b.WriteString(wrap(words2, 80))
+	b.WriteString(pgn.Wrap(words2, 80))
 	b.WriteByte('\n')
 	return b.String(), nil
 }
@@ -139,18 +139,6 @@ func evalCommand(e Eval) string {
 	return ""
 }
 
-func moveNumber(pos *chess.Position, need bool) []string {
-	f := strings.Fields(pos.String())
-	n := f[5]
-	if f[1] == "w" {
-		return []string{n + "."}
-	}
-	if need {
-		return []string{n + "..."}
-	}
-	return nil
-}
-
 // variation is a line from pos as a PGN variation: (12. Nf3 Nc6 13. d4) or (12... Nc6 13. d4).
 func variation(pos *chess.Position, uci []string) []string {
 	var out []string
@@ -159,7 +147,7 @@ func variation(pos *chess.Position, uci []string) []string {
 		if err != nil {
 			break
 		}
-		out = append(out, moveNumber(pos, i == 0)...)
+		out = append(out, pgn.MoveNumber(pos, i == 0)...)
 		out = append(out, pgn.SAN(pos, m))
 		pos = pos.Update(m)
 	}
@@ -191,31 +179,4 @@ func commentParts(parts []string) []string {
 	out[0] = "{" + out[0]
 	out[len(out)-1] += "}"
 	return out
-}
-
-func escapeTag(v string) string {
-	v = strings.Join(strings.Fields(v), " ")
-	v = strings.ReplaceAll(v, `\`, `\\`)
-	return strings.ReplaceAll(v, `"`, `\"`)
-}
-
-// wrap joins words with spaces into lines of at most width columns (a word longer than that has a line to
-// itself).
-func wrap(words []string, width int) string {
-	var b strings.Builder
-	col := 0
-	for _, w := range words {
-		switch {
-		case col == 0:
-		case col+1+len(w) > width:
-			b.WriteByte('\n')
-			col = 0
-		default:
-			b.WriteByte(' ')
-			col++
-		}
-		b.WriteString(w)
-		col += len(w)
-	}
-	return b.String()
 }

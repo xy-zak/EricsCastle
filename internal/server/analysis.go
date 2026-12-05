@@ -21,13 +21,14 @@ import (
 // and the bot's priority. The queue reads games and writes analyses through the store, then tells the index.
 //
 //	server → client  {t:"analysis", id, state: queued|running|done|error|cancelled, ply, plies, preset, error?}
-//	                 {t:"queue", running: {id, ply, plies, preset} | null, queued: n, auto}
+//	                 {t:"queue", running: {id, ply, plies, preset} | null, queuedCount: n, auto}
 
 var (
 	errStale        = msg.New("server.analysis.stale", "This game's analysis is out of date: analyse it again.")
 	errWantAnalyse  = errExpected.With("example", `{"preset": "standard"}`)
 	errWantAll      = errExpected.With("example", `{"owner": "mine", "preset": "standard"}`)
 	errAllParameter = msg.New("server.analysis.parameter", "{name} must be a word or a number.")
+	errAllIDs       = msg.New("server.analysis.ids", "The ticked games must be a list of game ids.")
 )
 
 // newQueue makes the server's analysis queue.
@@ -161,7 +162,7 @@ func (s *Server) analysisEvent(e analysis.Event) {
 }
 
 func (s *Server) queueEvent(st analysis.State) {
-	s.hub.broadcastQueue(map[string]any{"t": "queue", "running": st.Running, "queued": len(st.Queued), "auto": st.Auto})
+	s.hub.broadcastQueue(map[string]any{"t": "queue", "running": st.Running, "queuedCount": len(st.Queued), "auto": st.Auto})
 }
 
 // gate lets the bot's move go first. While one is being searched the analysis queue waits before its next search,
@@ -296,8 +297,18 @@ func (s *Server) apiCancelAnalyse(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// analyseAllKeys are the fields POST /api/analyse-all accepts: the library's filters (the names index.ParseQuery
+// reads), preset and ids. Keep them in step with index/query.go.
+var analyseAllKeys = map[string]bool{
+	"q": true, "player": true, "colour": true, "result": true, "speed": true, "eco": true,
+	"source": true, "owner": true, "opening": true, "from": true, "to": true, "sort": true,
+	"analysed": true, "label": true, "favourite": true, "limit": true, "offset": true,
+	"preset": true, "ids": true,
+}
+
 // apiAnalyseAll queues every game matching the library's filters (the body's, as GET /api/library takes them) that
 // has no analysis, or a stale one, in the table's order, leaving out games that can't be analysed: {queued: n}.
+// With ids (the games ticked in the table, a list of game ids), only those of them.
 func (s *Server) apiAnalyseAll(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	if err := decodeBody(w, r, &body); err != nil {
@@ -306,7 +317,29 @@ func (s *Server) apiAnalyseAll(w http.ResponseWriter, r *http.Request) {
 	}
 	v := url.Values{}
 	preset := ""
+	var only map[string]bool // the ticked games, when the body names them
 	for k, val := range body {
+		if !analyseAllKeys[k] {
+			s.fail(w, http.StatusBadRequest, errAllParameter.With("name", k))
+			return
+		}
+		if k == "ids" {
+			list, ok := val.([]any)
+			if !ok {
+				s.fail(w, http.StatusBadRequest, errAllIDs.With())
+				return
+			}
+			only = make(map[string]bool, len(list))
+			for _, x := range list {
+				id, ok := x.(string)
+				if !ok {
+					s.fail(w, http.StatusBadRequest, errAllIDs.With())
+					return
+				}
+				only[id] = true
+			}
+			continue
+		}
 		var str string
 		switch x := val.(type) {
 		case string:
@@ -341,7 +374,7 @@ func (s *Server) apiAnalyseAll(w http.ResponseWriter, r *http.Request) {
 	q.Names = s.store.Settings().Names
 	var ids []string
 	for _, row := range s.index.Match(q) {
-		if !row.Analysed && !row.Unanalysable {
+		if !row.Analysed && !row.Unanalysable && (only == nil || only[row.ID]) {
 			ids = append(ids, row.ID)
 		}
 	}
@@ -391,17 +424,6 @@ func (s *Server) apiGamePGN(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.pgn"`, id)) // ids are [A-Za-z0-9_-]
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write([]byte(text))
-}
-
-// apiAccuracyStats is the accuracy-over-time chart's points for the library's filters.
-func (s *Server) apiAccuracyStats(w http.ResponseWriter, r *http.Request) {
-	q, err := index.ParseQuery(r.URL.Query())
-	if err != nil {
-		s.fail(w, http.StatusBadRequest, err)
-		return
-	}
-	q.Names = s.store.Settings().Names
-	writeJSON(w, http.StatusOK, map[string]any{"points": s.index.AccuracyPoints(q)})
 }
 
 // autoReady reports whether auto-analyse may queue games now: it's on, and the engine is ready (it never installs

@@ -7,10 +7,28 @@ package useragent
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Repo is the app's address, sent with every request.
 const Repo = "https://github.com/xy-zak/EricsCastle"
+
+// MaxContact is the longest contact address (an address's limit).
+const MaxContact = 254
+
+// ContactOK is whether c can be the contact: "" or one plain address. It goes into the User-Agent header's
+// comment, so nothing that could end the header or the comment gets through.
+func ContactOK(c string) bool {
+	if c == "" {
+		return true
+	}
+	if len(c) > MaxContact || strings.Count(c, "@") != 1 || strings.HasPrefix(c, "@") || strings.HasSuffix(c, "@") {
+		return false
+	}
+	return utf8.ValidString(c) && !strings.ContainsFunc(c, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune(`()<>;,\"`, r)
+	})
+}
 
 // String is the User-Agent for every request to Lichess and Chess.com:
 //
@@ -24,8 +42,7 @@ func String(version, contact string) string {
 		version = "dev"
 	}
 	contact = strings.TrimSpace(contact)
-	bad := strings.ContainsAny(contact, `()<>;,\"`) || strings.ContainsFunc(contact, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
-	if contact == "" || bad {
+	if contact == "" || !ContactOK(contact) {
 		return "EricsCastle/" + version + " (+" + Repo + ")"
 	}
 	return "EricsCastle/" + version + " (+" + Repo + "; contact: " + contact + ")"

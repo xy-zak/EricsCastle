@@ -21,12 +21,10 @@ type wsMsg struct {
 	Engine map[string]any `json:"engine"`
 	FEN    string         `json:"fen"`
 	Depth  int            `json:"depth"`
-	Nodes  int64          `json:"nodes"`
 	Reason string         `json:"reason"`
 	Error  string         `json:"error"`
 	Lines  []struct {
 		MultiPV int      `json:"multipv"`
-		Depth   int      `json:"depth"`
 		UCI     []string `json:"uci"`
 		SAN     []string `json:"san"`
 		CP      *int     `json:"cp"`

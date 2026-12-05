@@ -5,13 +5,11 @@
 // crowding, bands, the time graph), the hover card and the callbacks (mouse, touch scrubbing, keyboard focus),
 // the cursor, the axis modes, motion, the empty state and destroy, and takes screenshots in both themes at 1400, 900
 // and 390 px (shots/graph-*.png). `ONLY=marks,hover,…` runs a subset.
-const { chromium } = require('playwright');
+const { ok, done, launch, watch } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
 
-let fails = 0;
-const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if (!cond) fails++; };
 const run = (name) => !ONLY || ONLY.includes(name);
 
 // ── made-up analyses, shaped as the view hands them over (M4 spec, "UI shape") ──
@@ -81,15 +79,10 @@ ENDG.phaseAccuracy.black.endgame = null;
 ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time line
 
 (async () => {
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
-  const page = await ctx.newPage();
-  const errors = [];
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text()); });
-  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-  page.on('requestfailed', (r) => errors.push('request failed: ' + r.url()));
+  const { browser, page } = await launch({ viewport: { width: 1400, height: 900 } });
+  const errors = watch(page, { response: false, dialog: false, ignoreFailed: () => false });
   await page.goto(BASE);
-  await page.waitForTimeout(1000);
+  await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() !== '');
 
   await page.evaluate(async (DATA) => {
     const wrap = document.createElement('div');
@@ -98,7 +91,8 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     wrap.innerHTML = '<div id="gh"></div>';
     document.body.appendChild(wrap);
     const { EvalGraph } = await import('/static/analysis/evalgraph.js');
-    const T = (window.T = { EvalGraph, DATA, calls: [], g: null });
+    const { timeY } = await import('/static/analysis/evalgeom.js');
+    const T = (window.T = { EvalGraph, timeY, DATA, calls: [], g: null });
     T.mk = (data, opts = {}) => {
       T.g?.destroy();
       T.calls = [];
@@ -171,11 +165,11 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
         tlines: [...root.querySelectorAll('.eg-data .eg-tline')].map((l) => l.classList[1] + (getComputedStyle(l).strokeDasharray !== 'none' ? '-' : '')).join(' '),
         tarea: root.querySelectorAll('.eg-data .eg-tarea').length, clips: root.querySelectorAll('.eg-tclip').length,
         flat: (() => {  // the long think is capped: the ordinary moves aren't flattened by it
-          const ty = T.g.timeY(), base = ty(0), hs = d.times.map((ms) => base - ty(ms)).sort((a, b) => a - b);
+          const ty = T.timeY(T.g.g, T.g.d.cap), base = ty(0), hs = d.times.map((ms) => base - ty(ms)).sort((a, b) => a - b);
           return hs[Math.floor(hs.length / 2)] / hs[hs.length - 1];
         })(),
         inBand: (() => {  // every time point is inside the time graph's row, under the eval graph
-          const ty = T.g.timeY(), g = T.g.g;
+          const ty = T.timeY(T.g.g, T.g.d.cap), g = T.g.g;
           return d.times.every((ms) => ty(ms) >= g.timeTop && ty(ms) <= g.timeTop + g.timeH) && g.timeTop >= g.plotH;
         })(),
         tax: [...root.querySelectorAll('.eg-tax span')].map((s) => s.textContent).join(' '),
@@ -186,6 +180,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
         xax: [...root.querySelectorAll('.eg-xax span')].map((s) => s.textContent).join(' '),
         legend: root.querySelector('.eg-legend').textContent,
         aria: root.querySelector('.eg-chart').getAttribute('aria-label'),
+        marks: root.querySelector('[data-eg-marks]').textContent,
         dd: root.querySelector('.eg-dd').textContent, tip: root.querySelector('.eg-dd').dataset.tip,
         notime: root.classList.contains('eg-notime'),
       };
@@ -213,7 +208,8 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     const xs = r.xax.split(' ').map(Number);
     ok(xs.length >= 4 && xs.every((v, i) => v === xs[0] * (i + 1)), `move numbers under it, evenly (${r.xax})`);
     ok(/Book 8/.test(r.legend) && /Blunder 2/.test(r.legend) && !/Accuracy/.test(r.legend), `the legend names the marks with counts (${r.legend})`);
-    ok(/^White's chances over 80 half-moves\. Accuracy: White \d+, Black \d+\. Marked: Book 8, Brilliant 1/.test(r.aria), `the chart's aria-label sums it up (${r.aria})`);
+    ok(/^White's chances over 80 half-moves\. Accuracy: White \d+, Black \d+\.$/.test(r.aria), `the chart's aria-label sums it up (${r.aria})`);
+    ok(/^Marked: Book 8, Brilliant 1/.test(r.marks), `the marks are their own sentence (${r.marks})`);
     ok(r.dd.includes('Win %') && r.tip === 'White\'s chances as win % or as the engine\'s eval · V', 'the axis dropdown, its tooltip naming v');
     ok(!r.notime, 'with clocks, the time band is there');
     await motionMode('expressive');
@@ -225,7 +221,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     await page.evaluate(() => T.mk('G40'));
     const p26 = await page.evaluate(() => T.at(46));
     await page.mouse.move(p26.x, p26.y + 30);
-    await page.waitForTimeout(250);
+    await settled();
     let r = await page.evaluate(() => ({
       calls: JSON.stringify(T.calls), on: T.root().querySelector('.eg-card').classList.contains('on'),
       card: T.root().querySelector('.eg-card').innerText.replace(/\s+/g, ' '),
@@ -242,7 +238,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     // hovering the time graph is hovering the eval graph: the same ply, card and onHover
     const t40 = await page.evaluate(() => { const c = T.root().querySelector('.eg-chart').getBoundingClientRect(); return { x: c.left + T.g.g.xs[40], y: c.top + T.g.g.timeTop + T.g.g.timeH - 6 }; });
     await page.mouse.move(t40.x, t40.y);
-    await page.waitForTimeout(100);
+    await settled();
     r = await page.evaluate(() => ({ last: JSON.stringify(T.calls.slice(-1)), card: T.root().querySelector('.eg-card').innerText }));
     ok(r.last === '[["hover",40]]' && r.card.includes('20…'), `hovering the time graph hovers that move (${r.last})`);
     r = await page.evaluate(() => !!T.root().querySelector('.eg-card .lab-mark.open'));
@@ -251,7 +247,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     const kb = await page.evaluate(() => T.DATA.G40.plies.findIndex((p, i) => i > 30 && p.label === 'best') + 1);
     const pb = await page.evaluate((k) => T.at(k), kb);
     await page.mouse.move(pb.x, pb.y);
-    await page.waitForTimeout(150);
+    await settled();
     r = await page.evaluate(() => ({ act: T.act('hov'), card: T.root().querySelector('.eg-card').innerText }));
     ok(r.act.open && r.act.glyph === '★' && r.act.c === 'var(--green)' && !r.card.includes('Best was') && r.card.includes('Best'), 'a hovered Best move opens into the green ★ square, and no "Best was"');
     await shotEl('hover-1400-light');
@@ -259,14 +255,14 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     r = await page.evaluate(() => JSON.stringify(T.calls.slice(-1)));
     ok(r === `[["pick",${kb}]]`, `a click calls onPick (${r})`);
     await page.mouse.move(pb.x, 5);
-    await page.waitForTimeout(250);
+    await settled();
     r = await page.evaluate(() => ({ last: JSON.stringify(T.calls.slice(-1)), on: T.root().querySelector('.eg-card').classList.contains('on') }));
     ok(r.last === '[["hover",null]]' && !r.on, 'leaving calls onHover(null) and hides the card');
     // an Inaccuracy opens into the outlined square
     const ki = await page.evaluate(() => T.DATA.G40.plies.findIndex((p) => p.label === 'inaccuracy') + 1);
     const pi = await page.evaluate((k) => T.at(k), ki);
     await page.mouse.move(pi.x, pi.y);
-    await page.waitForTimeout(150);
+    await settled();
     r = await page.evaluate(() => T.act('hov'));
     ok(r.open && r.outline && r.glyph === '?!', 'a hovered Inaccuracy opens into the outlined ?! square');
     // the start position
@@ -294,7 +290,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     // keyboard focus: the card describes the cursor, and follows it
     await page.keyboard.press('Shift');
     await page.evaluate(() => { T.g.cursor(22); T.root().querySelector('.eg-chart').focus(); });
-    await page.waitForTimeout(100);
+    await settled();
     r = await page.evaluate(() => ({ on: T.root().querySelector('.eg-card').classList.contains('on'), text: T.root().querySelector('.eg-card').innerText }));
     ok(r.on && r.text.includes('Mistake'), 'focused from the keyboard, the card describes the cursor\'s move');
     await page.evaluate(() => T.g.cursor(23));
@@ -317,16 +313,16 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     ok(r0.notime && r0.bars === 0 && r0.bands === 1 && r0.mode === 'win', 'a short game: no time graph without clocks, one phase band');
     const w0 = await page.evaluate(() => T.root().querySelector('.eg-chart').getBoundingClientRect().width);
     await page.evaluate(() => T.g.mode('eval'));
-    await page.waitForTimeout(120);
-    ok(await page.evaluate((w0) => Math.abs(T.root().querySelector('.eg-chart').getBoundingClientRect().width - w0) < 0.5, w0), 'changing the axis doesn\'t move the chart (the dropdown keeps its width)');
+    await page.waitForFunction((before) => !!T.g.raf && T.root().querySelector('.eg-line').getAttribute('d') !== before, before);
     const mid = await page.evaluate(() => ({ raf: !!T.g.raf, d: T.root().querySelector('.eg-line').getAttribute('d') }));
+    ok(await page.evaluate((w0) => Math.abs(T.root().querySelector('.eg-chart').getBoundingClientRect().width - w0) < 0.5, w0), 'changing the axis doesn\'t move the chart (the dropdown keeps its width)');
     await settled();
     let r = await page.evaluate(() => ({
       d: T.root().querySelector('.eg-line').getAttribute('d'), yax: [...T.root().querySelectorAll('.eg-yax span')].map((s) => s.textContent).join(' '),
       dd: T.root().querySelector('.eg-dd').textContent, mode: T.g.mode(), calls: JSON.stringify(T.calls),
       mateY: T.g.ys[22], edge: T.g.g.mid - T.g.g.half, tenY: T.g.ys[16],
     }));
-    ok(mid.raf && mid.d !== before && mid.d !== r.d, 'the change of axis is animated (the line travels)');
+    ok(mid.raf && mid.d !== before && mid.d !== r.d, `the change of axis is animated (the line travels; raf ${mid.raf}, unchanged ${mid.d === before}, already final ${mid.d === r.d})`);
     ok(r.yax === '+10 +3 0 −3 −10' && r.dd.includes('Eval') && r.mode === 'eval', `eval mode: pawns on the axis (${r.yax})`);
     ok(r.calls === '[]', 'mode() from the view doesn\'t call onMode');
     ok(Math.abs(r.mateY - r.edge) < 0.5 && r.tenY > r.edge + 1, 'a mate sits at the edge, above +10');
@@ -357,7 +353,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     const roomy = await page.evaluate(() => T.marks().filter((m) => m.small).length);
     ok(roomy === 0, `at 1400 px the dots of 150 plies all fit (${roomy} shrunk)`);
     await page.evaluate(() => { document.getElementById('gh').style.width = '640px'; });  // a narrow graph: the crowded stretch crowds
-    await page.waitForTimeout(150);
+    await page.waitForFunction(() => T.root().querySelector('.eg-chart').getBoundingClientRect().width < 700);
     const r = await page.evaluate(() => {
       const ms = T.marks(), big = ms.filter((m) => !m.small && m.l !== 'book');
       const chart = T.root().querySelector('.eg-chart').getBoundingClientRect();
@@ -382,7 +378,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     await shotEl('150-crowd-640-light');
     await page.mouse.move(p.x, 3);
     await page.evaluate(() => { document.getElementById('gh').style.width = ''; });
-    await page.waitForTimeout(150);
+    await page.waitForFunction(() => T.root().querySelector('.eg-chart').getBoundingClientRect().width > 1000);
     const p100 = await page.evaluate(() => T.at(99));
     await page.mouse.move(p100.x, p100.y);
     await shotEl('150-hover-1400-light');
@@ -472,7 +468,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
       for (const th of ['light', 'dark']) {
         await theme(th);
         await page.evaluate(() => { T.mk('G40'); T.g.cursor(44); });
-        await page.waitForTimeout(150);
+        await settled();
         await shotEl(`${w}-${th}`);
         if (w === 1400) {
           await page.evaluate(() => T.g.mode('eval'));
@@ -482,7 +478,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
           await page.evaluate(() => { T.mk('G150'); T.g.cursor(96); });
           const p = await page.evaluate(() => T.at(100));
           await page.mouse.move(p.x, p.y);
-          await page.waitForTimeout(200);
+          await page.waitForFunction(() => document.querySelector('#gh .eg-card')?.classList.contains('on'));
           await shotEl(`150-${w}-${th}`);
           await page.mouse.move(p.x, 2);
         }
@@ -511,7 +507,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
       const raf = T.g.raf;
       T.g = null;
       document.getElementById('T').style.width = '700px';  // a resize after destroy draws nothing
-      await new Promise((r) => setTimeout(r, 200));
+      await new Promise((r) => setTimeout(r, 200));  // a negative check: nothing may happen in this time
       return { gone: !root.isConnected && host.children.length === 0, anims, raf };
     });
     ok(r.gone && r.anims === 0 && r.raf === 0, 'destroy removes it, stops its animations and frames (and is safe twice)');
@@ -523,7 +519,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     const res = await page.request.patch(BASE + 'api/settings', { data: { lang: 'de' } });
     ok(res.ok(), 'settings: lang de');
     await page.reload();
-    await page.waitForTimeout(800);
+    await page.waitForFunction(() => document.documentElement.lang === 'de');
     await motionMode('off');
     await page.evaluate(async (D) => {
       const wrap = document.createElement('div');
@@ -541,7 +537,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     ok(r.aria.startsWith('Die Chancen von Weiß über 80 Halbzüge'), `German: the summary (${r.aria.slice(0, 60)}…)`);
     const p = await page.evaluate(() => { const c = document.querySelector('#gh .eg-chart').getBoundingClientRect(); return { x: c.left + G.g.xs[46], y: c.top + G.ys[46] }; });
     await page.mouse.move(p.x, p.y);
-    await page.waitForTimeout(200);
+    await page.waitForFunction(() => document.querySelector('#gh .eg-card')?.classList.contains('on'));
     await shotEl('de-1400-light');
     const card = await page.evaluate(() => document.querySelector('#gh .eg-card').innerText);
     ok(card.includes('Patzer') && card.includes('Am besten war') && card.includes('Gewinnchance verloren'), `German: the card (${card.replace(/\s+/g, ' ')})`);
@@ -551,6 +547,5 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ':\n  ' + errors.join('\n  ') : ''));
   await browser.close();
-  console.log(fails ? `${fails} FAILED` : 'all passed');
-  process.exit(fails ? 1 : 0);
+  done();
 })();
