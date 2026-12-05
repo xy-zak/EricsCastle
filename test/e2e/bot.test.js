@@ -211,7 +211,7 @@ const sleep = wait;
     const t0 = await drag('e2', 'e4', 0);
     await page.waitForFunction(() => /thinking/.test(document.querySelector('.pl-status')?.textContent || ''));
     ok(/thinking/.test(await text('.pl-status')), 'the bot is thinking');
-    ok(!(await board().getAttribute('class')).includes('b-live'), "the board is still while it's the bot's move");
+    ok((await board().getAttribute('class')).includes('b-live'), "the board takes a premove while it's the bot's move");
     const t1 = await movesReach(2);
     ok(t1 && t1 - t0 >= 600, `the bot answered, no sooner than 600 ms (${t1 - t0} ms)`);
     await page.waitForFunction(() => document.querySelectorAll('.movelist [data-ply]').length === 2 && !/thinking/.test(document.querySelector('.pl-status')?.textContent || ''));
@@ -250,6 +250,38 @@ const sleep = wait;
     ok(st.moves.length === 2 && st.takebacks === 2, 'u while it thinks: your move only, counted (' + st.moves.length + ' moves, ' + st.takebacks + ')');
     await page.waitForTimeout(2200);  // a negative check: the aborted answer must never land
     ok((await current()).moves.length === 2 && !/thinking/.test(await text('.pl-status')), 'the aborted answer never lands');
+    // a premove while it thinks: highlighted, then played the moment its move comes
+    await drag('g1', 'f3', 0);
+    await page.waitForFunction(() => /thinking/.test(document.querySelector('.pl-status')?.textContent || ''));
+    await drag('b1', 'c3', 0);
+    ok(await page.locator('.pl-board .board .hl-pre').count() === 2 && (await current()).moves.length === 3, 'a premove while the bot thinks: highlighted, not played');
+    await movesReach(5);
+    st = await current();
+    ok(st.moves.length >= 5 && st.moves[4] === 'b1c3', 'the premove is played after its move: ' + st.moves.join(' '));
+    await page.waitForFunction(() => document.querySelectorAll('.pl-board .board .hl-pre').length === 0);
+    ok(await page.locator('.pl-board .board .hl-pre').count() === 0, 'the highlight goes');
+    // Esc takes a premove back
+    await movesReach(6);
+    await page.waitForFunction(() => document.querySelectorAll('.movelist [data-ply]').length === 6 && !/thinking/.test(document.querySelector('.pl-status')?.textContent || ''));
+    await playLegal(0);
+    await page.waitForFunction(() => /thinking/.test(document.querySelector('.pl-status')?.textContent || ''));
+    const pre = await page.evaluate(async () => {
+      const { Chess } = await import('/static/vendor/chess.js');
+      const st = await (await fetch('/api/play/current')).json();
+      const c = new Chess();
+      for (const u of st.moves) c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
+      const f = c.fen().split(' '); f[1] = 'w'; f[3] = '-';
+      const m = new Chess(f.join(' ')).moves({ verbose: true }).find((x) => !x.captured);
+      return m.from + m.to;
+    });
+    await drag(pre.slice(0, 2), pre.slice(2, 4), 0);
+    ok(await page.locator('.pl-board .board .hl-pre').count() === 2, 'another premove is highlighted');
+    await page.keyboard.press('Escape');
+    ok(await page.locator('.pl-board .board .hl-pre').count() === 0, 'Esc takes it back');
+    const n = (await current()).moves.length;
+    await movesReach(n + 1);
+    await page.waitForTimeout(400);
+    ok((await current()).moves.length === n + 1, 'and nothing is played after its move');
     // a draw offer: the bot plays on
     await page.keyboard.press('d');
     await until(async () => /declines/.test(await toastText()));

@@ -16,7 +16,7 @@ import { START, startPly, checkSquare, pinned, replayLine } from "../position.js
 import { clockText, colourName } from "../words.js";
 import { setupScreen } from "./playsetup.js";
 import { liveScreen } from "./playlive.js";
-import { LOW, other, side, stripHTML, statusButton, lookingBack } from "./playkit.js";
+import { LOW, other, side, stripHTML, statusButton, lookingBack, premovePosition, Premove } from "./playkit.js";
 import { t, th } from "../i18n/i18n.js";
 
 // the bot's feel comes from the server (/api/info): the wait before its move shows, and the share of its clock that
@@ -123,8 +123,8 @@ class Game {
     this.draw();
     this.board = new Board(this.root.querySelector(".pl-board"), {
       orientation: this.bot ? side(this.you) : this.st.options.autoFlip ? side(this.chess.turn()) : "white",
-      dests: (sq) => [...new Set(this.chess.moves({ square: sq, verbose: true }).map((m) => m.to))],
-      pinned: (sq) => pinned(this.chess, sq),
+      dests: (sq) => { const c = this.inputChess(); return c ? [...new Set(c.moves({ square: sq, verbose: true }).map((m) => m.to))] : []; },
+      pinned: (sq) => { const c = this.inputChess(); return !!c && pinned(c, sq); },
       onMove: (from, to, promotion) => this.move(from, to, promotion),
       ...this.boardPrefs(),
     });
@@ -199,6 +199,8 @@ class Game {
     this.onBoardDown = () => { if (this.viewing !== null) this.look(null); };
     this.boardHost = this.root.querySelector(".pl-board");
     this.boardHost.addEventListener("pointerdown", this.onBoardDown, true);
+    // against the bot, a move made while it thinks is a premove, played as soon as its move comes
+    this.premove = this.bot ? new Premove(this.board, this.boardHost) : null;
     this.onSettings = () => this.board.setOptions(this.boardPrefs());
     document.addEventListener("settings", this.onSettings);
     // the fair-play lock: a bot move in flight stops, the hint's button changes, and a waiting bot goes on when it lifts
@@ -251,12 +253,14 @@ class Game {
   render(animate = true) {
     const turn = this.chess.turn(), n = this.sans.length;
     const ply = this.viewing ?? n;
-    // the board: the live position (movable by the side to move; against the bot only on your move) or a look back
-    const playable = this.viewing === null && this.playing() && (!this.bot || turn === this.you);
-    this.board.setOptions({ interactive: playable, movable: playable ? side(turn) : null });
+    // the board: the live position (movable by the side to move; against the bot, by you, a premove on its move) or a
+    // look back
+    const playable = this.viewing === null && this.playing();
+    this.board.setOptions({ interactive: playable, movable: playable ? side(this.you || turn) : null });
     const fen = this.fens[ply];
     this.board.set(fen, { lastMove: this.lasts[ply], check: checkSquare(ply === n ? this.chess : new Chess(fen)), animate });
     this.renderHint();
+    this.premove?.draw();
     // strips: the side at the bottom of the board is the bottom strip
     const bottom = this.board.orientation === "white" ? "w" : "b";
     for (const [pos, c] of [["bottom", bottom], ["top", other(bottom)]]) {
@@ -326,10 +330,19 @@ class Game {
       !this.hintReq && this.shownHint?.ply !== this.sans.length;
   }
 
-  // a move made on the board
+  // the position the board's destinations come from: the live one on a move of yours, the premove one on the bot's
+  inputChess() {
+    if (!this.bot || this.chess.turn() === this.you) return this.chess;
+    return premovePosition(this.chess, this.you);
+  }
+
+  // a move made on the board (against the bot, on its move: a premove)
   move(from, to, promotion) {
     if (!this.playing() || this.viewing !== null) return false;
-    if (this.bot && this.chess.turn() !== this.you) return false;
+    if (this.bot && this.chess.turn() !== this.you) {
+      this.premove.pick(premovePosition(this.chess, this.you), from, to);
+      return false;  // the board takes its piece back: a premove is a highlight, not a move
+    }
     let m;
     try {
       m = this.chess.move({ from, to, promotion });
@@ -360,6 +373,14 @@ class Game {
     const end = ending(this.chess);
     if (end) this.finish(end);
     else if (this.botTurn()) this.askBot();
+    else this.playPremove();
+  }
+
+  // after the bot's move: your premove, if it is legal now (dropped quietly if not, or if you're looking back)
+  playPremove() {
+    if (!this.premove?.move) return;
+    const uci = this.viewing === null && this.playing() ? this.premove.take(this.chess) : (this.premove.clear(), "");
+    if (uci) this.move(uci.slice(0, 2), uci.slice(2, 4), uci[4]);
   }
 
   // ── the bot: asked after your move (and on a resume at its move). Its clock runs while it thinks; its move shows
@@ -477,6 +498,7 @@ class Game {
     const k = this.takebackPlies();
     this.cancelBot();
     this.cancelHint();
+    this.premove?.clear();
     for (let i = 0; i < k; i++) {
       this.st.moves.pop();
       if (this.st.timeControl) this.st.clocks.pop();
@@ -542,6 +564,7 @@ class Game {
   // ── the end ──
   async finish(end) {
     if (this.finishing || this.savedId) return;
+    this.premove?.clear();
     this.cancelBot();
     this.cancelHint();
     this.botError = "";
@@ -619,6 +642,7 @@ class Game {
     this.boardHost.removeEventListener("pointerdown", this.onBoardDown, true);
     document.removeEventListener("settings", this.onSettings);
     document.removeEventListener("fairplay", this.onFairplay);
+    this.premove?.destroy();
     this.list.destroy();
     this.board.destroy();
   }

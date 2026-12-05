@@ -1,7 +1,9 @@
 // What Play's two game screens share: the local game (play.js) and a live Lichess game (playlive.js) draw the same
-// strips, clocks and looking-back line, so they look and read the same.
+// strips, clocks and looking-back line, so they look and read the same, and premove the same way (against the bot,
+// and in a Lichess game).
 import { el, withKey } from "../ui.js";
 import { th, t } from "../i18n/i18n.js";
+import { Chess } from "../vendor/chess.js";
 
 export const LOW = 20000;  // under 20 s a clock turns red and pulses
 export const other = (c) => (c === "w" ? "b" : "w");
@@ -40,4 +42,63 @@ export function uciOf(chess, from, to, promotion) {
   if (!moves.length) return "";
   const m = moves.find((x) => !x.promotion) || moves.find((x) => x.promotion === (promotion || "q")) || moves[0];
   return from + to + (m.promotion || "");
+}
+
+// The position our premoves come from while it's the other side's turn in `chess`: the same with `us` to move and no
+// en passant (the other side's last move may not make sense for us). Null when that can't be a position: the game is
+// over, or the side to move is in check.
+export function premovePosition(chess, us) {
+  if (chess.isGameOver() || chess.inCheck()) return null;
+  const parts = chess.fen().split(" ");
+  parts[1] = us;
+  parts[3] = "-";
+  try { return new Chess(parts.join(" ")); } catch { return null; }
+}
+
+// One premove, as on Lichess: a move picked while it's the other side's turn, shown on the board (Board.premove) and
+// played as soon as the turn comes, if it is legal then; one at a time, a new one replacing it. Esc, a right-click or
+// a press on an empty square takes it back. The screen calls pick() for a move made on the other side's turn, take()
+// when its own turn comes, clear() on a takeback or the end, and draw() after redrawing the board.
+export class Premove {
+  constructor(board, host) {
+    this.board = board;
+    this.host = host;
+    this.move = null;  // { from, to, uci }
+    this.onDown = (e) => {
+      if (!this.move) return;
+      if (e.button === 2) return this.clear();
+      const sq = e.button === 0 && board.sqAt(e.clientX, e.clientY);
+      if (sq && !board.pos.get(sq)) this.clear();
+    };
+    this.onKey = (e) => {
+      if (e.key === "Escape" && this.move) { e.preventDefault(); this.clear(); }
+    };
+    host.addEventListener("pointerdown", this.onDown, true);
+    document.addEventListener("keydown", this.onKey);
+  }
+  // pick(position, from, to): from–to in premovePosition's position as the premove (a promotion is a queen: there's
+  // no time to ask); false when it isn't a move there
+  pick(position, from, to) {
+    const uci = position && uciOf(position, from, to);
+    if (!uci) return false;
+    this.move = { from, to, uci };
+    this.draw();
+    return true;
+  }
+  // take(chess): the premove as a legal move in chess (our turn now), as UCI, or "" when it isn't one; it goes either way
+  take(chess) {
+    const p = this.move;
+    if (!p) return "";
+    this.clear();
+    return uciOf(chess, p.from, p.to, p.uci[4]);
+  }
+  clear() {
+    this.move = null;
+    this.draw();
+  }
+  draw() { this.board.premove(this.move?.from, this.move?.to); }
+  destroy() {
+    this.host.removeEventListener("pointerdown", this.onDown, true);
+    document.removeEventListener("keydown", this.onKey);
+  }
 }

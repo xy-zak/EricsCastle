@@ -11,7 +11,7 @@ import { Chess } from "../vendor/chess.js";
 import { START, startPly, checkSquare, pinned, replayLine } from "../position.js";
 import { clockText, colourName, speedName, tcText } from "../words.js";
 import { t, th } from "../i18n/i18n.js";
-import { LOW, other, side, stripHTML, statusButton, lookingBack, uciOf } from "./playkit.js";
+import { LOW, other, side, stripHTML, statusButton, lookingBack, uciOf, premovePosition, Premove } from "./playkit.js";
 
 const offerColour = (o) => (o === "white" ? "w" : o === "black" ? "b" : null);
 
@@ -30,7 +30,7 @@ class LiveGame {
     this.viewing = null;   // a ply number while looking back; null: the live position
     this.pending = null;   // our move sent but not yet in the stream: { uci }
     this.posting = false;  // its POST is in flight
-    this.premoveMove = null; // { from, to, uci } held while it's the opponent's turn
+    this.premove = null;   // our premove (playkit's Premove), made once the board is
     this.savedId = null;   // the library id once the server has it
     this.botError = "";    // always "": no bot here
     this.over = null;      // { status } once the game has ended
@@ -131,19 +131,7 @@ class LiveGame {
       })[b.dataset.act]?.();
     };
     this.root.addEventListener("click", this.onClick);
-    // a premove is cancelled by a click on an empty square, a right-click or Esc
-    this.onBoardDown = (e) => {
-      if (!this.premoveMove) return;
-      if (e.button === 2) return this.setPremove(null);
-      if (e.button !== 0) return;
-      const sq = this.board.sqAt(e.clientX, e.clientY);
-      if (sq && !this.board.pos.get(sq)) this.setPremove(null);
-    };
-    this.boardHost.addEventListener("pointerdown", this.onBoardDown, true);
-    this.onKey = (e) => {
-      if (e.key === "Escape" && this.premoveMove) { e.preventDefault(); this.setPremove(null); }
-    };
-    document.addEventListener("keydown", this.onKey);
+    this.premove = new Premove(this.board, this.boardHost);
   }
 
   boardPrefs() {
@@ -174,8 +162,8 @@ class LiveGame {
     }
     this.rebuild();
     if (!this.pending) this.resetClocks();
-    if (this.over) this.setPremove(null);
-    this.tryPremove();
+    if (this.over) this.premove.clear();
+    this.playPremove();
     this.render();
   }
 
@@ -210,22 +198,13 @@ class LiveGame {
       }
     }
     this.chess = chess;
-    this.pre = this.makePremovePosition();
+    this.pre = chess.turn() === this.our() ? null : premovePosition(chess, this.our());
   }
 
-  // The position with our side to move, for a premove's destinations: it's the opponent's turn in the real one.
-  // Null when that can't be a position (the opponent is in check, or the game is over).
-  makePremovePosition() {
-    if (!this.chess || this.chess.isGameOver() || this.chess.inCheck()) return null;
-    const parts = this.chess.fen().split(" ");
-    parts[1] = this.our();
-    parts[3] = "-";  // no en passant: the opponent's last move may not make sense for us
-    try { return new Chess(parts.join(" ")); } catch { return null; }
-  }
-
-  // the position the board's destinations come from: ours to move, or the premove one
+  // the position the board's destinations come from: ours to move, or (on the opponent's turn, our pending move
+  // included) the premove one
   inputChess() {
-    if (!this.chess || this.pending || this.viewing !== null || !this.playing()) return null;
+    if (!this.chess || this.viewing !== null || !this.playing()) return null;
     return this.chess.turn() === this.our() ? this.chess : this.pre;
   }
   dests(sq) {
@@ -292,11 +271,11 @@ class LiveGame {
     if (!this.built || !this.v) return;
     const n = this.sans.length, ply = this.viewing ?? n;
     const turn = this.chess.turn();
-    const playable = this.viewing === null && this.playing() && !this.pending;
+    const playable = this.viewing === null && this.playing();  // our move, or a premove on theirs
     this.board.setOptions({ interactive: playable, movable: playable ? side(this.our()) : null });
     const check = checkSquare(ply === n ? this.chess : new Chess(this.fens[ply]));
     this.board.set(this.fens[ply], { lastMove: this.lasts[ply], check, animate });
-    this.board.premove(this.premoveMove?.from, this.premoveMove?.to);
+    this.premove.draw();
     const meta = this.root.querySelector(".pl-live-speed");
     if (meta) meta.textContent = this.metaText();
     const bottom = this.board.orientation === "white" ? "w" : "b";
@@ -448,14 +427,9 @@ class LiveGame {
 
   // a move made on the board: ours, or (on the opponent's turn) a premove
   move(from, to, promotion) {
-    if (!this.playing() || this.viewing !== null || this.pending) return false;
+    if (!this.playing() || this.viewing !== null) return false;
     if (this.chess.turn() !== this.our()) {
-      // the opponent's turn: a premove (a queen when it promotes: there's no time to ask)
-      const uci = this.pre && uciOf(this.pre, from, to);
-      if (uci) {
-        this.setPremove({ from, to, uci });
-        this.render();
-      }
+      this.premove.pick(this.pre, from, to);
       return false;  // the board takes its piece back: a premove is a highlight, not a move
     }
     const uci = uciOf(this.chess, from, to, promotion);
@@ -483,6 +457,7 @@ class LiveGame {
       if (this.dead) return;
       this.posting = false;
       this.pending = null;
+      this.premove.clear();  // it was for after a move that didn't happen
       toast(err.message);
       this.rebuild();
       this.resetClocks();
@@ -490,17 +465,10 @@ class LiveGame {
     });
   }
 
-  // ── premove ──
-  setPremove(p) {
-    this.premoveMove = p;
-    this.board?.premove(p?.from, p?.to);
-  }
-  // when the opponent's move arrives and it is legal in the new position, send it; otherwise drop it quietly
-  tryPremove() {
-    const p = this.premoveMove;
-    if (!p || this.pending || !this.playing() || !this.chess || this.chess.turn() !== this.our()) return;
-    this.setPremove(null);
-    const uci = uciOf(this.chess, p.from, p.to, p.uci[4]);
+  // when the opponent's move arrives, the premove is sent if it is legal now, and dropped quietly if not
+  playPremove() {
+    if (!this.premove.move || this.pending || !this.playing() || this.chess.turn() !== this.our()) return;
+    const uci = this.premove.take(this.chess);
     if (uci) this.playMove(uci);
   }
 
@@ -512,7 +480,7 @@ class LiveGame {
     return last >= 0 && this.moverOf(last) === this.our();
   }
   action(name, body) {
-    this.setPremove(null);
+    this.premove.clear();
     return api(`/api/lichess/games/${this.id}/${name}`, { method: "POST", body }).catch((err) => {
       if (!this.dead) toast(err.message);
     });
@@ -574,9 +542,8 @@ class LiveGame {
     cancelAnimationFrame(this.raf);
     document.removeEventListener("lgame", this.onLgame);
     document.removeEventListener("settings", this.onSettings);
-    document.removeEventListener("keydown", this.onKey);
     this.root.removeEventListener("click", this.onClick);
-    this.boardHost?.removeEventListener("pointerdown", this.onBoardDown, true);
+    this.premove?.destroy();
     this.list?.destroy();
     this.board?.destroy();
   }
