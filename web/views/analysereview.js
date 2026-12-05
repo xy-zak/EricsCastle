@@ -77,6 +77,7 @@ export class Review {
     this.an = fits(host.game.analysis, host.main.length);
     this.stale = !!host.game.analysisStale;
     this.job = null;
+    this.paused = "";     // why the queue waits ("fairplay": a Lichess game in progress)
     this.offs = [];       // the socket's analysis and queue handlers
     this.qseen = "";      // the last queue message's shape, so the queue is asked again only when it changes
     this.qseq = 0;        // the newest queue request: an older answer is dropped
@@ -222,6 +223,7 @@ export class Review {
       return;
     }
     if (this.dead || this.host.game.id !== id || seq !== this.qseq) return;
+    this.paused = q.paused || "";
     const r = q.running, i = (q.queued || []).indexOf(id);
     if (r?.id === id) return this.setJob({ state: "running", ply: r.ply, plies: r.plies, preset: r.preset, points: r.points });
     if (i >= 0) return this.setJob({ state: "queued", position: i + (r ? 1 : 0), preset: this.job?.preset });
@@ -243,10 +245,16 @@ export class Review {
     else if (m.state === "cancelled") this.setJob(null);
   }
   onQueue(m) {
+    this.paused = m.paused || "";
     const shape = queueShape(m);
     if (this.dead || shape === this.qseen) return;
     this.qseen = shape;
     if (this.job?.state !== "running") this.syncQueue();
+    else this.render(); // the running job's progress is drawn by its own messages; the pause is not
+  }
+  // fairplay(): a Lichess game started or ended: what the section says may change (its queue waits)
+  fairplay() {
+    if (!this.dead) this.render();
   }
   // done: the live graph stays until the finished analysis is loaded (reload), so it never blinks back to the old one
   setJob(job, done = false) {
@@ -272,6 +280,7 @@ export class Review {
       : go("do", "analyse", this.stale ? "analyse.review.again" : "analyse.analyseGame", "analyse.review.analyseTip");
     const now = $("[data-r-now]");
     now.innerHTML = j?.state === "error" ? `<p class="an-r-err">${esc(j.error)}</p>`
+      : this.paused === "fairplay" ? `<p class="an-r-text">${th("analyse.review.fairplayWait")}</p>`
       : j ? this.progressHTML(j)
       : a ? "" : `<p class="an-r-text">${th(this.stale ? "analyse.review.stale" : "analyse.review.none")}</p>`;
     now.hidden = !now.innerHTML;

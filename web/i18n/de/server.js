@@ -77,6 +77,7 @@ export default {
   "server.explorer.rating": "Die Wertung {rating} ist keine der Stufen des Explorers.",
   "server.explorer.signIn": "Melde dich bei Lichess an, um die Statistiken seiner Partien zu sehen.",
   "server.explorer.speed": "Das Tempo {speed} ist keines von Lichess.",
+  "server.fairplay.locked": "Deine Lichess-Partie gegen {opponent} läuft: Engine, Hinweise, Explorer und Buch sind bis zu ihrem Ende aus.",
   "server.games.badFEN": "Das ist keine gültige FEN.",
   "server.games.empty": "In der Datei dieser Partie steht keine Partie.",
   "server.games.ids": "Gib 1 bis {max} Partie-IDs an.",

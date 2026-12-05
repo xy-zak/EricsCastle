@@ -30,6 +30,22 @@ type wsMsg struct {
 		CP      *int     `json:"cp"`
 		Mate    *int     `json:"mate"`
 	} `json:"lines"`
+	// the fair-play state
+	Locked bool   `json:"locked"`
+	Stream string `json:"stream"`
+	Paused string `json:"paused"`
+	Games  []struct {
+		ID             string `json:"id"`
+		URL            string `json:"url"`
+		Speed          string `json:"speed"`
+		Perf           string `json:"perf"`
+		Rated          bool   `json:"rated"`
+		Opponent       string `json:"opponent"`
+		OpponentRating int    `json:"opponentRating"`
+		AI             int    `json:"ai"`
+		Color          string `json:"color"`
+		Board          bool   `json:"board"`
+	} `json:"games"`
 }
 
 // dialWS opens the socket of s as a page of its own would (Origin = the server's address).

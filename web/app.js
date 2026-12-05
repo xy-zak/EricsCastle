@@ -1,8 +1,9 @@
 // The entry module: loads the info and settings, then runs the views (one at a time, by the address's #/view),
 // the top bar and the app-wide keys. The middle of the top bar (#top-mid) is empty: no view writes it now.
-import { S, app, THEMES, MOTIONS } from "./state.js";
-import { t } from "./i18n/i18n.js";
-import { api, toast, initTips, initSoon, initKeys, key, showKeys, withKey, motion } from "./ui.js";
+import { S, app, THEMES, MOTIONS, fairGame } from "./state.js";
+import { t, has } from "./i18n/i18n.js";
+import { api, toast, initTips, initSoon, initKeys, key, showKeys, withKey, motion, esc, el } from "./ui.js";
+import { socket } from "./socket.js";
 import home from "./views/home.js";
 import library from "./views/library.js";
 import play from "./views/play.js";
@@ -176,6 +177,27 @@ function topHeight() {
   topFit();
   root.style.setProperty("--top-h", top.offsetHeight + "px");
 }
+
+// The fair-play indicator (#top-mid): while a Lichess game is in progress, a quiet dot and words, hovered (or
+// focused) to say which game and why the aids are off, with a link to it on lichess.org. topFit measures it with the
+// rest of the row, so the tabs go to their own row when it no longer fits.
+function drawFairplay() {
+  mid.replaceChildren();
+  const g = fairGame();
+  if (!S.fairplay?.locked || !g) return;
+  const speed = g.speed && has("analyse.speed." + g.speed) ? t("analyse.speed." + g.speed) : g.speed || "";
+  const wrap = el("span", "top-fair");
+  wrap.innerHTML = `
+    <a class="top-fair-a" href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">
+      <span class="top-fair-dot" aria-hidden="true"></span><span>${esc(t("app.fair.playing"))}</span>
+    </a>
+    <span class="top-fair-card" role="tooltip">
+      <span class="top-fair-who">${esc(t("app.fair.speed", { opponent: g.opponent || "?", speed }))}</span>
+      <span>${esc(t("app.fair.locked", { opponent: g.opponent || "?" }))}</span>
+      <a class="top-fair-open" href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">${esc(t("app.fair.open"))}</a>
+    </span>`;
+  mid.append(wrap);
+}
 addEventListener("resize", topHeight);
 new MutationObserver(() => { topHeight(); tabIntoView(true); }).observe(mid, { childList: true, subtree: true, characterData: true });
 
@@ -208,7 +230,7 @@ document.querySelectorAll("[data-t-label]").forEach((e) => e.setAttribute("aria-
 // ── start ──
 async function start() {
   try {
-    [S.info, S.settings] = await Promise.all([api("/api/info"), api("/api/settings")]);
+    [S.info, S.settings, S.fairplay] = await Promise.all([api("/api/info"), api("/api/settings"), api("/api/fairplay")]);
   } catch (err) {
     main.innerHTML = "";
     const p = document.createElement("p");
@@ -218,6 +240,14 @@ async function start() {
     return;
   }
   apply(S.settings);
+  drawFairplay();
+  // the fair-play state changes in one window and must show in every one at once: the socket says it (a new
+  // connection gets the state as it is)
+  socket.on("fairplay", (m) => {
+    S.fairplay = m;
+    drawFairplay();
+    document.dispatchEvent(new CustomEvent("fairplay"));
+  });
   document.querySelectorAll(".tab").forEach((t) => (t.dataset.tip = withKey(VIEWS[t.dataset.view].title, String(ORDER.indexOf(t.dataset.view) + 1))));
   document.querySelector(".brand").dataset.tip = withKey(t("app.view.home"), "0");
   document.getElementById("foot-l").textContent = "Eric's Castle " + S.info.version;

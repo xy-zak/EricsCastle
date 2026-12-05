@@ -122,6 +122,7 @@ export default {
   "play.status.inCheck": "{name}, im Schach",
   "play.status.inCheckYou": "Du stehst im Schach",
   "play.status.thinking": "denkt nach…",
+  "play.status.botWaiting": "wartet, bis deine Lichess-Partie endet…",
   "play.status.findingHint": "sucht einen Hinweis…",
   "play.status.botFailed": "{name} konnte nicht ziehen: {error}",
   "play.status.botIllegal": "Die Engine hat {uci} geantwortet, und das ist hier nicht legal.",

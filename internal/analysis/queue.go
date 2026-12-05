@@ -60,11 +60,13 @@ type Running struct {
 	Points []Point `json:"points"` // the positions searched so far, from the start
 }
 
-// State is the queue: the running job, the waiting games in order, and whether the running job is an auto job.
+// State is the queue: the running job, the waiting games in order, whether the running job is an auto job, and why
+// it waits (Paused: "fairplay" while a Lichess game is in progress).
 type State struct {
 	Running *Running `json:"running"`
 	Queued  []string `json:"queued"`
 	Auto    bool     `json:"auto"`
+	Paused  string   `json:"paused,omitempty"`
 }
 
 // QueueOptions connect the queue to the app. The callbacks OnEvent and OnQueue are called with the queue's lock held
@@ -112,6 +114,7 @@ type Queue struct {
 	mu     sync.Mutex
 	jobs   []job
 	cur    *current
+	paused string // why searches wait ("fairplay": a Lichess game in progress), or ""
 	closed bool
 }
 
@@ -274,6 +277,18 @@ func (q *Queue) cancelLocked(match func(job) bool) bool {
 	return found
 }
 
+// SetPaused says why the queue's searches wait ("" : they don't). The server sets it while a Lichess game is in
+// progress; the UI shows it. The job keeps its place: it goes on when the reason is gone.
+func (q *Queue) SetPaused(reason string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.paused == reason {
+		return
+	}
+	q.paused = reason
+	q.changed()
+}
+
 // State is the queue now.
 func (q *Queue) State() State {
 	q.mu.Lock()
@@ -289,7 +304,7 @@ func (q *Queue) Has(id string) bool {
 }
 
 func (q *Queue) stateLocked() State {
-	s := State{Queued: make([]string, 0, len(q.jobs))}
+	s := State{Queued: make([]string, 0, len(q.jobs)), Paused: q.paused}
 	for _, j := range q.jobs {
 		s.Queued = append(s.Queued, j.id)
 	}

@@ -146,6 +146,7 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 		ChessCom: os.Getenv("ERICSCASTLE_CHESSCOM_URL"),
 		Explorer: os.Getenv("ERICSCASTLE_EXPLORER_URL"),
 	})
+	srv.StartLive() // the Lichess event stream, if signed in: it keeps the fair-play lock current
 	srvp.Store(srv)
 	srv.AutoAnalyseAll() // every game without an analysis, newest first, if auto-analyse is on and the engine is ready
 	httpSrv := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}

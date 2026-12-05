@@ -130,6 +130,19 @@ input[type="checkbox"]:disabled { border-color: var(--line-2); cursor: default; 
 .tab-set::before { content: ""; position: absolute; left: -1.5rem; top: 30%; bottom: 30%; width: 0.0625rem; background: var(--line-2); }
 /* the middle of the top bar (#top-mid): no view writes it now; the tight row still measures it (app.js topFit) */
 .top-mid { justify-self: center; display: flex; align-items: center; min-width: 0; }
+/* the fair-play indicator (app.js drawFairplay): a quiet dot and words while a Lichess game is in progress, and a
+   card on hover or focus saying which game and why the engine, hints, the explorer and the book are off */
+.top-fair { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+.top-fair-a { display: inline-flex; align-items: center; gap: .45em; font-size: .8125rem; font-weight: 450; text-transform: uppercase; letter-spacing: .02em; color: var(--faint); white-space: nowrap; }
+.top-fair-a:hover, .top-fair-a:focus-visible { color: var(--ink); }
+.top-fair-dot { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--ink); }
+.top-fair-card { position: absolute; top: calc(100% + .6rem); right: 0; z-index: var(--z-tip); display: none; flex-direction: column; gap: .3rem;
+  width: max-content; max-width: min(22rem, calc(100vw - 2 * var(--gutter))); padding: .5rem .65rem;
+  background: var(--ink); color: var(--bg); font-size: .75rem; line-height: 1.4; text-transform: none; letter-spacing: 0; box-shadow: var(--shadow); }
+.top-fair:hover .top-fair-card, .top-fair:focus-within .top-fair-card { display: flex; }
+.top-fair-who { font-weight: 600; }
+.top-fair-open { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--bg) 55%, var(--ink)); text-underline-offset: .2em; }
+.top-fair-open:hover { text-decoration-color: var(--bg); }
 .top-q { display: inline-flex; align-items: baseline; gap: .5em; width: min(26rem, 34vw); border-bottom: 0.0625rem solid var(--line-2); color: var(--faint);
   transition: border-color .2s, color .2s; }
 .top-q:hover { border-bottom-color: var(--faint); }

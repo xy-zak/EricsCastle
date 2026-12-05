@@ -1,7 +1,7 @@
 // Play's setup sheet: the opponent (a friend on this screen, or the bot at a chosen strength), the players, the time,
 // the start position and the options, with a preview board. It remembers the last choices. Start saves the new game
 // on the server (ctx.begin) and the game screen takes over (play.js). Its keys are registered in play.js.
-import { S, app } from "../state.js";
+import { S, app, fairLocked, fairSentence } from "../state.js";
 import { esc, el, toast, ask, dropdown, openDropdown, withKey, stored } from "../ui.js";
 import { Board } from "../board/board.js";
 import { ensureEngine } from "../engine.js";
@@ -215,6 +215,14 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
   // choosing the bot needs the engine: ensureEngine offers to install it, and closing that keeps a friend
   let asking = false;
   async function pickOpponent() {
+    if (oppDD.value === "bot" && fairLocked()) {
+      // the bot is an engine: not while a Lichess game is in progress
+      oppDD.value = "friend";
+      showOpponent();
+      saveSetup(prefs());
+      toast(fairSentence());
+      return;
+    }
     if (oppDD.value === "bot" && !asking) {
       asking = true;
       oppDD.value = "friend";  // until the engine is there
@@ -226,12 +234,17 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
     showOpponent();
     saveSetup(prefs());
   }
+  // the opponent's tip says why the bot can't be chosen while a Lichess game is in progress
+  function fairTip() {
+    oppDD.dataset.tip = fairLocked() ? fairSentence() : withKey(t("play.setup.opponentTip"), "o");
+  }
 
   let starting = false;
   async function start() {
     if (starting) return;
     const p = prefs();
     saveSetup(p);
+    if (p.opponent === "bot" && fairLocked()) return toast(fairSentence()); // the bot waits for the Lichess game
     const time = timeControl(p);
     if (time.error) return toast(time.error);
     if (!chosen) return toast(fenCheck.textContent.slice(1) || t("play.setup.cantPlay"));
@@ -293,6 +306,9 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
   showStart();
   showElo();
   showOpponent();
+  fairTip();
+  const onFairplay = () => { if (!dead) fairTip(); };
+  document.addEventListener("fairplay", onFairplay);
   // a box's key: tick or untick it, as a click would (so the change is remembered)
   const toggle = (id) => {
     const box = $(id);
@@ -311,6 +327,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
       root.removeEventListener("click", onClick);
       root.removeEventListener("change", onChange);
       document.removeEventListener("settings", onSettings);
+      document.removeEventListener("fairplay", onFairplay);
       board.destroy();
     },
   };

@@ -77,6 +77,7 @@ export default {
   "server.explorer.rating": "The rating {rating} isn't one of the explorer's bands.",
   "server.explorer.signIn": "Sign in to Lichess to see its games' statistics.",
   "server.explorer.speed": "The speed {speed} isn't one of Lichess's.",
+  "server.fairplay.locked": "Your Lichess game against {opponent} is in progress: the engine, hints, the explorer and the book are off until it ends.",
   "server.games.badFEN": "That isn't a valid FEN.",
   "server.games.empty": "This game's file has no game in it.",
   "server.games.ids": "Give from 1 to {max} game ids.",

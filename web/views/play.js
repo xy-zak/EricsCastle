@@ -5,7 +5,7 @@
 //
 // #/play               resumes the game in progress, or shows the setup sheet
 // #/play/fen/<FEN>     the setup sheet with that start position chosen (the editor and Analyse link here)
-import { S, app } from "../state.js";
+import { S, app, fairLocked, fairSentence } from "../state.js";
 import { api, esc, el, toast, ask, key, withKey } from "../ui.js";
 import { ensureEngine } from "../engine.js";
 import { Board, pieceSVG } from "../board/board.js";
@@ -117,6 +117,7 @@ class Game {
     this.savedId = null;    // the library id once the server has it
     this.saving = Promise.resolve();
     this.botReq = null;     // the bot's move on its way: { ac, timer }
+    this.botWaiting = false; // the bot's move waits for a Lichess game in progress to end
     this.botError = "";     // why the bot couldn't move (with a Retry)
     this.hintReq = null;    // a hint on its way: { ac }
     this.shownHint = null;  // { ply, from, to, san }: the hint on the board for that position
@@ -207,6 +208,18 @@ class Game {
     this.boardHost.addEventListener("pointerdown", this.onBoardDown, true);
     this.onSettings = () => this.board.setOptions(this.boardPrefs());
     document.addEventListener("settings", this.onSettings);
+    // the fair-play lock: a bot move in flight stops, the hint's button changes, and a waiting bot goes on when it lifts
+    this.onFairplay = () => {
+      if (this.dead) return;
+      if (fairLocked() && this.botReq) {
+        this.cancelBot();
+        if (this.botTurn()) this.botWaiting = true;
+      }
+      this.renderControls();
+      if (this.botWaiting && !fairLocked() && this.botTurn()) this.askBot();
+      else this.renderStatus();
+    };
+    document.addEventListener("fairplay", this.onFairplay);
   }
 
   // ── clocks: time left per side as of `since`; only the side to move's runs, once the first move is made ──
@@ -273,7 +286,11 @@ class Game {
     const tb = this.root.querySelector('[data-act="takeback"]');
     if (tb) tb.disabled = !this.canTakeback();
     const hint = this.root.querySelector('[data-act="hint"]');
-    if (hint) hint.disabled = !this.canHint();
+    if (hint) {
+      const locked = fairLocked();
+      hint.disabled = locked || !this.canHint();
+      hint.dataset.tip = locked ? fairSentence() : withKey(t("play.hintTip"), "h");
+    }
     for (const a of ["draw", "resign"]) this.root.querySelector(`[data-act="${a}"]`).disabled = !this.playing();
   }
 
@@ -308,6 +325,7 @@ class Game {
     const name = this.nameOf(turn);
     s.append(el("span", "label", t("play.status.toMove", { colour: colourName(turn) })), " · " + (!this.chess.inCheck() ? name : isYou(name) ? t("play.status.inCheckYou") : t("play.status.inCheck", { name })));
     if (this.botReq) s.append(el("span", "pl-think", t("play.status.thinking")));
+    if (this.botWaiting) s.append(el("span", "pl-think", t("play.status.botWaiting")));
     if (this.hintReq) s.append(el("span", "pl-think", t("play.status.findingHint")));
     if (this.shownHint?.ply === this.sans.length) s.append(el("span", "pl-hint label", t("play.hint")), el("span", "num", this.shownHint.san));
   }
@@ -371,6 +389,7 @@ class Game {
   async askBot(retried = false) {
     this.cancelBot();
     this.botError = "";
+    this.botWaiting = false;
     if (!this.botTurn()) return this.render(false);
     const req = { ac: new AbortController(), timer: 0 };
     this.botReq = req;
@@ -390,6 +409,12 @@ class Game {
     } catch (err) {
       if (this.botReq !== req || this.dead) return;  // taken back, resigned, over or left: nobody wants the answer
       this.botReq = null;
+      if (err.status === 403 && fairLocked()) {
+        // a Lichess game in progress: the bot waits, and is asked again when it ends (onFairplay)
+        this.botWaiting = true;
+        this.renderStatus();
+        return;
+      }
       if (err.status === 409 && !retried) {
         // no engine to ask (not installed, installing, broken): offer it, then ask again
         this.renderStatus();
@@ -424,6 +449,7 @@ class Game {
 
   // ── a hint: the engine's best move for you, as a blue arrow until the next move; counted in hints ──
   async hint() {
+    if (fairLocked()) return toast(fairSentence()); // no hint while a Lichess game is in progress
     if (!this.canHint()) return;
     const req = { ac: new AbortController() }, ply = this.sans.length;
     this.hintReq = req;
@@ -614,6 +640,7 @@ class Game {
     this.root.removeEventListener("click", this.onClick);
     this.boardHost.removeEventListener("pointerdown", this.onBoardDown, true);
     document.removeEventListener("settings", this.onSettings);
+    document.removeEventListener("fairplay", this.onFairplay);
     this.list.destroy();
     this.board.destroy();
   }

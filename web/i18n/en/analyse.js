@@ -270,6 +270,7 @@ export default {
   // ── game analysis (M4): the section under the board, its depth, its progress, the summary per side, the export ──
   "analyse.review.none": "Not analysed yet. Stockfish looks at every position for the move labels, the accuracy and the eval graph.",
   "analyse.review.stale": "The moves have changed since this game was analysed, so its analysis is out of date.",
+  "analyse.review.fairplayWait": "Waiting until your Lichess game ends.",
   "analyse.review.analyseTip": "Analyse every move with Stockfish",
   "analyse.review.again": "Analyse again",
   "analyse.review.againTip": "Analyse the game again, at the depth beside it",

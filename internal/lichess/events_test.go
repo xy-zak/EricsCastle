@@ -1,0 +1,171 @@
+package lichess
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+// eventLines is a fake event stream: keep-alives, a game started, a challenge, something unknown, the game finished.
+var eventLines = []string{
+	"\n",
+	`{"type":"gameStart","game":{"gameId":"qf9BRm9Q","fullId":"qf9BRm9Qabcd","color":"white","speed":"bullet","perf":"bullet","rated":false,"source":"ai","variant":"standard","fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","compat":{"board":false,"bot":false},"opponent":{"id":null,"username":"Stockfish level 1","ai":1},"status":{"id":20,"name":"started"}}}`,
+	`{"type":"challenge","challenge":{"id":"abc123","speed":"rapid","url":"https://lichess.org/abc123"}}`,
+	`{"type":"someNewType","whatever":true}`,
+	`{"type":"gameFinish","game":{"gameId":"qf9BRm9Q","status":{"id":30,"name":"mate"},"winner":"black"}}`,
+}
+
+func eventsServer(t *testing.T, body func(w http.ResponseWriter, r *http.Request)) *httptest.Server {
+	t.Helper()
+	hs := httptest.NewServer(http.HandlerFunc(body))
+	t.Cleanup(hs.Close)
+	return hs
+}
+
+func TestEvents(t *testing.T) {
+	var req *http.Request
+	hs := eventsServer(t, func(w http.ResponseWriter, r *http.Request) {
+		req = r
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		for _, l := range eventLines {
+			w.Write([]byte(l + "\n"))
+			w.(http.Flusher).Flush()
+		}
+	})
+	c := &Client{BaseURL: hs.URL, UserAgent: "EricsCastle/test", Token: "secret"}
+	var got []Event
+	if err := c.Events(context.Background(), func(e Event) error { got = append(got, e); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 { // the unknown type is passed over
+		t.Fatalf("%d events: %+v", len(got), got)
+	}
+	g := got[0]
+	if g.Type != "gameStart" || g.Game == nil || g.Game.GameID != "qf9BRm9Q" || g.Game.FullID != "qf9BRm9Qabcd" || g.Game.Color != "white" ||
+		g.Game.Speed != "bullet" || g.Game.Rated || g.Game.Opponent.Username != "Stockfish level 1" || g.Game.Opponent.AI != 1 ||
+		g.Game.Status.Name != "started" || g.Game.Compat.Board {
+		t.Errorf("gameStart = %+v", g)
+	}
+	if ch := got[1]; ch.Type != "challenge" || !strings.Contains(string(ch.Challenge), `"id":"abc123"`) || ch.Game != nil {
+		t.Errorf("challenge = %+v (%s)", ch, ch.Challenge)
+	}
+	if f := got[2]; f.Type != "gameFinish" || f.Game == nil || f.Game.GameID != "qf9BRm9Q" || f.Game.Status.Name != "mate" {
+		t.Errorf("gameFinish = %+v", f)
+	}
+	if req.Header.Get("Authorization") != "Bearer secret" || req.Header.Get("User-Agent") != "EricsCastle/test" ||
+		req.Header.Get("Accept") != "application/x-ndjson" || req.URL.Path != "/api/stream/event" {
+		t.Errorf("request: %s %s %v", req.Method, req.URL, req.Header)
+	}
+
+	// no token: nothing is asked
+	if err := (&Client{BaseURL: hs.URL, UserAgent: "EricsCastle/test"}).Events(context.Background(), func(Event) error { return nil }); err == nil {
+		t.Error("no token: no error")
+	}
+}
+
+// A stream that sends nothing is dropped after the idle time (four missed keep-alives); a keep-alive keeps it.
+func TestEventsIdle(t *testing.T) {
+	hs := eventsServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done() // nothing more, ever
+	})
+	c := &Client{BaseURL: hs.URL, UserAgent: "EricsCastle/test", Token: "secret", idle: 60 * time.Millisecond}
+	start := time.Now()
+	if err := c.Events(context.Background(), func(Event) error { return nil }); !errors.Is(err, ErrIdle) {
+		t.Errorf("silent stream: %v, want ErrIdle", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("idle drop took %v", d)
+	}
+
+	// keep-alives every 20 ms for longer than the idle time: no drop, then the stream closes.
+	hs2 := eventsServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		for range 6 {
+			w.Write([]byte("\n"))
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	})
+	c = &Client{BaseURL: hs2.URL, UserAgent: "EricsCastle/test", Token: "secret", idle: 60 * time.Millisecond}
+	if err := c.Events(context.Background(), func(Event) error { return nil }); err != nil {
+		t.Errorf("kept alive: %v", err)
+	}
+}
+
+func TestEventsErrors(t *testing.T) {
+	// 401 with a token
+	hs := eventsServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) })
+	c := &Client{BaseURL: hs.URL, UserAgent: "EricsCastle/test", Token: "secret"}
+	if err := c.Events(context.Background(), func(Event) error { return nil }); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("401: %v, want ErrUnauthorized", err)
+	}
+	// 429
+	hs = eventsServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTooManyRequests) })
+	c = &Client{BaseURL: hs.URL, UserAgent: "EricsCastle/test", Token: "secret"}
+	if err := c.Events(context.Background(), func(Event) error { return nil }); !errors.Is(err, ErrBusy) {
+		t.Errorf("429: %v, want ErrBusy", err)
+	}
+	// fn's error stops it
+	hs = eventsServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(eventLines[1] + "\n"))
+		w.(http.Flusher).Flush()
+	})
+	c = &Client{BaseURL: hs.URL, UserAgent: "EricsCastle/test", Token: "secret"}
+	stop := errors.New("stop")
+	if err := c.Events(context.Background(), func(Event) error { return stop }); err != stop {
+		t.Errorf("fn's error: %v", err)
+	}
+	// cancelled
+	hs = eventsServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	c = &Client{BaseURL: hs.URL, UserAgent: "EricsCastle/test", Token: "secret"}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { time.Sleep(30 * time.Millisecond); cancel() }()
+	if err := c.Events(ctx, func(Event) error { return nil }); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: %v", err)
+	}
+}
+
+func TestPlaying(t *testing.T) {
+	var req *http.Request
+	hs := eventsServer(t, func(w http.ResponseWriter, r *http.Request) {
+		req = r
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"nbMyTurn":1,"nowPlaying":[{"gameId":"qf9BRm9Q","fullId":"qf9BRm9Qabcd","color":"black","speed":"correspondence","perf":"correspondence","rated":true,"source":"friend","variant":"standard","isMyTurn":true,"opponent":{"id":"z_sl","username":"Z_sl","rating":1900},"compat":{"board":true,"bot":false}}]}`))
+	})
+	c := &Client{BaseURL: hs.URL, UserAgent: "EricsCastle/test", Token: "secret"}
+	games, err := c.Playing(context.Background())
+	if err != nil || len(games) != 1 {
+		t.Fatalf("Playing: %v %v", games, err)
+	}
+	g := games[0]
+	if g.GameID != "qf9BRm9Q" || g.FullID != "qf9BRm9Qabcd" || g.Color != "black" || g.Speed != "correspondence" || !g.Rated ||
+		!g.Compat.Board || g.Compat.Bot || g.Opponent.Username != "Z_sl" || g.Opponent.Rating != 1900 {
+		t.Errorf("game = %+v", g)
+	}
+	if req.URL.Path != "/api/account/playing" || req.URL.Query().Get("nb") != "50" ||
+		req.Header.Get("Authorization") != "Bearer secret" || req.Header.Get("User-Agent") != "EricsCastle/test" {
+		t.Errorf("request: %s %v", req.URL, req.Header)
+	}
+
+	hs2 := eventsServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTooManyRequests) })
+	c = &Client{BaseURL: hs2.URL, UserAgent: "EricsCastle/test", Token: "secret"}
+	if _, err := c.Playing(context.Background()); !errors.Is(err, ErrBusy) {
+		t.Errorf("429: %v, want ErrBusy", err)
+	}
+	if _, err := (&Client{BaseURL: hs2.URL, UserAgent: "EricsCastle/test"}).Playing(context.Background()); err == nil {
+		t.Error("no token: no error")
+	}
+}

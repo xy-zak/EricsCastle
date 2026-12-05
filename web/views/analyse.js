@@ -25,7 +25,7 @@
 // This file is the view: the board and the cursor, the variation, previewing a line, the players' strips, the opening
 // and the Book tab, the game's actions and the keys. The live engine is analyselive.js (LiveEngine), game analysis
 // analysereview.js (Review); each is drawn into its part of the page and reads the cursor from the view.
-import { S, app, ANALYSE_PLACE } from "../state.js";
+import { S, app, ANALYSE_PLACE, fairLocked, fairSentence } from "../state.js";
 import { api, esc, motion, toast, ask, key, withKey, stored } from "../ui.js";
 import { Chess } from "../vendor/chess.js";
 import { Board, pieceSVG } from "../board/board.js";
@@ -384,11 +384,14 @@ class Analysis {
     this.b.badge(lab ? m.to : null, lab);
     this.arrowsHere();
   }
-  // a mainline move's label: the analysis's, else Book from the openings list (0: the start has none)
+  // a mainline move's label: the analysis's, else Book from the openings list (0: the start has none). While a Lichess
+  // game is in progress the book labels are hidden (the book is an aid); a saved analysis's labels stay.
   labelAt(k) {
     if (!k) return null;
     const an = this.review?.an;
-    return an ? an.plies[k - 1]?.label || null : this.main[k - 1]?.book ? "book" : null;
+    if (an) return an.plies[k - 1]?.label || null;
+    if (fairLocked()) return null;
+    return this.main[k - 1]?.book ? "book" : null;
   }
 
   // ── the graph's hovered move: on the board for as long as the pointer is on it; the cursor stays ──
@@ -635,11 +638,17 @@ class Analysis {
   async bookNow() {
     clearTimeout(this.bookT);
     if (this.dead || !this.b || this.tabName !== "book") return;
+    const box = this.$("[data-book]");
+    if (fairLocked()) {
+      // the book is an aid: nothing is asked or shown of the openings while a Lichess game is in progress
+      this.bookSeq++;
+      if (box) box.innerHTML = `<p class="an-bk-say">${esc(fairSentence())}</p>`;
+      return;
+    }
     const want = this.fen, seq = ++this.bookSeq, db = this.bookDB;
     this.bookOpening(want);
     this.watchAccount();
     if (this.account === null) this.loadAccount();
-    const box = this.$("[data-book]");
     if (!box) return;
     const key = this.bookKey(db, want);
     box.innerHTML = this.bookControlsHTML() + this.bookPanelHTML(key);
@@ -1026,6 +1035,22 @@ class Analysis {
       this.review?.depthHere();  // the depth as saved
     };
     document.addEventListener("settings", this.onSettings);
+    this.onFairplay = () => this.fairplayChanged();
+    document.addEventListener("fairplay", this.onFairplay);
+  }
+
+  // fairplayChanged(): a Lichess game started or ended. The engine restarts only if it was on, the book labels and
+  // the Book tab come back or go, and the game analysis section says it waits.
+  fairplayChanged() {
+    if (this.dead || !this.b) return;
+    this.live.fairplay();
+    this.renderMoves();
+    if (this.tabName === "book") this.bookNow();
+    this.review?.fairplay();
+    if (this.pv || this.peeking) return;
+    const lab = this.vi ? null : this.labelAt(this.ply);
+    this.b.badge(lab && this.here ? this.here.to : null, lab);
+    this.arrowsHere();
   }
 
   destroy() {
@@ -1043,6 +1068,7 @@ class Analysis {
     this.root.removeEventListener("focusout", this.onFocusOut);
     this.boardHost.removeEventListener("pointerup", this.onUp);
     document.removeEventListener("settings", this.onSettings);
+    document.removeEventListener("fairplay", this.onFairplay);
     this.b.destroy();
     this.ml.destroy();
     this.review?.destroy();  // the analysis and queue handlers, the graph

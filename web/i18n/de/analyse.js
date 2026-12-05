@@ -252,6 +252,7 @@ export default {
   // ── die Partieanalyse (M4) ──
   "analyse.review.none": "Noch nicht analysiert. Stockfish sieht sich jede Stellung an, für die Zugbewertungen, die Genauigkeit und den Bewertungsverlauf.",
   "analyse.review.stale": "Die Züge haben sich geändert, seit diese Partie analysiert wurde, ihre Analyse ist also veraltet.",
+  "analyse.review.fairplayWait": "Wartet, bis deine Lichess-Partie endet.",
   "analyse.review.analyseTip": "Jeden Zug mit Stockfish analysieren",
   "analyse.review.again": "Neu analysieren",
   "analyse.review.againTip": "Die Partie neu analysieren, in der Tiefe daneben",

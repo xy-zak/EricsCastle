@@ -14,6 +14,9 @@
 //              POST /api/token             checks code, PKCE S256 verifier and redirect_uri → {access_token, expires_in}
 //              GET /api/account            the signed-in account (needs the bearer token)
 //              DELETE /api/token           204 (needs the bearer token)
+//              GET /api/stream/event       NDJSON kept open (a keep-alive every second), one stream at a time: the
+//                                            games started and finished by the control endpoints below (needs the token)
+//              GET /api/account/playing    {nowPlaying} the games in progress (needs the token)
 //   Explorer   GET /explorer/masters?fen=   the start position, after 1.e4 and after 1.e4 e5 have moves (and games);
 //              GET /explorer/lichess?fen=  any other position has none. Lichess's numbers are three times the
 //                                            masters' and it has recent games; without the bearer token it is 401
@@ -23,6 +26,9 @@
 //              …/stats, …/games/archives, …/games/{yyyy}/{mm}, /pub/match/{id}, /pub/tournament/{slug}
 //   control    GET /_fake/log                every request so far: { site, path, query, ua, status }
 //              GET /_fake/oauth-deny        the next consent is denied
+//              POST /_fake/lichess/game/start   a game in progress: its fields (gameId, opponent…), sent on the event
+//                                            stream as gameStart
+//              POST /_fake/lichess/game/finish  {gameId}: it ends, sent as gameFinish
 //
 // Alone: `node fakesites.js [port]` serves until stopped, and prints where.
 const http = require("http");
@@ -220,6 +226,28 @@ const LI_TOKEN = "lip_fake_token";
 const LI_ACCOUNT = { id: "z_sl", username: "Z_sl", title: "FM", url: "https://lichess.org/@/Z_sl", perfs: { blitz: { games: 9, rating: 1900 }, rapid: { games: 4, rating: 1850 } } };
 const liCodes = new Map(); // code → { challenge, redirect }
 let liSeq = 0, liDeny = false;
+// the games in progress (the event stream and /api/account/playing), and the open event streams (one at a time)
+const liPlaying = new Map();
+const liStreams = new Set();
+
+// the event stream's line for one event, to every open stream
+function liPush(type, game) {
+  const line = JSON.stringify({ type, game }) + "\n";
+  for (const res of liStreams) res.write(line);
+}
+
+// a game in progress, from a control request's fields, with what the app reads filled in
+function liFakeGame(body = {}) {
+  const id = body.gameId || "qf9BRm9Q";
+  return {
+    gameId: id, fullId: body.fullId || id + "abcd", color: body.color || "white", speed: body.speed || "blitz",
+    perf: body.perf || body.speed || "blitz", rated: !!body.rated, source: body.source || "friend",
+    variant: body.variant || "standard", compat: body.compat || { board: true, bot: false },
+    opponent: body.opponent || { id: "rival", username: "Rival", rating: 1800 },
+    status: body.status || { id: 20, name: "started" }, fen: body.fen || "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    isMyTurn: body.isMyTurn ?? true,
+  };
+}
 
 function redirect(res, to) {
   res.writeHead(302, { Location: to.toString() });
@@ -269,6 +297,26 @@ function lichess(req, res, url, log, body = "") {
     log.status = 204;
     res.writeHead(204);
     return res.end();
+  }
+  // the games going on: the event stream says each start and finish as it happens
+  if (url.pathname === "/api/account/playing" && req.method === "GET") {
+    if (req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
+    return json(res, 200, { nowPlaying: [...liPlaying.values()], nbMyTurn: 0 }, log);
+  }
+  if (url.pathname === "/api/stream/event" && req.method === "GET") {
+    if (req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
+    log.status = 200;
+    res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+    res.flushHeaders?.();
+    // one stream at a time: a new one closes the old (as Lichess does with the same token)
+    for (const old of liStreams) old.end();
+    liStreams.clear();
+    liStreams.add(res);
+    res.write("\n"); // what's going on already: Lichess sends it when the stream opens
+    for (const g of liPlaying.values()) res.write(JSON.stringify({ type: "gameStart", game: g }) + "\n");
+    const tick = setInterval(() => res.write("\n"), 1000);
+    req.on("close", () => { clearInterval(tick); liStreams.delete(res); });
+    return;
   }
   let m = /^\/api\/user\/([^/]+)$/.exec(url.pathname);
   if (m) {
@@ -370,6 +418,24 @@ function start(port = 0) {
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
       const body = Buffer.concat(chunks).toString();
+      // the fair-play suite's control: start and finish a game in progress
+      if (url.pathname === "/_fake/lichess/game/start" && req.method === "POST") {
+        let fields = {};
+        try { fields = JSON.parse(body || "{}"); } catch { /* the defaults then */ }
+        const g = liFakeGame(fields);
+        liPlaying.set(g.gameId, g);
+        liPush("gameStart", g);
+        return res.end("ok");
+      }
+      if (url.pathname === "/_fake/lichess/game/finish" && req.method === "POST") {
+        let fields = {};
+        try { fields = JSON.parse(body || "{}"); } catch { /* the defaults then */ }
+        const id = fields.gameId || "qf9BRm9Q";
+        const g = liPlaying.get(id) || liFakeGame({ gameId: id });
+        liPlaying.delete(id);
+        liPush("gameFinish", { ...g, status: fields.status || { id: 30, name: "resign" } });
+        return res.end("ok");
+      }
       if (site === "lichess") return lichess(req, res, url, log, body);
       json(res, 404, { error: "Not found" }, log);
     });

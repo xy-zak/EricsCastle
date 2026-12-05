@@ -134,6 +134,7 @@ export default {
   "play.status.inCheck": "{name}, in check",
   "play.status.inCheckYou": "You're in check",
   "play.status.thinking": "thinking…",
+  "play.status.botWaiting": "waiting for your Lichess game to end…",
   "play.status.findingHint": "finding a hint…",
   // the bot couldn't move; {error} is a sentence saying why
   "play.status.botFailed": "{name} couldn't move: {error}",

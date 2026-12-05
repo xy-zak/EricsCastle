@@ -48,6 +48,8 @@ type Server struct {
 	searchSends *throttle        // its messages, at most syncRate a second
 
 	explorer *explorer.Cache // the opening explorer's answers, in memory and on disk (explorer.go)
+
+	live *live // the Lichess event stream and the games in progress it locks the aids for (live.go)
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
@@ -60,6 +62,7 @@ func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string)
 	s.queue = s.newQueue()
 	s.sync = s.newSyncer()
 	s.search = s.newSearcher()
+	s.live = newLive(s)
 	s.explorer = explorer.NewCache(st)
 	go func() { _, _ = st.PruneExplorerCache(explorer.MaxAge) }() // old answers are misses anyway; the folder would grow for ever
 	idx.OnAdded(s.autoAnalyseFound)                               // games the watcher finds
@@ -103,6 +106,7 @@ func (s *Server) Close() {
 	s.search.Close() // first: it holds a site, which a sync may be waiting on
 	s.sync.Close()
 	s.queue.Close()
+	s.live.close()
 	s.hub.close()
 }
 
@@ -134,6 +138,7 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("GET /api/openings", s.apiOpenings)
 	m.HandleFunc("GET /api/openings/suggest", s.apiOpeningsSuggest)
 	m.HandleFunc("GET /api/explorer", s.apiExplorer)
+	m.HandleFunc("GET /api/fairplay", s.apiFairplay)
 
 	m.HandleFunc("POST /api/lichess/login", s.apiLichessLogin)
 	m.HandleFunc("GET /auth/lichess/callback", s.authCallback)

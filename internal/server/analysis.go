@@ -44,8 +44,9 @@ func (s *Server) newQueue() *analysis.Queue {
 	})
 }
 
-// workEngine is the engine's work process as the analysis package sees it. Each search gives way to the bot: a bot
-// move that comes in during it stops it, and it's searched again once the bot has its move (gate.search).
+// workEngine is the engine's work process as the analysis package sees it. Each search gives way to the bot and to a
+// Lichess game in progress: one that comes in during it stops it, and it's searched again once the gate is free
+// (gate.search).
 type workEngine struct {
 	m   *engine.Manager
 	bot *gate
@@ -162,13 +163,18 @@ func (s *Server) analysisEvent(e analysis.Event) {
 }
 
 func (s *Server) queueEvent(st analysis.State) {
-	s.hub.broadcastQueue(map[string]any{"t": "queue", "running": st.Running, "queuedCount": len(st.Queued), "auto": st.Auto})
+	m := map[string]any{"t": "queue", "running": st.Running, "queuedCount": len(st.Queued), "auto": st.Auto}
+	if st.Paused != "" {
+		m["paused"] = st.Paused // why the queue waits (fairplay: a Lichess game in progress)
+	}
+	s.hub.broadcastQueue(m)
 }
 
-// gate lets the bot's move go first. While one is being searched the analysis queue waits before its next search,
-// and a bot move that comes in during an analysis search stops it (UCI stop): the bot waits only for the engine's
-// stop → bestmove round trip, not for the rest of a search that may be millions of nodes long (Deep). The stopped
-// position is searched again from the start once the bot has its move; what the stopped search found is dropped.
+// gate lets the bot's move and the fair-play lock go first. While one is being searched, or a Lichess game is in
+// progress, the analysis queue waits before its next search, and a search that comes in during an analysis search
+// stops it (UCI stop): what goes first waits only for the engine's stop → bestmove round trip, not for the rest of a
+// search that may be millions of nodes long (Deep). The stopped position is searched again from the start once the
+// gate is free; what the stopped search found is dropped.
 type gate struct {
 	mu       sync.Mutex
 	n        int
@@ -177,8 +183,9 @@ type gate struct {
 	next     int
 }
 
-// errBotFirst is the cause an analysis search is stopped with when a bot move comes in.
-var errBotFirst = errors.New("server: the analysis search gave way to the bot's move")
+// errGiveWay is the cause an analysis search is stopped with when the bot's move or a Lichess game in progress needs
+// the engine first.
+var errGiveWay = errors.New("server: the analysis search gave way to the bot's move or a Lichess game")
 
 func (g *gate) enter() {
 	g.mu.Lock()
@@ -188,12 +195,12 @@ func (g *gate) enter() {
 	}
 	g.n++
 	for _, stop := range g.searches {
-		stop(errBotFirst)
+		stop(errGiveWay)
 	}
 }
 
-// search runs fn, one analysis search, when no bot move is being searched. A bot move that comes in while fn runs
-// cancels fn's ctx (which stops the engine's search); fn is then run again from the start once the bot is done.
+// search runs fn, one analysis search, when nothing goes first. A bot move or a Lichess game that comes in while fn
+// runs cancels fn's ctx (which stops the engine's search); fn is then run again from the start once the gate is free.
 // It returns fn's error, or ctx's when ctx ends while waiting.
 func (g *gate) search(ctx context.Context, fn func(ctx context.Context) error) error {
 	for {
@@ -201,7 +208,7 @@ func (g *gate) search(ctx context.Context, fn func(ctx context.Context) error) e
 			return err
 		}
 		g.mu.Lock()
-		if g.n > 0 { // a bot move came in since wait returned
+		if g.n > 0 { // the bot's move or a Lichess game came in since wait returned
 			g.mu.Unlock()
 			continue
 		}
@@ -219,7 +226,7 @@ func (g *gate) search(ctx context.Context, fn func(ctx context.Context) error) e
 		g.mu.Lock()
 		delete(g.searches, key)
 		g.mu.Unlock()
-		gaveWay := err != nil && ctx.Err() == nil && errors.Is(context.Cause(sctx), errBotFirst)
+		gaveWay := err != nil && ctx.Err() == nil && errors.Is(context.Cause(sctx), errGiveWay)
 		cancel(nil)
 		if !gaveWay {
 			return err

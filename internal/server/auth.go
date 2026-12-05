@@ -252,13 +252,13 @@ func (s *Server) accountView() (accountView, error) {
 // sendAccount tells every window the sign-in's new state.
 func (s *Server) sendAccount() {
 	v, err := s.accountView()
-	if err != nil {
-		return
+	if err == nil {
+		s.hub.broadcastJSON(struct {
+			T string `json:"t"`
+			accountView
+		}{"account", v})
 	}
-	s.hub.broadcastJSON(struct {
-		T string `json:"t"`
-		accountView
-	}{"account", v})
+	s.live.follow() // the event stream follows the sign-in: started, or stopped and its games forgotten
 }
 
 func (s *Server) apiLichessAccount(w http.ResponseWriter, r *http.Request) {

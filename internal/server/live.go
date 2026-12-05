@@ -1,0 +1,349 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"sort"
+	"sync"
+	"time"
+
+	"ericscastle/internal/lichess"
+	"ericscastle/internal/msg"
+)
+
+// The Live part (M6 Step 3): the Lichess event stream while signed in, the games it says are in progress, and the
+// fair-play lock they hold. Lichess forbids any outside help during a game, so while the signed-in account has any
+// Lichess game going on (wherever it is played: lichess.org, the phone app, or this app later), every engine and book
+// aid is refused by the server, not only hidden by the UI, and every window is told why. Everything comes back when
+// the games end.
+//
+//	GET /api/fairplay   {locked, games: [{id, url, speed, perf, rated, opponent, opponentRating, ai, color, board}], stream}
+//
+//	server → client  {t:"fairplay", …}   on every change, and to a new connection
+//
+// The event stream is the only source of what's in progress, kept whole while it is disconnected (a game known to be
+// in progress stays locked until Lichess says otherwise): without a sign-in there is nothing to go on, so signing out,
+// or a token Lichess refuses, clears the set.
+
+var (
+	errFairPlay = msg.New("server.fairplay.locked", "Your Lichess game against {opponent} is in progress: the engine, hints, the explorer and the book are off until it ends.")
+)
+
+// fairplayGame is one game going on, as the browser sees it.
+type fairplayGame struct {
+	ID             string `json:"id"`
+	URL            string `json:"url"`
+	Speed          string `json:"speed"`
+	Perf           string `json:"perf"`
+	Rated          bool   `json:"rated"`
+	Opponent       string `json:"opponent"`
+	OpponentRating int    `json:"opponentRating"`
+	AI             int    `json:"ai"`
+	Color          string `json:"color"`
+	Board          bool   `json:"board"`
+}
+
+// fairplayView is the fair-play state: whether a game going on locks the aids, the games, and the stream's state
+// (connected, retrying, off).
+type fairplayView struct {
+	Locked bool           `json:"locked"`
+	Games  []fairplayGame `json:"games"`
+	Stream string         `json:"stream"`
+}
+
+// live is the event stream and the set of games in progress. One goroutine reads the stream; a generation number
+// makes a stopped stream's late events harmless (each loop checks it is still the current one).
+type live struct {
+	srv *Server
+
+	mu     sync.Mutex
+	gen    int
+	cancel context.CancelFunc
+	done   chan struct{} // the current loop's end
+	token  string        // the sign-in the stream runs with
+	games  map[string]lichess.EventGame
+	stream string // "off", "retrying" or "connected"
+	held   bool   // the fair-play gate is held (locked)
+
+	// for tests: a fake clock and wait, so back-off is checked without waiting
+	now  func() time.Time
+	wait func(ctx context.Context, d time.Duration) error
+}
+
+func newLive(s *Server) *live {
+	return &live{srv: s, games: map[string]lichess.EventGame{}, stream: "off", now: time.Now}
+}
+
+// StartLive follows the sign-in: it holds the event stream when there is a valid token and stops when there isn't.
+// Called when the server starts (cmd, after UseSites), and again whenever the sign-in changes (sendAccount).
+func (s *Server) StartLive() { s.live.follow() }
+
+// follow starts or stops the stream for the sign-in as it is now.
+func (l *live) follow() {
+	if token := l.srv.lichessToken(); token != "" {
+		l.start(token)
+	} else {
+		l.stop()
+	}
+}
+
+// start holds the stream with token, unless it already does.
+func (l *live) start(token string) {
+	l.mu.Lock()
+	if l.cancel != nil && l.token == token {
+		l.mu.Unlock()
+		return
+	}
+	if l.cancel != nil { // another sign-in: the old stream goes
+		l.cancel()
+	}
+	l.gen++
+	gen := l.gen
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	l.cancel, l.done, l.token, l.stream = cancel, done, token, "retrying"
+	l.mu.Unlock()
+	go l.loop(ctx, gen, token, done)
+	l.broadcast()
+}
+
+// stop ends the stream and forgets the games: without a sign-in there is nothing to go on. The gate is let go.
+func (l *live) stop() {
+	l.mu.Lock()
+	cancel := l.cancel
+	l.cancel, l.token = nil, ""
+	if cancel != nil {
+		cancel()
+	}
+	l.gen++
+	hadGames, wasStream := len(l.games) > 0, l.stream != "off"
+	l.games = map[string]lichess.EventGame{}
+	l.stream = "off"
+	l.hold(false) // under mu, so it can't cross an update's engage
+	l.mu.Unlock()
+	if hadGames || wasStream {
+		l.broadcast()
+	}
+}
+
+// close ends the stream and waits for its goroutine (the app stopping).
+func (l *live) close() {
+	l.mu.Lock()
+	cancel, done := l.cancel, l.done
+	l.cancel, l.done = nil, nil
+	if cancel != nil {
+		cancel()
+	}
+	l.mu.Unlock()
+	l.stop()
+	if done != nil {
+		<-done
+	}
+}
+
+// loop holds the stream until ctx ends: connect, back off on errors (1 s, 2 s, 4 s… a minute at most; a 429 waits a
+// minute), and ask again.
+func (l *live) loop(ctx context.Context, gen int, token string, done chan struct{}) {
+	defer close(done)
+	backoff := time.Second
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		started := l.now()
+		err := l.run(ctx, gen, token)
+		if ctx.Err() != nil {
+			return
+		}
+		if l.now().Sub(started) > time.Minute { // a connection that lasted: start the back-off afresh
+			backoff = time.Second
+		}
+		var d time.Duration
+		if errors.Is(err, lichess.ErrBusy) {
+			d = time.Minute
+		} else {
+			d, backoff = backoff, min(2*backoff, time.Minute)
+		}
+		l.setState(gen, "retrying")
+		if l.sleep(ctx, d) != nil {
+			return
+		}
+	}
+}
+
+// run is one connection: the games in progress as Lichess lists them now, then the stream's events.
+func (l *live) run(ctx context.Context, gen int, token string) error {
+	c := &lichess.Client{BaseURL: l.srv.sites.Lichess, UserAgent: l.srv.userAgent(), Token: token}
+	playing, err := c.Playing(ctx)
+	if err != nil {
+		return l.refused(token, err)
+	}
+	l.replace(gen, playing)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	l.setState(gen, "connected")
+	err = c.Events(ctx, func(e lichess.Event) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		switch e.Type {
+		case "gameStart":
+			if e.Game != nil {
+				l.apply(gen, *e.Game)
+			}
+		case "gameFinish":
+			if e.Game != nil {
+				l.finish(gen, e.Game.GameID)
+			}
+		}
+		return nil
+	})
+	return l.refused(token, err)
+}
+
+// refused marks the sign-in invalid when Lichess refused the token, and gives the error on.
+func (l *live) refused(token string, err error) error {
+	if errors.Is(err, lichess.ErrUnauthorized) {
+		l.srv.markAuthInvalid(token) // stops the stream (follow) and clears the games
+	}
+	return err
+}
+
+// sleep waits d (the test's wait, when set).
+func (l *live) sleep(ctx context.Context, d time.Duration) error {
+	if l.wait != nil {
+		return l.wait(ctx, d)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// replace makes the games in progress exactly games (the answer of /api/account/playing on a new connection).
+func (l *live) replace(gen int, games []lichess.EventGame) {
+	l.update(gen, func(m map[string]lichess.EventGame) {
+		clear(m)
+		for _, g := range games {
+			m[g.GameID] = g
+		}
+	})
+}
+
+// apply adds or updates one game (gameStart); a status other than created or started means it has finished.
+func (l *live) apply(gen int, g lichess.EventGame) {
+	switch g.Status.Name {
+	case "", "created", "started":
+		l.update(gen, func(m map[string]lichess.EventGame) { m[g.GameID] = g })
+	default:
+		l.finish(gen, g.GameID)
+	}
+}
+
+// finish takes a game out (gameFinish).
+func (l *live) finish(gen int, id string) {
+	l.update(gen, func(m map[string]lichess.EventGame) { delete(m, id) })
+}
+
+// update changes the set, if gen is still the stream's, and then locks or unlocks as it has changed.
+func (l *live) update(gen int, f func(map[string]lichess.EventGame)) {
+	l.mu.Lock()
+	if gen != l.gen {
+		l.mu.Unlock()
+		return
+	}
+	was := len(l.games) > 0
+	f(l.games)
+	now := len(l.games) > 0
+	engage := now && !was
+	l.hold(now)
+	l.mu.Unlock()
+	if engage { // a live analysis running in any window stops (outside mu: the sentence reads the view)
+		l.srv.hub.stopFairPlay(l.srv.fairPlay())
+	}
+	l.broadcast()
+}
+
+// hold takes or lets go of the fair-play gate, once each way: held, the analysis queue waits (and an analysis search
+// in flight stops, to be searched again afterwards) and says why. Called with mu held, so a stop and an update can't
+// interleave an enter and an exit; the gate and the queue take only their own locks and never call back here.
+func (l *live) hold(on bool) {
+	if on == l.held {
+		return
+	}
+	l.held = on
+	if on {
+		l.srv.bot.enter()
+		l.srv.queue.SetPaused("fairplay")
+	} else {
+		l.srv.bot.exit()
+		l.srv.queue.SetPaused("")
+	}
+}
+
+// setState records the stream's state, for a connection still current.
+func (l *live) setState(gen int, state string) {
+	l.mu.Lock()
+	if gen != l.gen || l.stream == state {
+		l.mu.Unlock()
+		return
+	}
+	l.stream = state
+	l.mu.Unlock()
+	l.broadcast()
+}
+
+// view is the fair-play state now.
+func (l *live) view() fairplayView {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	games := make([]fairplayGame, 0, len(l.games))
+	for _, g := range l.games {
+		games = append(games, fairplayGame{
+			ID: g.GameID, URL: "https://lichess.org/" + first(g.FullID, g.GameID), Speed: g.Speed, Perf: g.Perf, Rated: g.Rated,
+			Opponent: g.Opponent.Username, OpponentRating: g.Opponent.Rating, AI: g.Opponent.AI, Color: g.Color, Board: g.Compat.Board,
+		})
+	}
+	sort.Slice(games, func(i, j int) bool { return games[i].ID < games[j].ID })
+	return fairplayView{Locked: len(games) > 0, Games: games, Stream: l.stream}
+}
+
+// message is the fair-play state as the WebSocket sends it.
+func (l *live) message() map[string]any {
+	v := l.view()
+	return map[string]any{"t": "fairplay", "locked": v.Locked, "games": v.Games, "stream": v.Stream}
+}
+
+// broadcast tells every window the fair-play state.
+func (l *live) broadcast() { l.srv.hub.broadcastJSON(l.message()) }
+
+// fairPlay is nil when no Lichess game is in progress; else the sentence saying which game locks the aids.
+func (s *Server) fairPlay() error {
+	v := s.live.view()
+	if !v.Locked {
+		return nil
+	}
+	opponent := "?"
+	if len(v.Games) > 0 && v.Games[0].Opponent != "" {
+		opponent = v.Games[0].Opponent
+	}
+	return errFairPlay.With("opponent", opponent)
+}
+
+func (s *Server) apiFairplay(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.live.view())
+}
+
+// first is a, or b when a is empty.
+func first(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}

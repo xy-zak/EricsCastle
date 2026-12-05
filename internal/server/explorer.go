@@ -36,10 +36,9 @@ var (
 	errExplorerFailed = msg.New("server.explorer.failed", "The opening explorer couldn't be reached.")
 )
 
-// explorerAllowed is where the fair-play lock goes (M6 Step 3): while a Lichess
-// game is in progress, the explorer is refused in every window. Nothing is
-// refused now.
-func (s *Server) explorerAllowed() error { return nil }
+// explorerAllowed is the fair-play lock (M6 Step 3): while a Lichess game is in progress, the explorer is refused in
+// every window.
+func (s *Server) explorerAllowed() error { return s.fairPlay() }
 
 func (s *Server) apiExplorer(w http.ResponseWriter, r *http.Request) {
 	if err := s.explorerAllowed(); err != nil {

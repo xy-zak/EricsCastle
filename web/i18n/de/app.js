@@ -11,6 +11,11 @@ export default {
   // zwischen den Teilen einer Zeile (Homes Bibliothekszeile, der Fortschritt einer Synchronisierung)
   "app.listSep": " · ",
   "app.offline": "Eric's Castle antwortet nicht. Läuft es noch?",
+  // der Fair-Play-Hinweis in der oberen Leiste (app.js): eine laufende Lichess-Partie sperrt Engine und Buch
+  "app.fair.playing": "Lichess-Partie läuft",
+  "app.fair.speed": "{opponent} · {speed}",
+  "app.fair.locked": "Deine Lichess-Partie gegen {opponent} läuft: Engine, Hinweise, Explorer und Buch sind bis zu ihrem Ende aus.",
+  "app.fair.open": "Auf lichess.org öffnen",
   "app.soon": "„{what}“ gibt es noch nicht. Es kommt bald.",
   "app.comingSoon": "Kommt bald",
   "app.cancel": "Abbrechen",
