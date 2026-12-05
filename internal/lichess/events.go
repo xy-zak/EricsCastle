@@ -85,24 +85,26 @@ type EventStatus struct {
 	Name string `json:"name"`
 }
 
-// Event is one line of the event stream. Game is set for gameStart and gameFinish; Challenge is the challenge
-// object as Lichess sent it (kept for later), for the challenge types.
+// Event is one line of the event stream. Game is set for gameStart and gameFinish; Challenge for the challenge
+// types (with Compat, whether it is a board API game or a bot's).
 type Event struct {
 	Type      string
 	Game      *EventGame
-	Challenge json.RawMessage
+	Challenge *Challenge
+	Compat    EventCompat
 }
 
 func (e *Event) UnmarshalJSON(b []byte) error {
 	var w struct {
-		Type      string          `json:"type"`
-		Game      *EventGame      `json:"game"`
-		Challenge json.RawMessage `json:"challenge"`
+		Type      string      `json:"type"`
+		Game      *EventGame  `json:"game"`
+		Challenge *Challenge  `json:"challenge"`
+		Compat    EventCompat `json:"compat"`
 	}
 	if err := json.Unmarshal(b, &w); err != nil {
 		return err
 	}
-	e.Type, e.Game, e.Challenge = w.Type, w.Game, w.Challenge
+	e.Type, e.Game, e.Challenge, e.Compat = w.Type, w.Game, w.Challenge, w.Compat
 	return nil
 }
 

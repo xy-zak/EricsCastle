@@ -5,6 +5,8 @@
 // until their move arrives. No engine or book: the fair-play lock is on while the game runs.
 import { S, app } from "../state.js";
 import { api, esc, el, toast, ask, withKey } from "../ui.js";
+import { expectGame, markLocal } from "../challenges.js";
+import { speedOf } from "./lichessrules.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
@@ -39,12 +41,17 @@ class LiveGame {
     this.built = false;
     this.dead = false;
     this.lastClaim = -2;
+    this.rematchId = null;    // the rematch challenge we sent, while it waits
+    this.rematchGone = null;  // {why, reason} once it's declined or expired
+    this.localId = null;     // a challenge the result card shows itself, so the global card stays away
     this.v = S.lgames.get(id) || null;
 
     this.onLgame = (e) => { if (e.detail?.id === id) this.update(); };
     this.onSettings = () => { if (this.board) this.board.setOptions(this.boardPrefs()); };
+    this.onChallenges = (e) => this.challengesChanged(e.detail || {});
     document.addEventListener("lgame", this.onLgame);
     document.addEventListener("settings", this.onSettings);
+    document.addEventListener("challenges", this.onChallenges);
 
     if (this.v) this.build();
     else this.placeholder();
@@ -128,6 +135,8 @@ class LiveGame {
         "takeback-accept": () => this.answerTakeback(true), "takeback-decline": () => this.answerTakeback(false),
         flip: () => this.flip(), live: () => this.look(null), analyse: () => this.analyse(),
         setup: () => this.newGame(), library: () => app.go("library"),
+        rematch: () => this.rematch(), "rematch-cancel": () => this.cancelRematch(),
+        "rematch-accept": () => this.answerRematch(true), "rematch-decline": () => this.answerRematch(false),
       })[b.dataset.act]?.();
     };
     this.root.addEventListener("click", this.onClick);
@@ -239,6 +248,9 @@ class LiveGame {
     this.raf = requestAnimationFrame(this.tick);
     if (this.dead || !this.built) return;
     this.paintClocks();
+    const rclock = this.root.querySelector("[data-rematch-clock]");
+    const rc = this.rematchId && S.challenges.get(this.rematchId);
+    if (rclock && rc) rclock.textContent = clockText(Math.max(0, Date.now() - (rc.since || Date.now())));
     const claim = this.claimLeft();
     if (claim !== this.lastClaim) {
       this.lastClaim = claim;
@@ -380,7 +392,9 @@ class LiveGame {
     const box = this.root.querySelector(".pl-result");
     if (!box || !this.v) return;
     const v = this.v;
-    const key = `${v.status}|${v.winner}|${v.saved}|${v.saveError}`;
+    const rc = this.rematchChallenge();
+    this.syncLocal(rc);
+    const key = `${v.status}|${v.winner}|${v.saved}|${v.saveError}|${this.rematchId}|${this.rematchGone?.why || ""}|${rc?.id || ""}`;
     if (key === this.resultKey) return;
     this.resultKey = key;
     const us = this.our();
@@ -402,20 +416,121 @@ class LiveGame {
     const save = quiet ? "" : v.saved ? "" : v.saveError
       ? `<p class="pl-res-why bad"><span class="pl-glyph">×</span>${esc(t("play.result.notSaved", { error: v.saveError }))}</p>`
       : `<p class="pl-res-why faint">${esc(t("play.live.saving"))}</p>`;
+    // a rematch: offered (to the AI or the same person), waiting for an answer, and what came of it
+    const rematch = this.canRematch()
+      ? `<button class="bk" type="button" data-act="rematch" data-tip="${esc(withKey(t("play.result.rematchTip"), "n"))}">${th("play.result.rematch")}</button>` : "";
+    const wanted = rc
+      ? `<p class="pl-res-rematch">${th("play.lichess.rematchWants", { name: rc.challenger?.name || this.opponentName() })} <button class="do" type="button" data-act="rematch-accept">${th("play.live.accept")}</button> <button class="bk" type="button" data-act="rematch-decline">${th("play.live.decline")}</button></p>` : "";
     box.innerHTML = `
       <p class="label faint">${th("play.result.over")} · <span class="num">${esc(score)}</span></p>
       <h2 class="pl-res-h">${esc(head)}</h2>
       <p class="pl-res-why">${esc(why)}</p>
       ${save}
+      ${this.rematchLine()}
+      ${wanted}
       <p class="row pl-res-acts">
         ${v.saved && !quiet ? `<button class="do" type="button" data-act="analyse" data-tip="${esc(withKey(t("play.result.analyseTip"), "a"))}">${th("play.analyse")}</button>` : ""}
         <a class="bk" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">${esc(t("app.fair.open"))}</a>
+        ${rematch}
         <button class="bk" type="button" data-act="setup">${th("play.result.newGame")}</button>
         <button class="bk" type="button" data-act="library">${th("app.view.library")}</button>
       </p>`;
     box.hidden = false;
     const ctrl = this.root.querySelector(".pl-ctrl");
     if (ctrl) ctrl.hidden = true;
+  }
+
+  // ── a rematch: a challenge to the same opponent (or the AI), with the colours swapped ──
+  tc() {
+    const c = this.v?.clock;
+    if (c) return { limit: Math.round(c.initial / 1000), inc: Math.round(c.increment / 1000), days: 0 };
+    return { limit: 0, inc: 0, days: this.v?.daysPerTurn || 0 };
+  }
+  canRematch() {
+    if (!this.v || this.playing()) return false;
+    const opp = this.playerOf(this.opponentColour());
+    if (!opp || (!opp.ai && !opp.name)) return false;
+    const tc = this.tc(), speed = speedOf(tc.limit, tc.inc, tc.days);
+    return speed !== "bullet" && speed !== "ultraBullet";  // the Board API couldn't have played it anyway
+  }
+  async rematch() {
+    if (!this.canRematch() || this.rematchId) return;
+    const opp = this.playerOf(this.opponentColour()), tc = this.tc();
+    const color = other(this.our()) === "w" ? "white" : "black";
+    try {
+      const res = opp.ai
+        ? await api("/api/lichess/challenge/ai", { method: "POST", body: { level: opp.ai, limit: tc.limit, increment: tc.inc, days: tc.days, color } })
+        : await api("/api/lichess/challenge", { method: "POST", body: { username: opp.name, limit: tc.limit, increment: tc.inc, days: tc.days, rated: !!this.v.rated, color } });
+      if (this.dead) return;
+      this.rematchId = res?.gameId || res?.challenge?.id || null;
+      // the AI starts at once (30 s is plenty); a person may answer much later, so that one lasts until it's gone
+      if (this.rematchId) expectGame(this.rematchId, res?.gameId ? 30000 : Infinity);
+      this.rematchGone = null;
+      this.resultKey = null;
+      this.renderResult();
+    } catch (err) {
+      if (!this.dead) toast(err.message);
+    }
+  }
+  async cancelRematch() {
+    if (!this.rematchId) return;
+    try {
+      await api(`/api/lichess/challenges/${encodeURIComponent(this.rematchId)}/cancel`, { method: "POST" });
+    } catch (err) {
+      if (!this.dead) toast(err.message);
+    }
+  }
+  async answerRematch(accept) {
+    const c = this.rematchChallenge();
+    if (!c) return;
+    try {
+      if (accept) {
+        await api(`/api/lichess/challenges/${encodeURIComponent(c.id)}/accept`, { method: "POST" });
+        expectGame(c.id);
+      } else {
+        await api(`/api/lichess/challenges/${encodeURIComponent(c.id)}/decline`, { method: "POST", body: { reason: "generic" } });
+      }
+    } catch (err) {
+      if (!this.dead) toast(err.message);
+    }
+  }
+  // the incoming rematch for this game: its rematchOf, or (when that's missing) the same opponent's, just after it
+  rematchChallenge() {
+    if (!this.v || this.playing()) return null;
+    const opp = this.playerOf(this.opponentColour());
+    return [...S.challenges.values()].find((c) => c.direction === "in" &&
+      (c.rematchOf === this.v.id || (!c.rematchOf && opp?.name && c.challenger?.name === opp.name && Date.now() - (c.since || 0) < 120000))) || null;
+  }
+  // the rematch challenge shown on the card is hidden from the global stack while this screen draws it
+  syncLocal(c) {
+    const id = c?.id || null;
+    if (id === this.localId) return;
+    if (this.localId) markLocal(this.localId, false);
+    this.localId = id;
+    if (id) markLocal(id, true);
+  }
+  rematchLine() {
+    if (this.rematchGone) {
+      const name = this.opponentName();
+      if (this.rematchGone.why === "expired") return `<p class="pl-res-why">${esc(t("play.lichess.noAnswer", { name }))}</p>`;
+      if (this.rematchGone.why === "declined") return `<p class="pl-res-why">${esc(t("play.lichess.declined", { name, reason: this.rematchGone.reason || t("play.lichess.noReason") }))}</p>`;
+      return "";
+    }
+    const c = this.rematchId && S.challenges.get(this.rematchId);
+    if (!c) return "";
+    const secs = Math.max(0, Math.floor((Date.now() - (c.since || Date.now())) / 1000));
+    return `<p class="pl-res-why">${esc(t("play.lichess.rematchOffered", { name: this.opponentName() }))} · <span class="num" data-rematch-clock>${esc(clockText(secs * 1000))}</span> <button class="bk" type="button" data-act="rematch-cancel">${th("play.lichess.cancel")}</button></p>`;
+  }
+  challengesChanged(d) {
+    if (this.dead) return;
+    if (d.gone && d.gone.id === this.rematchId) {
+      this.rematchGone = { why: d.gone.why, reason: d.gone.reason };
+      if (d.gone.why !== "accepted") this.rematchId = null;
+    }
+    if (this.over) {
+      this.resultKey = null;
+      this.renderResult();
+    }
   }
 
   // ── moves ──
@@ -538,8 +653,10 @@ class LiveGame {
   destroy() {
     this.dead = true;
     cancelAnimationFrame(this.raf);
+    if (this.localId) markLocal(this.localId, false);
     document.removeEventListener("lgame", this.onLgame);
     document.removeEventListener("settings", this.onSettings);
+    document.removeEventListener("challenges", this.onChallenges);
     this.root.removeEventListener("click", this.onClick);
     this.premove?.destroy();
     this.list?.destroy();

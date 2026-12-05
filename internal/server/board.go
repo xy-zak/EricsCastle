@@ -768,22 +768,11 @@ func (s *Server) apiLichessGameAction(w http.ResponseWriter, r *http.Request) {
 
 // boardAction answers an action's outcome.
 func (s *Server) boardAction(w http.ResponseWriter, token string, err error) {
-	var refused *lichess.RefusedError
-	switch {
-	case err == nil:
+	if err == nil {
 		w.WriteHeader(http.StatusNoContent)
-	case errors.As(err, &refused):
-		s.fail(w, http.StatusConflict, errLichessRefused.With("why", refused.Why))
-	case errors.Is(err, lichess.ErrUnauthorized):
-		s.markAuthInvalid(token)
-		s.fail(w, http.StatusUnauthorized, errSignInAgain)
-	case errors.Is(err, lichess.ErrBusy):
-		s.fail(w, http.StatusTooManyRequests, errLichessBusy)
-	case errors.Is(err, lichess.ErrNoGame):
-		s.fail(w, http.StatusNotFound, errNoLiveGame)
-	default:
-		s.fail(w, http.StatusBadGateway, errLichessFailed.With("why", err))
+		return
 	}
+	s.lichessError(w, token, err, errNoLiveGame)
 }
 
 // lichessClient is a Lichess client with the app's address for the site and its User-Agent.

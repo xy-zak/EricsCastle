@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -212,34 +213,60 @@ func yesNo(yes bool) string {
 // boardPost sends one action POST and reads its answer: nothing for an accepted one, a *RefusedError for a 400, a
 // 401 with a token is ErrUnauthorized, a 429 ErrBusy, a 404 ErrNoGame.
 func (c *Client) boardPost(ctx context.Context, path string) error {
-	res, err := c.do(ctx, http.MethodPost, path, nil, "", "application/json")
+	res, err := c.postForm(ctx, path, nil, "", ErrNoGame)
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close()
-	switch res.StatusCode {
-	case http.StatusOK, http.StatusNoContent:
-		return nil
-	case http.StatusBadRequest:
-		var body struct {
+	res.Body.Close()
+	return nil
+}
+
+// postForm sends one POST to path, form as its urlencoded body (nil: no body), Accept: accept ("":
+// application/json), and reads the answer: the open answer for a 2xx (the caller closes its body), a
+// *RefusedError with Lichess's words for a 400, a 401 with a token is ErrUnauthorized, a 429 ErrBusy, a 404
+// notFound.
+func (c *Client) postForm(ctx context.Context, path string, form url.Values, accept string, notFound error) (*http.Response, error) {
+	var body io.Reader
+	contentType := ""
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+		contentType = "application/x-www-form-urlencoded"
+	}
+	if accept == "" {
+		accept = "application/json"
+	}
+	res, err := c.do(ctx, http.MethodPost, path, body, contentType, accept)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case res.StatusCode >= 200 && res.StatusCode < 300:
+		return res, nil
+	case res.StatusCode == http.StatusBadRequest:
+		defer res.Body.Close()
+		var b struct {
 			Error string `json:"error"`
 		}
-		_ = json.NewDecoder(res.Body).Decode(&body)
-		why := body.Error
+		_ = json.NewDecoder(res.Body).Decode(&b)
+		why := b.Error
 		if why == "" {
 			why = res.Status
 		}
-		return &RefusedError{Why: why}
-	case http.StatusUnauthorized:
+		return nil, &RefusedError{Why: why}
+	case res.StatusCode == http.StatusUnauthorized:
 		if c.Token != "" {
-			return ErrUnauthorized
+			res.Body.Close()
+			return nil, ErrUnauthorized
 		}
-	case http.StatusTooManyRequests:
-		return ErrBusy
-	case http.StatusNotFound:
-		return ErrNoGame
+	case res.StatusCode == http.StatusTooManyRequests:
+		res.Body.Close()
+		return nil, ErrBusy
+	case res.StatusCode == http.StatusNotFound:
+		res.Body.Close()
+		return nil, notFound
 	}
-	return fmt.Errorf("lichess: %s answered %s", path, res.Status)
+	res.Body.Close()
+	return nil, fmt.Errorf("lichess: %s answered %s", path, res.Status)
 }
 
 // ExportGame asks Lichess for one game by id: POST /api/games/export/_ids, as ExportIDs does. The game is saved

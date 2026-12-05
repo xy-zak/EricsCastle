@@ -8,6 +8,8 @@ export const S = {
   fairplay: null, // { locked, games: [{id, url, speed, perf, rated, opponent, opponentRating, ai, color, board}], stream } from /api/fairplay, kept current by the socket
   lgames: new Map(), // game id → boardView: the live Lichess games, from /api/lichess/games and the socket's "lgame"
   lgameAt: new Map(), // game id → performance.now() when its boardView arrived, so its clocks can be aged by the view's "age"
+  challenges: new Map(), // challenge id → challengeView (in and out), from /api/lichess/challenges and the socket's "challenge"/"challenge.gone"
+  seek: null, // seekView: the seek the server holds open for us, from /api/lichess/challenges and the socket's "seek"
   view: null, // the view shown: "home", "explorer", "library", "analyse", "play", "progress", "guide", "settings" or "editor"
 };
 

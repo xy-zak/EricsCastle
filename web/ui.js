@@ -121,7 +121,10 @@ const KEY_NAMES = {
   Home: t("app.key.home"), End: t("app.key.end"), PageUp: t("app.key.pageUp"), PageDown: t("app.key.pageDown"),
   Backspace: t("app.key.backspace"), Delete: t("app.key.delete"), Tab: t("app.key.tab"),
 };
-export function keyName(k) { return KEY_NAMES[k] || (k.length === 1 ? k.toUpperCase() : k); }
+export function keyName(k) {
+  if (/^Shift\+.$/.test(k)) return "⇧" + k.slice(6).toUpperCase();  // Shift+A: ⇧A
+  return KEY_NAMES[k] || (k.length === 1 ? k.toUpperCase() : k);
+}
 // "Settings · 5": a tooltip that names its key
 export function withKey(label, k) { return label + " · " + keyName(k); }
 
@@ -138,7 +141,9 @@ export function initKeys(viewNow) {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     if (typing(e.target) || document.querySelector("dialog[open]")) return;  // an open dialog has its own keys (Esc closes it)
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    const spec = KEYS.find((s) => s.keys.includes(k) && (!s.view || s.view === currentView()) && (!s.when || s.when()));
+    const cands = KEYS.filter((s) => s.keys.includes(k) && (!s.view || s.view === currentView()) && (!s.when || s.when()));
+    // a key declared for Shift wins over the same key without it (⇧A is not A); a plain key never runs on Shift
+    const spec = e.shiftKey ? cands.find((s) => s.shift) || cands.find((s) => !s.shift) : cands.find((s) => !s.shift);
     if (!spec) return;
     e.preventDefault();
     spec.run(e);
@@ -158,7 +163,7 @@ export function showKeys() {
     g.appendChild(el("h3", "label faint", name));
     for (const s of list) {
       const dt = el("dt");
-      s.keys.forEach((k) => dt.appendChild(el("kbd", null, keyName(k))));
+      s.keys.forEach((k) => dt.appendChild(el("kbd", null, keyName(s.shift && k.length === 1 ? "Shift+" + k : k))));
       dl.append(dt, el("dd", null, s.label));
     }
     g.appendChild(dl);
@@ -246,15 +251,20 @@ function menuRender() {
   if (searchable()) menuEl.appendChild(el("div", "m-q" + (q ? "" : " faint"), q ? menuQ : t("app.menu.search")));
   if (!shown.length) menuEl.appendChild(el("div", "m-none faint", t("app.menu.none")));
   menuItems = shown.map((o, i) => {
-    const it = el("div", "mi" + (o.cls ? " " + o.cls : ""));
+    const it = el("div", "mi" + (o.cls ? " " + o.cls : "") + (o.disabled ? " off" : ""));
     it.appendChild(el("span", null, o.text));
     if (o.note) it.appendChild(el("span", "mi-d", o.note));
     it.id = "mi-" + ++menuN;
     it.setAttribute("role", menuRole === "menu" ? "menuitem" : "option");
     if (menuRole !== "menu") it.setAttribute("aria-selected", String(o.value === owner.value));
+    // an option this state can't take (a seek's blitz) stays listed, with its reason as a tip, and does nothing
+    if (o.disabled) {
+      it.setAttribute("aria-disabled", "true");
+      if (o.tip) it.dataset.tip = o.tip;
+    }
     it.addEventListener("pointerdown", (e) => e.preventDefault());  // focus stays on the owner
     it.addEventListener("pointermove", () => menuMove(i));
-    it.addEventListener("click", () => { menuClose(); menuPick(o.value); });
+    it.addEventListener("click", () => { if (o.disabled) return; menuClose(); menuPick(o.value); });
     menuEl.appendChild(it);
     return it;
   });
@@ -267,7 +277,17 @@ function menuRender() {
   menuEl.style.top = (up ? r.top - 4 - menuEl.offsetHeight : r.bottom + 4) + "px";
   menuAt = -1;
   const cur = shown.findIndex((o) => o.value === owner.value);
-  menuMove(cur >= 0 ? cur : menuStart);
+  // the owner's value if it can be picked; else the start choice, or the first one that can be from it (-1: none)
+  menuMove(cur >= 0 && menuOn(cur) ? cur : menuStart < 0 ? -1 : menuStep(menuStart - 1, 1));
+}
+const menuOn = (i) => !!menuItems[i] && menuItems[i].getAttribute("aria-disabled") !== "true";
+// the next selectable item from i in direction d, wrapping; -1 when every item is disabled
+function menuStep(i, d) {
+  for (let k = 1; k <= menuItems.length; k++) {
+    const j = ((i + d * k) % menuItems.length + menuItems.length) % menuItems.length;
+    if (menuOn(j)) return j;
+  }
+  return -1;
 }
 function menuMove(i) {
   menuItems[menuAt]?.classList.remove("act");
@@ -291,8 +311,13 @@ function menuClose() {
 function menuKey(e, owner) {  // the open list's keys; true if the key was its
   if (menuFor !== owner) return false;
   const k = e.key, n = menuItems.length;
-  if ((k === "ArrowDown" || k === "ArrowUp") && n) { e.preventDefault(); menuMove(menuAt < 0 ? (k === "ArrowDown" ? 0 : n - 1) : (menuAt + (k === "ArrowDown" ? 1 : n - 1)) % n); return true; }
-  if ((k === "Enter" || (k === " " && !menuTyped)) && menuItems[menuAt]) { e.preventDefault(); menuItems[menuAt].click(); return true; }
+  if ((k === "ArrowDown" || k === "ArrowUp") && n) {
+    e.preventDefault();
+    const d = k === "ArrowDown" ? 1 : -1;
+    menuMove(menuStep(menuAt < 0 ? (d > 0 ? -1 : 0) : menuAt, d));
+    return true;
+  }
+  if ((k === "Enter" || (k === " " && !menuTyped)) && menuOn(menuAt)) { e.preventDefault(); menuItems[menuAt].click(); return true; }
   if (k === "Escape") { e.preventDefault(); e.stopPropagation(); menuClose(); return true; }  // closes the list, nothing under it
   if (k === "Tab") menuClose();
   if (searchable() && !e.ctrlKey && !e.metaKey && !e.altKey && (k.length === 1 || k === "Backspace")) {
@@ -346,7 +371,7 @@ export function dropdown(opts, value, { name = "", cls = "" } = {}) {
     if (name) b.setAttribute("aria-label", name + ": " + shown.textContent);
   }
   function pick(v) {
-    if (v === cur) return;
+    if (v === cur || opts.find((x) => x.value === v)?.disabled) return;
     cur = v;
     show();
     b.dispatchEvent(new Event("change"));

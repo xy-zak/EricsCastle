@@ -24,6 +24,17 @@
 //              POST /api/board/game/{id}/…     move/{uci} (?offeringDraw=true), resign, abort, draw/{yes|no},
 //                                            takeback/{yes|no}, claim-victory, claim-draw: updates the game and
 //                                            pushes its state (a move the opponent replies to 300 ms later)
+//              POST /api/board/seek           a seek: real-time held open (an empty line a second, one at a time)
+//                                            until its connection closes, 400 under rapid; days → {id} at once
+//              POST /api/challenge/{name}     a challenge to a name the fake knows (LICHESS, or Rival), 400 otherwise:
+//                                            real-time held open (the ChallengeJson, then a line a second),
+//                                            correspondence the ChallengeJson at once
+//              POST /api/challenge/ai         {id}: a live game against the AI, its clock and colour from the form
+//              POST /api/challenge/open       a ChallengeOpenJson (challenger null, open {}); the account is seated
+//                                            by accept?color=
+//              POST /api/challenge/{id}/accept|decline|cancel   accept?color= (seats an open challenge, starts an
+//                                            incoming one's game), decline (a reason), cancel (an outgoing one)
+//              GET /api/challenge             {in, out}: the pending challenges
 //   Explorer   GET /explorer/masters?fen=   the start position, after 1.e4 and after 1.e4 e5 have moves (and games);
 //              GET /explorer/lichess?fen=  any other position has none. Lichess's numbers are three times the
 //                                            masters' and it has recent games; without the bearer token it is 401
@@ -32,7 +43,8 @@
 //                                            shuffled order (NDJSON)
 //   Chess.com  GET /pub/player/{name}        erik; anyone else 404 (as do its stats and archives)
 //              …/stats, …/games/archives, …/games/{yyyy}/{mm}, /pub/match/{id}, /pub/tournament/{slug}
-//   control    GET /_fake/log                every request so far: { site, path, query, ua, status }
+//   control    GET /_fake/log                every request so far: { site, path, query, ua, status, form? } (form:
+//                                            the parsed body of a POST)
 //              GET /_fake/oauth-deny        the next consent is denied
 //              POST /_fake/lichess/game/start   a game in progress: its fields (gameId, compat, clock, color,
 //                                            opponent, replies…), sent on the event stream as gameStart
@@ -41,6 +53,13 @@
 //                                            gameState (type "opponentGone" pushes that line instead); refuseNext
 //                                            makes the next move refused, opponentMove plays that move for the opponent,
 //                                            and replyDelay changes how long the scripted reply waits
+//              POST /_fake/lichess/challenge/incoming  {id?, from, limit, increment, days, rated, color, rematchOf,
+//                                            variant}: a pending incoming challenge, pushed as an event; answers its id
+//              POST /_fake/lichess/challenge/answer    {id, answer, reason?}: accept, decline or cancel a pending one
+//                                            (accept on a seated open one is the friend joining)
+//              POST /_fake/lichess/seek/accept  {gameId?, opponent?, color?}: a game takes the held seek
+//              POST /_fake/lichess/seek/expire  ends the held seek with no game
+//              GET  /_fake/lichess/pending      {seek: form|null, in: [...], out: [...]}
 //
 // Alone: `node fakesites.js [port]` serves until stopped, and prints where.
 const http = require("http");
@@ -245,11 +264,85 @@ const liStreams = new Set();
 // ones the id export gives
 const liLive = new Map();
 const liFinished = new Map();
+// the lobby: the open seek (its answer and form), the pending challenges (in and out), the held answers of the ones
+// we made, and a counter for new ids
+let liSeek = null;
+const liChallenges = new Map();
+const liHeld = new Map();
+let liChallengeSeq = 0;
 
 // the event stream's line for one event, to every open stream
 function liPush(type, game) {
   const line = JSON.stringify({ type, game }) + "\n";
   for (const res of liStreams) res.write(line);
+}
+
+// the event stream's line for one challenge event, to every open stream
+function liPushChallenge(type, challenge, extra = {}) {
+  const line = JSON.stringify({ type, challenge, ...extra }) + "\n";
+  for (const res of liStreams) res.write(line);
+}
+
+// Lichess's speed for a time control (limit and increment in seconds, or days per turn): the contract's rule.
+function liSpeed(limit = 0, increment = 0, days = 0) {
+  if (days > 0) return "correspondence";
+  const est = limit + 40 * increment;
+  return est < 30 ? "ultraBullet" : est < 180 ? "bullet" : est < 480 ? "blitz" : est < 1500 ? "rapid" : "classical";
+}
+
+// whether the Board API can play a challenge: standard chess, blitz or slower (a challenge is a friend's game).
+const liBoardable = (ch) => (!ch.variant?.key || ch.variant.key === "standard") && ch.speed !== "bullet" && ch.speed !== "ultraBullet";
+
+// a new Lichess id: 8 letters and digits
+const liNewID = () => ("c" + (++liChallengeSeq).toString(36)).padEnd(8, "x");
+
+// the account as a ChallengeUser
+const liMe = () => ({ id: LI_ACCOUNT.id, name: LI_ACCOUNT.username, title: LI_ACCOUNT.title, rating: 1900 });
+
+// liChallenge(fields): a ChallengeJson as Lichess writes it (the variant an object, the time control clock or days).
+function liChallenge(fields = {}) {
+  const limit = fields.limit ?? 600, increment = fields.increment ?? 0, days = fields.days ?? 0;
+  const speed = fields.speed || liSpeed(limit, increment, days);
+  const color = fields.color || "random";
+  const finalColor = fields.finalColor || (color === "random" ? "white" : color);
+  const timeControl = days ? { type: "correspondence", daysPerTurn: days } : { type: "clock", limit, increment, show: `${limit / 60}+${increment}` };
+  const id = fields.id || liNewID();
+  return {
+    id, url: fields.url || "https://lichess.org/" + id, status: fields.status || "created",
+    challenger: fields.challenger === undefined ? liMe() : fields.challenger,
+    destUser: fields.destUser === undefined ? null : fields.destUser,
+    variant: { key: fields.variant || "standard", name: "Standard", short: "Std" },
+    rated: !!fields.rated, speed, timeControl, color, finalColor, perf: { icon: "", name: speed },
+    direction: fields.direction || "in",
+    ...(fields.open ? { open: {} } : {}),
+    ...(fields.rematchOf ? { rematchOf: fields.rematchOf } : {}),
+  };
+}
+
+// the decline reasons Lichess gives (the text; the key is the form's reason)
+const LI_DECLINE = {
+  generic: "I'm not accepting challenges at the moment.",
+  later: "I'll be back later.",
+  tooFast: "This time control is too fast for me.",
+  tooSlow: "This time control is too slow for me.",
+  timeControl: "I don't like this time control.",
+  rated: "I don't play rated games.",
+  casual: "I only play rated games.",
+  standard: "I don't play standard chess.",
+  variant: "I don't play this variant.",
+  noBot: "I don't play against bots.",
+  onlyBot: "I only play against bots.",
+};
+
+// liStartFromChallenge(ch, color, opponent): the live game a challenge starts (its id is the challenge's).
+function liStartFromChallenge(ch, color, opponent) {
+  const tc = ch.timeControl || {};
+  const clock = tc.type === "clock" ? { initial: (tc.limit || 0) * 1000, increment: (tc.increment || 0) * 1000 } : null;
+  return liStartGame({
+    gameId: ch.id, color: color === "black" ? "black" : "white", clock,
+    daysPerTurn: tc.type === "correspondence" ? tc.daysPerTurn : 0,
+    speed: ch.speed, rated: ch.rated, opponent, compat: { board: liBoardable(ch), bot: false },
+  });
 }
 
 // a game in progress, from a control request's fields, with what the app reads filled in
@@ -471,6 +564,106 @@ function lichess(req, res, url, log, body = "") {
   if (url.pathname.startsWith("/api/board/game/") && req.method === "POST") {
     return liBoardAction(req, res, url, log);
   }
+  // the lobby: a seek held open (one at a time) or posted, challenges, the AI, open challenges, answers
+  if (url.pathname === "/api/board/seek" && req.method === "POST") {
+    if (req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
+    const form = new URLSearchParams(body), days = +(form.get("days") || 0);
+    const limit = +(form.get("time") || 0) * 60, increment = +(form.get("increment") || 0);
+    if (!days && limit + 40 * increment < 480) return json(res, 400, { error: "Too fast: seeks are rapid and slower" }, log);
+    if (days) return json(res, 200, { id: liNewID() }, log);
+    if (liSeek) return json(res, 400, { error: "A seek is already open" }, log);
+    log.status = 200;
+    res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+    res.flushHeaders?.();
+    const seek = { res, form: Object.fromEntries(form) };
+    liSeek = seek;
+    const tick = setInterval(() => res.write("\n"), 1000);
+    res.on("close", () => { clearInterval(tick); if (liSeek === seek) liSeek = null; });
+    return;
+  }
+  if (url.pathname === "/api/challenge/ai" && req.method === "POST") {
+    if (req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
+    const form = new URLSearchParams(body), level = +(form.get("level") || 1);
+    const limit = +(form.get("clock.limit") || 0), increment = +(form.get("clock.increment") || 0), days = +(form.get("days") || 0);
+    const color = form.get("color") || "random", seat = color === "random" ? "white" : color, id = liNewID();
+    liStartGame({
+      gameId: id, opponent: { ai: level }, color: seat, speed: liSpeed(limit, increment, days),
+      clock: days ? null : { initial: limit * 1000, increment: increment * 1000 }, daysPerTurn: days || 0,
+      compat: { board: true, bot: false },
+    });
+    return json(res, 201, { id, speed: liSpeed(limit, increment, days), url: "https://lichess.org/" + id }, log);
+  }
+  if (url.pathname === "/api/challenge/open" && req.method === "POST") {
+    if (req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
+    const form = new URLSearchParams(body);
+    const ch = liChallenge({
+      direction: "out", open: true, challenger: null, destUser: null,
+      limit: +(form.get("clock.limit") || 0), increment: +(form.get("clock.increment") || 0), days: +(form.get("days") || 0),
+      rated: form.get("rated") === "true",
+    });
+    ch.url = "https://lichess.org/game/" + ch.id;
+    ch.urlWhite = ch.url + "?color=white";
+    ch.urlBlack = ch.url + "?color=black";
+    liChallenges.set(ch.id, ch);
+    return json(res, 200, ch, log);
+  }
+  let lm;
+  if ((lm = /^\/api\/challenge\/([^/]+)$/.exec(url.pathname)) && req.method === "POST") {
+    if (req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
+    const name = decodeURIComponent(lm[1]), form = new URLSearchParams(body);
+    if (!LICHESS[name.toLowerCase()] && name !== "Rival") return json(res, 400, { error: "No such user" }, log);
+    const ch = liChallenge({
+      direction: "out", destUser: { id: name.toLowerCase(), name, rating: 1800 },
+      limit: +(form.get("clock.limit") || 0), increment: +(form.get("clock.increment") || 0), days: +(form.get("days") || 0),
+      rated: form.get("rated") === "true", color: form.get("color") || "random",
+    });
+    liChallenges.set(ch.id, ch);
+    liPushChallenge("challenge", ch, { compat: { board: liBoardable(ch), bot: false } });
+    if (form.get("keepAliveStream") !== "true") return json(res, 200, ch, log);
+    log.status = 200;
+    res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+    res.flushHeaders?.();
+    res.write(JSON.stringify(ch) + "\n");
+    liHeld.set(ch.id, res);
+    const tick = setInterval(() => res.write("\n"), 1000);
+    res.on("close", () => { clearInterval(tick); liHeld.delete(ch.id); });
+    return;
+  }
+  if ((lm = /^\/api\/challenge\/([^/]+)\/(accept|decline|cancel)$/.exec(url.pathname)) && req.method === "POST") {
+    if (req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
+    const form = new URLSearchParams(body), id = lm[1], action = lm[2], ch = liChallenges.get(id);
+    if (!ch) return json(res, 404, { error: "Not found" }, log);
+    const held = liHeld.get(id);
+    const end = (line) => { if (!held) return; held.write(JSON.stringify(line) + "\n"); held.end(); liHeld.delete(id); };
+    if (action === "accept") {
+      const color = url.searchParams.get("color");
+      if (ch.open && ch.challenger == null) { // the account takes its seat in an open challenge: no game yet
+        ch.challenger = liMe();
+        ch.color = ch.finalColor = color || ch.finalColor || "white";
+        ch.direction = "out";
+        return json(res, 200, { ok: true }, log);
+      }
+      liChallenges.delete(id);
+      liStartFromChallenge(ch, color || ch.finalColor || ch.color,
+        ch.challenger ? { id: ch.challenger.id, username: ch.challenger.name, rating: ch.challenger.rating } : { id: "friend", username: "Friend", rating: 1500 });
+      return json(res, 200, { ok: true }, log);
+    }
+    if (action === "decline") {
+      const reason = form.get("reason") || "generic";
+      liChallenges.delete(id);
+      liPushChallenge("challengeDeclined", { ...ch, declineReason: LI_DECLINE[reason] || LI_DECLINE.generic, declineReasonKey: reason });
+      return json(res, 200, { ok: true }, log);
+    }
+    liChallenges.delete(id);
+    liPushChallenge("challengeCanceled", ch);
+    end({ done: "canceled" });
+    return json(res, 200, { ok: true }, log);
+  }
+  if (url.pathname === "/api/challenge" && req.method === "GET") {
+    if (req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
+    const all = [...liChallenges.values()];
+    return json(res, 200, { in: all.filter((c) => c.direction === "in"), out: all.filter((c) => c.direction !== "in") }, log);
+  }
   // the consent page: approve at once (or deny), and send the browser back with a code and the state
   if (url.pathname === "/oauth" && req.method === "GET") {
     const q = url.searchParams, to = new URL(q.get("redirect_uri"));
@@ -531,6 +724,7 @@ function lichess(req, res, url, log, body = "") {
     liStreams.add(res);
     res.write("\n"); // what's going on already: Lichess sends it when the stream opens
     for (const g of liPlaying.values()) res.write(JSON.stringify({ type: "gameStart", game: g }) + "\n");
+    for (const ch of liChallenges.values()) res.write(JSON.stringify({ type: "challenge", challenge: ch, compat: { board: liBoardable(ch), bot: false } }) + "\n");
     const tick = setInterval(() => res.write("\n"), 1000);
     req.on("close", () => { clearInterval(tick); liStreams.delete(res); });
     return;
@@ -620,6 +814,10 @@ function start(port = 0) {
     const url = new URL(req.url, "http://fake");
     if (url.pathname === "/_fake/log") return res.end(JSON.stringify(requests));
     if (url.pathname === "/_fake/oauth-deny") { liDeny = true; return res.end("ok"); }
+    if (url.pathname === "/_fake/lichess/pending") {
+      const all = [...liChallenges.values()];
+      return res.end(JSON.stringify({ seek: liSeek ? liSeek.form : null, in: all.filter((c) => c.direction === "in"), out: all.filter((c) => c.direction !== "in") }));
+    }
     const site = url.pathname.startsWith("/lichess/") ? "lichess" : url.pathname.startsWith("/chesscom/") ? "chesscom" : url.pathname.startsWith("/explorer/") ? "explorer" : "";
     const log = { site, path: url.pathname.replace(/^\/(lichess|chesscom|explorer)/, ""), query: Object.fromEntries(url.searchParams), ua: req.headers["user-agent"] || "", status: 0 };
     requests.push(log);
@@ -635,6 +833,7 @@ function start(port = 0) {
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
       const body = Buffer.concat(chunks).toString();
+      if (/application\/x-www-form-urlencoded/.test(req.headers["content-type"] || "")) log.form = Object.fromEntries(new URLSearchParams(body));
       // the fair-play suite's control: start and finish a game in progress
       if (url.pathname === "/_fake/lichess/game/start" && req.method === "POST") {
         let fields = {};
@@ -662,6 +861,62 @@ function start(port = 0) {
       // the live game suite's control: merge fields into a game's state and push it (or an opponentGone line)
       if (url.pathname === "/_fake/lichess/game/state" && req.method === "POST") {
         return res.end(liControlState(body));
+      }
+      // the lobby suite's controls: a challenge coming in, how one is answered, the seek taken or expiring
+      if (url.pathname === "/_fake/lichess/challenge/incoming" && req.method === "POST") {
+        let fields = {};
+        try { fields = JSON.parse(body || "{}"); } catch { /* the defaults then */ }
+        const from = fields.from || { name: "Rival", rating: 1800 };
+        const ch = liChallenge({
+          id: fields.id, direction: "in", variant: fields.variant, limit: fields.limit, increment: fields.increment,
+          days: fields.days, rated: fields.rated, color: fields.color, rematchOf: fields.rematchOf,
+          challenger: { id: from.name.toLowerCase(), name: from.name, rating: from.rating },
+          destUser: { id: LI_ACCOUNT.id, name: LI_ACCOUNT.username, rating: 1900 },
+        });
+        liChallenges.set(ch.id, ch);
+        liPushChallenge("challenge", ch, { compat: { board: liBoardable(ch), bot: false } });
+        return res.end(ch.id);
+      }
+      if (url.pathname === "/_fake/lichess/challenge/answer" && req.method === "POST") {
+        let fields = {};
+        try { fields = JSON.parse(body || "{}"); } catch { /* then nothing */ }
+        const ch = liChallenges.get(fields.id);
+        if (!ch) return res.end("no challenge");
+        const held = liHeld.get(fields.id);
+        const end = (line) => { if (!held) return; held.write(JSON.stringify(line) + "\n"); held.end(); liHeld.delete(fields.id); };
+        if (fields.answer === "accept") {
+          liChallenges.delete(ch.id);
+          const opponent = ch.direction === "in"
+            ? { id: ch.challenger?.id, username: ch.challenger?.name, rating: ch.challenger?.rating }
+            : (ch.destUser ? { id: ch.destUser.id, username: ch.destUser.name, rating: ch.destUser.rating } : { id: "friend", username: "Friend", rating: 1500 });
+          liStartFromChallenge(ch, ch.finalColor || ch.color, opponent);
+          end({ done: "accepted" });
+        } else if (fields.answer === "decline") {
+          const reason = fields.reason || "generic";
+          liChallenges.delete(ch.id);
+          liPushChallenge("challengeDeclined", { ...ch, declineReason: LI_DECLINE[reason] || LI_DECLINE.generic, declineReasonKey: reason });
+          end({ done: "declined" });
+        } else if (fields.answer === "cancel") {
+          liChallenges.delete(ch.id);
+          liPushChallenge("challengeCanceled", ch);
+          end({ done: "canceled" });
+        }
+        return res.end("ok");
+      }
+      if (url.pathname === "/_fake/lichess/seek/accept" && req.method === "POST") {
+        let fields = {};
+        try { fields = JSON.parse(body || "{}"); } catch { /* the defaults then */ }
+        const form = liSeek?.form || {}, limit = +(form.time || 0) * 60, increment = +(form.increment || 0), id = fields.gameId || liNewID();
+        liStartGame({
+          gameId: id, clock: { initial: limit * 1000, increment: increment * 1000 }, color: fields.color || "white",
+          speed: liSpeed(limit, increment), opponent: fields.opponent,
+        });
+        if (liSeek) { liSeek.res.end(); liSeek = null; }
+        return res.end(id);
+      }
+      if (url.pathname === "/_fake/lichess/seek/expire" && req.method === "POST") {
+        if (liSeek) { liSeek.res.end(); liSeek = null; }
+        return res.end("ok");
       }
       if (site === "lichess") return lichess(req, res, url, log, body);
       json(res, 404, { error: "Not found" }, log);

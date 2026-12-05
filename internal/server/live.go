@@ -108,8 +108,9 @@ func (l *live) start(token string) {
 	done := make(chan struct{})
 	l.cancel, l.done, l.token, l.stream = cancel, done, token, "retrying"
 	l.mu.Unlock()
-	if replaced { // and the old account's live games
+	if replaced { // and the old account's live games and lobby
 		l.srv.boards.stopAll()
+		l.srv.challenges.stopAll()
 	}
 	go l.loop(ctx, gen, token, done)
 	l.broadcast()
@@ -134,6 +135,7 @@ func (l *live) stop() {
 		l.broadcast()
 	}
 	l.srv.boards.stopAll()
+	l.srv.challenges.stopAll()
 }
 
 // close ends the stream and waits for its goroutine (the app stopping).
@@ -196,6 +198,8 @@ func (l *live) run(ctx context.Context, gen int, token string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	// The lobby too (its own failure doesn't stop the event stream)
+	cgen := l.srv.challenges.resync(ctx, c, token)
 	l.setState(gen, "connected")
 	err = c.Events(ctx, func(e lichess.Event) error {
 		if ctx.Err() != nil {
@@ -205,10 +209,23 @@ func (l *live) run(ctx context.Context, gen int, token string) error {
 		case "gameStart":
 			if e.Game != nil {
 				l.apply(gen, *e.Game)
+				l.srv.challenges.started(cgen, e.Game.GameID)
 			}
 		case "gameFinish":
 			if e.Game != nil {
 				l.finish(gen, e.Game.GameID)
+			}
+		case "challenge":
+			if e.Challenge != nil {
+				l.srv.challenges.added(cgen, *e.Challenge, e.Compat)
+			}
+		case "challengeCanceled":
+			if e.Challenge != nil {
+				l.srv.challenges.gone(cgen, e.Challenge.ID, "canceled", "", "")
+			}
+		case "challengeDeclined":
+			if e.Challenge != nil {
+				l.srv.challenges.gone(cgen, e.Challenge.ID, "declined", e.Challenge.DeclineReason, e.Challenge.DeclineReasonKey)
 			}
 		}
 		return nil
@@ -341,6 +358,17 @@ func (l *live) view() fairplayView {
 	}
 	sort.Slice(games, func(i, j int) bool { return games[i].ID < games[j].ID })
 	return fairplayView{Locked: len(games) > 0, Games: games, Stream: l.stream}
+}
+
+// ids is the set of games in progress now, for a seek to tell the game it starts from one already going on.
+func (l *live) ids() map[string]bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make(map[string]bool, len(l.games))
+	for id := range l.games {
+		out[id] = true
+	}
+	return out
 }
 
 // message is the fair-play state as the WebSocket sends it.

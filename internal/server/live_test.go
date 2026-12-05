@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -35,6 +36,20 @@ type fakeLive struct {
 	actions       []fakeAction
 	actionAnswers []fakeAnswer
 	exports       []string
+
+	// the lobby (challenge_test.go): GET /api/challenge's lists, the held seek's stream, the challenges made
+	challengesIn    []lichess.Challenge
+	challengesOut   []lichess.Challenge
+	challengesCodes []int
+	seekForms       []url.Values
+	seekLines       chan string
+	seekAnswers     []fakeAnswer
+	lobbyActions    []fakeLobbyAction
+	lobbyAnswers    []fakeAnswer
+	challengeLines  map[string]chan string
+	madeChallenges  []string
+	openAns         []fakeAnswer
+	heldCloses      int
 }
 
 type fakeAction struct {
@@ -53,6 +68,14 @@ func (f *fakeLive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/board/game/") {
 		f.boardAction(w, r)
+		return
+	}
+	if r.URL.Path == "/api/board/seek" {
+		f.seek(w, r)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/challenge") {
+		f.lobby(w, r)
 		return
 	}
 	f.mu.Lock()

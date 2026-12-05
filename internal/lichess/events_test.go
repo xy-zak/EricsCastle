@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 )
@@ -51,8 +50,8 @@ func TestEvents(t *testing.T) {
 		g.Game.Status.Name != "started" || g.Game.Compat.Board {
 		t.Errorf("gameStart = %+v", g)
 	}
-	if ch := got[1]; ch.Type != "challenge" || !strings.Contains(string(ch.Challenge), `"id":"abc123"`) || ch.Game != nil {
-		t.Errorf("challenge = %+v (%s)", ch, ch.Challenge)
+	if ch := got[1]; ch.Type != "challenge" || ch.Challenge == nil || ch.Challenge.ID != "abc123" || ch.Game != nil {
+		t.Errorf("challenge = %+v (%+v)", ch, ch.Challenge)
 	}
 	if f := got[2]; f.Type != "gameFinish" || f.Game == nil || f.Game.GameID != "qf9BRm9Q" || f.Game.Status.Name != "mate" {
 		t.Errorf("gameFinish = %+v", f)
@@ -168,6 +167,48 @@ func TestPlaying(t *testing.T) {
 	}
 	if _, err := (&Client{BaseURL: hs2.URL, UserAgent: "EricsCastle/test"}).Playing(context.Background()); err == nil {
 		t.Error("no token: no error")
+	}
+}
+
+// Lichess's own challenge lines: the variant an object, a null title read as "", a clock or days per turn, compat
+// beside the challenge, and a declined challenge with its reason and key.
+func TestChallengeRealShape(t *testing.T) {
+	clock := `{"type":"challenge","challenge":{"id":"H5R5b2vN","url":"https://lichess.org/H5R5b2vN","status":"created",` +
+		`"challenger":{"id":"rival","name":"Rival","title":null,"rating":1800,"provisional":false,"online":true},` +
+		`"destUser":{"id":"z_sl","name":"Z_sl","rating":1900,"provisional":false,"online":true},` +
+		`"variant":{"key":"standard","name":"Standard","short":"Std"},"rated":true,"speed":"rapid",` +
+		`"timeControl":{"type":"clock","limit":600,"increment":5,"show":"10+5"},"color":"random","finalColor":"white",` +
+		`"perf":{"icon":"x","name":"Rapid"},"direction":"in"},"compat":{"bot":false,"board":true}}`
+	var e Event
+	if err := json.Unmarshal([]byte(clock), &e); err != nil {
+		t.Fatal(err)
+	}
+	ch := e.Challenge
+	if e.Type != "challenge" || ch == nil || ch.ID != "H5R5b2vN" || ch.Variant != "standard" || ch.Challenger.Name != "Rival" ||
+		ch.Challenger.Title != "" || ch.DestUser == nil || ch.DestUser.Name != "Z_sl" || !ch.Rated || ch.Speed != "rapid" ||
+		ch.TimeControl.Type != "clock" || ch.TimeControl.Limit != 600 || ch.TimeControl.Increment != 5 ||
+		ch.Color != "random" || ch.FinalColor != "white" || ch.Direction != "in" || !e.Compat.Board || e.Compat.Bot || ch.Open {
+		t.Errorf("clock challenge = %+v, compat %+v", ch, e.Compat)
+	}
+
+	corr := `{"type":"challenge","challenge":{"id":"corr1234","variant":{"key":"standard","name":"Standard"},` +
+		`"speed":"correspondence","timeControl":{"type":"correspondence","daysPerTurn":3},"direction":"out",` +
+		`"destUser":{"id":"rival","name":"Rival"}}}`
+	if err := json.Unmarshal([]byte(corr), &e); err != nil {
+		t.Fatal(err)
+	}
+	if ch := e.Challenge; ch == nil || ch.TimeControl.Type != "correspondence" || ch.TimeControl.DaysPerTurn != 3 || ch.Direction != "out" {
+		t.Errorf("correspondence challenge = %+v", ch)
+	}
+
+	declined := `{"type":"challengeDeclined","challenge":{"id":"H5R5b2vN","speed":"rapid",` +
+		`"declineReason":"I'm not accepting challenges at the moment.","declineReasonKey":"generic"}}`
+	if err := json.Unmarshal([]byte(declined), &e); err != nil {
+		t.Fatal(err)
+	}
+	if ch := e.Challenge; e.Type != "challengeDeclined" || ch == nil || ch.DeclineReasonKey != "generic" ||
+		ch.DeclineReason != "I'm not accepting challenges at the moment." {
+		t.Errorf("declined challenge = %+v", ch)
 	}
 }
 

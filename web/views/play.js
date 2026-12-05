@@ -96,6 +96,10 @@ key({ ...P, keys: ["Home"], label: t("play.key.startPos"), when: inGame, run: ()
 key({ ...P, keys: ["End"], label: t("play.status.back"), when: inGame, run: () => live.look(null) });
 key({ ...P, keys: ["a"], label: t("play.key.analyse"), when: () => inGame() && !!live.savedId, run: () => live.analyse() });
 key({ ...P, keys: ["n"], label: t("play.key.rematch"), when: () => inGame() && !live.lichess && !!live.savedId, run: () => live.rematch() });
+key({ ...P, keys: ["n"], label: t("play.key.rematchLive"), when: () => inGame() && !!live.lichess && !!live.canRematch?.(), run: () => live.rematch() });
+key({ ...P, keys: ["r"], label: t("play.lichess.routeKey"), when: () => inSetup() && live.lichess(), run: () => live.pick("route") });
+key({ ...P, keys: ["l"], label: t("play.lichess.levelKey"), when: () => inSetup() && live.lichessAi(), run: () => live.pick("level") });
+key({ ...P, keys: ["x"], label: t("play.lichess.copyKey"), when: () => inSetup() && !!live.link?.(), run: () => live.copyLink() });
 key({ ...P, keys: ["g"], label: t("play.result.newGameTip"), when: () => inGame() && !!live.savedId, run: () => live.newGame() });
 key({ ...P, keys: ["l"], label: t("play.result.libraryTip"), when: () => inGame() && !!live.savedId, run: () => app.go("library") });
 key({ ...P, keys: ["w"], label: t("play.result.tryAgainTip"), when: () => inGame() && !live.lichess && !!live?.over && !live.savedId && !live.finishing, run: () => live.finish(live.over) });

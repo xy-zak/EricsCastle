@@ -4,6 +4,7 @@ import { S, app, THEMES, MOTIONS, fairGame } from "./state.js";
 import { t, has } from "./i18n/i18n.js";
 import { api, toast, initTips, initSoon, initKeys, key, showKeys, withKey, motion, esc, el } from "./ui.js";
 import { socket } from "./socket.js";
+import { initChallenges } from "./challenges.js";
 import home from "./views/home.js";
 import library from "./views/library.js";
 import play from "./views/play.js";
@@ -238,7 +239,11 @@ let socketOpenedAt = -1e9;
 
 async function start() {
   try {
-    const [info, settings, fairplay, games] = await Promise.all([api("/api/info"), api("/api/settings"), api("/api/fairplay"), api("/api/lichess/games")]);
+    const [info, settings, fairplay, games, challenges] = await Promise.all([
+      api("/api/info"), api("/api/settings"), api("/api/fairplay"), api("/api/lichess/games"),
+      // a server from before M6 Step 5 has no challenge routes: the app still starts, with none
+      api("/api/lichess/challenges").catch((err) => (err.status === 404 ? { challenges: [], seek: null } : Promise.reject(err))),
+    ]);
     S.info = info;
     S.settings = settings;
     S.fairplay = fairplay;
@@ -247,6 +252,8 @@ async function start() {
       S.lgameAt.set(g.id, performance.now());
       seenGames.add(g.id);
     }
+    for (const c of challenges.challenges || []) S.challenges.set(c.id, c);
+    S.seek = challenges.seek || null;
   } catch (err) {
     main.innerHTML = "";
     const p = document.createElement("p");
@@ -296,12 +303,34 @@ async function start() {
     }
     document.dispatchEvent(new CustomEvent("lgame", { detail: { id: m.gameId } }));
   });
+  // the Lichess challenges and the seek: the whole set at a connection or a reset, one at a time after that.
+  // Every change is a "challenges" event on document, as "lgame" is for the games (views and challenges.js read it).
+  socket.on("challenges", (m) => {
+    S.challenges = new Map((m.challenges || []).map((c) => [c.id, c]));
+    S.seek = m.seek || null;
+    document.dispatchEvent(new CustomEvent("challenges", { detail: { all: true } }));
+  });
+  socket.on("challenge", (m) => {
+    if (!m.challenge) return;
+    S.challenges.set(m.challenge.id, m.challenge);
+    document.dispatchEvent(new CustomEvent("challenges", { detail: { id: m.challenge.id } }));
+  });
+  socket.on("challenge.gone", (m) => {
+    const challenge = S.challenges.get(m.id) || null;
+    S.challenges.delete(m.id);
+    document.dispatchEvent(new CustomEvent("challenges", { detail: { gone: { ...m, challenge } } }));
+  });
+  socket.on("seek", (m) => {
+    S.seek = m.seek || null;
+    document.dispatchEvent(new CustomEvent("challenges", { detail: { seek: m } }));
+  });
   document.querySelectorAll(".tab").forEach((t) => (t.dataset.tip = withKey(VIEWS[t.dataset.view].title, String(ORDER.indexOf(t.dataset.view) + 1))));
   document.querySelector(".brand").dataset.tip = withKey(t("app.view.home"), "0");
   document.getElementById("foot-l").textContent = "Eric's Castle " + S.info.version;
   document.getElementById("to-top").addEventListener("click", () => scrollTo({ top: 0, behavior: motion() === "off" ? "instant" : "smooth" }));
   initTips();
   initSoon();
+  initChallenges();
   initKeys(() => S.view);
   topHeight();
   show();

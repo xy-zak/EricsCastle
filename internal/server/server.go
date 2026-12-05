@@ -52,6 +52,8 @@ type Server struct {
 	live *live // the Lichess event stream and the games in progress it locks the aids for (live.go)
 
 	boards *boards // the live games: their streams, states and actions (board.go)
+
+	challenges *challenges // the challenge lobby: challenges, the seek, open challenges (challenge.go)
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
@@ -66,6 +68,7 @@ func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string)
 	s.search = s.newSearcher()
 	s.boards = newBoards(s)
 	s.live = newLive(s)
+	s.challenges = newChallenges(s)
 	s.explorer = explorer.NewCache(st)
 	go func() { _, _ = st.PruneExplorerCache(explorer.MaxAge) }() // old answers are misses anyway; the folder would grow for ever
 	idx.OnAdded(s.autoAnalyseFound)                               // games the watcher finds
@@ -111,6 +114,7 @@ func (s *Server) Close() {
 	s.queue.Close()
 	s.boards.close()
 	s.live.close()
+	s.challenges.close()
 	s.hub.close()
 }
 
@@ -150,6 +154,15 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("DELETE /api/lichess/account", s.apiLichessSignOut)
 	m.HandleFunc("GET /api/lichess/games", s.apiLichessGames)
 	m.HandleFunc("POST /api/lichess/games/{id}/{action}", s.apiLichessGameAction)
+	m.HandleFunc("GET /api/lichess/challenges", s.apiLichessChallenges)
+	m.HandleFunc("POST /api/lichess/seek", s.apiLichessSeek)
+	m.HandleFunc("DELETE /api/lichess/seek", s.apiLichessSeekCancel)
+	m.HandleFunc("POST /api/lichess/challenge", s.apiLichessChallenge)
+	m.HandleFunc("POST /api/lichess/challenge/ai", s.apiLichessChallengeAI)
+	m.HandleFunc("POST /api/lichess/challenge/open", s.apiLichessChallengeOpen)
+	m.HandleFunc("POST /api/lichess/challenges/{id}/accept", s.apiLichessChallengeAccept)
+	m.HandleFunc("POST /api/lichess/challenges/{id}/decline", s.apiLichessChallengeDecline)
+	m.HandleFunc("POST /api/lichess/challenges/{id}/cancel", s.apiLichessChallengeCancel)
 
 	m.HandleFunc("GET /api/players", s.apiPlayers)
 	m.HandleFunc("POST /api/players", s.apiAddPlayer)

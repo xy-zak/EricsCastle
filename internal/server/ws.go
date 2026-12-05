@@ -32,6 +32,10 @@ import (
 //	                 {t:"lgame", game}                 a live game, on every change (board.go)
 //	                 {t:"lgame.gone", id}              a live game dropped
 //	                 {t:"lgame.saved", gameId, id?, error?}   a finished game saved, or why not
+//	                 {t:"challenges", challenges, seek}       the challenge lobby, on a reset (challenge.go)
+//	                 {t:"challenge", challenge}                one challenge added or changed
+//	                 {t:"challenge.gone", id, why, reason?, reasonKey?}   a challenge over
+//	                 {t:"seek", seek, ended?, gameId?, error?}           a seek posted, or ended
 //
 // There is one live engine: the newest live.start from any window takes it, and the window that had it is told
 // "replaced". A hint takes it too. Scores in live.info are from White's point of view, and SAN is made here. Each
@@ -118,6 +122,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	for _, g := range s.boards.views() {
 		c.send(map[string]any{"t": "lgame", "game": g}) // the live games, as they are now
 	}
+	c.send(s.challenges.message()) // the challenge lobby, as it is now
 	done := make(chan struct{})
 	go func() { c.writeLoop(); close(done) }()
 	c.readLoop()
