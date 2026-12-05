@@ -100,6 +100,22 @@ func (s *Store) AddGame(id string, pgn []byte) error {
 	return fsutil.WriteAtomic(s.gamePath(id), pgn)
 }
 
+// ReplaceGame writes over an existing game, keeping its id. It is how a game's PGN changes after it was saved (a
+// variation added or removed). It wraps ErrNotFound when there is no such game.
+func (s *Store) ReplaceGame(id string, pgn []byte) error {
+	if err := checkID(id); err != nil {
+		return err
+	}
+	s.gamesMu.Lock()
+	defer s.gamesMu.Unlock()
+	if _, err := os.Stat(s.gamePath(id)); errors.Is(err, fs.ErrNotExist) {
+		return notFoundGame(id)
+	} else if err != nil {
+		return err
+	}
+	return fsutil.WriteAtomic(s.gamePath(id), pgn)
+}
+
 // DeleteGame moves game id (and its analysis, if any) to trash/<stamp>-<id>/,
 // where it can be found again by hand (the app's restore comes later).
 func (s *Store) DeleteGame(id string) error {

@@ -73,7 +73,16 @@ type parser struct {
 	depth    int  // variation depth
 	failed   bool // an error was reported; skip to the game's end
 	pos      *chess.Position
+	prev     *chess.Position // the position before the last mainline move (a RAV leaves from it)
 	tagLines map[string]int
+
+	// the top-level variation being read (depth 1): its moves replayed on their own, from varPos
+	varAt    int
+	varPos   *chess.Position
+	varPlies []Ply
+	varBad   bool // one of its moves didn't replay: the whole variation is skipped
+	inVar    bool
+	ravs     int // the top-level RAVs begun so far, replayed or not (Variation.N)
 }
 
 func (p *parser) run() {
@@ -135,6 +144,8 @@ func (p *parser) begin(t token) {
 	p.g = &Game{Number: p.number, Line: t.line}
 	p.start, p.end = t.start, t.end
 	p.inMoves, p.depth, p.failed, p.pos = false, 0, false, nil
+	p.prev = nil
+	p.inVar, p.varPlies, p.varBad, p.varPos, p.ravs = false, nil, false, nil, 0
 	p.tagLines = map[string]int{}
 }
 
@@ -234,25 +245,106 @@ func (p *parser) movetext(t token) {
 			return
 		}
 		p.depth++
+		if p.depth == 1 {
+			p.ravs++
+			p.startVariation()
+		}
 	case tClose:
 		if p.depth == 0 {
 			p.fail(t.line, errStrayClose.With())
 			return
 		}
+		if p.depth == 1 {
+			p.endVariation()
+		}
 		p.depth--
 	case tComment:
-		if p.depth > 0 {
-			return
+		if p.depth == 1 {
+			p.variationComment(t.val)
+		} else if p.depth == 0 {
+			p.comment(t.val)
 		}
-		p.comment(t.val)
 	case tNAG:
 		// annotation glyphs are kept in Raw only
 	case tSymbol:
-		if p.depth > 0 {
-			return // variations aren't replayed
+		if p.depth == 1 {
+			p.variationMove(t)
+		} else if p.depth == 0 {
+			p.symbol(t)
 		}
-		p.symbol(t)
 	}
+}
+
+// startVariation begins reading a top-level RAV: PGN writes it after the mainline move it replaces, so it leaves
+// from the ply before that move. Only a full parse (replay) has positions to replay it from; ParseHeaders skips them.
+func (p *parser) startVariation() {
+	if !p.replay || p.pos == nil || len(p.g.Plies) == 0 {
+		return
+	}
+	p.varAt, p.varPos, p.varPlies, p.varBad, p.inVar = len(p.g.Plies)-1, p.prev, nil, false, true
+}
+
+// endVariation keeps the top-level RAV if every move of it replayed. Its nested RAVs were ignored.
+func (p *parser) endVariation() {
+	if !p.inVar {
+		return
+	}
+	p.inVar = false
+	if p.varBad || len(p.varPlies) == 0 {
+		return
+	}
+	p.g.Variations = append(p.g.Variations, Variation{At: p.varAt, N: p.ravs, Plies: p.varPlies})
+}
+
+// variationMove replays one move of the top-level RAV on its own position. A move that doesn't replay drops the
+// whole variation, but never fails the game: a variation is an annotation.
+func (p *parser) variationMove(t token) {
+	if !p.inVar {
+		return
+	}
+	s := moveText(t.val)
+	if s == "" {
+		return
+	}
+	if p.varBad {
+		return
+	}
+	if s == "--" || s == "Z0" {
+		p.varBad = true
+		return
+	}
+	m, err := DecodeSAN(p.varPos, s)
+	if err != nil {
+		p.varBad = true
+		return
+	}
+	pl := Ply{SAN: SAN(p.varPos, m), UCI: UCI(m)}
+	p.varPos = p.varPos.Update(m)
+	pl.FEN, pl.Key = FEN(p.varPos), Key(p.varPos)
+	p.varPlies = append(p.varPlies, pl)
+}
+
+// variationComment adds a comment (and its [%clk] / [%eval]) to the variation's last move.
+func (p *parser) variationComment(text string) {
+	if !p.inVar || len(p.varPlies) == 0 {
+		return
+	}
+	withComment(&p.varPlies[len(p.varPlies)-1], text)
+}
+
+// moveText is a movetext symbol's move, or "" when it isn't a move: a move number, an annotation, a result or
+// "e.p.".
+func moveText(s string) string {
+	if moveNumber.MatchString(s) {
+		return ""
+	}
+	if m := numberedMove.FindStringSubmatch(s); m != nil {
+		s = m[1]
+	}
+	if annotation.MatchString(s) || isResult(s) || s == "e.p." || s == "ep" {
+		return ""
+	}
+	return strings.TrimRight(s, "!?")
 }
 
 var (
@@ -299,6 +391,7 @@ func (p *parser) symbol(t token) {
 		return
 	}
 	ply := Ply{SAN: SAN(p.pos, m), UCI: UCI(m)}
+	p.prev = p.pos
 	p.pos = p.pos.Update(m)
 	ply.FEN, ply.Key = FEN(p.pos), Key(p.pos)
 	g.Plies = append(g.Plies, ply)
@@ -322,14 +415,20 @@ var (
 // the first move), taking out [%clk] and [%eval] commands.
 func (p *parser) comment(text string) {
 	g := p.g
-	var ply *Ply
 	if len(g.Plies) > 0 {
-		ply = &g.Plies[len(g.Plies)-1]
+		withComment(&g.Plies[len(g.Plies)-1], text)
+		return
 	}
+	text = strings.Join(strings.Fields(command.ReplaceAllString(text, " ")), " ")
+	if text != "" {
+		g.Comment = strings.TrimSpace(g.Comment + " " + text)
+	}
+}
+
+// withComment adds a comment's words to ply, and its [%clk] and [%eval] to the ply's fields. The other commands
+// (an engine's [%emt], say) are dropped.
+func withComment(ply *Ply, text string) {
 	for _, m := range command.FindAllStringSubmatch(text, -1) {
-		if ply == nil {
-			continue
-		}
 		arg := strings.TrimSpace(m[2])
 		switch m[1] {
 		case "clk":
@@ -345,14 +444,9 @@ func (p *parser) comment(text string) {
 		}
 	}
 	text = strings.Join(strings.Fields(command.ReplaceAllString(text, " ")), " ")
-	if text == "" {
-		return
+	if text != "" {
+		ply.Comment = strings.TrimSpace(ply.Comment + " " + text)
 	}
-	if ply == nil {
-		g.Comment = strings.TrimSpace(g.Comment + " " + text)
-		return
-	}
-	ply.Comment = strings.TrimSpace(ply.Comment + " " + text)
 }
 
 var clockForm = regexp.MustCompile(`^\d{1,3}(?::\d{1,2}){1,2}(?:\.\d{1,3})?$`)

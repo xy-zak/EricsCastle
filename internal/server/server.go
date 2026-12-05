@@ -137,6 +137,8 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("GET /api/games/{id}", s.apiGetGame)
 	m.HandleFunc("DELETE /api/games/{id}", s.apiDeleteGame)
 	m.HandleFunc("GET /api/games/{id}/pgn", s.apiGamePGN)
+	m.HandleFunc("POST /api/games/{id}/variations", s.apiAddVariation)
+	m.HandleFunc("DELETE /api/games/{id}/variations/{n}", s.apiRemoveVariation)
 	m.HandleFunc("POST /api/games/{id}/analyse", s.apiAnalyse)
 	m.HandleFunc("DELETE /api/games/{id}/analyse", s.apiCancelAnalyse)
 	m.HandleFunc("POST /api/analyse-all", s.apiAnalyseAll)

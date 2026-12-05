@@ -53,6 +53,30 @@ func TestNewLocalID(t *testing.T) {
 	}
 }
 
+func TestReplaceGame(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	old := []byte("[White \"A\"]\n\n1. e4 *\n")
+	if err := s.ReplaceGame("im-000000000001", old); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("replace a missing game: %v, want ErrNotFound", err)
+	}
+	if err := s.AddGame("im-000000000001", old); err != nil {
+		t.Fatal(err)
+	}
+	edited := []byte("[White \"A\"]\n\n1. e4 (1. d4) *\n")
+	if err := s.ReplaceGame("im-000000000001", edited); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.ReadGame("im-000000000001"); err != nil || string(got) != string(edited) {
+		t.Errorf("read = %q, %v", got, err)
+	}
+	if list, _ := s.ListGames(); len(list) != 1 || list[0].ID != "im-000000000001" {
+		t.Errorf("list = %+v", list)
+	}
+	if err := s.ReplaceGame("../config", edited); !errors.Is(err, ErrInvalid) {
+		t.Errorf("bad id: %v, want ErrInvalid", err)
+	}
+}
+
 func TestGamesAddReadListDelete(t *testing.T) {
 	s, _ := Open(t.TempDir())
 	if list, err := s.ListGames(); err != nil || len(list) != 0 {
