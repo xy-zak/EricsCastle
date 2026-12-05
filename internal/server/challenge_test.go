@@ -376,6 +376,27 @@ func TestSeekHeldAccepted(t *testing.T) {
 	}
 }
 
+// A seek whose stream closes before its gameStart arrives ends as soon as the game does, not after the whole grace
+// (here a grace that never ends by itself).
+func TestSeekClosedBeforeGameStart(t *testing.T) {
+	s, f := lobbySignedIn(t)
+	s.challenges.wait = func(ctx context.Context, d time.Duration) error { <-ctx.Done(); return ctx.Err() }
+	c, _ := dialWS(t, s)
+	read(t, c, "hello")
+	read(t, c, "fairplay")
+	read(t, c, "challenges")
+	if w := do(s, "POST", "/api/lichess/seek", `{"limit":600}`, jsonHdr); w.Code != http.StatusAccepted {
+		t.Fatalf("seek: %d %s", w.Code, w.Body)
+	}
+	read(t, c, "seek")
+	f.pushSeek(t, "__close__")
+	time.Sleep(50 * time.Millisecond) // the stream's end read first
+	f.send(t, gameLine(t, "gameStart", eventGame("seekGame2")))
+	if m := read(t, c, "seek"); m.Seek != nil || m.Ended != "accepted" || m.GameID != "seekGame2" {
+		t.Errorf("seek end = %+v", m)
+	}
+}
+
 // A seek whose stream closes with no game expired.
 func TestSeekExpired(t *testing.T) {
 	s, f := lobbySignedIn(t)

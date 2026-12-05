@@ -610,6 +610,27 @@ func TestFairPlayRefusals(t *testing.T) {
 	}
 }
 
+// A correspondence game locks as a real-time one does, however long it lasts, whether the app or the website plays
+// it, and the lock goes only when the game leaves the set.
+func TestFairPlayCorrespondenceLocks(t *testing.T) {
+	s := newTestServer(t)
+	web := corrGame("corrWeb1")
+	web.Compat.Board = false
+	for _, g := range []lichess.EventGame{corrGame("corrApp1"), web} {
+		lockWith(t, s, g)
+		if !s.live.view().Locked {
+			t.Errorf("%s (board %v): not locked", g.GameID, g.Compat.Board)
+		}
+		if w := do(s, "POST", "/api/play/hint", `{"start":"","moves":["e2e4"]}`, jsonHdr); w.Code != http.StatusForbidden {
+			t.Errorf("%s: a hint was %d %s, want 403", g.GameID, w.Code, w.Body)
+		}
+	}
+	lockWith(t, s)
+	if s.live.view().Locked {
+		t.Error("still locked with no game")
+	}
+}
+
 // explorerQuery is a valid explorer request for searchExplorer.
 func explorerQuery() explorer.Query {
 	return explorer.Query{DB: "masters", FEN: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", Moves: 12, TopGames: 15}

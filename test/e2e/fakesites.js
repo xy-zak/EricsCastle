@@ -825,7 +825,24 @@ function json(res, status, body, log) {
 }
 
 // start(port): resolves to { url, env, stop() } once it listens on 127.0.0.1 (port 0: any free one)
+// liReset(): a new fake Lichess for each group (run.js starts one per group in the same process): no game left in
+// progress by the group before, which would hold the next one's fair-play lock, and no seek or challenge either.
+function liReset() {
+  liCodes.clear();
+  liSeq = 0;
+  liDeny = false;
+  liPlaying.clear();
+  liStreams.clear();
+  liLive.clear();
+  liFinished.clear();
+  liSeek = null;
+  liChallenges.clear();
+  liHeld.clear();
+  liChallengeSeq = 0;
+}
+
 function start(port = 0) {
+  liReset();
   const requests = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://fake");

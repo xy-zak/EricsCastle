@@ -135,6 +135,7 @@ type heldSeek struct {
 	cancel     context.CancelFunc
 	inProgress map[string]bool
 	gameID     string
+	found      chan struct{} // closed when gameID is set: a grace waiting for it ends at once
 	gen        int
 }
 
@@ -331,8 +332,9 @@ func (c *challenges) started(gen int, id string) {
 	if held != nil {
 		delete(c.held, id)
 	}
-	if hs := c.seek; hs != nil && !hs.inProgress[id] {
+	if hs := c.seek; hs != nil && !hs.inProgress[id] && hs.gameID == "" {
 		hs.gameID = id
+		close(hs.found)
 	}
 	c.mu.Unlock()
 	if held != nil {
@@ -471,9 +473,9 @@ func (c *challenges) waitSeek(gen int, hs *heldSeek) {
 	if !current {
 		return
 	}
-	// The stream closes as the game starts: its gameStart may come a moment later.
+	// The stream closes as the game starts: its gameStart may come a moment later (the grace ends when it does).
 	if gameID == "" && err == nil {
-		if c.sleep(c.grace) == nil {
+		if c.sleepUntil(c.grace, hs.found) == nil {
 			c.mu.Lock()
 			current, gameID = c.seek == hs && c.gen == gen, hs.gameID
 			c.mu.Unlock()
@@ -550,6 +552,30 @@ func (c *challenges) sendChallenge(v challengeView) {
 
 // send tells every window one lobby message.
 func (c *challenges) send(m map[string]any) { c.srv.hub.broadcastJSON(m) }
+
+// sleepUntil is sleep cut short when done closes; it fails only when the lobby's context ends.
+func (c *challenges) sleepUntil(d time.Duration, done <-chan struct{}) error {
+	ctx, cancel := context.WithCancel(c.ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-done:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	if c.wait != nil {
+		_ = c.wait(ctx, d)
+	} else {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+		case <-t.C:
+		}
+	}
+	return c.ctx.Err()
+}
 
 // sleep waits d (the test's wait, when set), giving up when the lobby's context ends.
 func (c *challenges) sleep(d time.Duration) error {
@@ -781,7 +807,7 @@ func (c *challenges) startSeek(w http.ResponseWriter, r *http.Request, token str
 			Limit: o.Limit, Increment: o.Increment, Rated: o.Rated, Color: o.Color, RatingRange: o.RatingRange,
 			Speed: lichess.Speed(o.Limit, o.Increment, 0), Since: c.now().UnixMilli(),
 		},
-		hold: hold, cancel: cancel, inProgress: inProgress, gen: gen,
+		hold: hold, cancel: cancel, inProgress: inProgress, found: make(chan struct{}), gen: gen,
 	}
 	c.mu.Lock()
 	if c.closed || c.gen != gen {

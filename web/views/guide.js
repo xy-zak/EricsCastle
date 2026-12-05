@@ -37,6 +37,11 @@ export default {
             <p class="faint">${th("app.guide.importNote")}</p>
           </section>
           <section class="guide-card">
+            <h2>${th("app.guide.lichess")}</h2>
+            <p>${th("app.guide.lichessText")}</p>
+            <p class="faint">${th("app.guide.lichessFair")}</p>
+          </section>
+          <section class="guide-card">
             <h2>${th("app.guide.data")}</h2>
             <p>${th("app.guide.dataText")}</p>
             <p><code>${esc(S.info.data)}</code></p>
