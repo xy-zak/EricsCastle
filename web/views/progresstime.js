@@ -2,22 +2,15 @@
 // the hours you play, and how a session goes. Each chart is a function of plain data and a width in px that returns
 // its markup (registering hover cards with a Cards), so the view can draw it again at any width.
 import {
-  esc, t, num, svg, text, scale, ticks, curve, line, clamp, p2, pct, signed, f1, card, kv, scoreClass, scoreOf,
+  esc, t, num, svg, text, scale, ticks, curve, line, p2, pct, signed, f1, card, kv, scoreClass, scoreOf, wdlBar,
   dayText, dayYear, dayOf, dayDate, monthShort, monthOfDay,
 } from "./progresskit.js";
-import { has } from "../i18n/i18n.js";
+import { WEEKDAYS as WD, speedName as speedWord } from "../words.js";
+import { clamp } from "../format.js";
 
 const SITES = { lichess: "Lichess", chesscom: "Chess.com" };
-export const speedName = (s) => (s && has("library.speed." + s) ? t("library.speed." + s) : s || "");
+export const speedName = (s) => speedWord(s) || s || "";
 export const seriesName = (s) => t("progress.series", { site: SITES[s.site] || s.site, speed: speedName(s.speed) });
-const WD = t("progress.weekdays").split(" ");
-
-// the W/D/L bar: three runs in the score boxes' colours, 2 px of paper between them, with the counts beside
-export function wdlBar(w, d, l, cls = "") {
-  const n = w + d + l || 1;
-  const seg = (k, v) => (v ? `<i class="pg-${k}" style="flex-grow:${v / n}"></i>` : "");
-  return `<span class="pg-wdl ${cls}" role="img" aria-label="${esc(t("progress.wdlAria", { w: num(w), d: num(d), l: num(l) }))}">${seg("win", w)}${seg("draw", d)}${seg("loss", l)}</span>`;
-}
 
 // ── 1. the career card: the games and their results, each rating now, the streaks ──
 export function career(p, ratings, today) {

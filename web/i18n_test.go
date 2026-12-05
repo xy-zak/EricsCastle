@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -51,7 +52,7 @@ func sorted(s []string) []string { slices.Sort(s); return s }
 var pluralForm = regexp.MustCompile(`\.(zero|two|few|many)$`)
 
 // Space-joined lists a module splits on " ": one word more or less shifts every entry after it.
-var wordLists = map[string]int{"app.months": 12, "progress.weekdays": 7, "progress.weekdaysLong": 7}
+var wordLists = map[string]int{"app.months": 12, "app.monthsLong": 12, "progress.weekdays": 7, "progress.weekdaysLong": 7}
 
 // holesMatch: s has English's {holes}, except that a .one form may drop the count ("a game", "yesterday").
 func holesMatch(en, s string, one bool) bool {
@@ -198,6 +199,29 @@ func TestCatalogEndingsAndSpeeds(t *testing.T) {
 		for _, k := range need {
 			if all[k] == "" {
 				t.Errorf("i18n/%s: no words for %q, which the index can name", l.Code, k)
+			}
+		}
+	}
+}
+
+// Progress's bins are Go constants (index.MoveBins, Stretches, ClockBins) with catalog words the JS builds the key
+// for: one word per bin. A changed constant fails here instead of drawing an undefined label.
+func TestCatalogProgressBins(t *testing.T) {
+	var need []string
+	for i := range index.Stretches {
+		need = append(need, "progress.spent.s"+strconv.Itoa(i))
+	}
+	for i := 0; i <= len(index.ClockBins); i++ {
+		need = append(need, "progress.clock.c"+strconv.Itoa(i), "progress.clock.c"+strconv.Itoa(i)+"Long")
+	}
+	for _, l := range Languages() {
+		all := map[string]string{}
+		for _, c := range readCatalogs(t, l.Code) {
+			maps.Copy(all, c)
+		}
+		for _, k := range need {
+			if all[k] == "" {
+				t.Errorf("i18n/%s: no words for %q, a bin the index sends", l.Code, k)
 			}
 		}
 	}

@@ -22,6 +22,16 @@ func fenAfter(t *testing.T, moves string) string {
 	return pgn.FEN(pos)
 }
 
+// keyAfter plays SAN moves from the start and returns the position's EPD key.
+func keyAfter(t *testing.T, moves string) string {
+	t.Helper()
+	key, err := pgn.KeyFromFEN(fenAfter(t, moves))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
 func TestListLoads(t *testing.T) {
 	t0 := time.Now()
 	Warm()
@@ -46,7 +56,7 @@ func TestLookup(t *testing.T) {
 		{"Nf3 c5 e4 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6", "B90", "Sicilian Defense: Najdorf Variation"},
 	}
 	for _, c := range cases {
-		o, ok := Lookup(fenAfter(t, c.moves))
+		o, ok, _ := LookupKey(keyAfter(t, c.moves))
 		if !ok || o.ECO != c.eco || o.Name != c.name {
 			t.Errorf("%s: got %+v %v, want %s %s", c.moves, o, ok, c.eco, c.name)
 		}
@@ -55,18 +65,15 @@ func TestLookup(t *testing.T) {
 
 func TestBookWithoutName(t *testing.T) {
 	// 1. Nh3 d5 has no name, but leads to the Amar Opening: Paris Gambit.
-	fen := fenAfter(t, "Nh3 d5")
-	if _, ok := Lookup(fen); ok {
+	key := keyAfter(t, "Nh3 d5")
+	if _, named, _ := LookupKey(key); named {
 		t.Error("1. Nh3 d5 shouldn't have a name of its own")
 	}
-	if !Book(fen) {
+	if _, _, book := LookupKey(key); !book {
 		t.Error("1. Nh3 d5 should be book")
 	}
-	if Book(fenAfter(t, "a4 h5 Ra3 Rh6 Rb3")) {
+	if _, _, book := LookupKey(keyAfter(t, "a4 h5 Ra3 Rh6 Rb3")); book {
 		t.Error("1. a4 h5 2. Ra3 Rh6 3. Rb3 shouldn't be book")
-	}
-	if Book("not a fen") {
-		t.Error("a broken FEN shouldn't be book")
 	}
 }
 
@@ -77,8 +84,12 @@ func TestEnPassantDoesNotHideAName(t *testing.T) {
 		"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
 		"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -",
 	} {
-		if o, ok := Lookup(fen); !ok || o.ECO != "B00" {
-			t.Errorf("%s: got %+v %v", fen, o, ok)
+		key, err := pgn.KeyFromFEN(fen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o, named, _ := LookupKey(key); !named || o.ECO != "B00" {
+			t.Errorf("%s: got %+v %v", fen, o, named)
 		}
 	}
 }

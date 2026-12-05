@@ -1,13 +1,13 @@
 // The board's motion: the position diff (what moved, morphed, was captured or arrived between two positions), the
 // spring easing, and the presets for each motion setting (docs/PLAN.md, "the board and its animation").
 // Nothing here touches the DOM except reading a CSS token and a piece's current transform.
+import { clamp } from "../format.js";
 
 export const FILES = "abcdefgh";
 
 // "e4" → [4, 3] (file 0–7, rank 0–7); [4, 3] → "e4"
 export const sqFR = (sq) => [sq.charCodeAt(0) - 97, sq.charCodeAt(1) - 49];
 export const sqName = (f, r) => FILES[f] + (r + 1);
-export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 // The placement field of a FEN (a full FEN is fine) → Map("e4" → "wP"). Anything unreadable gives an empty board.
 export function parseFen(fen) {
@@ -90,7 +90,7 @@ export function diff(a, b, lastMove) {
 // A damped spring: spring(t) for t in 0–1, sampled into a CSS linear() easing. ζ 0.67 overshoots by ~6% (PLAN asks
 // for ζ≈0.72 and ~6%; 0.72 gives 4%, so the overshoot wins). ω is picked so it has settled (within 0.4%) at t = 1.
 const ZETA = 0.67, ZW = Math.log(250), WD = (ZW / ZETA) * Math.sqrt(1 - ZETA * ZETA);
-export const spring = (t) => (t >= 1 ? 1 : 1 - Math.exp(-ZW * t) * (Math.cos(WD * t) + (ZW / WD) * Math.sin(WD * t)));
+const spring = (t) => (t >= 1 ? 1 : 1 - Math.exp(-ZW * t) * (Math.cos(WD * t) + (ZW / WD) * Math.sin(WD * t)));
 let springCache = null;
 export function springEasing() {
   if (springCache) return springCache;

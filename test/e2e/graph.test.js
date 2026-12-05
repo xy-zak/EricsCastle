@@ -91,7 +91,8 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     wrap.innerHTML = '<div id="gh"></div>';
     document.body.appendChild(wrap);
     const { EvalGraph } = await import('/static/analysis/evalgraph.js');
-    const T = (window.T = { EvalGraph, DATA, calls: [], g: null });
+    const { timeY } = await import('/static/analysis/evalgeom.js');
+    const T = (window.T = { EvalGraph, timeY, DATA, calls: [], g: null });
     T.mk = (data, opts = {}) => {
       T.g?.destroy();
       T.calls = [];
@@ -164,11 +165,11 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
         tlines: [...root.querySelectorAll('.eg-data .eg-tline')].map((l) => l.classList[1] + (getComputedStyle(l).strokeDasharray !== 'none' ? '-' : '')).join(' '),
         tarea: root.querySelectorAll('.eg-data .eg-tarea').length, clips: root.querySelectorAll('.eg-tclip').length,
         flat: (() => {  // the long think is capped: the ordinary moves aren't flattened by it
-          const ty = T.g.timeY(), base = ty(0), hs = d.times.map((ms) => base - ty(ms)).sort((a, b) => a - b);
+          const ty = T.timeY(T.g.g, T.g.d.cap), base = ty(0), hs = d.times.map((ms) => base - ty(ms)).sort((a, b) => a - b);
           return hs[Math.floor(hs.length / 2)] / hs[hs.length - 1];
         })(),
         inBand: (() => {  // every time point is inside the time graph's row, under the eval graph
-          const ty = T.g.timeY(), g = T.g.g;
+          const ty = T.timeY(T.g.g, T.g.d.cap), g = T.g.g;
           return d.times.every((ms) => ty(ms) >= g.timeTop && ty(ms) <= g.timeTop + g.timeH) && g.timeTop >= g.plotH;
         })(),
         tax: [...root.querySelectorAll('.eg-tax span')].map((s) => s.textContent).join(' '),
@@ -179,6 +180,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
         xax: [...root.querySelectorAll('.eg-xax span')].map((s) => s.textContent).join(' '),
         legend: root.querySelector('.eg-legend').textContent,
         aria: root.querySelector('.eg-chart').getAttribute('aria-label'),
+        marks: root.querySelector('[data-eg-marks]').textContent,
         dd: root.querySelector('.eg-dd').textContent, tip: root.querySelector('.eg-dd').dataset.tip,
         notime: root.classList.contains('eg-notime'),
       };
@@ -206,7 +208,8 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     const xs = r.xax.split(' ').map(Number);
     ok(xs.length >= 4 && xs.every((v, i) => v === xs[0] * (i + 1)), `move numbers under it, evenly (${r.xax})`);
     ok(/Book 8/.test(r.legend) && /Blunder 2/.test(r.legend) && !/Accuracy/.test(r.legend), `the legend names the marks with counts (${r.legend})`);
-    ok(/^White's chances over 80 half-moves\. Accuracy: White \d+, Black \d+\. Marked: Book 8, Brilliant 1/.test(r.aria), `the chart's aria-label sums it up (${r.aria})`);
+    ok(/^White's chances over 80 half-moves\. Accuracy: White \d+, Black \d+\.$/.test(r.aria), `the chart's aria-label sums it up (${r.aria})`);
+    ok(/^Marked: Book 8, Brilliant 1/.test(r.marks), `the marks are their own sentence (${r.marks})`);
     ok(r.dd.includes('Win %') && r.tip === 'White\'s chances as win % or as the engine\'s eval · V', 'the axis dropdown, its tooltip naming v');
     ok(!r.notime, 'with clocks, the time band is there');
     await motionMode('expressive');

@@ -8,6 +8,8 @@ export default {
   "app.skip": "Zum Inhalt springen",
   "app.nav": "Ansichten",
   "app.top": "Nach oben",
+  // zwischen den Teilen einer Zeile (Homes Bibliothekszeile, der Fortschritt einer Synchronisierung)
+  "app.listSep": " · ",
   "app.offline": "Eric's Castle antwortet nicht. Läuft es noch?",
   "app.soon": "„{what}“ gibt es noch nicht. Es kommt bald.",
   "app.comingSoon": "Kommt bald",
@@ -80,6 +82,7 @@ export default {
   "app.white": "Weiß",
   "app.black": "Schwarz",
   "app.months": "Jan. Feb. März Apr. Mai Juni Juli Aug. Sept. Okt. Nov. Dez.",
+  "app.monthsLong": "Januar Februar März April Mai Juni Juli August September Oktober November Dezember",
   "app.date.dmy": "{d}. {month} {y}",
   "app.date.my": "{month} {y}",
   // wie lange her: „gerade eben“, „vor 5 Min.“, „vor 2 Std.“, „gestern“, „vor 3 Tagen“, dann „am 4. März 2023“

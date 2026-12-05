@@ -12,13 +12,14 @@
 // socket's "queue" messages). Your accuracy over time is the Progress tab's now.
 import { S, app, analysing } from "../state.js";
 import { api, el, esc, motion, toast, ask, dropdown, menuButton, combobox, key, withKey } from "../ui.js";
-import { resultText, tcText, typedDate } from "../words.js";
+import { movesOf, resultText, scoreBox, shortDate, speedName, tcText, typedDate } from "../words.js";
 import { socket } from "../socket.js";
+import { queueShape } from "../queue.js";
 import { ensureEngine } from "../engine.js";
 import { label as labelOf, labelMark } from "../analysis/labels.js";
 import { importFiles, pastePGN, pasteFEN } from "./import.js";
 import { ENDED, keyOf, syncedWords } from "../accounts.js";
-import { t, th, num, has } from "../i18n/i18n.js";
+import { t, th, num } from "../i18n/i18n.js";
 
 const PAGE = 100;
 const LIMIT = 1000;  // the most rows the server sends at once (index.MaxLimit)
@@ -42,8 +43,8 @@ const COLUMNS = [
   { sort: "plies", label: t("library.col.moves"), by: t("library.sortBy.moves"), first: "-plies", cls: "c-moves num" },
   { sort: "accuracy", label: t("library.col.accuracy"), by: t("library.sortBy.accuracy"), first: "-accuracy", cls: "c-acc" },
 ];
-// a speed's name: every one of SPEEDS has library.speed.<speed>; anything else as it came
-const speedName = (s) => (s && has("library.speed." + s) ? t("library.speed." + s) : cap(s));
+// a speed's name: every one of SPEEDS has library.speed.<speed>; anything else capitalised as it came
+const speedLabel = (s) => speedName(s) || cap(s);
 
 let lib = null;  // the library on screen, for the keys (registered once, below)
 // where the games were left (Library.place()), for coming back from another view: the same filters, rows, cursor and
@@ -363,10 +364,10 @@ class Library {
       if (!c.sort) return `<th${cls}>${esc(c.label)}</th>`;
       const on = c.sort === key;
       const aria = on ? ` aria-sort="${desc ? "descending" : "ascending"}"` : "";
-      const tip = t(on ? "library.sortTipOn" : "library.sortTip", { sort: c.by });
+      const tip = t(on ? "library.sortTipOn" : "library.sortTip", { sort: c.by, next: withKey(t("library.key.sort"), "s"), reverse: withKey(t("library.key.reverse"), "r") });
       return `<th${cls}${aria}><button class="th-sort${on ? " on" : ""}" type="button" data-sort="${c.sort}" data-tip="${esc(tip)}">${esc(c.label)}<span class="th-dir" aria-hidden="true">${on ? (desc ? "↓" : "↑") : ""}</span></button></th>`;
     });
-    const pick = `<th class="c-pick"><span class="lib-pick"><input type="checkbox" data-tick-page aria-label="${esc(t("library.tickPage"))}" data-tip="${esc(t("library.tickPage"))}"><span class="lib-star-gap" aria-hidden="true"></span></span></th>`;
+    const pick = `<th class="c-pick"><span class="lib-pick"><input type="checkbox" data-tick-page aria-label="${esc(t("library.tickPage"))}" data-tip="${esc(withKey(t("library.tickPage"), "b"))}"><span class="lib-star-gap" aria-hidden="true"></span></span></th>`;
     return `<thead><tr>${pick}${cells.join("")}</tr></thead>`;
   }
 
@@ -494,7 +495,7 @@ class Library {
     dd("label", t("library.filter.label"), t("library.any"), t("library.labelTip"));
     // favourites: a box, with how many there are
     const fav = el("label", "check lib-fav");
-    fav.dataset.tip = t("library.favTip");
+    fav.dataset.tip = withKey(t("library.favTip"), "v");
     fav.innerHTML = `<input type="checkbox" data-fav-filter> <span class="lib-fav-s" aria-hidden="true">★</span> <span class="num faint" data-fav-n></span>`;
     fav.querySelector("input").setAttribute("aria-label", t("library.filter.favourite"));
     slot(t("library.filter.favourite"), fav, "lib-f-fav");
@@ -509,11 +510,11 @@ class Library {
     const list = await api(`/api/library/suggest?field=${field}&q=${encodeURIComponent(q)}`);
     if (field === "player") {
       return list.map((x) => ({
-        value: x.value, text: x.value, cls: x.mine ? "mi-you" : x.bot ? "mi-bot" : "",
+        value: x.value, text: x.value, cls: x.bot ? "mi-bot" : "",
         note: [x.mine ? t("library.you") : x.bot ? t("library.bot") : "", num(x.count)].filter(Boolean).join(" · "),
       }));
     }
-    return list.map((x) => ({ value: x.value, text: x.value, note: num(x.count), cls: x.family ? "mi-fam" : "" }));
+    return list.map((x) => ({ value: x.value, text: x.value, note: num(x.count) }));
   }
 
   // the dropdowns' choices from the facets, with their counts as notes (each facet ignores its own filter, so the
@@ -539,7 +540,7 @@ class Library {
       ? [{ value: "win", text: t("library.won") }, { value: "loss", text: t("library.lost") }, { value: "draw", text: t("library.drawn"), note: note(count(res, "1/2-1/2")) }]
       : [{ value: "1-0", text: t("library.whiteWon"), note: note(count(res, "1-0")) }, { value: "0-1", text: t("library.blackWon"), note: note(count(res, "0-1")) }, { value: "draw", text: t("library.drawn"), note: note(count(res, "1/2-1/2")) }]);
     const speeds = facets.speed || [];
-    set("speed", SPEEDS.filter((s) => count(speeds, s) || this.f.speed === s).map((s) => ({ value: s, text: speedName(s), note: note(count(speeds, s)) })));
+    set("speed", SPEEDS.filter((s) => count(speeds, s) || this.f.speed === s).map((s) => ({ value: s, text: speedLabel(s), note: note(count(speeds, s)) })));
     const src = facets.source || [];
     set("source", Object.keys(SOURCES).filter((s) => count(src, s) || this.f.source === s).map((s) => ({ value: s, text: SOURCES[s], note: note(count(src, s)) })));
     const an = facets.analysed || [];
@@ -787,9 +788,9 @@ class Library {
   }
   onQueue(m) {
     const was = this.queue;
-    this.queue = { running: m.running, queued: m.queued, ids: was.ids, auto: m.auto };
-    // which games wait isn't in the message: ask when the count or the running game changes
-    if (m.queued !== was.queued || m.running?.id !== was.running?.id) this.later("queue", () => this.loadQueue(), 300);
+    this.queue = { running: m.running, queued: m.queuedCount, ids: was.ids, auto: m.auto };
+    // which games wait isn't in the message: ask when the queue's shape changes
+    if (queueShape(this.queue) !== queueShape(was)) this.later("queue", () => this.loadQueue(), 300);
     this.queueChanged(was, false);
   }
   queueChanged(was, ids) {
@@ -949,7 +950,7 @@ class Library {
       (this.total > n ? `<button class="inl add" type="button" data-sel-all data-tip="${esc(withKey(t("library.sel.allTip"), "*"))}">${th("library.sel.all", { n: this.total, count: num(this.total) })}</button>` : "") +
       `<span class="lib-sel-do"><button class="bk" type="button" data-sel-analyse data-tip="${esc(withKey(t("library.sel.analyseTip"), "a"))}">${th("library.sel.analyse")}</button>` +
       `<button class="bk" type="button" data-sel-fav data-tip="${esc(withKey(t("library.sel.favTip"), "f"))}">${th("library.sel.fav")}</button>` +
-      `<button class="bk" type="button" data-sel-unfav data-tip="${esc(t("library.sel.unfavTip"))}">${th("library.sel.unfav")}</button>` +
+      `<button class="bk" type="button" data-sel-unfav data-tip="${esc(withKey(t("library.sel.unfavTip"), "u"))}">${th("library.sel.unfav")}</button>` +
       `<button class="bk" type="button" data-sel-clear data-tip="${esc(withKey(t("library.sel.clearTip"), "Escape"))}">${th("library.sel.clear")}</button>` +
       `<button class="do del" type="button" data-sel-del data-tip="${esc(withKey(t("library.sel.deleteTip"), "Delete"))}">${th("library.sel.delete")}</button></span>`;
   }
@@ -999,7 +1000,7 @@ class Library {
     const kept = this.keptOf(ids);
     if (kept.exact && kept.n === ids.length) return this.deleteNow(ids);  // nothing would go: the server says whose they are
     const go = ids.length - kept.n;
-    const text = t("library.del.text") + (kept.n ? " " + t("library.del.kept", { n: kept.n, count: num(kept.n) }) : "");
+    const text = kept.n ? t("library.del.textKept", { n: kept.n, count: num(kept.n) }) : t("library.del.text");
     if (!(await ask(t("library.del.title", { n: go, count: num(go) }), text, t("library.del.button"), "do del"))) return;
     this.deleteNow(ids);
   }
@@ -1068,7 +1069,7 @@ function rowHTML(r, i, ctx) {
     `<td class="c-player c-${side[0]}"><span class="pn${yours ? " you" : ""}">${esc(name || "?")}</span>${isBot ? ` <span class="lib-bot">${th("library.bot")}</span>` : ""}</td>`;
   const rating = (side, elo, level) => `<td class="c-elo c-${side}elo num">${elo ? elo : level ? esc(t("library.level", { n: level })) : ""}</td>`;
   // the score between the players: White's then Black's, each in a solid box for how that side did
-  const sc = { "1-0": [["1", "win"], ["0", "loss"]], "0-1": [["0", "loss"], ["1", "win"]], "1/2-1/2": [["½", "draw"], ["½", "draw"]] }[r.result];
+  const sc = scoreBox(r.result);
   const score = `<td class="c-score num" aria-label="${esc(resultText(r.result))}">` +
     (sc ? sc.map(([v, o]) => `<span class="sc sc-${o}" aria-hidden="true">${v}</span>`).join("") : `<span class="faint" aria-hidden="true">–</span>`) + `</td>`;
   const tc = tcText(r.base, r.inc);
@@ -1081,8 +1082,8 @@ function rowHTML(r, i, ctx) {
     player(r.white, "white", r.whiteBot, yours.white) + rating("w", r.whiteElo, r.whiteLevel) + score +
     player(r.black, "black", r.blackBot, yours.black) + rating("b", r.blackElo, r.blackLevel) +
     `<td class="c-open">${r.opening ? esc(r.opening) : `<span class="faint">—</span>`}${r.eco ? ` <span class="faint num nw">${esc(r.eco)}</span>` : ""}</td>` +
-    `<td class="c-speed">${esc(speedName(r.speed))}${tc ? ` <span class="faint num">${esc(tc)}</span>` : ""}</td>` +
-    `<td class="c-moves num">${Math.ceil(r.plies / 2)}</td>` +
+    `<td class="c-speed">${esc(speedLabel(r.speed))}${tc ? ` <span class="faint num">${esc(tc)}</span>` : ""}</td>` +
+    `<td class="c-moves num">${movesOf(r.plies)}</td>` +
     accHTML(r, ctx, sidesOf(r, ctx)) + `</tr>`;
 }
 
@@ -1125,16 +1126,11 @@ function accHTML(r, ctx, sides) {
 
 // a row's star: filled when it's a favourite (the glyph says it as well as the colour)
 function starHTML(r) {
-  const tip = t(r.favourite ? "library.fav.on" : "library.fav.off");
+  const tip = withKey(t(r.favourite ? "library.fav.on" : "library.fav.off"), "f");
   return `<button class="lib-star${r.favourite ? " on" : ""}" type="button" data-star aria-pressed="${!!r.favourite}" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${r.favourite ? "★" : "☆"}</button>`;
 }
 
 // ── small words ──
-// "2026.11.28" → "2026-11-28", the table's sortable form
-function shortDate(d) {
-  if (!d) return "—";
-  return d.replace(/\./g, "-").replace(/-\?\?/g, "");
-}
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
 // ── the library's keys (registered once; they act on the library on screen) ──
@@ -1161,3 +1157,6 @@ key({ keys: ["n"], label: t("library.key.more", { page: PAGE }), group: LIB, vie
 key({ keys: ["i"], label: t("library.key.import"), group: LIB, view: "library", run: on((l) => { const b = l.$("[data-import]"); b.focus(); b.click(); }) });
 key({ keys: ["a"], label: t("library.key.analyseAll"), group: LIB, view: "library", run: on((l) => (l.sel.size ? l.analyseAll(false, [...l.sel]) : l.analyseAll())) });
 key({ keys: ["q"], label: t("library.key.cancelQueue"), group: LIB, view: "library", when: () => !!(lib && (lib.queue.running || lib.queue.queued)), run: on((l) => l.cancelQueue()) });
+key({ keys: ["b"], label: t("library.key.tickPage"), group: LIB, view: "library", run: on((l) => { const box = l.$("[data-tick-page]"); box.checked = !box.checked; l.tickPage(box.checked); }) });
+key({ keys: ["u"], label: t("library.key.unfav"), group: LIB, view: "library", when: () => !!lib?.sel.size, run: on((l) => l.favourite(false)) });
+key({ keys: ["v"], label: t("library.key.favFilter"), group: LIB, view: "library", run: on((l) => l.setFilter("favourite", l.f.favourite ? "" : "yes")) });

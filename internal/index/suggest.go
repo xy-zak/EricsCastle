@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+
+	"ericscastle/internal/openings"
 )
 
 // Suggestion is a player or an opening the library's search fields offer as you type.
@@ -76,31 +78,22 @@ func (x *Index) SuggestOpenings(q string, limit int) []Suggestion {
 			if e.Broken || e.Row.Opening == "" {
 				continue
 			}
-			fam, _, _ := strings.Cut(e.Row.Opening, ":")
-			fams[strings.TrimSpace(fam)]++
+			fam := openings.Family(e.Row.Opening)
+			fams[fam]++
 			if fam != e.Row.Opening {
 				vars[e.Row.Opening]++
 			}
 		}
 	}()
-	match := func(s string) bool {
-		s = strings.ToLower(s)
-		for _, w := range words {
-			if !strings.Contains(s, w) {
-				return false
-			}
-		}
-		return true
-	}
 	var famOut, varOut []Suggestion
 	for name, n := range fams {
-		if match(name) {
+		if openings.Match(name, q) {
 			famOut = append(famOut, Suggestion{Value: name, Count: n, Family: true})
 		}
 	}
 	if len(words) > 0 {
 		for name, n := range vars {
-			if match(name) {
+			if openings.Match(name, q) {
 				varOut = append(varOut, Suggestion{Value: name, Count: n})
 			}
 		}

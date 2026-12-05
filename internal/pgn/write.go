@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/corentings/chess/v2"
 )
 
 // Local is a game played in Eric's Castle, ready to be written as PGN.
@@ -94,25 +96,18 @@ func Write(tags Tags, start string, uci []string, clocks []int64, result string)
 	}
 	var b strings.Builder
 	for _, t := range tags {
-		fmt.Fprintf(&b, "[%s \"%s\"]\n", t.Name, escapeTag(t.Value))
+		fmt.Fprintf(&b, "[%s \"%s\"]\n", t.Name, EscapeTag(t.Value))
 	}
 	b.WriteByte('\n')
 
 	var words []string
-	fields := strings.Fields(pos.String())
-	moveNo, _ := strconv.Atoi(fields[5])
 	needNumber := true
 	for i, u := range uci {
 		m, err := DecodeUCI(pos, u)
 		if err != nil {
 			return nil, errReplay.With("n", i+1, "move", u)
 		}
-		white := strings.Fields(pos.String())[1] == "w"
-		if white {
-			words = append(words, strconv.Itoa(moveNo)+".")
-		} else if needNumber {
-			words = append(words, strconv.Itoa(moveNo)+"...")
-		}
+		words = append(words, MoveNumber(pos, needNumber)...)
 		words = append(words, SAN(pos, m))
 		needNumber = false
 		if i < len(clocks) {
@@ -120,14 +115,24 @@ func Write(tags Tags, start string, uci []string, clocks []int64, result string)
 			needNumber = true
 		}
 		pos = pos.Update(m)
-		if !white {
-			moveNo++
-		}
 	}
 	words = append(words, result)
-	b.WriteString(wrap(words, 80))
+	b.WriteString(Wrap(words, 80))
 	b.WriteByte('\n')
 	return []byte(b.String()), nil
+}
+
+// MoveNumber is the number before a move at pos: "12." for White's, or "12..." for Black's when need is set
+// (after a comment, or at the start of a game Black moves first in).
+func MoveNumber(pos *chess.Position, need bool) []string {
+	f := strings.Fields(pos.String())
+	if f[1] == "w" {
+		return []string{f[5] + "."}
+	}
+	if need {
+		return []string{f[5] + "..."}
+	}
+	return nil
 }
 
 // FormatClock writes ms as h:mm:ss, adding tenths under ten seconds so a
@@ -148,14 +153,16 @@ func FormatClock(ms int64) string {
 	return out
 }
 
-func escapeTag(v string) string {
+// EscapeTag writes a tag's value on one line, with its backslashes and quotes escaped.
+func EscapeTag(v string) string {
 	v = strings.Join(strings.Fields(v), " ") // a tag is one line
 	v = strings.ReplaceAll(v, `\`, `\\`)
 	return strings.ReplaceAll(v, `"`, `\"`)
 }
 
-// wrap joins words with spaces into lines of at most width columns.
-func wrap(words []string, width int) string {
+// Wrap joins words with spaces into lines of at most width columns (a word longer than that has a line to
+// itself).
+func Wrap(words []string, width int) string {
 	var b strings.Builder
 	col := 0
 	for _, w := range words {
@@ -183,7 +190,7 @@ func WithTags(game string, tags Tags) string {
 	}
 	var add []string
 	for _, t := range tags {
-		line := fmt.Sprintf("[%s \"%s\"]", t.Name, escapeTag(t.Value))
+		line := fmt.Sprintf("[%s \"%s\"]", t.Name, EscapeTag(t.Value))
 		at := slices.IndexFunc(lines[:end], func(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), "["+t.Name+" ") })
 		if at >= 0 {
 			lines[at] = line

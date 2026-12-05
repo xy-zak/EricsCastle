@@ -356,8 +356,8 @@ func TestUser(t *testing.T) {
 	c, waits, _ := client(t, f)
 	ctx := context.Background()
 	p, err := c.User(ctx, "z_sl")
-	want := map[string]Rating{"bullet": {2101, 5012, false}, "blitz": {2190, 6400, false}, "rapid": {1990, 12, true}}
-	if err != nil || p.Name != "Z_sl" || p.Title != "FM" || p.URL != "https://lichess.org/@/Z_sl" || p.Games != 11893 || p.Closed || len(p.Ratings) != 3 {
+	want := map[string]Rating{"bullet": {2101, 5012}, "blitz": {2190, 6400}, "rapid": {1990, 12}}
+	if err != nil || p.Name != "Z_sl" || p.Title != "FM" || p.URL != "https://lichess.org/@/Z_sl" || p.Closed || len(p.Ratings) != 3 {
 		t.Fatalf("User: %+v %v", p, err)
 	}
 	for k, r := range want {

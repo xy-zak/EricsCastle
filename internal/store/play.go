@@ -14,6 +14,7 @@ import (
 
 	"github.com/corentings/chess/v2"
 
+	"ericscastle/internal/fsutil"
 	"ericscastle/internal/msg"
 	"ericscastle/internal/pgn"
 )
@@ -207,18 +208,10 @@ func (s *Store) Play() (PlayState, error) {
 	}
 	if _, err := ps.check(); err != nil {
 		// Edited by hand into something that can't be played: set it aside.
-		stamp := time.Now().Format("20060102-150405") // local time, as readJSON's set-aside names are
-		aside := fmt.Sprintf("%s.broken-%s", s.path(playFile), stamp)
-		for n := 2; ; n++ { // a second broken file in the same second gets its own name
-			if _, err := os.Stat(aside); errors.Is(err, fs.ErrNotExist) {
-				break
-			}
-			aside = fmt.Sprintf("%s.broken-%s-%d", s.path(playFile), stamp, n)
-		}
-		if err := os.Rename(s.path(playFile), aside); err != nil {
+		if _, err := fsutil.SetAside(s.path(playFile)); err != nil {
 			return PlayState{}, err
 		}
-		syncDir(filepath.Dir(s.path(playFile)))
+		fsutil.SyncDir(filepath.Dir(s.path(playFile)))
 		return PlayState{}, errNoPlay
 	}
 	return ps, nil
@@ -255,7 +248,7 @@ func (s *Store) clearPlay() error {
 		}
 		return nil
 	}
-	syncDir(filepath.Dir(s.path(playFile))) // a cleared game stays cleared after a crash
+	fsutil.SyncDir(filepath.Dir(s.path(playFile))) // a cleared game stays cleared after a crash
 	return nil
 }
 

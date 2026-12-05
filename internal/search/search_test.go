@@ -390,10 +390,10 @@ func (f *fakeChessCom) EventName(ctx context.Context, g chesscom.Game) (string, 
 	return "Titled Tuesday", nil
 }
 
-func ccGame(n int, m chesscom.Month, day int, class, tc string, rated bool, opp, tournament string) chesscom.Game {
+func ccGame(n int, m chesscom.Month, day int, tc string, rated bool, opp, tournament string) chesscom.Game {
 	end := time.Date(m.Year, time.Month(m.Month), day, 12, 0, n, 0, time.UTC)
 	return chesscom.Game{
-		URL: fmt.Sprintf("https://www.chess.com/game/live/%d", n), Rules: "chess", TimeClass: class, TimeControl: tc, Rated: rated,
+		URL: fmt.Sprintf("https://www.chess.com/game/live/%d", n), Rules: "chess", TimeControl: tc, Rated: rated,
 		EndTime: end.Unix(),
 		PGN: fmt.Sprintf("[Event \"Live Chess\"]\n[Date \"%s\"]\n[White \"eric\"]\n[Black \"%s\"]\n[WhiteElo \"1500\"]\n[BlackElo \"1600\"]\n"+
 			"[TimeControl \"%s\"]\n[Link \"https://www.chess.com/game/live/%d\"]\n[Result \"1-0\"]\n\n1. d4 d5 1-0", end.Format("2006.01.02"), opp, tc, n),
@@ -408,14 +408,14 @@ func TestChessComSearch(t *testing.T) {
 	aug, sep, oct, nov := chesscom.Month{Year: 2026, Month: 8}, chesscom.Month{Year: 2026, Month: 9}, chesscom.Month{Year: 2026, Month: 10}, chesscom.Month{Year: 2026, Month: 11}
 	tt := "https://api.chess.com/pub/tournament/titled-tuesday-1"
 	h.cc.months = map[chesscom.Month][]chesscom.Game{ // each in the order it ended
-		aug: {ccGame(1, aug, 20, "blitz", "180", true, "anna", "")},
-		sep: {ccGame(2, sep, 10, "blitz", "180", true, "anna", ""), ccGame(3, sep, 20, "blitz", "180+2", true, "bob", tt)},
-		oct: {ccGame(4, oct, 5, "daily", "1/86400", true, "anna", ""), ccGame(5, oct, 6, "blitz", "300", false, "anna", ""),
-			ccGame(6, oct, 7, "blitz", "180", true, "anna", tt), ccGame(7, oct, 8, "bullet", "60", true, "bob", "")},
-		nov: {ccGame(8, nov, 1, "blitz", "180", true, "anna", "")},
+		aug: {ccGame(1, aug, 20, "180", true, "anna", "")},
+		sep: {ccGame(2, sep, 10, "180", true, "anna", ""), ccGame(3, sep, 20, "180+2", true, "bob", tt)},
+		oct: {ccGame(4, oct, 5, "1/86400", true, "anna", ""), ccGame(5, oct, 6, "300", false, "anna", ""),
+			ccGame(6, oct, 7, "180", true, "anna", tt), ccGame(7, oct, 8, "60", true, "bob", "")},
+		nov: {ccGame(8, nov, 1, "180", true, "anna", "")},
 	}
 	h.cc.months[oct] = append(h.cc.months[oct], func() chesscom.Game {
-		g := ccGame(9, oct, 9, "blitz", "180", true, "anna", "")
+		g := ccGame(9, oct, 9, "180", true, "anna", "")
 		g.Rules = "chess960"
 		return g
 	}())

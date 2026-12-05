@@ -11,13 +11,15 @@ import { ensureEngine } from "../engine.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
-import { START, startPly, checkSquare, pinned } from "../position.js";
+import { START, startPly, checkSquare, pinned, replayLine } from "../position.js";
 import { clockText, colourName } from "../words.js";
 import { setupScreen } from "./playsetup.js";
 import { t, th } from "../i18n/i18n.js";
 
 const LOW = 20000;  // under 20 s a clock turns red and pulses
-const BOT_WAIT = [600, 1200];  // the bot's move shows no sooner than this after yours (a random time in between)
+// the bot's feel comes from the server (/api/info): the wait before its move shows, and the share of its clock that
+// wait is capped at (app.js has S.info before any view draws)
+const botInfo = () => S.info.bot;
 
 // ── small chess helpers ──
 const other = (c) => (c === "w" ? "b" : "w");
@@ -98,6 +100,7 @@ key({ ...P, keys: ["a"], label: t("play.key.analyse"), when: () => inGame() && !
 key({ ...P, keys: ["n"], label: t("play.key.rematch"), when: () => inGame() && !!live.savedId, run: () => live.rematch() });
 key({ ...P, keys: ["g"], label: t("play.result.newGameTip"), when: () => inGame() && !!live.savedId, run: () => live.newGame() });
 key({ ...P, keys: ["l"], label: t("play.result.libraryTip"), when: () => inGame() && !!live.savedId, run: () => app.go("library") });
+key({ ...P, keys: ["w"], label: t("play.result.tryAgainTip"), when: () => inGame() && !!live?.over && !live.savedId && !live.finishing, run: () => live.finish(live.over) });
 
 // ── the game ──
 class Game {
@@ -147,20 +150,12 @@ class Game {
     this.chess = new Chess(this.st.start || START);
     this.startTurn = this.chess.turn();
     this.startPly = startPly(this.chess.fen());
-    this.fens = [this.chess.fen()];
-    this.lasts = [null];
-    this.sans = [];
-    for (const uci of this.st.moves) {
-      let m;
-      try {
-        m = this.chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
-      } catch {
-        throw new Error(t("play.unplayable"));  // a hand-edited or older saved game: the setup sheet is the way out
-      }
-      this.fens.push(this.chess.fen());
-      this.lasts.push([m.from, m.to]);
-      this.sans.push(m.san);
-    }
+    const start = this.chess.fen();
+    const moves = replayLine(this.chess, this.st.moves);
+    if (moves.length !== this.st.moves.length) throw new Error(t("play.unplayable"));  // a hand-edited or older saved game: the setup sheet is the way out
+    this.fens = [start, ...moves.map((m) => m.fen)];
+    this.lasts = [null, ...moves.map((m) => [m.from, m.to])];
+    this.sans = moves.map((m) => m.san);
   }
   // who made move i (0-based)
   moverOf(i) { return i % 2 === 0 ? this.startTurn : other(this.startTurn); }
@@ -372,7 +367,7 @@ class Game {
   }
 
   // ── the bot: asked after your move (and on a resume at its move). Its clock runs while it thinks; its move shows
-  //    no sooner than BOT_WAIT after yours. A takeback, a resignation, the end or leaving aborts the request. ──
+  //    no sooner than the server's wait after yours. A takeback, a resignation, the end or leaving aborts the request. ──
   async askBot(retried = false) {
     this.cancelBot();
     this.botError = "";
@@ -381,9 +376,10 @@ class Game {
     this.botReq = req;
     this.renderStatus();
     const t0 = performance.now(), tc = this.st.timeControl;
-    let wait = BOT_WAIT[0] + Math.random() * (BOT_WAIT[1] - BOT_WAIT[0]);
-    // the wait runs on the bot's clock: short of time, it waits no longer than the server lets it think (a 50th)
-    if (tc) wait = Math.min(wait, Math.max(0, this.timeLeft(this.chess.turn())) / 50);
+    const waitFor = botInfo();
+    let wait = waitFor.waitMin + Math.random() * (waitFor.waitMax - waitFor.waitMin);
+    // the wait runs on the bot's clock: short of time, it waits no longer than the server lets it think
+    if (tc) wait = Math.min(wait, Math.max(0, this.timeLeft(this.chess.turn())) / waitFor.clockShare);
     const body = { start: this.st.start, moves: [...this.st.moves], elo: this.bot.elo };
     if (tc) Object.assign(body, { wtime: Math.round(Math.max(0, this.timeLeft("w"))), btime: Math.round(Math.max(0, this.timeLeft("b"))), winc: tc.inc, binc: tc.inc });
     let res;
@@ -586,7 +582,7 @@ class Game {
       <p class="pl-res-why">${esc(w.why)}</p>
       ${failed
         ? `<p class="pl-res-why bad"><span class="pl-glyph">×</span>${th("play.result.notSaved", { error: failed })}</p>
-           <p class="row"><button class="do" type="button" data-act="retry" data-tip="${esc(t("play.result.tryAgainTip"))}">${th("play.result.tryAgain")}</button></p>`
+           <p class="row"><button class="do" type="button" data-act="retry" data-tip="${esc(withKey(t("play.result.tryAgainTip"), "w"))}">${th("play.result.tryAgain")}</button></p>`
         : `<p class="row pl-res-acts">
             <button class="do" type="button" data-act="analyse" data-tip="${esc(withKey(t("play.result.analyseTip"), "a"))}">${th("play.analyse")}</button>
             <button class="bk" type="button" data-act="rematch" data-tip="${esc(withKey(t("play.result.rematchTip"), "n"))}">${th("play.result.rematch")}</button>

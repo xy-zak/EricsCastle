@@ -3,7 +3,7 @@
 // while a preview is shown the lines hold still (new snapshots are kept and shown when it ends).
 //
 //   const p = new EnginePanel(el, { onPreview(lineIndex, ply, line) {…}, lines: 3, plies: 14 })
-//   p.set(info)               a live.info message: { fen, depth, lines: [{ multipv, depth, uci, san, cp?, mate? }] }
+//   p.set(info)               a live.info message: { fen, depth, lines: [{ multipv, uci, san, cp?, mate? }] }
 //   p.state(text, { button: { label, tip, run }, stale })   a state in words instead of the depth, with an optional
 //                             quiet button; stale keeps the lines on show, faint (otherwise they go). state(null): thinking
 //   p.clear()                 no lines (a new position)

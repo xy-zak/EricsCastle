@@ -3,9 +3,9 @@
 import { t } from "./i18n/i18n.js";
 
 export const S = {
-  info: null, // { version, data, os, arch, languages: [{ code, name }] } from /api/info
-  settings: null, // { theme, motion, lang, coords, legalDots, autoQueen, engineThreads, engineHash, names, autoAnalyse, analysisPreset } from /api/settings
-  view: null, // the view shown: "explorer", "library", "analyse", "play", "progress", "guide", "settings" or "editor"
+  info: null, // { version, data, os, arch, languages: [{ code, name }], bot: { minElo, maxElo, waitMin, waitMax, clockShare } } from /api/info
+  settings: null, // { theme, motion, lang, coords, legalDots, autoQueen, engineThreads, engineHash, names, autoAnalyse, analysisPreset, contact } from /api/settings
+  view: null, // the view shown: "home", "explorer", "library", "analyse", "play", "progress", "guide", "settings" or "editor"
 };
 
 // the settings' choices, as dropdown options

@@ -47,9 +47,6 @@ const (
 	Blunder    = "blunder"
 )
 
-// LabelNames are every label, as above.
-var LabelNames = []string{Book, Brilliant, Great, Miss, Best, Excellent, Good, Inaccuracy, Mistake, Blunder}
-
 // Notable are the labels the library counts and filters by (and the eval graph marks).
 var Notable = []string{Brilliant, Great, Miss, Inaccuracy, Mistake, Blunder}
 

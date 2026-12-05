@@ -38,9 +38,8 @@ type Client struct {
 
 // Rating is one speed's rating on a Profile.
 type Rating struct {
-	Rating int  `json:"rating"`
-	Games  int  `json:"games"`
-	Prov   bool `json:"prov,omitempty"`
+	Rating int `json:"rating"`
+	Games  int `json:"games"`
 }
 
 // Profile is what the library shows of a player.
@@ -49,7 +48,6 @@ type Profile struct {
 	Title   string            // "GM", "BOT"… or ""
 	URL     string            // https://lichess.org/@/Z_sl
 	Ratings map[string]Rating // ultraBullet, bullet, blitz, rapid, classical, correspondence: only with games > 0
-	Games   int               // count.all
 	Closed  bool              // disabled or tosViolation
 }
 
@@ -116,7 +114,7 @@ func (c *Client) User(ctx context.Context, name string) (Profile, error) {
 		if body.Username == "" {
 			return Profile{}, fmt.Errorf("lichess: %s gave no username", path)
 		}
-		p := Profile{Name: body.Username, Title: body.Title, URL: body.URL, Games: body.Count.All, Closed: body.Disabled || body.TosViolation}
+		p := Profile{Name: body.Username, Title: body.Title, URL: body.URL, Closed: body.Disabled || body.TosViolation}
 		if p.URL == "" { // a closed account's record is bare
 			p.URL = "https://lichess.org/@/" + body.Username
 		}

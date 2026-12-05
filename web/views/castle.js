@@ -15,6 +15,7 @@
 // The pieces are the board's own (board/pieces.svg, wK and wR), drawn inline so their stroke can change; keep them in
 // step with the sprite.
 import { motion } from "../ui.js";
+import { clamp } from "../format.js";
 
 const KING = `<g class="cs-body"><path d="M37 61 C37 68 33 74 30 79 H70 C67 74 63 68 63 61 Z"/><rect x="24" y="79" width="52" height="9" rx="3"/><rect x="32" y="56" width="36" height="7" rx="3.5"/><path d="M33 57 C25 46 24 34 34 30 C41 27 47 30 50 36 C53 30 59 27 66 30 C76 34 75 46 67 57 Z"/><path d="M45.8 4 H54.2 V10.5 H60.5 V18.5 H54.2 V28 H45.8 V18.5 H39.5 V10.5 H45.8 Z"/></g>` +
   `<g class="cs-line"><path d="M36 56 H64"/><path d="M36 63 H64"/><path d="M29 79 H71"/><path d="M50 40 V51"/></g>`;
@@ -35,7 +36,6 @@ const HOP = 0.8;    // how high the rook hops over the king
 const TILT = 12;    // degrees: how far the rook tilts into its hop as the two pass (the king a little less, the other way)
 const TRAIL = [0.7, 3.5];  // motion lines: from this speed (piece widths a second) to full at this one
 
-const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const smooth = (x) => x * x * (3 - 2 * x);
 const inOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 const seg = (p, a, b, e = smooth) => e(clamp((p - a) / (b - a)));

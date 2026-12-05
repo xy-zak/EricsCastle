@@ -1,13 +1,12 @@
 package engine
 
-import "fmt"
-
 // The pinned Stockfish release. Each asset's SHA-256 is the release API's
 // "digest" for it (https://api.github.com/repos/official-stockfish/Stockfish/releases/tags/sf_19),
 // checked when pinned on 2026-12-03.
 const (
-	Version = "Stockfish 19"
-	Release = "sf_19"
+	versionNumber = "19"
+	Version       = "Stockfish " + versionNumber
+	Release       = "sf_" + versionNumber
 	// DownloadBase is where the release's assets are fetched from.
 	DownloadBase = "https://github.com/official-stockfish/Stockfish/releases/download/" + Release + "/"
 	// Licence and source, shown in Settings: Stockfish is GPL-3 and isn't shipped with the app.
@@ -17,9 +16,9 @@ const (
 
 // Asset is one download of the release.
 type Asset struct {
-	Name   string // file name in the release, e.g. stockfish-linux-arm64-universal.tar.gz
-	SHA256 string // hex
-	Size   int64  // bytes
+	Name   string `json:"name"`   // file name in the release, e.g. stockfish-linux-arm64-universal.tar.gz
+	SHA256 string `json:"sha256"` // hex
+	Size   int64  `json:"size"`   // bytes
 }
 
 var manifest = map[string]Asset{
@@ -37,5 +36,3 @@ func AssetFor(goos, goarch string) (Asset, bool) {
 	a, ok := manifest[goos+"/"+goarch]
 	return a, ok
 }
-
-func (a Asset) String() string { return fmt.Sprintf("%s (%d MB)", a.Name, a.Size>>20) }

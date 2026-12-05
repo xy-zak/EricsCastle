@@ -6,9 +6,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"ericscastle/internal/analysis"
+	"ericscastle/internal/fsutil"
 	"ericscastle/internal/msg"
 )
 
@@ -54,7 +54,7 @@ func (s *Store) WriteAnalysis(id string, a *analysis.Analysis) error {
 	if _, err := os.Stat(s.gamePath(id)); errors.Is(err, fs.ErrNotExist) {
 		return notFoundGame(id)
 	}
-	return writeAtomic(s.analysisPath(id), append(b, '\n'))
+	return fsutil.WriteAtomic(s.analysisPath(id), append(b, '\n'))
 }
 
 // StatAnalysis is game id's analysis file's size and time (ErrNotFound when there is none).
@@ -74,24 +74,5 @@ func (s *Store) StatAnalysis(id string) (GameFile, error) {
 
 // ListAnalyses lists analysis/*.json with their sizes and times, as ListGames does games.
 func (s *Store) ListAnalyses() ([]GameFile, error) {
-	entries, err := os.ReadDir(filepath.Join(s.root, analysisDir))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	out := make([]GameFile, 0, len(entries))
-	for _, e := range entries {
-		id, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok || !e.Type().IsRegular() || !ValidID(id) {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		out = append(out, GameFile{ID: id, Size: info.Size(), ModTime: info.ModTime()})
-	}
-	return out, nil
+	return s.listFiles(analysisDir, ".json")
 }

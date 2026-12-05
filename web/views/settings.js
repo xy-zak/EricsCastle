@@ -6,7 +6,7 @@
 // own engine (POST / DELETE /api/engine/custom), and Stockfish's licence and source.
 import { S, app, THEMES, MOTIONS, PRESETS, languages } from "../state.js";
 import { api, ask, dropdown, openDropdown, esc, key, toast, withKey } from "../ui.js";
-import { onEngine, ensureEngine, progressWords } from "../engine.js";
+import { onEngine, ensureEngine, progressWords, mb } from "../engine.js";
 import { t, th } from "../i18n/i18n.js";
 
 let live = null;  // the engine section's actions while Settings is on screen, for its keys
@@ -34,7 +34,6 @@ key({ ...SET, keys: ["g"], label: t("app.set.key.licence"), when: () => !!live?.
 key({ ...SET, keys: ["s"], label: t("app.set.key.source"), when: () => !!live?.status?.source, run: () => live.open("source") });
 
 const HASHES = [64, 128, 256, 512, 1024, 2048];
-const mbOf = (bytes) => Math.round(bytes / 1048576);
 
 export default {
   title: t("app.view.settings"),
@@ -233,7 +232,7 @@ export default {
       } else {
         stateEl.append(para("faint", t("app.set.missing")));
         noteEl.append(para("faint", !st.supported ? t("app.set.noDownload")
-          : st.asset ? t("app.set.missingNoteSize", { version, mb: mbOf(st.asset.size) }) : t("app.set.missingNote", { version })));
+          : st.asset ? t("app.set.missingNoteSize", { version, mb: mb(st.asset.size) }) : t("app.set.missingNote", { version })));
         if (st.error) noteEl.append(para("set-bad", st.error));
         if (st.supported) noteEl.append(actionRow(t("app.engine.download"), "install", withKey(t("app.set.downloadTip"), "d")));
       }
@@ -299,7 +298,7 @@ export default {
       if (!status || status.state === "installing") return;
       if (status.state !== "ready") return ensureEngine("all");
       const version = status.version || "Stockfish";
-      const text = status.asset ? t("app.set.againTextSize", { version, mb: mbOf(status.asset.size) }) : t("app.set.againText", { version });
+      const text = status.asset ? t("app.set.againTextSize", { version, mb: mb(status.asset.size) }) : t("app.set.againText", { version });
       if (!(await ask(t("app.set.againTitle"), text, t("app.set.againButton")))) return;
       try {
         const st = await api("/api/engine/install", { method: "POST", body: {} });

@@ -4,12 +4,12 @@
 // ink tones everywhere, and the score boxes' colours for a result (won green, drawn grey, lost red), never alone.
 import { esc } from "../ui.js";
 import { t, num } from "../i18n/i18n.js";
-import { longDate } from "../words.js";
+import { MONTHS, longDate } from "../words.js";
 import { pieceSVG } from "../board/board.js";
+import { round1, round2, tangents } from "../format.js";
 
 export { esc, t, num };
 
-const MONTHS = t("app.months").split(" ");
 const pad = (n) => String(n).padStart(2, "0");
 
 // days are whole days since 1970-01-01 (the server's, in this browser's time zone)
@@ -23,7 +23,6 @@ export const dayOf = (y, m, day) => Math.round(Date.UTC(y, m, day) / 86400000);
 export const monthText = (mo) => t("app.date.my", { month: MONTHS[mo % 12], y: Math.floor(mo / 12) });
 export const monthShort = (mo) => MONTHS[mo % 12];
 export const monthOfDay = (d) => { const x = dayDate(d); return x.getUTCFullYear() * 12 + x.getUTCMonth(); };
-export const monthStart = (mo) => dayOf(Math.floor(mo / 12), mo % 12, 1);
 
 // numbers in words: a share (0–1) as a percentage, a signed change, a score
 export const pct = (x, digits = 0) => t("progress.pct", { n: digits ? num(x * 100, digits) : num(Math.round(x * 100)) });
@@ -32,10 +31,9 @@ export function signed(n, digits) {
   return (r > 0 ? "+" : r < 0 ? "−" : "±") + num(Math.abs(r), digits);
 }
 export const scoreOf = (g, s) => (g ? s / g : 0);
-export const f1 = (n) => num(Math.round(n * 10) / 10, 1);
+export const f1 = (n) => num(round1(n), 1);
 
-export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-export const p2 = (n) => (Math.round(n * 100) / 100).toString();
+export const p2 = (n) => String(round2(n));
 
 // a linear scale: domain [d0, d1] onto range [r0, r1]
 export function scale(d0, d1, r0, r1) {
@@ -61,15 +59,7 @@ export function curve(xs, ys) {
   const n = xs.length;
   if (!n) return "";
   if (n === 1) return `M${p2(xs[0])} ${p2(ys[0])}`;
-  const s = [], m = new Array(n).fill(0);
-  for (let i = 0; i < n - 1; i++) s[i] = (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i] || 1);
-  m[0] = s[0];
-  m[n - 1] = s[n - 2];
-  for (let i = 1; i < n - 1; i++) {
-    if (s[i - 1] * s[i] <= 0) continue;
-    const h0 = xs[i] - xs[i - 1], h1 = xs[i + 1] - xs[i];
-    m[i] = (3 * (h0 + h1)) / ((2 * h1 + h0) / s[i - 1] + (h1 + 2 * h0) / s[i]);
-  }
+  const m = tangents(xs, ys);
   let d = `M${p2(xs[0])} ${p2(ys[0])}`;
   for (let i = 0; i < n - 1; i++) {
     const h = (xs[i + 1] - xs[i]) / 3;
@@ -79,6 +69,38 @@ export function curve(xs, ys) {
 }
 export const line = (xs, ys) => xs.map((x, i) => `${i ? "L" : "M"}${p2(x)} ${p2(ys[i])}`).join("");
 
+// ── chart pieces the Progress modules share (they live here so no chart module imports another) ──
+// the W/D/L bar: three runs in the score boxes' colours, 2 px of paper between them, with the counts beside
+export function wdlBar(w, d, l, cls = "") {
+  const n = w + d + l || 1;
+  const seg = (k, v) => (v ? `<i class="pg-${k}" style="flex-grow:${v / n}"></i>` : "");
+  return `<span class="pg-wdl ${cls}" role="img" aria-label="${esc(t("progress.wdlAria", { w: num(w), d: num(d), l: num(l) }))}">${seg("win", w)}${seg("draw", d)}${seg("loss", l)}</span>`;
+}
+
+// a histogram of counts, one column each, with a median line; median given, else the middle game's column
+export function moveHist(counts, Wfull, C, { aria, unit, median: med = null }) {
+  const total = counts.reduce((a, c) => a + c, 0);
+  if (!total) return "";
+  const W = Math.min(Wfull, 720);
+  const padB = 18, padT = 18, H = 120, n = counts.length, cw = W / n;
+  const max = Math.max(...counts);
+  let b = "";
+  counts.forEach((c, i) => {
+    const h = (c / max) * (H - padT - padB);
+    const label = i === n - 1 ? `${i + 1}+` : String(i + 1);
+    if (c) b += `<rect class="pg-col" x="${p2(i * cw + 1)}" y="${p2(H - padB - h)}" width="${p2(Math.max(1, cw - 2))}" height="${p2(h)}" rx="1.5" ${C.c(card(t(unit, { n: label }), t("progress.gamesN", { n: c, count: num(c) }), kv(t("progress.share"), pct(c / total))))}/>`;
+    if (i % (n > 15 && W < 560 ? 5 : n > 15 ? 2 : 1) === 0 || i === n - 1) b += text(i * cw + cw / 2, H - 5, label);
+  });
+  let m = med;
+  if (m == null) {
+    let acc = 0;
+    m = counts.findIndex((c) => (acc += c) >= total / 2) + 1;
+  }
+  const mx = (Math.min(m, n) - 0.5) * cw;
+  b += `<line class="pg-med" x1="${p2(mx)}" x2="${p2(mx)}" y1="${padT - 2}" y2="${H - padB}"/>` + text(mx, padT - 6, t("progress.median", { n: num(m) }), "pg-ax", mx > W - 60 ? "end" : mx < 60 ? "start" : "middle");
+  return svg(W, H, aria, b, "pg-hist");
+}
+
 // an arc of a ring, from angle a0 to a1 (radians, 0 at the top, clockwise), radii r0 (inner) to r1, round (cx, cy)
 export function arc(cx, cy, r0, r1, a0, a1) {
   const pt = (r, a) => `${p2(cx + r * Math.sin(a))} ${p2(cy - r * Math.cos(a))}`;
@@ -86,25 +108,6 @@ export function arc(cx, cy, r0, r1, a0, a1) {
   if (a1 - a0 >= Math.PI * 2 - 1e-6) a1 = a0 + Math.PI * 2 - 1e-4;
   return `M${pt(r1, a0)}A${p2(r1)} ${p2(r1)} 0 ${big} 1 ${pt(r1, a1)}L${pt(r0, a1)}` + (r0 > 0 ? `A${p2(r0)} ${p2(r0)} 0 ${big} 0 ${pt(r0, a0)}Z` : "Z");
 }
-
-// a Gaussian moving average over values at positions xs (as the accuracy chart's trend)
-export function smooth(xs, vals, sigma) {
-  return xs.map((x) => {
-    let s = 0, w = 0;
-    for (let j = 0; j < xs.length; j++) {
-      const d = xs[j] - x;
-      if (Math.abs(d) > 3 * sigma) continue;
-      const k = Math.exp(-(d * d) / (2 * sigma * sigma));
-      s += k * vals[j];
-      w += k;
-    }
-    return w ? s / w : 0;
-  });
-}
-
-// ── a result's mark and words: won green, drawn grey, lost red (the library's score boxes), each with a shape too ──
-export const RES = { 1: "win", 0: "draw", "-1": "loss" };
-export const resClass = (r) => "pg-" + RES[r];
 
 // a score (0–1) on the win/loss scale: a class from far below even (loss-2) to far above (win-2), and a word
 export function scoreClass(s) {

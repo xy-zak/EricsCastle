@@ -470,7 +470,7 @@ func (f *fakeChessCom) EventName(ctx context.Context, g chesscom.Game) (string, 
 
 func ccGame(n int, m chesscom.Month, rules, tournament string) chesscom.Game {
 	return chesscom.Game{
-		URL: fmt.Sprintf("https://www.chess.com/game/live/%d", n), Rules: rules, TimeClass: "blitz", Rated: true,
+		URL: fmt.Sprintf("https://www.chess.com/game/live/%d", n), Rules: rules, Rated: true,
 		EndTime:    time.Date(m.Year, time.Month(m.Month), 10, 12, 0, n, 0, time.UTC).Unix(),
 		PGN:        fmt.Sprintf("[Event \"Live Chess\"]\n[Link \"https://www.chess.com/game/live/%d\"]\n[Result \"*\"]\n\n1. d4 *", n),
 		White:      chesscom.Player{Username: "Eric", Result: "win"},

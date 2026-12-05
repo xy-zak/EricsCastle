@@ -32,7 +32,7 @@ export function evalScore(e) {
 }
 
 // White's win % for a score, and the number to show
-export function barValue(score, turn) {
+function barValue(score, turn) {
   if (!score) return { p: 50, text: "" };
   if (score.mate != null) {
     if (score.mate === 0) return { p: turn === "w" ? 0 : 100, text: "#" };

@@ -66,9 +66,9 @@ export default {
   "library.sortBy.moves": "Sort by moves",
   "library.sortBy.whiteElo": "Sort by White's rating",
   "library.sortBy.blackElo": "Sort by Black's rating",
-  // {sort} is one of the library.sortBy words above
-  "library.sortTip": "{sort} · S next column, R reverse",
-  "library.sortTipOn": "{sort}, the other way · S next column, R reverse",
+  // {sort} is one of the library.sortBy words above; {next} and {reverse} name the S and R keys
+  "library.sortTip": "{sort} · {next} · {reverse}",
+  "library.sortTipOn": "{sort}, the other way · {next} · {reverse}",
   // the speeds, as the table and the Speed filter name them
   "library.speed.ultrabullet": "Ultrabullet",
   "library.speed.bullet": "Bullet",
@@ -195,7 +195,7 @@ export default {
   "library.import.reading": "Reading {name}…",
   "library.import.readingFiles": "Reading {count} files…",
   "library.import.emptyFile": "There's nothing in this file.",
-  // what an import found, its parts joined by " · ": "38 added · 2 duplicates"
+  // what an import found, its parts joined by app.listSep: "38 added · 2 duplicates"
   "library.import.added": "{count} added",
   "library.import.duplicates.one": "{count} duplicate",
   "library.import.duplicates.other": "{count} duplicates",
@@ -251,8 +251,8 @@ export default {
   "library.del.title.one": "Delete {count} game?",
   "library.del.title.other": "Delete {count} games?",
   "library.del.text": "Their files and analysis go. This can't be undone from here (a deleted game's file is in the data folder's trash).",
-  "library.del.kept.one": "{count} synced game will stay.",
-  "library.del.kept.other": "{count} synced games will stay.",
+  "library.del.textKept.one": "Their files and analysis go. This can't be undone from here (a deleted game's file is in the data folder's trash). {count} synced game will stay.",
+  "library.del.textKept.other": "Their files and analysis go. This can't be undone from here (a deleted game's file is in the data folder's trash). {count} synced games will stay.",
   "library.del.button": "− Delete",
   "library.del.done.one": "{count} game deleted.",
   "library.del.done.other": "{count} games deleted.",
@@ -274,4 +274,7 @@ export default {
   "library.key.delete": "Delete the ticked games (asks first)",
   "library.key.clearSel": "Untick every game",
   "library.key.cancelQueue": "Stop analysing: the game running now and every queued one",
+  "library.key.tickPage": "Tick every game shown",
+  "library.key.unfav": "Unfavourite the ticked games",
+  "library.key.favFilter": "Only your favourite games",
 };

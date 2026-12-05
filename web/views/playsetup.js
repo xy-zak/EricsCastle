@@ -2,7 +2,7 @@
 // the start position and the options, with a preview board. It remembers the last choices. Start saves the new game
 // on the server (ctx.begin) and the game screen takes over (play.js). Its keys are registered in play.js.
 import { S, app } from "../state.js";
-import { esc, el, toast, ask, dropdown, openDropdown, withKey } from "../ui.js";
+import { esc, el, toast, ask, dropdown, openDropdown, withKey, stored } from "../ui.js";
 import { Board } from "../board/board.js";
 import { ensureEngine } from "../engine.js";
 import { START, checkPosition, legalWords, nothingToPlay } from "../position.js";
@@ -33,23 +33,26 @@ const STARTS = [
   { value: "fen", text: t("play.setup.fromFen") },
   { value: "editor", text: t("app.view.editor"), note: t("play.setup.editorNote") },
 ];
-// The bot's strength: Stockfish's UCI_Elo range, with named stops on the way
-export const ELO = { min: 1320, max: 3190, step: 10 };
-export const STOPS = [
+// The bot's strength range is the server's (/api/info: store.MinElo..MaxElo), so the slider can't offer a value the
+// API refuses. The named stops are this screen's own.
+const STEP = 10;
+const botInfo = () => S.info.bot;  // app.js has S.info before any view draws
+const STOPS = () => [
   [1400, t("play.setup.stop.club")], [1800, t("play.setup.stop.strongClub")], [2100, t("play.setup.stop.expert")],
-  [2400, t("play.setup.stop.master")], [2750, t("play.setup.stop.superGM")], [3190, t("play.setup.stop.max")],
+  [2400, t("play.setup.stop.master")], [2750, t("play.setup.stop.superGM")], [botInfo().maxElo, t("play.setup.stop.max")],
 ];
-const clampElo = (v) => Math.min(ELO.max, Math.max(ELO.min, Math.round(v / ELO.step) * ELO.step));
+const clampElo = (v) => { const b = botInfo(); return Math.min(b.maxElo, Math.max(b.minElo, Math.round(v / STEP) * STEP)); };
 // the strength in words: a stop's name, or where it lies between two
 function eloWords(v) {
-  const at = STOPS.find(([e]) => e === v);
+  const stops = STOPS();
+  const at = stops.find(([e]) => e === v);
   if (at) return at[1];
-  const next = STOPS.findIndex(([e]) => e > v);
-  if (next === 0) return t("play.setup.below", { stop: STOPS[0][1] });
-  return t("play.setup.between", { low: STOPS[next - 1][1], high: STOPS[next][1] });
+  const next = stops.findIndex(([e]) => e > v);
+  if (next === 0) return t("play.setup.below", { stop: stops[0][1] });
+  return t("play.setup.between", { low: stops[next - 1][1], high: stops[next][1] });
 }
-const frac = (v) => (v - ELO.min) / (ELO.max - ELO.min);
-export const botName = (elo) => `Stockfish (${elo})`;
+const frac = (v) => { const b = botInfo(); return (v - b.minElo) / (b.maxElo - b.minElo); };
+const botName = (elo) => `Stockfish (${elo})`;
 
 // What the setup remembers between visits (opponent, names, strength, time, options). localStorage can be missing or
 // refuse (private windows, blocked storage), so every access is guarded and the defaults stand in.
@@ -59,18 +62,14 @@ const DEFAULTS = {
   time: "10+5", minutes: "10", inc: "5", takebacks: true, autoFlip: false, hints: true,
 };
 function loadSetup() {
-  try {
-    const p = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SAVED) || "{}") };
-    p.elo = clampElo(Number(p.elo) || DEFAULTS.elo);
-    if (!OPPONENTS.some((o) => o.value === p.opponent)) p.opponent = "friend";
-    if (!COLOURS.some((o) => o.value === p.colour)) p.colour = "white";
-    return p;
-  } catch {
-    return { ...DEFAULTS };
-  }
+  const p = { ...DEFAULTS, ...stored.get(SAVED, {}) };
+  p.elo = clampElo(Number(p.elo) || DEFAULTS.elo);
+  if (!OPPONENTS.some((o) => o.value === p.opponent)) p.opponent = "friend";
+  if (!COLOURS.some((o) => o.value === p.colour)) p.colour = "white";
+  return p;
 }
 function saveSetup(s) {
-  try { localStorage.setItem(SAVED, JSON.stringify(s)); } catch { /* not remembered; nothing else depends on it */ }
+  stored.set(SAVED, s);
 }
 
 // setupScreen(ctx, { fen, current }): draws the sheet into ctx.root. fen: a start position to offer (#/play/fen/…);
@@ -78,8 +77,9 @@ function saveSetup(s) {
 export function setupScreen(ctx, { fen = "", current = null } = {}) {
   const pref = loadSetup();
   const root = ctx.root;
-  const ticks = STOPS.map(([e]) => `<i style="--f: ${frac(e).toFixed(4)}"></i>`).join("");
-  const stops = STOPS.map(([e, name]) => `<button class="inl pl-stop" type="button" data-elo="${e}">${esc(name)} <span class="num">${e}</span></button>`).join("");
+  const stopsList = STOPS();
+  const ticks = stopsList.map(([e]) => `<i style="--f: ${frac(e).toFixed(4)}"></i>`).join("");
+  const stops = stopsList.map(([e, name]) => `<button class="inl pl-stop" type="button" data-elo="${e}">${esc(name)} <span class="num">${e}</span></button>`).join("");
   root.innerHTML = `
     <section class="pl">
       <div class="pl-main"><div class="pl-board"></div></div>
@@ -94,7 +94,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
           <div class="pl-row" data-for="bot"><label class="label faint" for="pl-elo">${th("play.setup.strength")}</label>
             <div class="pl-elo">
               <p class="pl-elo-v"><output class="num" for="pl-elo" id="pl-elo-n"></output><span class="pl-elo-w"></span></p>
-              <div class="pl-range"><input type="range" id="pl-elo" min="${ELO.min}" max="${ELO.max}" step="${ELO.step}" value="${pref.elo}" data-tip="${esc(withKey(t("play.setup.eloTip"), "e"))}"><span class="pl-ticks" aria-hidden="true">${ticks}</span></div>
+              <div class="pl-range"><input type="range" id="pl-elo" min="${botInfo().minElo}" max="${botInfo().maxElo}" step="${STEP}" value="${pref.elo}" data-tip="${esc(withKey(t("play.setup.eloTip"), "e"))}"><span class="pl-ticks" aria-hidden="true">${ticks}</span></div>
               <p class="pl-stops" role="group" aria-label="${esc(t("play.setup.stops"))}">${stops}</p>
             </div></div>
           <div class="pl-row" data-for="bot"><span class="label faint" id="pl-l-colour">${th("play.setup.youPlay")}</span><span class="pl-cell"><span data-slot="colour"></span></span></div>
@@ -184,8 +184,8 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
   // [ and ]: the next named stop down or up from where the slider is
   function stepStop(d) {
     const v = Number(eloEl.value);
-    const list = STOPS.map(([e]) => e);
-    const to = d > 0 ? list.find((e) => e > v) ?? ELO.max : [...list].reverse().find((e) => e < v) ?? ELO.min;
+    const list = STOPS().map(([e]) => e);
+    const to = d > 0 ? list.find((e) => e > v) ?? botInfo().maxElo : [...list].reverse().find((e) => e < v) ?? botInfo().minElo;
     setElo(to);
   }
 

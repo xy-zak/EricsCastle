@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -146,13 +145,4 @@ func Words(code string) func(key string) (string, bool) {
 		s, ok := c[key]
 		return s, ok && s != ""
 	}
-}
-
-// Files are the catalog files of a language, without .js: what i18n.js loads (all but server).
-func Files(code string) []string {
-	files, _ := fs.Glob(FS, "i18n/"+code+"/*.js")
-	for i, f := range files {
-		files[i] = strings.TrimSuffix(path.Base(f), ".js")
-	}
-	return files
 }

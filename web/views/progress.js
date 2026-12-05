@@ -14,13 +14,13 @@
 // on, and the coverage line offers to analyse the rest. Each chart is drawn at its panel's width (progresskit.js) and
 // again when that changes; hovering a mark shows our card, and a mark for a game opens it in Analyse.
 import { S, app } from "../state.js";
-import { api, el, esc, toast, ask, dropdown, key, withKey, openDropdown, menuButton, motion } from "../ui.js";
+import { api, el, esc, toast, ask, dropdown, key, withKey, openDropdown, menuButton, motion, stored } from "../ui.js";
 import { typedDate } from "../words.js";
 import { ensureEngine } from "../engine.js";
 import { t, th, num } from "../i18n/i18n.js";
-import { Cards, dayYear } from "./progresskit.js";
+import { Cards, dayYear, moveHist } from "./progresskit.js";
 import { career, ratingJourney, ratingFacts, calendar, calendarWords, punchcard, fatigue, tilt, seriesName, speedName } from "./progresstime.js";
-import { sunburst, stream, openingTable, moveHist, expected, expectedWords, scatter, rivals, upsets, flow, rates, autopsy, endings, lengths } from "./progressgames.js";
+import { sunburst, stream, openingTable, expected, expectedWords, scatter, rivals, upsets, flow, rates, autopsy, endings, lengths } from "./progressgames.js";
 import { accuracyBands, heat, labelSplit, panic, spent, clockTiles, radar, habits, gallery, milestones, botLadder } from "./progressplay.js";
 import { yearInReview, compare, compareTable, PERIODS } from "./progressstory.js";
 
@@ -29,8 +29,8 @@ const SPEEDS = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "corresp
 const SITES = { lichess: "Lichess", chesscom: "Chess.com" };
 const LOCAL = "ericscastle.progress";  // per browser: the calendar's measure, the then-and-now choice
 const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } };
-const remembered = () => { try { return JSON.parse(localStorage.getItem(LOCAL) || "{}") || {}; } catch { return {}; } };
-const remember = (patch) => { try { localStorage.setItem(LOCAL, JSON.stringify({ ...remembered(), ...patch })); } catch { /* private window */ } };
+const remembered = () => stored.get(LOCAL, {});
+const remember = (patch) => stored.set(LOCAL, { ...remembered(), ...patch });
 
 let live = null;  // the Progress on screen, for the keys
 

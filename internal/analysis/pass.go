@@ -216,10 +216,7 @@ func Build(g Game, results []Result) (*Analysis, error) {
 		} else {
 			a.Counts.Black.add(label)
 		}
-		w := 1.0
-		if k-1 < len(weights) {
-			w = weights[k-1]
-		}
+		w := weights[k-1]
 		bySide[side].accs = append(bySide[side].accs, acc)
 		bySide[side].weights = append(bySide[side].weights, w)
 		ph := PhaseOf(a.Phases, k)

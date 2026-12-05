@@ -15,6 +15,7 @@ import { castle } from "./castle.js";
 import { t, th, num } from "../i18n/i18n.js";
 
 const TITLE = "Eric's Castle";
+const SEP = t("app.listSep");  // between the parts of a line, as this language writes it
 const WAIT = 350;   // ms on arrival before the pieces move
 const PLAY = 2600;  // ms the castling takes
 const BACK = 700;   // ms to uncastle, from castled, before playing again
@@ -102,10 +103,10 @@ function summary(p, signal) {
     if (newest) parts.push(esc(t("app.home.newest", { date: longDate(newest) })));
     if (accounts) {
       const k = accounts.length, last = accounts.map((a) => a.synced).filter(Boolean).sort().pop();
-      const words = !k ? t("app.home.noAccounts") : [t("app.home.accountCount", { n: k, count: num(k) }), last ? t("app.home.lastSync", { when: ago(last) }) : ""].filter(Boolean).join(" · ");
+      const words = !k ? t("app.home.noAccounts") : [t("app.home.accountCount", { n: k, count: num(k) }), last ? t("app.home.lastSync", { when: ago(last) }) : ""].filter(Boolean).join(SEP);
       parts.push(`<a class="home-sync" href="#/explorer" data-tip="${esc(withKey(t("app.home.syncTip"), "1"))}">${esc(words)}</a>`);
     }
-    const html = parts.join(" · ");
+    const html = parts.join(SEP);
     if (p.dataset.html !== html) {
       p.innerHTML = html;
       p.dataset.html = html;

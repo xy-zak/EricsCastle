@@ -1,4 +1,4 @@
-/* Shared components: the base, the five kinds of control, the top bar, and the surfaces (menus, dialogs, toasts, tips).
+/* Shared components: the base, the seven kinds of control, the top bar, and the surfaces (menus, dialogs, toasts, tips).
    The views' own layout is in app.css, board/board.css and views/*.css.
 
    The controls, one look per kind, everywhere (from the VOPUS Design Changelog):
@@ -8,6 +8,11 @@
    3. Inline  text only, for one item in a list or table: .add  + Tag ⌄;  × takes the item out (red on hover).
    4. Dropdown  VALUE ⌄  sets one property where it is shown. All share one menu, which filters as you type.
    5. Field   typed in place: a hairline under it on hover, ink when focused; it saves when you leave it.
+   6. Multi-select  chips that ink in when pressed, with Allo's ✓ (a state is never colour alone), for choosing any of
+      a set where none pressed means all (the Explorer's speeds, .sy-chip in views/sync.css). They wrap, so they stay
+      usable on a phone.
+   7. Segmented  one of a few choices in one hairline frame, the one in use filled: a radiogroup that ← → step while
+      it has focus (Analyse's depth, .an-depth in views/analyse.css).
    Every action has a key, named in its tooltip; ? lists them all, / searches, Esc closes the top-most thing. */
 
 @property --rond { syntax: "<number>"; inherits: true; initial-value: 30; }  /* registered, so it animates */
@@ -123,7 +128,7 @@ input[type="checkbox"]:disabled { border-color: var(--line-2); cursor: default; 
 /* Guide and Settings are how the app works, not the chess: set apart by a rule and a wider gap */
 .tab-set { margin-left: 1.5rem; }
 .tab-set::before { content: ""; position: absolute; left: -1.5rem; top: 30%; bottom: 30%; width: 0.0625rem; background: var(--line-2); }
-/* the middle is the view's own: Analyse's New analysis (views/analyse.js); empty elsewhere */
+/* the middle of the top bar (#top-mid): no view writes it now; the tight row still measures it (app.js topFit) */
 .top-mid { justify-self: center; display: flex; align-items: center; min-width: 0; }
 .top-q { display: inline-flex; align-items: baseline; gap: .5em; width: min(26rem, 34vw); border-bottom: 0.0625rem solid var(--line-2); color: var(--faint);
   transition: border-color .2s, color .2s; }
@@ -206,6 +211,11 @@ td:first-child { font-weight: 600; }
 .bar.cur::before { content: ""; position: absolute; top: -1px; left: 0; right: 0; height: 0.0625rem; background: var(--ink); transform: scaleX(0); transform-origin: left; animation: ink-in .9s var(--ease) .15s forwards; }
 @keyframes ink-in { to { transform: none; } }
 .bar .bar-end { margin-left: auto; display: flex; align-items: center; gap: 1rem; }
+
+/* ── a progress hairline (Analyse, players, search, the Explorer): a thin rule that fills with ink (--p, 0–1) ── */
+.an-pbar { position: relative; height: 0.125rem; background: var(--line); overflow: hidden; }
+.an-pbar i { position: absolute; inset: 0; background: var(--ink); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform .35s var(--ease); }
+@keyframes an-wait { from { translate: 0; } to { translate: 300%; } }  /* a short stroke that waits, back and forth */
 
 /* ── the error page the server sends (http.go) ── */
 .status-page { display: grid; place-items: center; padding: var(--gutter); }

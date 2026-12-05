@@ -121,7 +121,6 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("POST /api/analyse-all", s.apiAnalyseAll)
 	m.HandleFunc("GET /api/analysis/queue", s.apiQueue)
 	m.HandleFunc("DELETE /api/analysis/queue", s.apiCancelQueue)
-	m.HandleFunc("GET /api/stats/accuracy", s.apiAccuracyStats)
 	m.HandleFunc("GET /api/stats/progress", s.apiProgress)
 	m.HandleFunc("GET /api/openings", s.apiOpenings)
 	m.HandleFunc("GET /api/openings/suggest", s.apiOpeningsSuggest)
@@ -165,6 +164,11 @@ func (s *Server) apiInfo(w http.ResponseWriter, r *http.Request) {
 		"os":        runtime.GOOS,
 		"arch":      runtime.GOARCH,
 		"languages": web.Languages(),
+		// what Play's setup and its bot wait need, so the browser doesn't copy the range or the timing
+		"bot": map[string]any{
+			"minElo": store.MinElo, "maxElo": store.MaxElo,
+			"waitMin": botWaitMin.Milliseconds(), "waitMax": botWaitMax.Milliseconds(), "clockShare": botClockShare,
+		},
 	})
 }
 

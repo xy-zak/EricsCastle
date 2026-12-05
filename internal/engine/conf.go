@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"ericscastle/internal/fsutil"
 )
 
 // confFile is the engine in use, in the engine/ folder:
@@ -20,7 +22,7 @@ import (
 const confFile = "engine.json"
 
 // installDir is where the download's executable and Copying.txt go: stockfish-19/.
-var installDir = "stockfish-" + strings.TrimPrefix(Release, "sf_")
+const installDir = "stockfish-" + versionNumber
 
 type conf struct {
 	Name   string `json:"name"`
@@ -51,8 +53,7 @@ func readConf(dir string) (*conf, error) {
 	}
 	var c conf
 	if err := json.Unmarshal(b, &c); err != nil || c.Path == "" {
-		aside := fmt.Sprintf("%s.broken-%s", path, time.Now().Format("20060102-150405"))
-		if err := os.Rename(path, aside); err != nil {
+		if _, err := fsutil.SetAside(path); err != nil {
 			return nil, fmt.Errorf("%s is broken and couldn't be set aside: %w", confFile, err)
 		}
 		return nil, nil
@@ -65,46 +66,7 @@ func writeConf(dir string, c *conf) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(filepath.Join(dir, confFile), append(b, '\n'))
-}
-
-// writeAtomic writes a temporary file beside path, syncs it and renames it over path, so a reader sees the old
-// file or the new one, never half of one.
-func writeAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer os.Remove(tmp) // no-op once renamed
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	syncDir(dir)
-	return nil
-}
-
-// syncDir makes a rename durable. Windows can't open a folder for syncing, and doesn't need to.
-func syncDir(dir string) {
-	if d, err := os.Open(dir); err == nil {
-		d.Sync()
-		d.Close()
-	}
+	return fsutil.WriteAtomic(filepath.Join(dir, confFile), append(b, '\n'))
 }
 
 // findDownloaded is the executable in stockfish-19/, if one was installed: the file there that isn't

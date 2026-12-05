@@ -2,8 +2,9 @@
 // and now, two stretches of time side by side, every number with how it changed. Both ask the server for the same
 // numbers as the page, for their own dates.
 import { api, esc, dialog, motion } from "../ui.js";
-import { t, num, pct, signed, f1, scoreOf, dayText, dayOf, dayISO, monthText, monthOfDay } from "./progresskit.js";
-import { wdlBar, seriesName } from "./progresstime.js";
+import { t, num, pct, signed, f1, scoreOf, dayText, dayOf, dayISO, monthText, monthOfDay, wdlBar } from "./progresskit.js";
+import { WEEKDAYS_LONG } from "../words.js";
+import { seriesName } from "./progresstime.js";
 
 // ── the year in review ──
 // cards are [label, big, words] (words a sentence; big the number, or a short phrase), from that year's numbers
@@ -32,7 +33,7 @@ function yearCards(p, year) {
   if (p.streaks.win.n >= 2) cards.push([t("progress.streak.win"), num(p.streaks.win.n), t("progress.runDates", { from: dayText(p.streaks.win.from), to: dayText(p.streaks.win.to) })]);
   let bw = 0, bh = 0, bg = 0;
   p.punch.forEach((row, w) => row.forEach((c, h) => { if (c.g > bg) { bg = c.g; bw = w; bh = h; } }));
-  if (bg) cards.push([t("progress.yir.hour"), `${String(bh).padStart(2, "0")}:00`, t("progress.yir.hourWords", { day: t("progress.weekdaysLong").split(" ")[bw], n: num(bg) })]);
+  if (bg) cards.push([t("progress.yir.hour"), `${String(bh).padStart(2, "0")}:00`, t("progress.yir.hourWords", { day: WEEKDAYS_LONG[bw], n: num(bg) })]);
   const acc = p.accuracy || [];
   if (acc.length) {
     const n = acc.reduce((s, m) => s + m.n, 0), med = acc.reduce((s, m) => s + m.q[1] * m.n, 0) / n;

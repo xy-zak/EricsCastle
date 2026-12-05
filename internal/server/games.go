@@ -106,16 +106,12 @@ func (s *Server) apiGetGame(w http.ResponseWriter, r *http.Request) {
 
 // parseGameFile is the first game of a game's text, or false once it has answered why there's none (422).
 func (s *Server) parseGameFile(w http.ResponseWriter, b []byte) (*pgn.Game, bool) {
-	games, errs := pgn.Parse(string(b))
-	if len(games) == 0 {
-		why := errNoGameInFile.With()
-		if len(errs) > 0 {
-			why = errUnreadable.With("why", errs[0])
-		}
-		s.fail(w, http.StatusUnprocessableEntity, why)
+	g, err := parseFirst(b)
+	if err != nil {
+		s.fail(w, http.StatusUnprocessableEntity, err)
 		return nil, false
 	}
-	return games[0], true
+	return g, true
 }
 
 // gamePayload is game id's GET /api/games/{id} payload from its parsed PGN g and its row: for a library game, and

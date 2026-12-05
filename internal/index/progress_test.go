@@ -344,6 +344,52 @@ func TestProgress(t *testing.T) {
 	}
 }
 
+// A game between two people here: neither side is an engine, so with neither name yours mySide says both are
+// (Rule 54's "both in a game for two"), and Progress leaves it out of "you" (Rule 60) with the account tabs' counts
+// agreeing with the games they show.
+func TestProgressTwoPlayerLocalGame(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps := store.PlayState{White: "me", Black: "friend", Opponent: "friend",
+		Moves: []string{"e2e4", "e7e5"}, Started: "2026-03-12T10:00:00Z"}
+	if _, err := st.FinishPlay(ps, "1-0", "resignation"); err != nil {
+		t.Fatal(err)
+	}
+	x := New(st)
+	if err := x.Load(); err != nil {
+		t.Fatal(err)
+	}
+	page := x.Query(Query{Limit: 100})
+	if page.Total != 1 {
+		t.Fatalf("library: %d games, want 1", page.Total)
+	}
+	if r := page.Rows[0]; !r.Mine || r.You != "both" {
+		t.Fatalf("library row: mine %v, you %q", r.Mine, r.You)
+	}
+	m := newMatcher(Query{})
+	if w, b := m.mySide(&page.Rows[0]); !w || !b {
+		t.Errorf("mySide = %v %v, want both", w, b)
+	}
+	p := x.Progress(ProgressQuery{})
+	if p.Games != 0 {
+		t.Errorf("you: %d games, want 0 (a game for two is left out)", p.Games)
+	}
+	local := x.Progress(ProgressQuery{Account: "local"})
+	if local.Games != 0 {
+		t.Errorf("local: %d games, want 0", local.Games)
+	}
+	// the account choices are the tabs' counts, built from the same side rule as the answer (R2-03)
+	for _, ans := range []*Progress{p, local} {
+		for _, a := range ans.Accounts {
+			if (a.Key == "" || a.Key == "local") && a.Games != 0 {
+				t.Errorf("account %q counts %d games the tab doesn't show", a.Key, a.Games)
+			}
+		}
+	}
+}
+
 func TestParseProgressQuery(t *testing.T) {
 	for params, ok := range map[string]bool{
 		"":                                      true,

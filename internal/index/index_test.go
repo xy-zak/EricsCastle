@@ -832,31 +832,6 @@ func TestAnalysisPlyCountIsChecked(t *testing.T) {
 	}
 }
 
-func TestAccuracyPoints(t *testing.T) {
-	st, x := library(t)
-	analyse(t, st, x, "li-QwErTy12", 60, 95, nil, false)
-	analyse(t, st, x, "li-abcdEFGH", 90, 70, nil, false)
-	pts := x.AccuracyPoints(Query{Player: "ericthered"})
-	if len(pts) != 2 {
-		t.Fatalf("points %+v", pts)
-	}
-	a, b := pts[0], pts[1]
-	if a.ID != "li-abcdEFGH" || a.Side != "white" || *a.Accuracy != 90 || a.Opponent != "knightowl" || a.Date != "2026.11.30" ||
-		a.Result != "1-0" || a.Speed == "" || *a.Perf != analysis.Perf(90) || a.Phases.Opening == nil || *a.Phases.Opening != 85 {
-		t.Errorf("first point %+v", a)
-	}
-	if b.ID != "li-QwErTy12" || b.Side != "black" || *b.Accuracy != 95 || b.Opponent != "knightowl" || *b.Phases.Middlegame != 95 {
-		t.Errorf("second point %+v", b)
-	}
-	// Your side, by your names; nothing for games that aren't yours.
-	if pts := x.AccuracyPoints(Query{}); len(pts) != 0 {
-		t.Errorf("no names: %+v", pts)
-	}
-	if pts := x.AccuracyPoints(Query{Names: []string{"knightowl"}}); len(pts) != 2 || pts[0].Side != "black" || pts[1].Side != "white" {
-		t.Errorf("knightowl: %+v", pts)
-	}
-}
-
 // Analysis files added, changed or removed by hand are found by the watcher, as games are; new games are told to
 // OnAdded.
 func TestAnalysisWatched(t *testing.T) {

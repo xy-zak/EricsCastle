@@ -11,6 +11,8 @@ export default {
   "app.skip": "Skip to content",
   "app.nav": "Views",
   "app.top": "Top",
+  // between the parts of a line (home's library line, a sync's progress), as this language writes it
+  "app.listSep": " · ",
   "app.offline": "Eric's Castle isn't answering. Is it still running?",
   "app.soon": "{what} isn't built yet. It's on the way.",
   "app.comingSoon": "Coming soon",
@@ -87,6 +89,7 @@ export default {
   "app.white": "White",
   "app.black": "Black",
   "app.months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
+  "app.monthsLong": "January February March April May June July August September October November December",
   "app.date.dmy": "{d} {month} {y}",
   "app.date.my": "{month} {y}",
   // how long ago (words.js ago): "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago", then "on 4 Mar 2023"

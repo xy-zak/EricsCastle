@@ -303,7 +303,7 @@ func (m *Syncer) cancel(k string, forget bool) bool {
 	m.queue[i].cancel()
 	m.queue = slices.Delete(m.queue, i, i+1)
 	if st := m.states[k]; st != nil {
-		st.State, st.Finished = StateCancelled, now()
+		st.State, st.Finished = StateCancelled, Now()
 		m.emit(st)
 		if forget {
 			delete(m.states, k)
@@ -347,7 +347,7 @@ func (m *Syncer) work() {
 			m.states[j.key] = st
 		}
 		if st.State = StateRunning; !st.Paused { // a paused sync resumed keeps its start and its counts
-			st.Started = now()
+			st.Started = Now()
 		}
 		st.Paused = false
 		r := &run{m: m, job: j, st: st, added: j.added}
@@ -366,7 +366,17 @@ func (m *Syncer) emit(st *State) {
 	}
 }
 
-func now() time.Time { return time.Now().UTC().Truncate(time.Second) }
+// Now is a sync's or a search's clock: UTC, to the second.
+func Now() time.Time { return time.Now().UTC().Truncate(time.Second) }
+
+// WakeAfter arms *wake to run clear after d, stopping the old timer first. The caller holds the lock that guards
+// wake, so a run that ends meanwhile can't leave a timer behind.
+func WakeAfter(wake **time.Timer, d time.Duration, clear func()) {
+	if *wake != nil {
+		(*wake).Stop()
+	}
+	*wake = time.AfterFunc(d, clear)
+}
 
 // run is one sync while it runs.
 type run struct {
@@ -395,19 +405,20 @@ func (r *run) update(fn func(*State)) {
 // to running when the wait is over, or as soon as a game comes.
 func (r *run) waiting(d time.Duration) {
 	until := time.Now().Add(d).UTC().Truncate(time.Second)
-	r.update(func(st *State) { st.State, st.WaitUntil = StateWaiting, until })
 	r.m.mu.Lock()
-	if r.wake != nil {
-		r.wake.Stop()
+	defer r.m.mu.Unlock()
+	if r.ended || r.m.states[r.job.key] != r.st {
+		return
 	}
-	r.wake = time.AfterFunc(d, func() {
+	r.st.State, r.st.WaitUntil = StateWaiting, until
+	r.m.emit(r.st)
+	WakeAfter(&r.wake, d, func() {
 		r.update(func(st *State) {
 			if st.State == StateWaiting {
 				st.State, st.WaitUntil = StateRunning, time.Time{}
 			}
 		})
 	})
-	r.m.mu.Unlock()
 }
 
 func (r *run) run() {
@@ -456,7 +467,7 @@ func (r *run) run() {
 		slices.Reverse(ids)
 		m.opt.Analyse(ids)
 	}
-	st.Finished = now()
+	st.Finished = Now()
 	switch {
 	case ctx.Err() != nil:
 		st.State = StateCancelled

@@ -267,9 +267,16 @@ func TestUnknownRoutes(t *testing.T) {
 }
 
 func TestInfo(t *testing.T) {
-	var got map[string]string
+	var got map[string]any
 	json.NewDecoder(do(newTestServer(t), "GET", "/api/info", "", nil).Body).Decode(&got)
 	if got["version"] != "test" || got["data"] == "" || got["os"] == "" {
 		t.Fatalf("info = %v", got)
+	}
+	// Play's setup and its bot wait are built from these, not from copies in the browser
+	bot, _ := got["bot"].(map[string]any)
+	if bot["minElo"] != float64(store.MinElo) || bot["maxElo"] != float64(store.MaxElo) ||
+		bot["waitMin"] != float64(botWaitMin.Milliseconds()) || bot["waitMax"] != float64(botWaitMax.Milliseconds()) ||
+		bot["clockShare"] != float64(botClockShare) {
+		t.Errorf("bot = %v", bot)
 	}
 }

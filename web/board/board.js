@@ -18,7 +18,8 @@
 // The options are described at DEFAULTS; docs/ARCHITECTURE.md has the whole contract.
 import { motion } from "../ui.js";
 import { label, labelMark } from "../analysis/labels.js";
-import { parseFen, diff, preset, currentXY, at, clamp, sqFR, sqName, FILES } from "./anim.js";
+import { parseFen, diff, preset, currentXY, at, sqFR, sqName, FILES } from "./anim.js";
+import { clamp } from "../format.js";
 import { Arrows } from "./arrows.js";
 import { t } from "../i18n/i18n.js";
 
@@ -80,7 +81,7 @@ export class Board {
     const root = (this.root = document.createElement("div"));
     root.className = "board";
     root.setAttribute("role", "application");
-    root.setAttribute("aria-roledescription", "chessboard");
+    root.setAttribute("aria-roledescription", t("board.roledescription"));
     root.innerHTML = `<div class="b-hl"></div><div class="b-coords" aria-hidden="true"></div><div class="b-pieces"></div>` +
       `<svg class="b-arrows" viewBox="0 0 800 800" aria-hidden="true"></svg><div class="b-top" aria-hidden="true"></div>` +
       `<div class="b-drag" aria-hidden="true"></div><span class="b-sr" aria-live="polite"></span>`;

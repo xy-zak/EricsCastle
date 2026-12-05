@@ -45,7 +45,8 @@ function report(lib, { added, duplicates, errors }, byFile) {
     app.go("analyse", added[0]);
     return;
   }
-  toast(parts.join(" · "));
+  // the separator is the language's: Intl.ListFormat would drop the app's " · " idiom the tests know
+  toast(parts.join(t("app.listSep")));
   if (lib && added.length) lib.refresh();
   if (errors.length) showErrors(errors, byFile);
 }

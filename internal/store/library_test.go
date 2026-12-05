@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"ericscastle/internal/useragent"
 )
 
 func TestPlayersAddUpdateRemove(t *testing.T) {
@@ -128,7 +130,7 @@ func TestContactSetting(t *testing.T) {
 		t.Fatal("a contact by default")
 	}
 	for _, bad := range []string{"a@b; evil", "no-at", "a@b@c", "@b", "a@", "a b@c", "a@b\r\nX-Evil: 1", "(a)@b", "<a@b>", "a,b@c", `a\@b`,
-		"a@" + strings.Repeat("b", MaxContact)} {
+		"a@" + strings.Repeat("b", useragent.MaxContact)} {
 		if _, err := s.UpdateSettings(SettingsPatch{Contact: ptr(bad)}); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%q: %v", bad, err)
 		}
@@ -173,6 +175,21 @@ func TestFavourites(t *testing.T) {
 	}
 	if err := s.SetFavourite([]string{"b"}, false); err != nil {
 		t.Fatal(err)
+	}
+	// Asking for what is already there doesn't rewrite the file.
+	before, err := os.Stat(filepath.Join(dir, libraryFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetFavourite([]string{"a"}, true); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(filepath.Join(dir, libraryFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.ModTime().Equal(before.ModTime()) {
+		t.Error("SetFavourite rewrote library.json with nothing to change")
 	}
 	if f, err := s.Favourites(); err != nil || len(f) != 2 || !f["a"] || !f["li-x"] {
 		t.Fatalf("favourites: %v %v", f, err)

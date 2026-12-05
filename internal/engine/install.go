@@ -28,7 +28,6 @@ var (
 	stallTimeout          = 60 * time.Second // a download that receives nothing for this long fails
 	holdTimeout           = 30 * time.Second // how long an install waits for both engine processes to stop
 	progressEvery         = 250 * time.Millisecond
-	maxDownload           = int64(512 << 20)
 	maxExecutable         = int64(1 << 30)
 	maxCopying            = int64(4 << 20)
 	errStalled      error = msg.New("server.engine.stalled", "The download stopped receiving data. Check your internet connection and try again.").With()
@@ -36,6 +35,9 @@ var (
 	errNoExecutable error = msg.New("server.engine.noExecutable", "The download doesn't contain a Stockfish program.").With()
 	errReinstalled  error = msg.New("server.engine.reinstalled", "The engine was replaced by the new download; ask it again.").With()
 )
+
+// maxDownload is the most the engine download may bring.
+const maxDownload = int64(512 << 20)
 
 // Why an install failed.
 var (

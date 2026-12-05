@@ -27,19 +27,17 @@ import (
 // Game is one game of a monthly archive (GET /pub/player/{user}/games/{yyyy}/{mm}), as much of it as the library
 // uses. Its PGN carries the players, ratings, date, time control, ECO, clocks and the Link.
 type Game struct {
-	URL          string  `json:"url"` // https://www.chess.com/game/live/123 or …/game/daily/123
-	PGN          string  `json:"pgn"`
-	TimeControl  string  `json:"time_control"` // "180+2", or "1/86400" for daily: a day a move
-	TimeClass    string  `json:"time_class"`   // bullet, blitz, rapid, daily
-	Rules        string  `json:"rules"`        // chess, chess960, kingofthehill, threecheck, crazyhouse, bughouse
-	Rated        bool    `json:"rated"`
-	InitialSetup string  `json:"initial_setup"` // the start position's FEN
-	EndTime      int64   `json:"end_time"`      // Unix seconds
-	White        Player  `json:"white"`
-	Black        Player  `json:"black"`
-	Tournament   string  `json:"tournament"` // the tournament's API address, https://api.chess.com/pub/tournament/<slug>
-	Match        string  `json:"match"`      // a team match's API address, https://api.chess.com/pub/match/<id>
-	Accuracies   *Scores `json:"accuracies"` // Chess.com's own accuracy, for a game someone had it review
+	URL          string `json:"url"` // https://www.chess.com/game/live/123 or …/game/daily/123
+	PGN          string `json:"pgn"`
+	TimeControl  string `json:"time_control"` // "180+2", or "1/86400" for daily: a day a move
+	Rules        string `json:"rules"`        // chess, chess960, kingofthehill, threecheck, crazyhouse, bughouse
+	Rated        bool   `json:"rated"`
+	InitialSetup string `json:"initial_setup"` // the start position's FEN
+	EndTime      int64  `json:"end_time"`      // Unix seconds
+	White        Player `json:"white"`
+	Black        Player `json:"black"`
+	Tournament   string `json:"tournament"` // the tournament's API address, https://api.chess.com/pub/tournament/<slug>
+	Match        string `json:"match"`      // a team match's API address, https://api.chess.com/pub/match/<id>
 }
 
 // Player is one side of a Game.
@@ -47,12 +45,6 @@ type Player struct {
 	Username string `json:"username"`
 	Rating   int    `json:"rating"`
 	Result   string `json:"result"` // win, or how this side didn't win (results)
-}
-
-// Scores are a game's accuracies, 0–100.
-type Scores struct {
-	White float64 `json:"white"`
-	Black float64 `json:"black"`
 }
 
 // results are Chess.com's result codes for the side that didn't win, as the library's endings (index.Endings).
@@ -152,6 +144,16 @@ var gameURL = regexp.MustCompile(`^https?://(?:www\.)?chess\.com/(?:game/(live|d
 func ID(g Game) string {
 	if m := gameURL.FindStringSubmatch(strings.TrimSpace(g.URL)); m != nil {
 		return "cc-" + m[1] + m[2] + "-" + m[3]
+	}
+	return ""
+}
+
+// LibraryID is g's library id, or "" for a variant the library doesn't keep (only standard chess and a position
+// from another start) or a game with no address to make one from.
+func LibraryID(g Game) string {
+	switch Variant(g) {
+	case "", "Standard", "From Position":
+		return ID(g)
 	}
 	return ""
 }

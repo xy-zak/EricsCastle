@@ -3,12 +3,12 @@
 // radar, your habits (castling, the pieces that mate), and the highlights (brilliant moves and mates as small
 // boards, the milestones, the engines you've beaten).
 import {
-  esc, t, num, svg, text, scale, ticks, curve, clamp, p2, pct, signed, f1, card, kv,
+  esc, t, num, svg, text, scale, ticks, curve, p2, pct, signed, f1, card, kv, moveHist,
   dayText, monthText, monthShort, miniBoard,
 } from "./progresskit.js";
+import { clamp } from "../format.js";
 import { labelMark } from "../analysis/labels.js";
 import { pieceSVG } from "../board/board.js";
-import { moveHist } from "./progressgames.js";
 
 // ── 17. accuracy month by month: four small charts (the game, then each phase), each the monthly median as a line with
 //    the middle half of the games as a band round it ──
@@ -45,9 +45,11 @@ export function accuracyBands(months, W, C) {
 }
 
 // ── 18. where errors come: a row per period, a cell per ten moves, as dark as your errors per 100 moves there ──
-const BINS = ["1–10", "11–20", "21–30", "31–40", "41–50", "51–60", "61+"];
+// The bins' count is the data's own width (index.MoveBins), so a changed Go constant can't leave a cell unlabelled.
+const binLabels = (n) => Array.from({ length: n }, (_, i) => (i < n - 1 ? `${i * 10 + 1}–${i * 10 + 10}` : `${(n - 1) * 10 + 1}+`));
 export function heat(h, C) {
   if (!h.rows?.length) return "";
+  const BINS = binLabels(h.rows[0].moves.length);
   const rate = (r, i) => (r.moves[i] ? (r.errs[i] / r.moves[i]) * 100 : null);
   const max = Math.max(1, ...h.rows.flatMap((r) => r.moves.map((_, i) => rate(r, i) ?? 0)));
   const period = (p) => (h.unit === "year" ? String(p) : h.unit === "quarter" ? t("progress.quarter", { q: (p % 4) + 1, y: Math.floor(p / 4) }) : monthText(p));
@@ -84,10 +86,11 @@ export function labelSplit(l) {
 }
 
 // ── 20. the panic curve: errors per 100 moves by the time left on the clock, you in ink, your opponents faint ──
-const CLOCKS = ["c0", "c1", "c2", "c3", "c4"];
 export function panic(c, W, C) {
   const total = c.moves.reduce((s, v) => s + v, 0);
   if (total < 30) return "";
+  // one point per clock bin (index.ClockBins has one more bin than bounds), named by the catalog's c0, c1…
+  const CLOCKS = c.moves.map((_, i) => "c" + i);
   const narrow = W < 560, H = narrow ? 180 : 210, padL = 36, padR = narrow ? 10 : 80, padT = 12, padB = 30;
   const r = (e, m) => (m >= 5 ? (e / m) * 100 : null);
   const mine = c.moves.map((m, i) => r(c.errs[i], m)), theirs = c.oppMoves.map((m, i) => r(c.oppErrs[i], m));
@@ -124,7 +127,7 @@ export function spent(c, C) {
     return `<div class="pg-sp-row"><span class="pg-sp-who">${esc(who)}</span><span class="pg-sp-bar">${segs}${left > 0.004 ? `<i class="pg-sp-left" style="flex-grow:${left}"></i>` : ""}</span><span class="pg-sp-sum num faint">${esc(t("progress.spent.of", { n: pct(used) }))}</span></div>`;
   };
   return `<div class="pg-spent">${row(t("progress.you"), c.spent)}${row(t("progress.opponents"), c.oppSpent)}</div>
-    <p class="pg-legend">${[0, 1, 2, 3, 4].map((i) => `<span><i class="pg-key pg-sp-${i}"></i>${esc(t(`progress.spent.s${i}`))}</span>`).join("")}</p>`;
+    <p class="pg-legend">${c.spent.map((_, i) => `<span><i class="pg-key pg-sp-${i}"></i>${esc(t(`progress.spent.s${i}`))}</span>`).join("")}</p>`;
 }
 
 export function clockTiles(c) {

@@ -306,7 +306,7 @@ type run struct {
 
 func newRun(s *Searcher, p Params, id int) *run {
 	r := &run{s: s, done: make(chan struct{}), byID: map[string]int{}, pgns: map[string]string{}, events: map[string]string{},
-		st: State{ID: id, Params: p, State: StateRunning, Started: now()}}
+		st: State{ID: id, Params: p, State: StateRunning, Started: syncer.Now()}}
 	r.ctx, r.cancel = context.WithCancel(context.Background())
 	r.p = p
 	r.from, _ = day(p.From)
@@ -323,8 +323,6 @@ func newRun(s *Searcher, p Params, id int) *run {
 	}
 	return r
 }
-
-func now() time.Time { return time.Now().UTC().Truncate(time.Second) }
 
 // update changes the run's state with fn and tells OnState.
 func (r *run) update(fn func(*State)) {
@@ -366,7 +364,7 @@ func (r *run) run() {
 		r.wake.Stop()
 	}
 	st := &r.st
-	st.WaitUntil, st.Finished = time.Time{}, now()
+	st.WaitUntil, st.Finished = time.Time{}, syncer.Now()
 	switch {
 	case err == errCapped:
 		st.State, st.Capped = StateDone, true
@@ -385,13 +383,14 @@ func (r *run) run() {
 // goes back to running when the wait is over, or as soon as a game comes.
 func (r *run) waiting(d time.Duration) {
 	until := time.Now().Add(d).UTC().Truncate(time.Second)
-	r.update(func(st *State) { st.State, st.WaitUntil = StateWaiting, until })
 	r.s.mu.Lock()
 	defer r.s.mu.Unlock()
-	if r.wake != nil {
-		r.wake.Stop()
+	if r.ended {
+		return
 	}
-	r.wake = time.AfterFunc(d, func() {
+	r.st.State, r.st.WaitUntil = StateWaiting, until
+	r.s.emit(r)
+	syncer.WakeAfter(&r.wake, d, func() {
 		r.update(func(st *State) {
 			if st.State == StateWaiting {
 				st.State, st.WaitUntil = StateRunning, time.Time{}
@@ -569,13 +568,8 @@ func monthNo(m chesscom.Month) int { return m.Year*12 + m.Month - 1 }
 
 // chesscomGame looks at one game of a month: a variant, or a game outside the dates, isn't one to find.
 func (r *run) chesscomGame(ctx context.Context, cl syncer.ChessCom, g chesscom.Game) error {
-	t := time.Unix(g.EndTime, 0)
-	id := chesscom.ID(g)
-	switch chesscom.Variant(g) {
-	case "", "Standard", "From Position":
-	default:
-		id = ""
-	}
+	t := time.Unix(g.EndTime, 0).UTC()
+	id := chesscom.LibraryID(g)
 	if id == "" || !r.from.IsZero() && t.Before(r.from) || !r.to.IsZero() && !t.Before(r.to) {
 		return r.looked(t, nil, "")
 	}

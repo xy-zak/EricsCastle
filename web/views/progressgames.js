@@ -3,11 +3,14 @@
 // opponent's rating, rivals, upsets) and how games are decided (the flow from move 20 to the result, conversion
 // and saves, what lost the losses, how games end, how long they last).
 import {
-  esc, t, num, svg, text, scale, ticks, curve, arc, clamp, p2, pct, signed, card, kv, scoreClass, scoreOf,
+  esc, t, num, svg, text, scale, ticks, curve, arc, p2, pct, signed, card, kv, scoreClass, scoreOf, wdlBar,
   dayText, dayOf, dayYear, monthText, monthShort,
 } from "./progresskit.js";
-import { wdlBar } from "./progresstime.js";
-import { has } from "../i18n/i18n.js";
+import { clamp } from "../format.js";
+import { has, LANG } from "../i18n/i18n.js";
+
+// a list of words in the language's own separator, for a sentence's {list} hole
+const listOf = new Intl.ListFormat(LANG, { type: "conjunction" });
 
 // ── 6. the sunburst: your moves as rings, the first move inside, each arc as wide as its games and shaded by your score
 //    through it; a click on an arc opens it out to fill the ring (the middle goes back) ──
@@ -140,30 +143,6 @@ export function openingTable(rows) {
     <tbody>${body}</tbody></table></div>`;
 }
 
-// a small column chart over moves 1, 2 … n (the last "and later"), its median marked: book exits, castling
-export function moveHist(counts, Wfull, C, { aria, unit, median: med = null }) {
-  const total = counts.reduce((a, c) => a + c, 0);
-  if (!total) return "";
-  const W = Math.min(Wfull, 720);
-  const padB = 18, padT = 18, H = 120, n = counts.length, cw = W / n;
-  const max = Math.max(...counts);
-  let b = "";
-  counts.forEach((c, i) => {
-    const h = (c / max) * (H - padT - padB);
-    const label = i === n - 1 ? `${i + 1}+` : String(i + 1);
-    if (c) b += `<rect class="pg-col" x="${p2(i * cw + 1)}" y="${p2(H - padB - h)}" width="${p2(Math.max(1, cw - 2))}" height="${p2(h)}" rx="1.5" ${C.c(card(t(unit, { n: label }), t("progress.gamesN", { n: c, count: num(c) }), kv(t("progress.share"), pct(c / total))))}/>`;
-    if (i % (n > 15 && W < 560 ? 5 : n > 15 ? 2 : 1) === 0 || i === n - 1) b += text(i * cw + cw / 2, H - 5, label);
-  });
-  let m = med;
-  if (m == null) {
-    let acc = 0;
-    m = counts.findIndex((c) => (acc += c) >= total / 2) + 1;
-  }
-  const mx = (Math.min(m, n) - 0.5) * cw;
-  b += `<line class="pg-med" x1="${p2(mx)}" x2="${p2(mx)}" y1="${padT - 2}" y2="${H - padB}"/>` + text(mx, padT - 6, t("progress.median", { n: num(m) }), "pg-ax", mx > W - 60 ? "end" : mx < 60 ? "start" : "middle");
-  return svg(W, H, aria, b, "pg-hist");
-}
-
 // ── 9. expected against actual: Elo's expected score for each rating gap (a dashed curve, as it's a model) and what you
 //    really scored (dots as big as the games: filled green above the curve, a red ring under it) ──
 export function expected(bins, W, C) {
@@ -278,7 +257,7 @@ export function rivals(r) {
       <span class="pg-rival-n">${esc(x.name)}</span>
       <span class="pg-rival-r num">${esc(t("progress.wdlShort", { w: num(x.w), d: num(x.d), l: num(x.l) }))} · <b>${esc(pct(s))}</b></span>
       ${wdlBar(x.w, x.d, x.l, "pg-wdl-row")}
-      <span class="pg-rival-last" role="img" aria-label="${esc(t("progress.rival.last", { list: [...x.last].map((c) => t(`progress.res.${c}`)).join(", ") }))}">${dots}</span>
+      <span class="pg-rival-last" role="img" aria-label="${esc(t("progress.rival.last", { list: listOf.format([...x.last].map((c) => t(`progress.res.${c}`))) }))}">${dots}</span>
       <span class="pg-rival-d faint">${esc(t("progress.lastMet", { date: dayText(x.day) }))}</span>
     </button></li>`;
   };
@@ -360,7 +339,7 @@ export function autopsy(a, C) {
     for (let j = 0; j < cells[i]; j++) sq += `<i class="pg-waf pg-cause-${i}" ${C.c(c)}></i>`;
   });
   const legend = CAUSES.map((k, i) => `<li><i class="pg-key pg-cause-${i}"></i><span>${esc(t(`progress.cause.${k}`))}</span> <b class="num">${esc(pct(a[k] / known))}</b> <span class="faint num">${num(a[k])}</span></li>`).join("");
-  return `<div class="pg-autopsy"><div class="pg-waffle" role="img" aria-label="${esc(t("progress.autopsy.aria", { list: CAUSES.map((k) => `${t(`progress.cause.${k}`)} ${pct(a[k] / known)}`).join(", ") }))}">${sq}</div>
+  return `<div class="pg-autopsy"><div class="pg-waffle" role="img" aria-label="${esc(t("progress.autopsy.aria", { list: listOf.format(CAUSES.map((k) => `${t(`progress.cause.${k}`)} ${pct(a[k] / known)}`)) }))}">${sq}</div>
     <ul class="pg-causes">${legend}</ul></div>` + (a.unknown ? `<p class="pg-say faint">${esc(t("progress.autopsy.unknown", { n: a.unknown, count: num(a.unknown) }))}</p>` : "");
 }
 
@@ -386,7 +365,7 @@ export function endings(e, W, C) {
     if (r.won) b += text(mid + labelW / 2 + ww + 5, y + h / 2 + 4, num(r.won), "pg-ax", "start");
   });
   const draws = Object.entries(e.drawn).sort((a, b2) => b2[1] - a[1]).map(([k, v]) => t("progress.end.drawItem", { how: t(`progress.ending.${has(`progress.ending.${k}`) ? k : "other"}`), n: num(v) }));
-  return svg(W, H, t("progress.end.aria"), b, "pg-ends") + (draws.length ? `<p class="pg-say faint">${esc(t("progress.end.draws", { list: draws.join(" · ") }))}</p>` : "");
+  return svg(W, H, t("progress.end.aria"), b, "pg-ends") + (draws.length ? `<p class="pg-say faint">${esc(t("progress.end.draws", { list: listOf.format(draws) }))}</p>` : "");
 }
 
 // ── 16. how long games last: wins rise above the line and losses hang under it, ten moves a column, draws a grey cap

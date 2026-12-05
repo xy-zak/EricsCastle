@@ -136,7 +136,6 @@ func TestAnalyseBadRequests(t *testing.T) {
 		{"POST", "/api/analyse-all", `{"preset":"huge"}`, 400, "The analysis depth must be quick, standard or deep."},
 		{"POST", "/api/analyse-all", `{"presett":"deep"}`, 400, "Presett must be a word or a number."},
 		{"GET", "/api/games/" + id + "/pgn?annotated=1", ``, 404, "Game " + id + " hasn't been analysed yet."},
-		{"GET", "/api/stats/accuracy?analysed=maybe", ``, 400, "Analysed must be yes or no"},
 		{"GET", "/api/library?label=good", ``, 400, "Label must be one of brilliant, great, miss, inaccuracy, mistake, blunder"},
 	} {
 		w := do(s, c.method, c.url, c.body, jsonHdr)
@@ -170,7 +169,7 @@ func TestAnalyseGame(t *testing.T) {
 		Ply     int    `json:"ply"`
 		Plies   int    `json:"plies"`
 		Preset  string `json:"preset"`
-		Queued  *int   `json:"queued"`
+		Queued  *int   `json:"queuedCount"`
 		Running *struct {
 			ID string `json:"id"`
 		} `json:"running"`
@@ -263,14 +262,6 @@ func TestAnalyseGame(t *testing.T) {
 		t.Errorf("analyse all: %s", w.Body)
 	}
 	until(t, "analysed again", func() bool { return gameOf(t, s, id).Analysis != nil })
-	// The stats route.
-	var stats struct {
-		Points []map[string]any `json:"points"`
-	}
-	json.Unmarshal(do(s, "GET", "/api/stats/accuracy?player=long", "", nil).Body.Bytes(), &stats)
-	if len(stats.Points) != 1 || stats.Points[0]["side"] != "white" || stats.Points[0]["opponent"] != "Game" {
-		t.Errorf("stats %+v", stats)
-	}
 }
 
 // The queue: a game asked for on its own goes first; Analyse all in the table's order; cancelling one and all.

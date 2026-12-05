@@ -254,6 +254,21 @@ func TestProfile(t *testing.T) {
 	}
 }
 
+func TestLibraryID(t *testing.T) {
+	g := fixture(t)[0]
+	if id := LibraryID(g); id == "" || id != ID(g) {
+		t.Errorf("standard: %q", id)
+	}
+	g.Rules, g.InitialSetup = "chess960", ""
+	if LibraryID(g) != "" {
+		t.Errorf("a variant: %q", LibraryID(g))
+	}
+	g.Rules, g.URL = "chess", ""
+	if LibraryID(g) != "" {
+		t.Errorf("no address: %q", LibraryID(g))
+	}
+}
+
 // The real Chess.com, once, when asked for: ERICSCASTLE_LIVE=1 go test -run Live ./internal/chesscom/
 func TestLive(t *testing.T) {
 	if os.Getenv("ERICSCASTLE_LIVE") != "1" {

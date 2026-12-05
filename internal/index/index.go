@@ -287,6 +287,9 @@ func (x *Index) OnAdded(fn func(ids []string)) {
 // to read). A file that vanished in the meantime gives nil.
 func (x *Index) readAll(files []gameFiles) []*entry {
 	out := make([]*entry, len(files))
+	if len(files) == 0 {
+		return out
+	}
 	var next atomic.Int64
 	var wg sync.WaitGroup
 	for range min(runtime.NumCPU(), 4) {

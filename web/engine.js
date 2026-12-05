@@ -70,7 +70,7 @@ export async function ensureEngine(why = "") {
 
 // the install's progress in words: "Downloading · 12.5 of 80 MB", "Unpacking…" (Settings shows it too)
 const STAGES = ["download", "verify", "extract", "check"];
-const mb = (n) => num(n / 1048576, n < 10 * 1048576 ? 1 : 0);
+export const mb = (n) => num(n / 1048576, n < 10 * 1048576 ? 1 : 0);
 export function progressWords(p) {
   const stage = t("app.engine.stage." + (STAGES.includes(p?.stage) ? p.stage : "start"));
   return p?.stage === "download" && p.total > 0 ? t("app.engine.progress", { stage, done: mb(p.done), total: mb(p.total) }) : t("app.engine.waiting", { stage });

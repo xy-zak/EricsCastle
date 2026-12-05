@@ -9,6 +9,7 @@ import (
 
 	"ericscastle/internal/analysis"
 	"ericscastle/internal/msg"
+	"ericscastle/internal/openings"
 )
 
 // The Progress tab: one player's games, counted every way it shows them, in one answer. The player is you (your
@@ -545,12 +546,6 @@ func monthOf(d int) int {
 	return t.Year()*12 + int(t.Month()) - 1
 }
 
-// family is an opening's family: its name before the ":".
-func family(name string) string {
-	f, _, _ := strings.Cut(name, ":")
-	return strings.TrimSpace(f)
-}
-
 // side is the side the asked player has in r: ok is false when r isn't theirs, or they're on both sides (a game
 // against a friend here).
 func (q *ProgressQuery) side(m *matcher, r *Row) (white, ok bool) {
@@ -653,7 +648,7 @@ func (x *Index) Progress(q ProgressQuery) *Progress {
 
 // fillGame makes g e's game from the player's side (white or black).
 func (x *Index) fillGame(g *pgame, e *entry, r *Row, white bool, loc *time.Location) {
-	*g = pgame{r: r, f: e.Facts, time: e.Time, white: white, day: -1, family: family(r.Opening)}
+	*g = pgame{r: r, f: e.Facts, time: e.Time, white: white, day: -1, family: openings.Family(r.Opening)}
 	switch {
 	case r.Result == "1/2-1/2":
 		g.res = 0

@@ -1,21 +1,23 @@
 # Fixes and deferred findings
 
-Fixes for this review landed on branch `code-improve` in two rounds (2026-12-04):
+Fixes for this review landed on branch `code-improve` in four rounds (2026-12-04 and 05):
 
 - **Round 1** (commit 2d6657d): every medium finding except the four listed under Deferred, all 12 "Do first" items, and the cheap safety fixes near them.
 - **Round 2** (commit 05a25d8): 19 small bugs that were still open, mostly low findings. See [Round 2](#round-2-small-bugs).
 - **Round 3** (commits 8bd99d2 and the one after): Progress split and made faster, the e2e suites on a shared harness with their fixed sleeps replaced, and Go tests for rules that had none. See [Round 3](#round-3-tests-and-progress).
+- **Round 4** (2026-12-05): `analyse.js` split, `internal/fsutil`, the dead code, the shared helpers, the server ↔ browser contracts, the eval graph's geometry, and the Rule 13, 14 and 20 polish. See [Round 4](#round-4-structure-and-cleanup).
 
 The other low findings and nits are left for later.
 
 **Who did what:**
-- Claude did the architectural changes, the Progress work in round 3, and the docs.
-- OpenCode SubQ Savant 1.4 (`high`) agents did the rest: seven groups in round 1, two in round 2 and five in round 3, with at most two running at once (and one browser-suite run at a time). Claude checked every change.
+- Claude did the architectural changes, the Progress work in round 3, the `analyse.js` split in round 4, and the docs.
+- OpenCode SubQ Savant 1.4 (`high`) agents did the rest: seven groups in round 1, two in round 2, five in round 3 and five in round 4, with at most two running at once (and one browser-suite run at a time). Claude checked every change.
 
 **Testing:**
 - Round 1: `go vet ./...` was clean, `go test -p 1 ./...` passed, and all 13 e2e suites passed.
 - Round 2: `go vet ./...` was clean, `go test -p 1 ./...` passed, and the affected e2e suites passed: library, progress, engine, search, sync, play and analysis.
 - Round 3: `go vet ./...` was clean, `go test -p 1 ./...` passed, and all 13 e2e suites passed in one run (`node run.js`, 10 min 44 s, build included).
+- Round 4: `go vet ./...` and `gofmt -l` were clean, `go test -p 1 ./...` passed, and all 13 e2e suites passed in one run (`node run.js`, 10 min 44 s, build included).
 
 ---
 
@@ -247,29 +249,93 @@ Use/Reset during an install was already covered (`TestUseResetBusyDuringInstall`
 
 ---
 
+## Round 4: structure and cleanup
+
+### `analyse.js` split (Claude)
+
+| Findings | Change |
+|---|---|
+| R6-09 | `views/analyse.js` (1,545 lines) is the view: the board and the cursor, the variation, previewing a line, the players' strips, the opening and the Book tab, star, delete and the keys (about 880 lines). The live engine is `views/analyselive.js` (`LiveEngine`: the eval bar, the Engine tab's panel and its on/off box, its own state machine over the socket, the engine's arrows). Game analysis is `views/analysereview.js` (`Review`: the depth switch, the job on the queue, the graph's data and move times, the summary, the slip and its better line, n / p, the export). Both are drawn into the view's page and read its cursor; `LiveEngine` gets a few callbacks, `Review` reads the view directly. No behaviour changed. |
+
+The review suggested `analysis/live.js` and `analysis/review.js`, but ARCHITECTURE says `analysis/` knows nothing about the server or the socket, so the two modules sit beside `analyse.js` instead, as Progress's do beside `progress.js`.
+
+### Go (S1, S5)
+
+| Findings | Change |
+|---|---|
+| R3-15, R1-24 | `internal/fsutil`: one atomic write and one broken-file set-aside (`.broken-<time>`, `-2`, `-3` … when taken), used by the store and the engine. |
+| R2-21 | `/api/stats/accuracy` and `index.AccuracyPoints` are gone (nothing called them). |
+| R3-16, R1-19, R4-13, R3-12, R5-10 | Unused exports, decoded-but-unread fields and dead branches removed (`analysis.LabelNames`, `engine.Asset.String`, `msg.Key`, `openings.Lookup/Book`, the Lichess and Chess.com fields, `web.Files`, …). Kept, because something uses them: `GamesOptions.Max` (R4-27), `pgn.Write`, `openings.Err`, `store.Sites/Opponents`. |
+| R1-18 | Favourites that are already as asked don't rewrite `library.json`. |
+| R2-36 | `readAll` starts no goroutines with nothing to read. |
+| R3-14 | `pgn.MoveNumber`, `EscapeTag` and `Wrap` are exported, and `analysis`'s annotated PGN uses them (byte-identical output). |
+| R1-13, R1-14, R4-17, R8-17 | One `listFiles` in the store; one `useragent.ContactOK` (which also refuses `"`); one game-file parser in the server; JSON tags on `engine.Asset` instead of a copy. |
+| R2-13, R8-09 | `openings.Family`, `ECOLike` and `Match` are the one rule for an opening's family and word match (index, suggest, Progress). |
+| R4-14, R4-15, R4-25 | `syncer.Now` and `syncer.WakeAfter` are shared by the sync and the search; the waiting state is set under the same lock that checks the run hasn't ended. |
+| R4-16 | `chesscom.LibraryID` is the one Chess.com id and variant check. |
+| R2-15 | One `eachHit` loop for `Query` and `Match`. |
+
+### Browser (S2, S4)
+
+| Findings | Change |
+|---|---|
+| R7-16, R5-27, R6-26, R7-17 | Dead exports, CSS and classes removed. (R8-24's keys were already gone.) |
+| R7-10, R7-11, R8-11, R5-22, R7-12, R7-32 | `words.js` owns speed names, month and weekday names (`app.monthsLong` replaces Players' `Intl` months, so the language's words are used), `shortDate`, the score boxes and `movesOf` (a row without a count no longer shows `NaN`). Analyse keeps its lowercase speed words, which sit mid-line. |
+| R7-13, R7-14, R8-15 | `web/format.js`: `clamp`, `round1`/`round2` and a monotone curve's tangents. |
+| R7-15 | `wdlBar` and `moveHist` are in `progresskit.js`. |
+| R6-17 | `ui.js` `stored` is the one localStorage guard. |
+| R6-18 | Analyse's depth uses `state.js` `PRESETS`; the six `analyse.preset*` keys are gone (the depth tooltip's note now reads "fastest", as in Settings). |
+| R6-20 | `position.js` `replayLine` replays UCI moves as far as they're legal (Play and Analyse). |
+| R8-16 | `engine.js` `mb` is the one MB format. |
+| R5-18 | `web/analysis/evalgeom.js` holds the eval graph's geometry (scales, paths, ticks, bands, crowding; no DOM); the graph suite's pixels are unchanged. |
+| R7-31 | `.an-pbar` and its keyframes moved to `theme.css`. |
+| R5-25 | Stale comments in `app.js`, `theme.css`, `socket.js`, `state.js`. `#top-mid` stays: the tight top bar still measures it, and two suites check it. |
+
+### Server ↔ browser contracts (S3)
+
+| Findings | Change |
+|---|---|
+| R8-20 | The socket's `queue` message says `queuedCount` (HTTP keeps the ids in `queued`); `web/queue.js` `queueShape` is the one "ask again when the shape changes" rule for the Library and Analyse. |
+| R8-13, R8-14 | `/api/info` sends `bot: {minElo, maxElo, waitMin, waitMax, clockShare}` from the server's constants; Play's slider and the bot's wait are built from it. |
+| R8-12 | Progress's charts take the bin counts from the data, and the catalog test ties the bin words to `index.Stretches` and `ClockBins`. |
+| R8-08, part | `live.info` no longer sends `seldepth`, `nodes`, `nps` or each line's `depth`. Kept, because the docs promise them or tests check them: `Game.tags/source`, `plies[].eval`, `Row.event/site/termination`, the engine Status's `threads/hashMB/asset`, the players' `added/cursor/month`, the sync and search counts, and the analysis file's fields. |
+| — | `TestProgressTwoPlayerLocalGame`: a game for two here is yours on both sides, and Progress leaves it out of "you" and the local tab. |
+
+### Rules 13, 14 and 20 (S3, S4)
+
+| Findings | Change |
+|---|---|
+| R7-24, Library | The star's tooltip names `f`; the page checkbox is `b`, Unfavourite `u`, the Favourites filter `v`; the sort tips use `withKey`. |
+| R6-22 | Play's failed-finish `[ Try again ]` is `w`. |
+| R6-24 | Analyse's depth switch steps with ← → ↑ ↓ Home End while it has focus (the moves' keys don't fire); a click on it gives the keys back to the moves. `theme.css` documents it as the segmented look. |
+| R7-26 | The Explorer's speed chips are documented in `theme.css` as the multi-select look. |
+| R8-21 | `analyse.review.byNoDate` replaces stripping a translated `" · "`. |
+| R8-22, R5-23 | Library's delete sentence is one key; Progress's lists use `Intl.ListFormat`; Home, the Explorer, Players and Import join parts with `app.listSep`; the eval graph's marks sentence is its own hidden element with an `Intl.ListFormat` list. |
+| R5-13, R5-24 | The board's `aria-roledescription` is translated; `index.html` has no English before app.js fills it. |
+
+### Changed after review (round 4)
+
+- S3 left fallbacks for the bot's numbers in `play.js` and `playsetup.js`, a second copy of the server's values. Claude removed them: `app.js` has `S.info` before any view draws.
+- S3 added `library.import.sep` and S4 `app.listSep`, both `" · "`. Import uses `app.listSep` now.
+- Claude moved the two Analyse modules from `analysis/` to `views/` (see above).
+
+---
+
 ## Deferred
 
 **Larger refactors**
-- R6-09: split `analyse.js` (live-engine module, review module, view).
 - R2-05, rest: one pass over the games in Progress (see round 3).
-- R5-18: geometry out of `evalgraph.js`.
-- R3-15, R1-24: an `internal/fsutil` package for atomic writes and broken-file set-aside.
-
-**Contracts between server and browser**
-- R8-08: fields that are sent but never read.
-- R8-12: Go bin constants vs JS labels.
-- R8-13, R8-14: bot Elo range and timing.
-- R8-20: `queued` is a number on the socket and an array over HTTP.
 
 **Not changed yet**
 - R1-01 was rejected (see README).
 - R3-07: `analysis.Pass` relies on the server's `CheckFEN`.
+- The live engine has no confirmation of `live.stop`, so a `live.info` already on its way can arrive just after it (the e2e suite waits for the lines to go quiet). Harmless today: the view drops info for a position it no longer asked about.
+- R8-08, rest: the fields listed above as kept.
 
 **Tests still missing (R8)**
-- The server's 409 for Use/Reset during an install (the engine level is tested), and a two-player local game in Progress.
+- The server's 409 for Use/Reset during an install. The engine level is tested; the server level would need a download seam in `server.New`.
 
 **Low findings and nits**
-- The shared-helper merges in README §3 (month and speed names, `shortDate`, `f1`/`clamp`, localStorage guard, presets, UCI replay and others).
-- The dead code in §2.
-- The Rule 13, 14 and 20 polish.
-- The low items in §5 that neither round covered (for example R1-09, R1-10, R1-25, R3-18, R5-11, R5-12, R7-28, R8-23).
+- Rule 14 outside the Library: the Explorer's chips, Select all and Add, and Progress's clickables (R7-24).
+- R6-21 (`import.js` clicks `dialog()`'s button), R6-25 (`guide.js`'s copied key table), R6-23, R5-14, R7-30.
+- The low items in §5 that no round covered (for example R1-09, R1-10, R1-25, R3-18, R5-11, R5-12, R7-28, R8-23).

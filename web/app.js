@@ -1,5 +1,5 @@
 // The entry module: loads the info and settings, then runs the views (one at a time, by the address's #/view),
-// the top bar and the app-wide keys. The middle of the top bar is the view's own (#top-mid), empty for now.
+// the top bar and the app-wide keys. The middle of the top bar (#top-mid) is empty: no view writes it now.
 import { S, app, THEMES, MOTIONS } from "./state.js";
 import { t } from "./i18n/i18n.js";
 import { api, toast, initTips, initSoon, initKeys, key, showKeys, withKey, motion } from "./ui.js";
@@ -162,9 +162,9 @@ key({ keys: ["m"], label: t("app.keys.motion"), group: ANY, run: () => app.cycle
 
 // ── the top bar ──
 // The name, the view's middle (#top-mid) and the tabs share one row while they fit. When they don't (seven tabs in a
-// window under a laptop's width, longer words as in German, Analyse's New analysis in the middle), the tabs go on a
-// second row of their own, as on a phone (.top.tight in theme.css). Measured on the row's own terms, so it doesn't
-// flip back and forth: the name and the middle as they are, the tabs from the first one's left to the last one's right.
+// window under a laptop's width, longer words as in German), the tabs go on a second row of their own, as on a phone
+// (.top.tight in theme.css). Measured on the row's own terms, so it doesn't flip back and forth: the name and the
+// middle as they are, the tabs from the first one's left to the last one's right.
 const tabs = top.querySelector(".tabs"), brand = top.querySelector(".brand"), mid = document.getElementById("top-mid");
 function topFit() {
   const all = tabs.querySelectorAll(".tab"), rem = parseFloat(getComputedStyle(root).fontSize);

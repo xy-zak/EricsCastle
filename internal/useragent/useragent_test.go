@@ -1,6 +1,33 @@
 package useragent
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+func TestContactOK(t *testing.T) {
+	for _, c := range []struct {
+		contact string
+		ok      bool
+	}{
+		{"", true},
+		{"eric@example.com", true},
+		{"eric+chess@example.com", true},
+		{"no-at", false},
+		{"two@at@example.com", false},
+		{"@example.com", false},
+		{"eric@", false},
+		{"eric@example.com ", false}, // a header can't carry the space
+		{"eric@example.com\r\nX-Evil: 1", false},
+		{"eric@example.com; x", false},
+		{`eric"@example.com`, false},
+		{"a@" + strings.Repeat("b", MaxContact), false}, // too long
+	} {
+		if got := ContactOK(c.contact); got != c.ok {
+			t.Errorf("ContactOK(%q) = %v, want %v", c.contact, got, c.ok)
+		}
+	}
+}
 
 func TestString(t *testing.T) {
 	for _, c := range []struct{ version, contact, want string }{

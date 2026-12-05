@@ -21,7 +21,7 @@ import (
 // and the bot's priority. The queue reads games and writes analyses through the store, then tells the index.
 //
 //	server → client  {t:"analysis", id, state: queued|running|done|error|cancelled, ply, plies, preset, error?}
-//	                 {t:"queue", running: {id, ply, plies, preset} | null, queued: n, auto}
+//	                 {t:"queue", running: {id, ply, plies, preset} | null, queuedCount: n, auto}
 
 var (
 	errStale        = msg.New("server.analysis.stale", "This game's analysis is out of date: analyse it again.")
@@ -162,7 +162,7 @@ func (s *Server) analysisEvent(e analysis.Event) {
 }
 
 func (s *Server) queueEvent(st analysis.State) {
-	s.hub.broadcastQueue(map[string]any{"t": "queue", "running": st.Running, "queued": len(st.Queued), "auto": st.Auto})
+	s.hub.broadcastQueue(map[string]any{"t": "queue", "running": st.Running, "queuedCount": len(st.Queued), "auto": st.Auto})
 }
 
 // gate lets the bot's move go first. While one is being searched the analysis queue waits before its next search,
@@ -424,17 +424,6 @@ func (s *Server) apiGamePGN(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.pgn"`, id)) // ids are [A-Za-z0-9_-]
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write([]byte(text))
-}
-
-// apiAccuracyStats is the accuracy-over-time chart's points for the library's filters.
-func (s *Server) apiAccuracyStats(w http.ResponseWriter, r *http.Request) {
-	q, err := index.ParseQuery(r.URL.Query())
-	if err != nil {
-		s.fail(w, http.StatusBadRequest, err)
-		return
-	}
-	q.Names = s.store.Settings().Names
-	writeJSON(w, http.StatusOK, map[string]any{"points": s.index.AccuracyPoints(q)})
 }
 
 // autoReady reports whether auto-analyse may queue games now: it's on, and the engine is ready (it never installs

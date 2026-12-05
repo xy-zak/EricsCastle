@@ -237,14 +237,22 @@ func (s *Store) Favourites() (map[string]bool, error) {
 // does.
 func (s *Store) SetFavourite(ids []string, on bool) error {
 	return s.updateLibrary(func(lib *library) error {
+		changed := false
 		for _, id := range ids {
 			m := lib.Games[id]
+			if m.Favourite == on {
+				continue // already as asked: no write
+			}
 			m.Favourite = on
 			if m.empty() {
 				delete(lib.Games, id)
 			} else {
 				lib.Games[id] = m
 			}
+			changed = true
+		}
+		if !changed {
+			return errUnchanged
 		}
 		return nil
 	})

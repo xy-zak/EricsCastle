@@ -13,17 +13,18 @@
 // the game beside the table (below it when narrow): a board stepping through the moves (← →), its move list, the
 // players and result, and + Add this game.
 import { S, app } from "../state.js";
-import { api, el, esc, toast, dropdown, combobox, withKey } from "../ui.js";
-import { longDate, resultText, tcText, typedDate } from "../words.js";
+import { api, el, esc, toast, dropdown, combobox, withKey, stored } from "../ui.js";
+import { MONTHS, longDate, movesOf, resultText, scoreBox, shortDate, speedName, tcText, typedDate } from "../words.js";
 import { socket } from "../socket.js";
 import { Board } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
 import { START, checkPosition, checkSquare, pinned, startPly } from "../position.js";
 import { SITES, mmss } from "../accounts.js";
-import { t, th, num, has } from "../i18n/i18n.js";
+import { t, th, num } from "../i18n/i18n.js";
 
 const KEEP = "ericscastle.search";  // the form's last params, per browser
+const SEP = t("app.listSep");  // between the parts of a progress line, as this language writes it
 const SPEEDS = {
   lichess: ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence"],
   chesscom: ["bullet", "blitz", "rapid", "correspondence"],  // Chess.com's daily is the speed word correspondence
@@ -33,23 +34,18 @@ const FINAL = new Set(["done", "error", "cancelled"]);
 const FETCH_MS = 500;   // while a search runs, its results are fetched at most this often
 const SUGGEST = 20;     // openings suggested as you type
 
-const speedWord = (s, site) => (site === "chesscom" && s === "correspondence" ? t("sync.find.daily") : has("library.speed." + s) ? t("library.speed." + s) : s);
+const speedWord = (s, site) => speedName(s, site) || s;
 const num0 = (v) => { const n = parseInt(String(v || "").trim(), 10); return isFinite(n) && n > 0 ? n : 0; };
 // "Mar 2023": the oldest game's month the search has looked at
 const monthYear = (iso) => {
   const d = new Date(iso || "");
   if (!isFinite(d)) return "";
-  return t("app.date.my", { month: t("app.months").split(" ")[d.getUTCMonth()], y: d.getUTCFullYear() });
+  return t("app.date.my", { month: MONTHS[d.getUTCMonth()], y: d.getUTCFullYear() });
 };
-const shortDate = (d) => (d ? d.replace(/\./g, "-").replace(/-\?\?/g, "") : "—");
 
 function loadKept() {
-  try {
-    const p = JSON.parse(localStorage.getItem(KEEP) || "null");
-    return p && typeof p === "object" ? p : {};
-  } catch {
-    return {};
-  }
+  const p = stored.get(KEEP, null);
+  return p && typeof p === "object" ? p : {};
 }
 
 export class Search {
@@ -332,7 +328,7 @@ export class Search {
     for (const r of ["rating", "oppRating"]) this.p[r] = { min: num0(f[r + "Min"].value), max: num0(f[r + "Max"].value) };
   }
   keep() {
-    try { localStorage.setItem(KEEP, JSON.stringify({ ...this.p, pos: { base: this.pos.base, moves: this.pos.moves } })); } catch { /* not kept */ }
+    stored.set(KEEP, { ...this.p, pos: { base: this.pos.base, moves: this.pos.moves } });
   }
   // the line under Search: what's wrong (bad: with its ×), or a plain word on what to do
   say(text, { bad = true } = {}) {
@@ -349,7 +345,7 @@ export class Search {
   }
   async suggest(q) {
     const res = await api(`/api/openings/suggest?q=${encodeURIComponent(q)}&limit=${SUGGEST}`);
-    return (res?.openings || []).map((o) => ({ value: o.name, text: o.name, note: o.eco, cls: o.family ? "mi-fam" : "" }));
+    return (res?.openings || []).map((o) => ({ value: o.name, text: o.name, note: o.eco }));
   }
 
   // only(site, fen, user): this position on this site, every other filter cleared (Analyse's Explore other games,
@@ -547,9 +543,9 @@ export class Search {
         p01 = total ? Math.min(1, done / total) : 0;
       }
       if (kind !== "end" && !scanned && !months) bits.splice(0, bits.length, t("sync.prog.start", { site }));
-      words = bits.join(" · ");
+      words = bits.join(SEP);
     }
-    if (st.paused && kind !== "end" && kind !== "error") words += " · " + t("sync.prog.paused", { name: st.paused });
+    if (st.paused && kind !== "end" && kind !== "error") words += SEP + t("sync.prog.paused", { name: st.paused });
     if (text.textContent !== words) text.textContent = words;
     if (bar) {
       if (p01 == null) bar.removeAttribute("aria-valuenow");
@@ -573,7 +569,7 @@ export class Search {
     this.drawBar();
   }
   rowHTML(r) {
-    const sc = { "1-0": [["1", "win"], ["0", "loss"]], "0-1": [["0", "loss"], ["1", "win"]], "1/2-1/2": [["½", "draw"], ["½", "draw"]] }[r.result];
+    const sc = scoreBox(r.result);
     const score = sc ? sc.map(([v, o]) => `<span class="sc sc-${o}" aria-hidden="true">${v}</span>`).join("") : `<span class="faint" aria-hidden="true">–</span>`;
     const tc = tcText(r.base, r.inc), on = this.ticked.has(r.id), cur = this.pre?.id === r.id;
     const pick = r.inLibrary
@@ -587,7 +583,7 @@ export class Search {
       `<td class="c-player c-b"><span class="pn">${esc(r.black || "?")}</span></td><td class="c-elo c-belo num">${r.blackElo || ""}</td>` +
       `<td class="c-open">${r.opening ? esc(r.opening) : `<span class="faint">—</span>`}${r.eco ? ` <span class="faint num nw">${esc(r.eco)}</span>` : ""}</td>` +
       `<td class="c-speed">${esc(speedWord(r.speed, site))}${tc ? ` <span class="faint num">${esc(tc)}</span>` : ""}</td>` +
-      `<td class="c-moves num">${Math.ceil((r.plies || 0) / 2)}</td></tr>`;
+      `<td class="c-moves num">${movesOf(r.plies)}</td></tr>`;
   }
   drawBar() {
     const bar = this.$("[data-sbar]"), n = this.ticked.size, open = this.results.filter((r) => !r.inLibrary).length;

@@ -415,3 +415,20 @@ export function combobox(input, { suggest, pick, first = false }) {
     },
   };
 }
+
+// localStorage can be missing or refuse (private windows, blocked storage), so every access goes through here.
+// get/set keep JSON; text/setText keep a plain string, as a site's name.
+export const stored = {
+  get(key, fallback = null) {
+    try { const v = localStorage.getItem(key); return v == null ? fallback : (JSON.parse(v) ?? fallback); } catch { return fallback; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* not kept; nothing depends on it */ }
+  },
+  text(key, fallback = "") {
+    try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+  },
+  setText(key, value) {
+    try { localStorage.setItem(key, value); } catch { /* not kept */ }
+  },
+};

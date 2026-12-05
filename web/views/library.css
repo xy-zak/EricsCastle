@@ -78,7 +78,7 @@
 .c-player { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c-elo { width: 1%; white-space: nowrap; color: var(--ink-2); }
 .lib-table th.c-elo { padding-right: 1.5rem; }
-.c-res, .lib-table .nw { white-space: nowrap; }
+.lib-table .nw { white-space: nowrap; }
 .c-open { min-width: 12rem; }
 .c-speed, .c-moves, .c-acc { white-space: nowrap; }
 .lib-more { margin-top: 1.25rem; }
@@ -152,12 +152,6 @@
 .mi-lab-brilliant { --c: var(--cyan); } .mi-lab-great { --c: var(--blue); } .mi-lab-mistake { --c: var(--orange); }
 .mi-lab-miss { --c: var(--pink); } .mi-lab-blunder { --c: var(--del); }
 .mi.mi-lab-inaccuracy > span:first-child::before { background: var(--bg); box-shadow: inset 0 0 0 0.125rem var(--orange); }
-/* the accuracy chart (analysis/accuracychart.js) for your games or a player's: a caption and its numbers over it */
-.lib-chart { margin-bottom: 1.25rem; padding-top: 0.75rem; border-top: 0.0625rem solid var(--line); }
-.lib-chart-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; margin-bottom: 0.5rem; }
-.lib-chart-head h3 { margin: 0; }
-.lib-chart-head .num { font-size: 0.875rem; }
-.lib-chart-empty { margin: 0; font-size: 0.875rem; }
 
 /* ── dropping files: a dashed teal outline over the page (Vopus's .step.drop) ── */
 .lib-drop { position: fixed; inset: 0.625rem; z-index: var(--z-toast); display: grid; place-items: center; border: 0.125rem dashed var(--add); background: color-mix(in srgb, var(--bg) 82%, transparent);
