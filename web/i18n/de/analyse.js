@@ -178,9 +178,10 @@ export default {
   "analyse.delete": "− Löschen",
   "analyse.deleteTip": "Diese Partie löschen",
   "analyse.deleteTitle": "Diese Partie löschen?",
-  "analyse.deleteText": "{white} – {black}, {date}. Die Datei der Partie wandert in den Ordner trash im Datenordner.",
-  "analyse.deleteTextNoDate": "{white} – {black}, ohne Datum. Die Datei der Partie wandert in den Ordner trash im Datenordner.",
-  "analyse.deleted": "Partie gelöscht. Die Datei liegt im Ordner trash im Datenordner.",
+  "analyse.deleteText": "{white} – {black}, {date}. Du kannst sie 30 Tage lang unter Einstellungen → Daten → Papierkorb wiederherstellen.",
+  "analyse.deleteTextNoDate": "{white} – {black}, ohne Datum. Du kannst sie 30 Tage lang unter Einstellungen → Daten → Papierkorb wiederherstellen.",
+  "analyse.deleted": "Partie gelöscht. Unter Einstellungen → Daten → Papierkorb wiederherstellen.",
+  "analyse.undo": "Rückgängig",
 
   // ── die Tasten (wie ? sie auflistet) ──
   "analyse.key.prev": "Vorheriger Zug (auch in einer Vorschau)",

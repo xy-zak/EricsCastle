@@ -79,7 +79,7 @@ func TestGamesAddReadListDelete(t *testing.T) {
 		t.Fatalf("list = %+v", list)
 	}
 
-	if err := s.DeleteGame("im-000000000001"); err != nil {
+	if _, err := s.DeleteGame("im-000000000001"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.ReadGame("im-000000000001"); !errors.Is(err, ErrNotFound) {
@@ -94,14 +94,14 @@ func TestGamesAddReadListDelete(t *testing.T) {
 	}
 	// Deleting the same id again in the same second gets its own folder.
 	s.AddGame("im-000000000001", pgn)
-	if err := s.DeleteGame("im-000000000001"); err != nil {
+	if _, err := s.DeleteGame("im-000000000001"); err != nil {
 		t.Fatal(err)
 	}
 	all, _ := filepath.Glob(filepath.Join(s.Root(), trashDir, "*-im-000000000001*"))
 	if len(all) != 2 {
 		t.Errorf("trash folders = %v", all)
 	}
-	if err := s.DeleteGame("im-000000000001"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.DeleteGame("im-000000000001"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("delete missing: %v", err)
 	}
 }
@@ -117,7 +117,7 @@ func TestGamePathsAreChecked(t *testing.T) {
 		if err := s.AddGame(id, []byte("x")); !errors.Is(err, ErrInvalid) {
 			t.Errorf("AddGame(%q): %v, want ErrInvalid", id, err)
 		}
-		if err := s.DeleteGame(id); !errors.Is(err, ErrInvalid) {
+		if _, err := s.DeleteGame(id); !errors.Is(err, ErrInvalid) {
 			t.Errorf("DeleteGame(%q): %v, want ErrInvalid", id, err)
 		}
 	}
@@ -150,7 +150,7 @@ func TestDeleteWithTrashAsFile(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, "trash"), []byte("not a folder"), 0o644)
 	done := make(chan error, 1)
-	go func() { done <- s.DeleteGame("im-aaaaaaaaaaaa") }()
+	go func() { _, err := s.DeleteGame("im-aaaaaaaaaaaa"); done <- err }()
 	select {
 	case err := <-done:
 		if err == nil {

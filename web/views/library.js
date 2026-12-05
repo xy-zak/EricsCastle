@@ -1026,11 +1026,25 @@ class Library {
     this.clearSel();
     const words = [];
     if (res?.deleted) words.push(t("library.del.done", { n: res.deleted, count: num(res.deleted) }));
+    const keys = res?.trash || [];
+    const undo = keys.length ? [t("library.del.undo"), () => this.undoTrash(keys)] : null;
     if (res?.kept) {
       words.push(syncedWords(res.accounts || []));
-      toast(words.join(" "), { action: [t("library.del.openSync"), () => app.go("explorer")] });
-    } else toast(words.join(" ") || t("library.del.done", { n: 0, count: num(0) }));
+      toast(words.join(" "), { action: undo || [t("library.del.openSync"), () => app.go("explorer")] });
+    } else toast(words.join(" ") || t("library.del.done", { n: 0, count: num(0) }), { action: undo });
     this.fresh();
+  }
+  // Undo: the games just deleted come back from the trash, and the table shows them again
+  async undoTrash(keys) {
+    let res;
+    try {
+      res = await api("/api/trash/restore", { method: "POST", body: { keys } });
+    } catch (err) {
+      return toast(err.message);
+    }
+    const n = res?.restored?.length || 0;
+    toast(t("library.restore", { n, count: num(n) }));
+    if (!this.ac.signal.aborted) this.fresh();
   }
 
   destroy() {

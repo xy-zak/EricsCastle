@@ -100,17 +100,18 @@ func (s *Store) AddGame(id string, pgn []byte) error {
 	return fsutil.WriteAtomic(s.gamePath(id), pgn)
 }
 
-// DeleteGame moves game id (and its analysis, if any) to trash/<stamp>-<id>/,
-// where it can be found again by hand (the app's restore comes later).
-func (s *Store) DeleteGame(id string) error {
+// DeleteGame moves game id (and its analysis and library entry, if any) to
+// trash/<stamp>-<id>[-n]/, and returns that folder's name (its trash key), by
+// which it can be listed and restored.
+func (s *Store) DeleteGame(id string) (string, error) {
 	if err := checkID(id); err != nil {
-		return err
+		return "", err
 	}
 	s.gamesMu.Lock()
 	defer s.gamesMu.Unlock()
 	src := s.gamePath(id)
 	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
-		return notFoundGame(id)
+		return "", notFoundGame(id)
 	}
 	stamp := time.Now().UTC().Format("20060102-150405")
 	dir := filepath.Join(s.root, trashDir, stamp+"-"+id)
@@ -125,9 +126,17 @@ func (s *Store) DeleteGame(id string) error {
 		dir = filepath.Join(s.root, trashDir, fmt.Sprintf("%s-%s-%d", stamp, id, n))
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+		return "", err
 	}
 	fsutil.SyncDir(filepath.Dir(dir)) // the new folder in trash/ is durable too
+	// the library's own entry (a favourite, say) goes with it, so a restore can put it back
+	if meta, err := s.gameMeta(id); err != nil {
+		return "", err
+	} else if !meta.empty() {
+		if err := writeJSON(filepath.Join(dir, id+".meta.json"), meta); err != nil {
+			return "", err
+		}
+	}
 	// its analysis goes first, so a failure leaves the game and its analysis together: one left behind would be
 	// orphaned (no route deletes an analysis alone), and a game moved before an error would still be in the index
 	a, aside := s.analysisPath(id), filepath.Join(dir, id+".json")
@@ -136,20 +145,28 @@ func (s *Store) DeleteGame(id string) error {
 	case err == nil:
 		moved = true
 	case !errors.Is(err, fs.ErrNotExist):
-		return err
+		return "", err
 	}
 	if err := os.Rename(src, filepath.Join(dir, id+".pgn")); err != nil {
 		if moved {
 			os.Rename(aside, a)
 		}
-		return err
+		return "", err
 	}
 	fsutil.SyncDir(filepath.Dir(src))
 	if moved {
 		fsutil.SyncDir(filepath.Dir(a))
 	}
 	fsutil.SyncDir(dir)
-	return nil
+	return filepath.Base(dir), nil
+}
+
+// gameMeta is a game's library.json entry (empty when it has none).
+func (s *Store) gameMeta(id string) (GameMeta, error) {
+	s.libMu.Lock()
+	defer s.libMu.Unlock()
+	lib, err := s.readLibrary()
+	return lib.Games[id], err
 }
 
 var (

@@ -207,6 +207,7 @@ export default {
   "server.store.noGame": "Eine Partie {id} gibt es nicht in der Bibliothek.",
   "server.store.noPlay": "Keine Partie im Gange.",
   "server.store.noPlayer": "Einen {site}-Spieler {name} gibt es nicht auf deiner Liste.",
+  "server.store.noTrash": "Eine gelöschte Partie {key} gibt es nicht im Papierkorb.",
   "server.store.notBot": "nur eine Partie gegen den Bot hat einen Bot.",
   "server.store.notMate": "die Züge enden nicht mit Schachmatt für die Seite, die gewinnt.",
   "server.store.notStalemate": "die Züge enden nicht im Patt.",
@@ -224,6 +225,7 @@ export default {
   "server.store.theme": "das Farbschema muss system, light oder dark sein.",
   "server.store.threads": "die Threads der Engine müssen 0 (automatisch) oder 1 bis {max} sein.",
   "server.store.timeControl": "die Bedenkzeit braucht eine Grundzeit und ein Inkrement zwischen 0 und 24 Stunden, nicht beide 0.",
+  "server.store.trashKey": "{key} ist kein Ordner einer gelöschten Partie.",
   "server.store.untimedClocks": "eine Partie ohne Uhr kann keine Uhrenstände haben.",
   "server.store.wholeSeconds": "die Bedenkzeit muss in ganzen Sekunden angegeben sein.",
   "server.sync.busy": "{site} nimmt gerade keine Anfragen mehr an (zu viele): Versuch es später noch einmal.",
@@ -232,6 +234,7 @@ export default {
   "server.sync.save": "Die Partie {id} ließ sich nicht speichern: {why}",
   "server.sync.shutdown": "Eric's Castle wird gerade beendet.",
   "server.sync.unreachable": "{site} ist nicht erreichbar: {why}",
+  "server.trash.keys": "Gib 1 bis {max} Einträge aus dem Papierkorb an.",
   "server.ws.noAnalysis": "Diese Stellung lässt sich nicht analysieren: {why}.",
   "server.ws.otherWindow": "Ein anderes Fenster benutzt die Engine.",
 };

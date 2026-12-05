@@ -250,12 +250,15 @@ export default {
   // deleting: asks first; games of an account in Live sync stay (protected)
   "library.del.title.one": "Delete {count} game?",
   "library.del.title.other": "Delete {count} games?",
-  "library.del.text": "Their files and analysis go. This can't be undone from here (a deleted game's file is in the data folder's trash).",
-  "library.del.textKept.one": "Their files and analysis go. This can't be undone from here (a deleted game's file is in the data folder's trash). {count} synced game will stay.",
-  "library.del.textKept.other": "Their files and analysis go. This can't be undone from here (a deleted game's file is in the data folder's trash). {count} synced games will stay.",
+  "library.del.text": "Their files and analysis go. You can restore them from Settings → Data → Trash for 30 days.",
+  "library.del.textKept.one": "Their files and analysis go. You can restore them from Settings → Data → Trash for 30 days. {count} synced game will stay.",
+  "library.del.textKept.other": "Their files and analysis go. You can restore them from Settings → Data → Trash for 30 days. {count} synced games will stay.",
   "library.del.button": "− Delete",
   "library.del.done.one": "{count} game deleted.",
   "library.del.done.other": "{count} games deleted.",
+  "library.del.undo": "Undo",
+  "library.restore.one": "Restored {count} game.",
+  "library.restore.other": "Restored {count} games.",
   // {names}: "Z_sl", "Z_sl and erik", "Z_sl, erik and Bob"
   "library.del.synced": "Synced games can't be deleted. Remove {names} from Live sync on the Explorer tab first: their games stay, and can then be deleted.",
   "library.del.and": "{list} and {last}",

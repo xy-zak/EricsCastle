@@ -207,6 +207,7 @@ export default {
   "server.store.noGame": "There's no game {id} in the library.",
   "server.store.noPlay": "No game in progress.",
   "server.store.noPlayer": "There's no {site} player {name} on your list.",
+  "server.store.noTrash": "There's no deleted game {key} in the trash.",
   "server.store.notBot": "only a game against the bot has a bot.",
   "server.store.notMate": "the moves don't end in checkmate for the winner.",
   "server.store.notStalemate": "the moves don't end in stalemate.",
@@ -224,6 +225,7 @@ export default {
   "server.store.theme": "the theme must be system, light or dark.",
   "server.store.threads": "the engine's threads must be 0 (automatic) or 1 to {max}.",
   "server.store.timeControl": "the time control needs a base and increment between 0 and 24 hours, not both 0.",
+  "server.store.trashKey": "{key} isn't a deleted game's folder.",
   "server.store.untimedClocks": "an untimed game can't have clocks.",
   "server.store.wholeSeconds": "the time control must be in whole seconds.",
   "server.sync.busy": "{site} is refusing requests for now (too many): try again later.",
@@ -232,6 +234,7 @@ export default {
   "server.sync.save": "Couldn't save game {id}: {why}",
   "server.sync.shutdown": "Eric's Castle is shutting down.",
   "server.sync.unreachable": "Couldn't reach {site}: {why}",
+  "server.trash.keys": "Give from 1 to {max} trash keys.",
   "server.ws.noAnalysis": "That position can't be analysed: {why}.",
   "server.ws.otherWindow": "Another window is using the engine.",
 };

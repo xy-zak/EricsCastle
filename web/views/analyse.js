@@ -933,17 +933,28 @@ class Analysis {
     const who = { white: h.White || t("app.white"), black: h.Black || t("app.black"), date: longDate(g.row?.date) };
     const yes = await ask(t("analyse.deleteTitle"), t(who.date ? "analyse.deleteText" : "analyse.deleteTextNoDate", who), t("analyse.delete"), "do del");
     if (!yes || this.dead || this.game?.id !== g.id) return;
+    let res;
     try {
-      await api("/api/games/" + encodeURIComponent(g.id), { method: "DELETE" });
+      res = await api("/api/games/" + encodeURIComponent(g.id), { method: "DELETE" });
     } catch (err) {
       toast(err.message);
       return;
     }
     // the view may have moved to another game while the request was in flight
     if (this.dead || this.game?.id !== g.id) return;
-    toast(t("analyse.deleted"));
+    const id = g.id;
+    toast(t("analyse.deleted"), { action: res?.trash ? [t("analyse.undo"), () => this.undoDelete(res.trash, id)] : null });
     keep(null);
     app.go("library");
+  }
+  // Undo a delete: the game comes back from the trash, and opens in Analyse again
+  async undoDelete(key, id) {
+    try {
+      await api("/api/trash/restore", { method: "POST", body: { keys: [key] } });
+    } catch (err) {
+      return toast(err.message);
+    }
+    app.go("analyse", id);
   }
   // "lichess:z_sl" → the account as Live sync spells it (GET /api/players), in the toast
   async syncedSay(account) {

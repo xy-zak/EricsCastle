@@ -187,9 +187,10 @@ export default {
   "analyse.delete": "− Delete",
   "analyse.deleteTip": "Delete this game",
   "analyse.deleteTitle": "Delete this game?",
-  "analyse.deleteText": "{white} – {black}, {date}. Its file moves to the trash folder in the data folder.",
-  "analyse.deleteTextNoDate": "{white} – {black}, no date. Its file moves to the trash folder in the data folder.",
-  "analyse.deleted": "Game deleted. Its file is in the data folder's trash.",
+  "analyse.deleteText": "{white} – {black}, {date}. You can restore it from Settings → Data → Trash for 30 days.",
+  "analyse.deleteTextNoDate": "{white} – {black}, no date. You can restore it from Settings → Data → Trash for 30 days.",
+  "analyse.deleted": "Game deleted. Restore it from Settings → Data → Trash.",
+  "analyse.undo": "Undo",
 
   // ── the keys (as ? lists them) ──
   "analyse.key.prev": "Previous move (in a previewed line too)",
