@@ -5,7 +5,7 @@
 1. Pick the version: today's date, `yyyy.mm.dd` (add `.2` for a second one that day).
 2. Build all six binaries: `scripts/build.sh 2026.12.06`.
 3. Smoke-test this computer's binary: `scripts/smoke.sh "" 2026.12.06`.
-4. Check by hand on Windows, a Mac and Linux, using the [checklist](#by-hand-on-each-computer) below.
+4. Check by hand on Windows, a Mac and Linux, using the [checklist](#4-by-hand-on-each-computer) below.
 5. Make a **draft** release on GitHub with the six files and `THIRD_PARTY_LICENSES.txt`, read it over, then publish it.
 
 ---
