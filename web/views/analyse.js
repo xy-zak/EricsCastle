@@ -135,6 +135,9 @@ class Analysis {
     this.ply = 0;         // the cursor on the mainline: 0 = the start position
     this.vr = null;       // the variation: { at: the mainline ply it leaves from, moves: [same shape as main] }
     this.vi = 0;          // the cursor in the variation: 0 = not in it, 1… = after vr.moves[vi - 1]
+    this.saved = [];      // the game's saved variations (the payload's), as { at, moves: [same shape as main] }
+    this.vrFrom = null;   // the saved variation the current one is (its index), or null
+    this.vrBase = [];     // its moves when it was taken, as UCI: another line is unsaved
     this.arrowsOn = true; // the user's right-button arrows shown (x)
     this.looks = new Map();  // FEN → the openings lookup (a promise), so stepping back and forth asks once
     // the Book tab: its choices (remembered), the explorer's answers for them, and the Lichess account
@@ -176,6 +179,7 @@ class Analysis {
     this.game = g;
     this.start = g.start || START;
     this.main = g.plies.map((p) => ({ ...p, from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) }));
+    this.saved = savedVariations(g);
     this.place(k);
     this.build(k?.orientation === "black" ? "black" : "white");
     this.review.watch();
@@ -209,6 +213,7 @@ class Analysis {
         if (this.vi) this.ply = at;
       }
     }
+    this.followSaved();
   }
   // save(): what's on show, kept for the way back (on every draw: the cursor, a move made, a flip)
   save() {
@@ -216,6 +221,23 @@ class Analysis {
     const vr = this.vr && { at: this.vr.at, moves: this.vr.moves.map((m) => m.uci) };
     const at = { ply: this.ply, vr, vi: this.vi, orientation: this.b.orientation };
     keep(this.mode === "game" ? { kind: "game", id: this.game.id, ...at } : { kind: "free", start: this.start, main: this.main.map((m) => m.uci), ...at });
+  }
+
+  // ── the game's saved variations: the current one is one of them while its moves are unchanged ──
+  followSaved() {
+    this.vrFrom = null;
+    this.vrBase = [];
+    if (!this.vr) return;
+    const uci = this.vr.moves.map((m) => m.uci);
+    const i = this.saved.findIndex((v) => v.at === this.vr.at && v.moves.length === uci.length && v.moves.every((m, j) => m.uci === uci[j]));
+    if (i >= 0) {
+      this.vrFrom = i;
+      this.vrBase = uci;
+    }
+  }
+  dirty() {
+    if (this.vrFrom == null) return true;
+    return this.vr.moves.length !== this.vrBase.length || this.vr.moves.some((m, i) => m.uci !== this.vrBase[i]);
   }
 
   missing(msg) {
@@ -286,7 +308,11 @@ class Analysis {
       onMove: (from, to, promotion) => this.played(from, to, promotion),
       promote: S.settings?.autoQueen ? () => "q" : undefined,
     });
-    this.ml = new MoveList(this.$("[data-moves]"), { onPick: (ply) => this.jump(ply), onPickVariation: (i) => this.jumpVar(i) });
+    this.ml = new MoveList(this.$("[data-moves]"), {
+      onPick: (ply) => this.jump(ply),
+      onPickVariation: (v, i) => this.pickVariation(v, i),
+      onVariationAction: (v, kind) => (kind === "save" ? this.saveVariation() : kind === "remove" ? this.removeVariation() : null),
+    });
     this.live = new LiveEngine(
       { bar: this.$("[data-evalbar]"), panel: this.$("[data-ep]"), toggle: this.$("[data-eng-toggle]"), name: this.$("[data-eng-name]") },
       { fen: () => this.fen, previewing: () => !!this.pv, endPreview: () => this.endPreview(), arrows: (o) => this.arrowsHere(o), showTab: () => this.tab("engine") },
@@ -447,6 +473,26 @@ class Analysis {
     this.vi = i;
     this.draw();
   }
+  // jumpSaved(n, i): into the game's n-th saved variation, at its move i (it becomes the current one)
+  jumpSaved(n, i) {
+    const v = this.saved[n];
+    if (!v) return;
+    this.vr = { at: v.at, moves: v.moves.slice() };
+    this.vrFrom = n;
+    this.vrBase = v.moves.map((m) => m.uci);
+    this.ply = v.at;
+    this.vi = Math.max(1, Math.min(i, v.moves.length));
+    this.renderMoves();
+    this.draw();
+  }
+  // pickVariation(v, i): a move of the move list's v-th variation row: the current one, or a saved one (which
+  // becomes the current one)
+  pickVariation(v, i) {
+    const row = this.varRows?.[v];
+    if (!row) return;
+    if (row.current) return this.jumpVar(i);
+    if (row.n != null) this.jumpSaved(row.n, i);
+  }
   backToGame() {
     if (!this.vi) return;
     this.vi = 0;
@@ -504,8 +550,66 @@ class Analysis {
       return true;
     }
     this.vr = { at: this.ply, moves: [p] };  // one variation at a time: a new one replaces the old
+    this.vrFrom = null;
+    this.vrBase = [];
     this.vi = 1;
     return true;
+  }
+
+  // ── saving the variation into the game's PGN (a game only) ──
+  async saveVariation() {
+    if (this.mode !== "game" || !this.vr) return;
+    if (this.vr.at >= this.main.length) return toast(t("analyse.var.atEnd"));
+    const id = this.game.id, at = this.vr.at, moves = this.vr.moves.map((m) => m.uci), old = this.vrFrom;
+    let g;
+    try {
+      g = await api(`/api/games/${encodeURIComponent(id)}/variations`, { method: "POST", body: { at, moves } });
+    } catch (err) {
+      return toast(err.message);
+    }
+    if (this.dead || this.game?.id !== id) return;
+    if (old != null) {
+      // a saved one grown into another line: the old one is replaced, not left beside it
+      try {
+        g = await api(`/api/games/${encodeURIComponent(id)}/variations/${this.saved[old].n}`, { method: "DELETE" });
+      } catch (err) {
+        toast(err.message);
+      }
+    }
+    if (this.dead || this.game?.id !== id) return;
+    this.applyGame(g);
+    toast(t("analyse.var.saved"));
+  }
+  async removeVariation() {
+    if (this.mode !== "game" || !this.vr || this.vrFrom == null) return;
+    const yes = await ask(t("analyse.var.removeTitle"), t("analyse.var.removeText"), t("analyse.var.remove"), "do del");
+    if (!yes || this.dead) return;
+    const id = this.game.id, n = this.saved[this.vrFrom].n, at = this.vr.at;
+    let g;
+    try {
+      g = await api(`/api/games/${encodeURIComponent(id)}/variations/${n}`, { method: "DELETE" });
+    } catch (err) {
+      return toast(err.message);
+    }
+    if (this.dead || this.game?.id !== id) return;
+    this.vr = null;
+    this.vi = 0;
+    this.vrFrom = null;
+    this.vrBase = [];
+    this.ply = Math.min(at, this.main.length);
+    this.applyGame(g);
+    this.draw(false);
+    toast(t("analyse.var.removed"));
+  }
+  // applyGame(g): the game payload after a variation was saved or removed, drawn in place: the cursor, the
+  // variation and the place kept stay.
+  applyGame(g) {
+    this.game = g;
+    this.saved = savedVariations(g);
+    this.followSaved();
+    this.renderMoves();
+    this.ml.current(this.vi ? this.vr.at : this.ply, this.vi, true);
+    this.save();
   }
 
   // ── previewing an engine line: the board shows the line's position after move `ply`; the cursor stays ──
@@ -558,10 +662,28 @@ class Analysis {
     this.$("[data-pvrow]").hidden = true;
   }
 
-  // ── the move list, and the variation under the move it replaces ──
+  // ── the move list, and the variations under the moves they replace ──
   renderMoves() {
     this.ml.set(this.main.map((p, i) => ({ san: p.san, label: this.labelAt(i + 1) })), this.startPly);
-    this.ml.variation(this.vr && { at: this.vr.at, plies: this.vr.moves });
+    this.varRows = this.variationRows();
+    this.ml.variations(this.varRows);
+  }
+  // variationRows(): the saved variations, and the current one (with Save or Remove) in place of the saved one it is
+  variationRows() {
+    const list = [];
+    this.saved.forEach((v, i) => {
+      if (this.vr && i === this.vrFrom) return;  // drawn as the current one
+      list.push({ at: v.at, plies: v.moves, saved: true, n: i });
+    });
+    if (this.vr) {
+      const actions = [];
+      if (this.mode === "game") {
+        if (this.dirty()) actions.push({ kind: "save", label: t("analyse.var.save"), tip: withKey(t("analyse.var.save"), "k") });
+        else if (this.vrFrom != null) actions.push({ kind: "remove", label: t("analyse.var.remove"), tip: withKey(t("analyse.var.remove"), "Shift+K") });
+      }
+      list.push({ at: this.vr.at, plies: this.vr.moves, current: true, saved: this.vrFrom != null && !this.dirty(), actions });
+    }
+    return list;
   }
 
   // ── the players above and below the board: name, Elo, captured material and the clock at this ply ──
@@ -884,6 +1006,7 @@ class Analysis {
     const start = g.start || START;
     const same = start === this.start && g.plies.length === this.main.length && g.plies.every((p, i) => p.uci === this.main[i].uci);
     this.game = g;
+    this.saved = savedVariations(g);
     if (!same) {
       if (this.pv) this.endPreviewQuietly();
       this.start = start;
@@ -891,10 +1014,15 @@ class Analysis {
       this.main = g.plies.map((p) => ({ ...p, from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) }));
       this.vr = null;
       this.vi = 0;
+      this.vrFrom = null;
+      this.vrBase = [];
       this.ply = Math.min(this.ply, this.main.length);
       this.useAnalysis(g.analysis, g.analysisStale);
       this.draw(false);
-    } else this.useAnalysis(g.analysis, g.analysisStale);
+    } else {
+      this.followSaved();
+      this.useAnalysis(g.analysis, g.analysisStale);
+    }
     if (announce && this.review.an) toast(t("analyse.review.ready"));
   }
 
@@ -1087,6 +1215,8 @@ function terminationWord(term) {
 const lineMoves = (fen, ucis) => replayLine(new Chess(fen), ucis);
 // a move of a line made a mainline move (as the server sends a game's), for a free board's line or a variation
 const blank = (m) => ({ ...m, clock: null, comment: "", book: false, opening: null });
+// a game payload's saved variations, their plies as the mainline's
+const savedVariations = (g) => (g.variations || []).map((v) => ({ at: v.at, n: v.n, moves: v.plies.map((p) => ({ ...p, from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) })) }));
 
 // a remembered filter list (the Book tab's speeds, ratings): only the known values, and never empty
 function storedList(key, fallback, all) {
@@ -1156,6 +1286,8 @@ key({ keys: ["Backspace"], label: t("analyse.key.back"), group: G, view: "analys
 key({ keys: ["Delete"], label: t("analyse.deleteTip"), group: G, view: "analyse", when: () => view?.mode === "game", run: on((a) => a.remove()) });
 key({ keys: ["o"], label: t("analyse.key.edit"), group: G, view: "analyse", run: on((a) => a.editHere()) });
 key({ keys: ["s"], label: t("analyse.key.fav"), group: G, view: "analyse", when: () => view?.mode === "game", run: on((a) => a.star()) });
+key({ keys: ["k"], label: t("analyse.key.saveVar"), group: G, view: "analyse", when: () => view?.mode === "game" && !!view.vr && view.dirty(), run: on((a) => a.saveVariation()) });
+key({ keys: ["k"], shift: true, label: t("analyse.key.removeVar"), group: G, view: "analyse", when: () => view?.mode === "game" && !!view.vr && view.vrFrom != null && !view.dirty(), run: on((a) => a.removeVariation()) });
 key({ keys: ["z"], label: t("analyse.key.new"), group: G, view: "analyse", run: () => view && newAnalysis(view.root) });
 key({ keys: ["w"], label: t("analyse.key.explore"), group: G, view: "analyse", run: on((a) => a.explore()) });
 // game analysis

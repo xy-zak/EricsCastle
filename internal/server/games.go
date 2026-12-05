@@ -67,8 +67,10 @@ type game struct {
 	Result  string            `json:"result"`
 	Source  string            `json:"source"`
 	Plies   []ply             `json:"plies"`
-	Opening *openings.Opening `json:"opening"` // the deepest named position reached
-	Row     index.Row         `json:"row"`
+	// The game's PGN variations (RAVs) that replay, each with the plies it leaves from and its moves.
+	Variations []variation       `json:"variations"`
+	Opening    *openings.Opening `json:"opening"` // the deepest named position reached
+	Row        index.Row         `json:"row"`
 	// The game's analysis (analysis/<id>.json) when it is of this mainline; stale when there is one of another.
 	Analysis      *analysis.Analysis `json:"analysis"`
 	AnalysisStale bool               `json:"analysisStale"`
@@ -86,8 +88,20 @@ type ply struct {
 	Opening *openings.Opening `json:"opening"` // the deepest named position so far
 }
 
+// variation is a saved variation in the game payload: At is the mainline ply it leaves from (0 before the first
+// move), and its plies are shaped as the mainline's, numbered from the game's start.
+type variation struct {
+	At    int   `json:"at"`
+	N     int   `json:"n"` // its place among the game's RAVs in the file, from 1: DELETE …/variations/{n}
+	Plies []ply `json:"plies"`
+}
+
 func (s *Server) apiGetGame(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	s.answerGame(w, r.PathValue("id"))
+}
+
+// answerGame sends game id's GET /api/games/{id} payload: the game as its file reads now, with its row.
+func (s *Server) answerGame(w http.ResponseWriter, id string) {
 	b, err := s.store.ReadGame(id)
 	if err != nil {
 		s.storeError(w, err)
@@ -121,7 +135,7 @@ func (s *Server) gamePayload(id string, g *pgn.Game, row index.Row) game {
 	out := game{
 		ID: id, Headers: map[string]string{}, Tags: [][2]string{},
 		Start: g.Start, Comment: g.Comment, Result: g.Result, Source: row.Source,
-		Plies: make([]ply, len(g.Plies)), Row: row,
+		Plies: make([]ply, len(g.Plies)), Variations: []variation{}, Row: row,
 	}
 	for _, t := range g.Tags {
 		if _, dup := out.Headers[t.Name]; !dup {
@@ -136,15 +150,36 @@ func (s *Server) gamePayload(id string, g *pgn.Game, row index.Row) game {
 		if named {
 			out.Opening = &o
 		}
-		out.Plies[i] = ply{
-			Ply: i + 1, SAN: p.SAN, UCI: p.UCI, FEN: p.FEN,
-			Clock: p.Clock, Comment: p.Comment, Book: inBook, Opening: out.Opening,
+		out.Plies[i] = makePly(i+1, p, inBook, out.Opening)
+	}
+	// A variation continues the mainline's book and opening from the ply it leaves from.
+	for _, v := range g.Variations {
+		inBook, opening := true, (*openings.Opening)(nil)
+		if v.At > 0 {
+			inBook, opening = out.Plies[v.At-1].Book, out.Plies[v.At-1].Opening
 		}
-		if p.Eval != "" {
-			out.Plies[i].Eval = &p.Eval
+		vp := variation{At: v.At, N: v.N, Plies: make([]ply, len(v.Plies))}
+		for i, p := range v.Plies {
+			o, named, book := openings.LookupKey(p.Key)
+			inBook = inBook && book
+			if named {
+				opening = &o
+			}
+			vp.Plies[i] = makePly(v.At+i+1, p, inBook, opening)
 		}
+		out.Variations = append(out.Variations, vp)
 	}
 	out.Analysis, out.AnalysisStale = s.gameAnalysis(id, g)
+	return out
+}
+
+// makePly is one ply of the payload, mainline or in a variation: n is its half-move number from the game's start.
+func makePly(n int, p pgn.Ply, book bool, opening *openings.Opening) ply {
+	out := ply{Ply: n, SAN: p.SAN, UCI: p.UCI, FEN: p.FEN, Clock: p.Clock, Comment: p.Comment, Book: book, Opening: opening}
+	if p.Eval != "" {
+		e := p.Eval
+		out.Eval = &e
+	}
 	return out
 }
 
