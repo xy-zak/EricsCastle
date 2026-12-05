@@ -27,6 +27,15 @@ import (
 //	                 {t:"live.stopped", fen, reason: "replaced" | "missing" | "error", error}
 //	                 {t:"analysis", …}, {t:"queue", …}   game analysis (analysis.go)
 //	                 {t:"sync", …}                     a Lichess or Chess.com sync's state (sync.go)
+//	                 {t:"account", …}                  the Lichess sign-in's state (auth.go)
+//	                 {t:"fairplay", …}                 the Lichess games in progress (live.go)
+//	                 {t:"lgame", game}                 a live game, on every change (board.go)
+//	                 {t:"lgame.gone", id}              a live game dropped
+//	                 {t:"lgame.saved", gameId, id?, error?}   a finished game saved, or why not
+//	                 {t:"challenges", challenges, seek}       the challenge lobby, on a reset (challenge.go)
+//	                 {t:"challenge", challenge}                one challenge added or changed
+//	                 {t:"challenge.gone", id, why, reason?, reasonKey?}   a challenge over
+//	                 {t:"seek", seek, ended?, gameId?, error?}           a seek posted, or ended
 //
 // There is one live engine: the newest live.start from any window takes it, and the window that had it is told
 // "replaced". A hint takes it too. Scores in live.info are from White's point of view, and SAN is made here. Each
@@ -74,6 +83,8 @@ type wsConn struct {
 	info   *liveSnapshot  // the newest live snapshot not yet sent
 	gen    int            // this window's live analysis: bumped by every live.start and live.stop
 	stop   context.CancelFunc
+	fen    string       // the position the live analysis is for (the last live.start)
+	fair   func() error // why live analysis is refused (a Lichess game in progress), or nil
 }
 
 // liveSnapshot is a live analysis report waiting to be sent; it becomes JSON only when it's sent, so the many
@@ -93,7 +104,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h := s.hub
-	c := &wsConn{hub: h, ws: ws, wake: make(chan struct{}, 1)}
+	c := &wsConn{hub: h, ws: ws, wake: make(chan struct{}, 1), fair: s.fairPlay}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	h.mu.Lock()
 	if h.closed {
@@ -107,6 +118,11 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	defer h.wg.Done()
 
 	c.send(map[string]any{"t": "hello", "engine": statusJSON(h.eng.Status(), h.words())})
+	c.send(s.live.message()) // the fair-play state, as it is now
+	for _, g := range s.boards.views() {
+		c.send(map[string]any{"t": "lgame", "game": g}) // the live games, as they are now
+	}
+	c.send(s.challenges.message()) // the challenge lobby, as it is now
 	done := make(chan struct{})
 	go func() { c.writeLoop(); close(done) }()
 	c.readLoop()
@@ -238,6 +254,21 @@ func (c *wsConn) readLoop() {
 
 // startLive replaces this window's live analysis with one of fen.
 func (c *wsConn) startLive(fen string, multipv int) {
+	// no engine or book aid while a Lichess game is in progress: say why, and start nothing
+	if c.fair != nil {
+		if err := c.fair(); err != nil {
+			c.mu.Lock()
+			if c.stop != nil {
+				c.stop()
+			}
+			c.gen++
+			gen := c.gen
+			c.info, c.stop, c.fen = nil, nil, fen
+			c.mu.Unlock()
+			c.stopped(gen, fen, "fairplay", err)
+			return
+		}
+	}
 	if multipv <= 0 {
 		multipv = 3
 	}
@@ -249,6 +280,7 @@ func (c *wsConn) startLive(fen string, multipv int) {
 	c.gen++
 	gen := c.gen
 	c.info = nil
+	c.fen = fen
 	ctx, stop := context.WithCancel(c.ctx)
 	c.stop = stop
 	c.mu.Unlock()
@@ -307,6 +339,30 @@ func (c *wsConn) stopLive() {
 	if c.stop != nil {
 		c.stop()
 		c.stop = nil
+	}
+}
+
+// stopFairPlay stops this window's live analysis, if it has one, saying that a Lichess game in progress is why.
+func (c *wsConn) stopFairPlay(why error) {
+	c.mu.Lock()
+	gen, fen, active := c.gen, c.fen, c.stop != nil
+	c.mu.Unlock()
+	if active {
+		c.stopped(gen, fen, "fairplay", why)
+	}
+}
+
+// stopFairPlay stops every window's live analysis (the fair-play lock has engaged). The one live engine runs for
+// one window at a time, so at most one has an analysis to stop.
+func (h *hub) stopFairPlay(why error) {
+	h.mu.Lock()
+	conns := make([]*wsConn, 0, len(h.conns))
+	for c := range h.conns {
+		conns = append(conns, c)
+	}
+	h.mu.Unlock()
+	for _, c := range conns {
+		c.stopFairPlay(why)
 	}
 }
 

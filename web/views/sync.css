@@ -78,6 +78,10 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
 .sy-find { padding-bottom: 2.5rem; min-height: calc(100svh - var(--top-h, 3.5rem) - var(--bar-h)); }
 .sy-form { display: grid; max-width: 66rem; grid-template-columns: minmax(0, 1fr) 15.5rem; align-items: start; gap: 1.5rem 3.5rem; }
 .sy-fields { display: grid; gap: 1.125rem; min-width: 0; }
+.sy-mode-fields { display: grid; gap: 1.125rem; min-width: 0; }
+.sy-modes { margin-bottom: 0.25rem; justify-self: start; }
+.sy-f .an-bk-dbs { justify-self: start; }
+.sy-list { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: .02em; }
 .sy-row { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem 1.75rem; }
 .sy-f .dd, .sy-f .field { font-size: 0.9375rem; }
 .sy-f-user .lib-in { width: 13rem; }
@@ -157,6 +161,10 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
   .sy-gains li + li::before { content: none; }
   .sy-first-row { grid-template-columns: minmax(0, 1fr); }
   .sy-form { grid-template-columns: minmax(0, 1fr); }
+  /* too narrow for the two side by side: stacked, the full width, divided across rather than down */
+  .sy-modes { display: grid; justify-self: stretch; }
+  .sy-modes .an-bk-db { text-align: left; white-space: normal; }
+  .sy-modes .an-bk-db + .an-bk-db { border-left: 0; border-top: 0.0625rem solid var(--line-2); }
   .sy-pos { max-width: 17rem; }
   .sy-row { gap: 0.875rem 1.25rem; }
   .sy-f-user, .sy-f-opening, .sy-f-date, .sy-row > .lib-f:has(.lib-in) { flex: 1 1 100%; }

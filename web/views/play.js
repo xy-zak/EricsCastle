@@ -3,9 +3,10 @@
 // server (play/current.json), saved after every move, so a reload or a crash picks it up again. Against the bot, its
 // moves come from POST /api/play/bot-move and go through the same path as yours; hints from POST /api/play/hint.
 //
-// #/play               resumes the game in progress, or shows the setup sheet
+// #/play               resumes the game in progress, or a Lichess game going on (then the setup sheet)
 // #/play/fen/<FEN>     the setup sheet with that start position chosen (the editor and Analyse link here)
-import { S, app } from "../state.js";
+// #/play/lichess/<id>  a live Lichess game on this board (views/playlive.js)
+import { S, app, fairLocked, fairSentence, liveGame } from "../state.js";
 import { api, esc, el, toast, ask, key, withKey } from "../ui.js";
 import { ensureEngine } from "../engine.js";
 import { Board, pieceSVG } from "../board/board.js";
@@ -14,16 +15,13 @@ import { Chess } from "../vendor/chess.js";
 import { START, startPly, checkSquare, pinned, replayLine } from "../position.js";
 import { clockText, colourName } from "../words.js";
 import { setupScreen } from "./playsetup.js";
+import { liveScreen } from "./playlive.js";
+import { LOW, other, side, stripHTML, statusButton, lookingBack, premoveDests, Premove } from "./playkit.js";
 import { t, th } from "../i18n/i18n.js";
 
-const LOW = 20000;  // under 20 s a clock turns red and pulses
 // the bot's feel comes from the server (/api/info): the wait before its move shows, and the share of its clock that
 // wait is capped at (app.js has S.info before any view draws)
 const botInfo = () => S.info.bot;
-
-// ── small chess helpers ──
-const other = (c) => (c === "w" ? "b" : "w");
-const side = (c) => (c === "w" ? "white" : "black");
 
 // How a position ends by itself, or null. Threefold and fifty moves end the game at once (no claim needed here).
 function ending(chess) {
@@ -87,8 +85,8 @@ key({ ...P, keys: ["h"], label: t("play.key.hints"), when: vsBot, run: () => liv
 key({ ...P, keys: ["f"], label: t("play.key.autoFlip"), when: () => inSetup() && !live.bot(), run: () => live.toggle("#pl-autoflip") });
 key({ ...P, keys: ["c"], label: t("play.key.resume"), when: () => !!live?.resume, run: () => live.resume() });
 key({ ...P, keys: ["u"], label: t("play.key.takeback"), when: () => inGame() && live.canTakeback(), run: () => live.takeback() });
-key({ ...P, keys: ["h"], label: t("play.hintTip"), when: () => inGame() && live.canHint(), run: () => live.hint() });
-key({ ...P, keys: ["b"], label: t("play.key.askBot"), when: () => inGame() && !!live.botError, run: () => live.askBot() });
+key({ ...P, keys: ["h"], label: t("play.hintTip"), when: () => inGame() && !live.lichess && live.canHint(), run: () => live.hint() });
+key({ ...P, keys: ["b"], label: t("play.key.askBot"), when: () => inGame() && !live.lichess && !!live.botError, run: () => live.askBot() });
 key({ ...P, keys: ["d"], label: t("play.drawTip"), when: () => inGame() && live.playing(), run: () => live.offerDraw() });
 key({ ...P, keys: ["r"], label: t("play.resign"), when: () => inGame() && live.playing(), run: () => live.resign() });
 key({ ...P, keys: ["f"], label: t("play.flipBoard"), when: inGame, run: () => live.flip() });
@@ -97,10 +95,14 @@ key({ ...P, keys: ["ArrowRight"], label: t("play.key.after"), when: inGame, run:
 key({ ...P, keys: ["Home"], label: t("play.key.startPos"), when: inGame, run: () => live.look(0) });
 key({ ...P, keys: ["End"], label: t("play.status.back"), when: inGame, run: () => live.look(null) });
 key({ ...P, keys: ["a"], label: t("play.key.analyse"), when: () => inGame() && !!live.savedId, run: () => live.analyse() });
-key({ ...P, keys: ["n"], label: t("play.key.rematch"), when: () => inGame() && !!live.savedId, run: () => live.rematch() });
+key({ ...P, keys: ["n"], label: t("play.key.rematch"), when: () => inGame() && !live.lichess && !!live.savedId, run: () => live.rematch() });
+key({ ...P, keys: ["n"], label: t("play.key.rematchLive"), when: () => inGame() && !!live.lichess && !!live.canRematch?.(), run: () => live.rematch() });
+key({ ...P, keys: ["r"], label: t("play.lichess.routeKey"), when: () => inSetup() && live.lichess(), run: () => live.pick("route") });
+key({ ...P, keys: ["l"], label: t("play.lichess.levelKey"), when: () => inSetup() && live.lichessAi(), run: () => live.pick("level") });
+key({ ...P, keys: ["x"], label: t("play.lichess.copyKey"), when: () => inSetup() && !!live.link?.(), run: () => live.copyLink() });
 key({ ...P, keys: ["g"], label: t("play.result.newGameTip"), when: () => inGame() && !!live.savedId, run: () => live.newGame() });
 key({ ...P, keys: ["l"], label: t("play.result.libraryTip"), when: () => inGame() && !!live.savedId, run: () => app.go("library") });
-key({ ...P, keys: ["w"], label: t("play.result.tryAgainTip"), when: () => inGame() && !!live?.over && !live.savedId && !live.finishing, run: () => live.finish(live.over) });
+key({ ...P, keys: ["w"], label: t("play.result.tryAgainTip"), when: () => inGame() && !live.lichess && !!live?.over && !live.savedId && !live.finishing, run: () => live.finish(live.over) });
 
 // ── the game ──
 class Game {
@@ -117,6 +119,7 @@ class Game {
     this.savedId = null;    // the library id once the server has it
     this.saving = Promise.resolve();
     this.botReq = null;     // the bot's move on its way: { ac, timer }
+    this.botWaiting = false; // the bot's move waits for a Lichess game in progress to end
     this.botError = "";     // why the bot couldn't move (with a Retry)
     this.hintReq = null;    // a hint on its way: { ac }
     this.shownHint = null;  // { ply, from, to, san }: the hint on the board for that position
@@ -124,8 +127,8 @@ class Game {
     this.draw();
     this.board = new Board(this.root.querySelector(".pl-board"), {
       orientation: this.bot ? side(this.you) : this.st.options.autoFlip ? side(this.chess.turn()) : "white",
-      dests: (sq) => [...new Set(this.chess.moves({ square: sq, verbose: true }).map((m) => m.to))],
-      pinned: (sq) => pinned(this.chess, sq),
+      dests: (sq) => this.dests(sq),
+      pinned: (sq) => !this.premoving() && pinned(this.chess, sq),  // a premove may move a pinned piece
       onMove: (from, to, promotion) => this.move(from, to, promotion),
       ...this.boardPrefs(),
     });
@@ -162,15 +165,10 @@ class Game {
   nameOf(c) { return c === "w" ? this.st.white : this.st.black; }
 
   draw() {
-    const strip = (pos) => `
-      <div class="pl-strip" data-pos="${pos}">
-        <span class="pl-who"><span class="pl-king"></span><span class="pl-name"></span><span class="pl-turn label">${th("play.toMove")}</span></span>
-        <span class="pl-clock num" role="timer" aria-live="off"></span>
-      </div>`;
     const o = this.st.options;
     this.root.innerHTML = `
       <section class="pl pl-game">
-        <div class="pl-main">${strip("top")}<div class="pl-board"></div>${strip("bottom")}</div>
+        <div class="pl-main">${stripHTML("top")}<div class="pl-board"></div>${stripHTML("bottom")}</div>
         <aside class="pl-side">
           <div class="pl-head">
             <p class="pl-status" role="status"></p>
@@ -205,8 +203,22 @@ class Game {
     this.onBoardDown = () => { if (this.viewing !== null) this.look(null); };
     this.boardHost = this.root.querySelector(".pl-board");
     this.boardHost.addEventListener("pointerdown", this.onBoardDown, true);
+    // against the bot, a move made while it thinks is a premove, played as soon as its move comes
+    this.premove = this.bot ? new Premove(this.board, this.boardHost) : null;
     this.onSettings = () => this.board.setOptions(this.boardPrefs());
     document.addEventListener("settings", this.onSettings);
+    // the fair-play lock: a bot move in flight stops, the hint's button changes, and a waiting bot goes on when it lifts
+    this.onFairplay = () => {
+      if (this.dead) return;
+      if (fairLocked() && this.botReq) {
+        this.cancelBot();
+        if (this.botTurn()) this.botWaiting = true;
+      }
+      this.renderControls();
+      if (this.botWaiting && !fairLocked() && this.botTurn()) this.askBot();
+      else this.renderStatus();
+    };
+    document.addEventListener("fairplay", this.onFairplay);
   }
 
   // ── clocks: time left per side as of `since`; only the side to move's runs, once the first move is made ──
@@ -245,12 +257,14 @@ class Game {
   render(animate = true) {
     const turn = this.chess.turn(), n = this.sans.length;
     const ply = this.viewing ?? n;
-    // the board: the live position (movable by the side to move; against the bot only on your move) or a look back
-    const playable = this.viewing === null && this.playing() && (!this.bot || turn === this.you);
-    this.board.setOptions({ interactive: playable, movable: playable ? side(turn) : null });
+    // the board: the live position (movable by the side to move; against the bot, by you, a premove on its move) or a
+    // look back
+    const playable = this.viewing === null && this.playing();
+    this.board.setOptions({ interactive: playable, movable: playable ? side(this.you || turn) : null });
     const fen = this.fens[ply];
     this.board.set(fen, { lastMove: this.lasts[ply], check: checkSquare(ply === n ? this.chess : new Chess(fen)), animate });
     this.renderHint();
+    this.premove?.draw();
     // strips: the side at the bottom of the board is the bottom strip
     const bottom = this.board.orientation === "white" ? "w" : "b";
     for (const [pos, c] of [["bottom", bottom], ["top", other(bottom)]]) {
@@ -273,7 +287,11 @@ class Game {
     const tb = this.root.querySelector('[data-act="takeback"]');
     if (tb) tb.disabled = !this.canTakeback();
     const hint = this.root.querySelector('[data-act="hint"]');
-    if (hint) hint.disabled = !this.canHint();
+    if (hint) {
+      const locked = fairLocked();
+      hint.disabled = locked || !this.canHint();
+      hint.dataset.tip = locked ? fairSentence() : withKey(t("play.hintTip"), "h");
+    }
     for (const a of ["draw", "resign"]) this.root.querySelector(`[data-act="${a}"]`).disabled = !this.playing();
   }
 
@@ -281,33 +299,19 @@ class Game {
     const s = this.root.querySelector(".pl-status");
     s.replaceChildren();
     s.classList.remove("bad");
-    const btn = (text, act, tip) => {
-      const b = el("button", "bk", text);
-      b.type = "button";
-      b.dataset.act = act;
-      b.dataset.tip = tip;
-      return b;
-    };
-    if (this.viewing !== null) {
-      const v = this.viewing;
-      const move = `${Math.ceil((this.startPly + v) / 2)}${(this.startPly + v) % 2 ? "." : "…"} ${this.sans[v - 1]}`;
-      // the sentence's <b> is its label
-      s.innerHTML = (v === 0 ? th("play.status.lookingStart") : th("play.status.lookingAt", { move })) + " ";
-      for (const b of s.querySelectorAll("b")) b.replaceWith(el("span", "label faint", b.textContent));
-      s.append(btn(t("play.status.back"), "live", withKey(t("play.status.back"), "End")));
-      return;
-    }
+    if (this.viewing !== null) return lookingBack(s, this.viewing, this.startPly, this.sans);
     if (this.over) { s.append(el("span", "label faint", t("play.status.final"))); return; }
     const turn = this.chess.turn();
     if (this.botError) {
       // the bot couldn't move: say why, and offer to ask again (the game is never stuck)
       s.classList.add("bad");
-      s.append(el("span", "pl-glyph", "×"), t("play.status.botFailed", { name: this.nameOf(turn), error: this.botError }) + " ", btn(t("play.status.retry"), "bot", withKey(t("play.status.retryTip"), "b")));
+      s.append(el("span", "pl-glyph", "×"), t("play.status.botFailed", { name: this.nameOf(turn), error: this.botError }) + " ", statusButton(t("play.status.retry"), "bot", { tip: withKey(t("play.status.retryTip"), "b") }));
       return;
     }
     const name = this.nameOf(turn);
     s.append(el("span", "label", t("play.status.toMove", { colour: colourName(turn) })), " · " + (!this.chess.inCheck() ? name : isYou(name) ? t("play.status.inCheckYou") : t("play.status.inCheck", { name })));
     if (this.botReq) s.append(el("span", "pl-think", t("play.status.thinking")));
+    if (this.botWaiting) s.append(el("span", "pl-think", t("play.status.botWaiting")));
     if (this.hintReq) s.append(el("span", "pl-think", t("play.status.findingHint")));
     if (this.shownHint?.ply === this.sans.length) s.append(el("span", "pl-hint label", t("play.hint")), el("span", "num", this.shownHint.san));
   }
@@ -330,10 +334,21 @@ class Game {
       !this.hintReq && this.shownHint?.ply !== this.sans.length;
   }
 
-  // a move made on the board
+  // against the bot, on its move: a move of yours is a premove
+  premoving() { return !!this.bot && this.chess.turn() !== this.you; }
+  // where a picked piece may go: its legal moves; on the bot's move, its premoves (legal or not: that's for later)
+  dests(sq) {
+    if (this.premoving()) return premoveDests(this.chess, sq, this.you);
+    return [...new Set(this.chess.moves({ square: sq, verbose: true }).map((m) => m.to))];
+  }
+
+  // a move made on the board (against the bot, on its move: a premove)
   move(from, to, promotion) {
     if (!this.playing() || this.viewing !== null) return false;
-    if (this.bot && this.chess.turn() !== this.you) return false;
+    if (this.premoving()) {
+      this.premove.pick(this.chess, from, to, this.you, promotion);
+      return false;  // the board takes its piece back: a premove is a highlight, not a move
+    }
     let m;
     try {
       m = this.chess.move({ from, to, promotion });
@@ -364,6 +379,14 @@ class Game {
     const end = ending(this.chess);
     if (end) this.finish(end);
     else if (this.botTurn()) this.askBot();
+    else this.playPremove();
+  }
+
+  // after the bot's move: your premove, if it is legal now (dropped quietly if not, or if you're looking back)
+  playPremove() {
+    if (!this.premove?.move) return;
+    const uci = this.viewing === null && this.playing() ? this.premove.take(this.chess) : (this.premove.clear(), "");
+    if (uci) this.move(uci.slice(0, 2), uci.slice(2, 4), uci[4]);
   }
 
   // ── the bot: asked after your move (and on a resume at its move). Its clock runs while it thinks; its move shows
@@ -371,6 +394,7 @@ class Game {
   async askBot(retried = false) {
     this.cancelBot();
     this.botError = "";
+    this.botWaiting = false;
     if (!this.botTurn()) return this.render(false);
     const req = { ac: new AbortController(), timer: 0 };
     this.botReq = req;
@@ -390,6 +414,12 @@ class Game {
     } catch (err) {
       if (this.botReq !== req || this.dead) return;  // taken back, resigned, over or left: nobody wants the answer
       this.botReq = null;
+      if (err.status === 403 && fairLocked()) {
+        // a Lichess game in progress: the bot waits, and is asked again when it ends (onFairplay)
+        this.botWaiting = true;
+        this.renderStatus();
+        return;
+      }
       if (err.status === 409 && !retried) {
         // no engine to ask (not installed, installing, broken): offer it, then ask again
         this.renderStatus();
@@ -424,6 +454,7 @@ class Game {
 
   // ── a hint: the engine's best move for you, as a blue arrow until the next move; counted in hints ──
   async hint() {
+    if (fairLocked()) return toast(fairSentence()); // no hint while a Lichess game is in progress
     if (!this.canHint()) return;
     const req = { ac: new AbortController() }, ply = this.sans.length;
     this.hintReq = req;
@@ -473,6 +504,7 @@ class Game {
     const k = this.takebackPlies();
     this.cancelBot();
     this.cancelHint();
+    this.premove?.clear();
     for (let i = 0; i < k; i++) {
       this.st.moves.pop();
       if (this.st.timeControl) this.st.clocks.pop();
@@ -538,6 +570,7 @@ class Game {
   // ── the end ──
   async finish(end) {
     if (this.finishing || this.savedId) return;
+    this.premove?.clear();
     this.cancelBot();
     this.cancelHint();
     this.botError = "";
@@ -614,6 +647,8 @@ class Game {
     this.root.removeEventListener("click", this.onClick);
     this.boardHost.removeEventListener("pointerdown", this.onBoardDown, true);
     document.removeEventListener("settings", this.onSettings);
+    document.removeEventListener("fairplay", this.onFairplay);
+    this.premove?.destroy();
     this.list.destroy();
     this.board.destroy();
   }
@@ -622,7 +657,7 @@ class Game {
 export default {
   title: t("app.view.play"),
   render(root, args) {
-    // ctx: the view on screen; one screen at a time (setup or game), each with its own cleanup
+    // ctx: the view on screen; one screen at a time (setup, game or live game), each with its own cleanup
     // make() returns the screen: { screen: "setup" | "game", destroy(), … what its keys call }
     let shown = null;
     const ctx = {
@@ -641,6 +676,7 @@ export default {
         else app.go("play");
       },
       game(state) { ctx.show(() => new Game(ctx, state)); },
+      live(id) { ctx.show(() => liveScreen(ctx, id)); },
       // a new game: saved on the server first, then played from what the server kept
       async begin(state) {
         try {
@@ -651,6 +687,16 @@ export default {
         }
       },
     };
+    // a live game that starts while the setup sheet is on show takes the sheet's place; a local game on screen is
+    // left alone (the toast is enough there)
+    const onLgame = () => {
+      if (ctx.dead || location.hash !== "#/play" || shown?.screen !== "setup") return;
+      const g = liveGame();
+      if (!g) return;
+      app.setArgs(["lichess", g.id], { replace: true });
+      ctx.live(g.id);
+    };
+    document.addEventListener("lgame", onLgame);
     root.innerHTML = `<section class="pl"><p class="faint pad">${th("play.loading")}</p></section>`;
     (async () => {
       let current = null;  // null (204) when no game is in progress
@@ -660,8 +706,13 @@ export default {
         if (!ctx.dead) toast(err.message);
       }
       if (ctx.dead) return;
-      if (args[0] === "fen") ctx.setup({ fen: args.slice(1).join("/"), current });  // a typed FEN may keep its slashes
-      else if (current) ctx.game(current);
+      if (args[0] === "lichess" && args[1]) ctx.live(args[1]);
+      else if (args[0] === "fen") ctx.setup({ fen: args.slice(1).join("/"), current });  // a typed FEN may keep its slashes
+      else if (liveGame()) {
+        // a Lichess game in progress wins over the local one, which stays saved for after it
+        app.setArgs(["lichess", liveGame().id], { replace: true });
+        ctx.live(liveGame().id);
+      } else if (current) ctx.game(current);
       else ctx.setup();
     })().catch((err) => {
       if (ctx.dead) return;
@@ -670,6 +721,7 @@ export default {
     });
     return () => {
       ctx.dead = true;
+      document.removeEventListener("lgame", onLgame);
       shown?.destroy();
       live = shown = null;
     };

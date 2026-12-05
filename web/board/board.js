@@ -13,7 +13,7 @@
 //   const b = new Board(host, { orientation, coords, interactive, movable, dests, pinned, legalDots, onMove, promote, userArrows })
 //   b.set(fen, { lastMove, check, animate })   the position (a full FEN or its placement); animates the difference
 //   b.flip(orientation?)  b.setOptions({ … })  b.arrows([{ from, to, colour }])  b.marks([{ square, colour }])
-//   b.badge(square, labelId | null)  b.askPromotion(square, colour)  b.select(square | null)  b.sqAt(x, y)
+//   b.premove(from, to | null)  b.badge(square, labelId | null)  b.askPromotion(square, colour)  b.select(square | null)  b.sqAt(x, y)
 //   b.orientation  b.root  b.destroy()
 // The options are described at DEFAULTS; docs/ARCHITECTURE.md has the whole contract.
 import { motion } from "../ui.js";
@@ -153,6 +153,16 @@ export class Board {
     this.placeEl(d, sq);
     layer.appendChild(d);
     return d;
+  }
+
+  // A premove: the two squares of a move made while it's the other side's turn, in the blue of a plan (not a move).
+  // premove(from, to) draws it; premove(null) takes it away. The caller owns it: it is not a move and never touches
+  // the position.
+  premove(from, to) {
+    this.hlL.querySelectorAll(".hl-pre").forEach((e) => e.remove());
+    if (!from || !to) return;
+    this.hl("hl-pre", from);
+    this.hl("hl-pre", to);
   }
 
   // ── pieces ──

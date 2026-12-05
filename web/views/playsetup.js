@@ -1,18 +1,20 @@
 // Play's setup sheet: the opponent (a friend on this screen, or the bot at a chosen strength), the players, the time,
 // the start position and the options, with a preview board. It remembers the last choices. Start saves the new game
 // on the server (ctx.begin) and the game screen takes over (play.js). Its keys are registered in play.js.
-import { S, app } from "../state.js";
+import { S, app, fairLocked, fairSentence, fairGame, fairTime } from "../state.js";
 import { esc, el, toast, ask, dropdown, openDropdown, withKey, stored } from "../ui.js";
 import { Board } from "../board/board.js";
 import { ensureEngine } from "../engine.js";
 import { START, checkPosition, legalWords, nothingToPlay } from "../position.js";
 import { colourName } from "../words.js";
+import { lichessRows, lichessSection, lichessNote } from "./playsetuplichess.js";
 import { t, th } from "../i18n/i18n.js";
 
 // ── the setup's choices ──
 const OPPONENTS = [
   { value: "friend", text: t("play.setup.friend"), note: t("play.setup.friendNote") },
   { value: "bot", text: t("play.setup.bot"), note: "Stockfish" },
+  { value: "lichess", text: "Lichess", note: lichessNote() },  // the note becomes the username once the account is in
 ];
 const COLOURS = [
   { value: "white", text: t("app.white") },
@@ -60,12 +62,18 @@ const SAVED = "ericscastle.play.setup";
 const DEFAULTS = {
   opponent: "friend", white: "", black: "", you: "", elo: 1800, colour: "white",
   time: "10+5", minutes: "10", inc: "5", takebacks: true, autoFlip: false, hints: true,
+  // the Lichess part of the sheet
+  lichessRoute: "seek", lichessName: "", lichessLevel: 3, lichessTime: "10+5", lichessMinutes: "10", lichessInc: "5",
+  lichessRated: false, lichessColour: "random", lichessRangeLow: "", lichessRangeHigh: "",
 };
 function loadSetup() {
   const p = { ...DEFAULTS, ...stored.get(SAVED, {}) };
   p.elo = clampElo(Number(p.elo) || DEFAULTS.elo);
   if (!OPPONENTS.some((o) => o.value === p.opponent)) p.opponent = "friend";
   if (!COLOURS.some((o) => o.value === p.colour)) p.colour = "white";
+  if (!["seek", "challenge", "open", "ai"].includes(p.lichessRoute)) p.lichessRoute = "seek";
+  if (!COLOURS.some((o) => o.value === p.lichessColour)) p.lichessColour = "random";
+  p.lichessLevel = Math.min(8, Math.max(1, Number(p.lichessLevel) || 3));
   return p;
 }
 function saveSetup(s) {
@@ -87,6 +95,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
         <p class="label faint">${th("app.view.play")}</p>
         <h1 class="pl-h">${th("play.setup.title")}</h1>
         ${current ? `<p class="pl-note">${th("play.setup.inProgress", { white: current.white, black: current.black, n: current.moves.length })} <button class="bk" type="button" data-act="resume" data-tip="${esc(withKey(t("play.setup.resumeTip"), "c"))}">${th("play.setup.resume")}</button></p>` : ""}
+        <p class="pl-fair-line" id="pl-fair" hidden></p>
         <div class="pl-form">
           <div class="pl-row"><span class="label faint" id="pl-l-opp">${th("play.setup.opponent")}</span><span class="pl-cell"><span data-slot="opp"></span></span></div>
           <div class="pl-row" data-for="friend"><label class="label faint" for="pl-white">${th("app.white")}</label><input class="field" id="pl-white" maxlength="100" placeholder="${esc(t("app.white"))}" autocomplete="off" value="${esc(pref.white)}"></div>
@@ -99,19 +108,21 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
             </div></div>
           <div class="pl-row" data-for="bot"><span class="label faint" id="pl-l-colour">${th("play.setup.youPlay")}</span><span class="pl-cell"><span data-slot="colour"></span></span></div>
           <div class="pl-row" data-for="bot"><label class="label faint" for="pl-you">${th("play.setup.yourName")}</label><input class="field" id="pl-you" maxlength="100" placeholder="${esc(t("play.setup.you"))}" autocomplete="off" value="${esc(pref.you)}"></div>
-          <div class="pl-row"><span class="label faint" id="pl-l-time">${th("play.setup.time")}</span><span class="pl-cell"><span data-slot="time"></span>
+          ${lichessRows()}
+          <div class="pl-row" data-for-not="lichess"><span class="label faint" id="pl-l-time">${th("play.setup.time")}</span><span class="pl-cell"><span data-slot="time"></span>
             <span class="pl-custom" hidden><input class="field num" id="pl-min" inputmode="decimal" aria-label="${esc(t("play.setup.minutes"))}" value="${esc(pref.minutes)}"><span class="faint">${th("play.setup.minPlus")}</span>
             <input class="field num" id="pl-inc" inputmode="decimal" aria-label="${esc(t("play.setup.seconds"))}" value="${esc(pref.inc)}"><span class="faint">${th("play.setup.perMove")}</span></span></span></div>
-          <div class="pl-row"><span class="label faint" id="pl-l-start">${th("play.setup.start")}</span><span class="pl-cell"><span data-slot="start"></span></span></div>
-          <div class="pl-row pl-row-wide pl-fen-row" hidden><label class="label faint" for="pl-fen">FEN</label><input class="field num" id="pl-fen" spellcheck="false" autocomplete="off" aria-describedby="pl-fen-check" placeholder="${esc(t("play.setup.fenPlaceholder"))}"></div>
-          <div class="pl-row"><span class="label faint">${th("play.setup.options")}</span><span class="pl-opts">
+          <!-- the Lichess rows bring their own .pl-custom and .pl-small: the friend/bot ones are named so they stay apart -->
+          <div class="pl-row" data-for-not="lichess"><span class="label faint" id="pl-l-start">${th("play.setup.start")}</span><span class="pl-cell"><span data-slot="start"></span></span></div>
+          <div class="pl-row pl-row-wide pl-fen-row" data-for-not="lichess" hidden><label class="label faint" for="pl-fen">FEN</label><input class="field num" id="pl-fen" spellcheck="false" autocomplete="off" aria-describedby="pl-fen-check" placeholder="${esc(t("play.setup.fenPlaceholder"))}"></div>
+          <div class="pl-row" data-for-not="lichess"><span class="label faint">${th("play.setup.options")}</span><span class="pl-opts">
             <label class="check" data-tip="${esc(withKey(t("play.setup.takebacksTip"), "u"))}"><input type="checkbox" id="pl-takebacks"${pref.takebacks ? " checked" : ""}> ${th("play.setup.takebacks")}</label>
             <label class="check" data-for="bot" data-tip="${esc(withKey(t("play.setup.hintsTip"), "h"))}"><input type="checkbox" id="pl-hints"${pref.hints ? " checked" : ""}> ${th("play.setup.hints")}</label>
             <label class="check" data-for="friend" data-tip="${esc(withKey(t("play.setup.autoFlipTip"), "f"))}"><input type="checkbox" id="pl-autoflip"${pref.autoFlip ? " checked" : ""}> ${th("play.setup.autoFlip")}</label></span></div>
         </div>
         <p class="pl-check-line" id="pl-fen-check" role="status" hidden></p>
         <p class="row"><button class="do" type="button" data-act="start" data-tip="${esc(withKey(t("play.setup.goTip"), "s"))}">${th("play.setup.go")}</button>
-          <span class="faint pl-small">${th("play.setup.clocks", { colour: colourName("w") })}</span></p>
+          <span class="faint pl-small" id="pl-clocks">${th("play.setup.clocks", { colour: colourName("w") })}</span></p>
       </aside>
     </section>`;
 
@@ -137,6 +148,11 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
   const board = new Board($(".pl-board"), { coords: S.settings.coords });
   let chosen = null;  // the checked start position, or null when the FEN can't be used
   let dead = false;
+  const li = lichessSection({
+    root, pref, colours: COLOURS,
+    save: () => saveSetup(prefs()),
+    noteChanged: (note) => { OPPONENTS.find((o) => o.value === "lichess").note = note; },
+  });
 
   // the start position: the preview board follows it, and a FEN that can't be played says why
   function showStart() {
@@ -156,17 +172,21 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
         document.createTextNode(!c.ok ? c.error : c.over ? nothingToPlay(c.over) : legalWords(c.chess.turn())));
       if (c.ok) board.set(c.fen);
     }
-    $(".pl-small").textContent = t("play.setup.clocks", { colour: colourName(chosen?.turn || "w") });
+    $("#pl-clocks").textContent = t("play.setup.clocks", { colour: colourName(chosen?.turn || "w") });
   }
   const showTime = () => {
-    $(".pl-custom").hidden = timeDD.value !== "custom";
-    $(".pl-small").hidden = timeDD.value === "none";
+    $("#pl-min").closest(".pl-custom").hidden = timeDD.value !== "custom";
+    $("#pl-clocks").hidden = timeDD.value === "none";
   };
-  // the rows that belong to one opponent; the preview board turns to your side against the bot
+  // the rows that belong to one opponent; the preview board turns to your side against the bot or Lichess
   function showOpponent() {
     const opp = oppDD.value;
     for (const r of root.querySelectorAll("[data-for]")) r.hidden = r.dataset.for !== opp;
-    board.flip(opp === "bot" && colourDD.value === "black" ? "black" : "white");
+    for (const r of root.querySelectorAll("[data-for-not]")) r.hidden = r.dataset.forNot === opp;
+    const colour = opp === "lichess" ? li.colour() : colourDD.value;
+    board.flip((opp === "bot" || opp === "lichess") && colour === "black" ? "black" : "white");
+    if (opp !== "lichess") showStart();
+    li.show();
   }
   function showElo() {
     const v = Number(eloEl.value), words = eloWords(v);
@@ -195,6 +215,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
       elo: Number(eloEl.value), colour: colourDD.value, time: timeDD.value,
       minutes: $("#pl-min").value.trim(), inc: $("#pl-inc").value.trim(),
       takebacks: $("#pl-takebacks").checked, autoFlip: $("#pl-autoflip").checked, hints: $("#pl-hints").checked,
+      ...li.prefs(),
     };
   }
 
@@ -215,6 +236,14 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
   // choosing the bot needs the engine: ensureEngine offers to install it, and closing that keeps a friend
   let asking = false;
   async function pickOpponent() {
+    if (oppDD.value === "bot" && fairLocked()) {
+      // the bot is an engine: not while a Lichess game is in progress
+      oppDD.value = "friend";
+      showOpponent();
+      saveSetup(prefs());
+      toast(fairSentence());
+      return;
+    }
     if (oppDD.value === "bot" && !asking) {
       asking = true;
       oppDD.value = "friend";  // until the engine is there
@@ -226,12 +255,18 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
     showOpponent();
     saveSetup(prefs());
   }
+  // the opponent's tip says why the bot can't be chosen while a Lichess game is in progress
+  function fairTip() {
+    oppDD.dataset.tip = fairLocked() ? fairSentence() : withKey(t("play.setup.opponentTip"), "o");
+  }
 
   let starting = false;
   async function start() {
     if (starting) return;
     const p = prefs();
     saveSetup(p);
+    if (p.opponent === "lichess") return li.start();  // Lichess starts its own game (a seek, a challenge, the AI)
+    if (p.opponent === "bot" && fairLocked()) return toast(fairSentence()); // the bot waits for the Lichess game
     const time = timeControl(p);
     if (time.error) return toast(time.error);
     if (!chosen) return toast(fenCheck.textContent.slice(1) || t("play.setup.cantPlay"));
@@ -289,10 +324,34 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
   const onSettings = () => board.setOptions({ coords: S.settings.coords });
   document.addEventListener("settings", onSettings);
 
+  // the quiet line at the top while a Lichess game is going on elsewhere (the website or a bullet handoff): where it
+  // is played, its time and opponent, and a link to lichess.org. Nothing else on the sheet changes.
+  function drawFairLine() {
+    const line = $("#pl-fair");
+    const g = fairGame();
+    const web = !!g && !S.lgames.has(g.id);
+    if (!web && !S.fairplay?.handoff) {
+      line.hidden = true;
+      line.replaceChildren();
+      return;
+    }
+    const a = el("a", "inl add", t("app.fair.open"));
+    a.href = web ? g.url : "https://lichess.org";
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    const words = web ? t("app.fair.web", { time: fairTime(g), opponent: g.opponent || "?" }) : t("app.fair.webWaiting");
+    line.hidden = false;
+    line.replaceChildren(document.createTextNode(words + " · "), a);
+  }
+
   showTime();
   showStart();
   showElo();
   showOpponent();
+  fairTip();
+  drawFairLine();
+  const onFairplay = () => { if (!dead) { fairTip(); drawFairLine(); } };
+  document.addEventListener("fairplay", onFairplay);
   // a box's key: tick or untick it, as a click would (so the change is remembered)
   const toggle = (id) => {
     const box = $(id);
@@ -301,16 +360,27 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
   return {
     screen: "setup", root, start,
     bot: () => oppDD.value === "bot",
-    pick: (which) => openDropdown({ time: timeDD, start: startDD, opponent: oppDD, colour: colourDD }[which]),
+    lichess: () => oppDD.value === "lichess",
+    lichessAi: () => oppDD.value === "lichess" && li.route() === "ai",
+    link: () => li.link(),
+    copyLink: () => li.copyLink(),
+    pick: (which) => {
+      // the Lichess rows have their own dropdowns for the things the friend/bot rows hide
+      if (which === "route" || which === "level") return li.pick(which);
+      if ((which === "time" || which === "colour") && oppDD.value === "lichess") return li.pick(which);
+      return openDropdown({ time: timeDD, start: startDD, opponent: oppDD, colour: colourDD }[which]);
+    },
     focusElo: () => eloEl.focus(),
     stepStop,
     toggle,
     resume: current && (() => ctx.resume(current)),
     destroy() {
       dead = true;
+      li.destroy();
       root.removeEventListener("click", onClick);
       root.removeEventListener("change", onChange);
       document.removeEventListener("settings", onSettings);
+      document.removeEventListener("fairplay", onFairplay);
       board.destroy();
     },
   };

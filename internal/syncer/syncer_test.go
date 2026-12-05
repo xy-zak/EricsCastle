@@ -44,6 +44,10 @@ func (f *fakeLichess) User(ctx context.Context, name string) (lichess.Profile, e
 		Ratings: map[string]lichess.Rating{"blitz": {Rating: 1900, Games: 300}}}, nil
 }
 
+func (f *fakeLichess) ExportIDs(ctx context.Context, ids []string, fn func(lichess.Synced) error) error {
+	return nil
+}
+
 func (f *fakeLichess) Games(ctx context.Context, user string, opt lichess.GamesOptions, fn func(lichess.Synced) error) error {
 	f.mu.Lock()
 	f.since = append(f.since, opt.Since)

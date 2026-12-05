@@ -10,6 +10,7 @@ import (
 
 	"ericscastle/internal/analysis"
 	"ericscastle/internal/engine"
+	"ericscastle/internal/explorer"
 	"ericscastle/internal/index"
 	"ericscastle/internal/msg"
 	"ericscastle/internal/search"
@@ -40,20 +41,37 @@ type Server struct {
 	newLichess  func(onWait func(time.Duration)) syncer.Lichess
 	newChessCom func(onWait func(time.Duration)) syncer.ChessCom
 
+	pending *pendingAuths // Lichess sign-ins waiting for their callback (auth.go)
+	authMu  sync.Mutex    // serialises marking the sign-in invalid
+
 	search      *search.Searcher // the game search (search.go)
 	searchSends *throttle        // its messages, at most syncRate a second
+
+	explorer *explorer.Cache // the opening explorer's answers, in memory and on disk (explorer.go)
+
+	live *live // the Lichess event stream and the games in progress it locks the aids for (live.go)
+
+	boards *boards // the live games: their streams, states and actions (board.go)
+
+	challenges *challenges // the challenge lobby: challenges, the seek, open challenges (challenge.go)
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
 // shown in the app and the banner. The engine's status changes should be
 // passed to EngineStatus, which tells every open window.
 func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string) *Server {
-	s := &Server{store: st, index: idx, engine: eng, version: version, engineState: eng.Status().State}
+	s := &Server{store: st, index: idx, engine: eng, version: version, engineState: eng.Status().State,
+		pending: &pendingAuths{byState: map[string]pendingAuth{}}}
 	s.hub = newHub(eng, s.words)
 	s.queue = s.newQueue()
 	s.sync = s.newSyncer()
 	s.search = s.newSearcher()
-	idx.OnAdded(s.autoAnalyseFound) // games the watcher finds
+	s.boards = newBoards(s)
+	s.live = newLive(s)
+	s.challenges = newChallenges(s)
+	s.explorer = explorer.NewCache(st)
+	go func() { _, _ = st.PruneExplorerCache(explorer.MaxAge) }() // old answers are misses anyway; the folder would grow for ever
+	idx.OnAdded(s.autoAnalyseFound)                               // games the watcher finds
 	s.handler = s.guard(s.routes())
 	return s
 }
@@ -94,6 +112,9 @@ func (s *Server) Close() {
 	s.search.Close() // first: it holds a site, which a sync may be waiting on
 	s.sync.Close()
 	s.queue.Close()
+	s.boards.close()
+	s.live.close()
+	s.challenges.close()
 	s.hub.close()
 }
 
@@ -124,6 +145,27 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("GET /api/stats/progress", s.apiProgress)
 	m.HandleFunc("GET /api/openings", s.apiOpenings)
 	m.HandleFunc("GET /api/openings/suggest", s.apiOpeningsSuggest)
+	m.HandleFunc("GET /api/explorer", s.apiExplorer)
+	m.HandleFunc("GET /api/fairplay", s.apiFairplay)
+	m.HandleFunc("POST /api/lichess/handoff", s.apiLichessHandoff)
+	m.HandleFunc("DELETE /api/lichess/handoff", s.apiLichessHandoffOff)
+	m.HandleFunc("POST /api/lichess/handoff/sync", s.apiLichessHandoffSync)
+
+	m.HandleFunc("POST /api/lichess/login", s.apiLichessLogin)
+	m.HandleFunc("GET /auth/lichess/callback", s.authCallback)
+	m.HandleFunc("GET /api/lichess/account", s.apiLichessAccount)
+	m.HandleFunc("DELETE /api/lichess/account", s.apiLichessSignOut)
+	m.HandleFunc("GET /api/lichess/games", s.apiLichessGames)
+	m.HandleFunc("POST /api/lichess/games/{id}/{action}", s.apiLichessGameAction)
+	m.HandleFunc("GET /api/lichess/challenges", s.apiLichessChallenges)
+	m.HandleFunc("POST /api/lichess/seek", s.apiLichessSeek)
+	m.HandleFunc("DELETE /api/lichess/seek", s.apiLichessSeekCancel)
+	m.HandleFunc("POST /api/lichess/challenge", s.apiLichessChallenge)
+	m.HandleFunc("POST /api/lichess/challenge/ai", s.apiLichessChallengeAI)
+	m.HandleFunc("POST /api/lichess/challenge/open", s.apiLichessChallengeOpen)
+	m.HandleFunc("POST /api/lichess/challenges/{id}/accept", s.apiLichessChallengeAccept)
+	m.HandleFunc("POST /api/lichess/challenges/{id}/decline", s.apiLichessChallengeDecline)
+	m.HandleFunc("POST /api/lichess/challenges/{id}/cancel", s.apiLichessChallengeCancel)
 
 	m.HandleFunc("GET /api/players", s.apiPlayers)
 	m.HandleFunc("POST /api/players", s.apiAddPlayer)

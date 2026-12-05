@@ -62,6 +62,42 @@ func TestWriteAtomicMode(t *testing.T) {
 	}
 }
 
+func TestWriteAtomicPermForcesMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Unix file modes")
+	}
+	p := filepath.Join(t.TempDir(), "auth.json")
+	if err := WriteAtomic(p, []byte("old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(p, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteAtomicPerm(p, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(p); err != nil || string(b) != "new" {
+		t.Fatalf("read %q, %v", b, err)
+	}
+	if st, err := os.Stat(p); err != nil {
+		t.Fatal(err)
+	} else if st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v, want 600", st.Mode().Perm())
+	}
+	// It keeps forcing the mode, even over a file that was loosened by hand.
+	if err := os.Chmod(p, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteAtomicPerm(p, []byte("newer"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(p); err != nil {
+		t.Fatal(err)
+	} else if st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode after loosening %v, want 600", st.Mode().Perm())
+	}
+}
+
 func TestSetAsideKeepsContentAndUniqueNames(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "x.json")

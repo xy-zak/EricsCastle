@@ -22,10 +22,11 @@ import (
 const syncRate = 4
 
 // Sites are where the clients go: "" for Lichess's and Chess.com's own addresses. The e2e tests point them at a
-// fake (ERICSCASTLE_LICHESS_URL, ERICSCASTLE_CHESSCOM_URL).
+// fake (ERICSCASTLE_LICHESS_URL, ERICSCASTLE_CHESSCOM_URL, ERICSCASTLE_EXPLORER_URL).
 type Sites struct {
 	Lichess  string // lichess.Client.BaseURL, like https://lichess.org
 	ChessCom string // chesscom.Client.Base, like https://api.chess.com/pub
+	Explorer string // explorer.Client.Base, like https://explorer.lichess.ovh
 }
 
 // UseSites sets where the syncs go. Call it before serving.
@@ -40,7 +41,8 @@ var (
 // as it is in the settings at the time.
 func (s *Server) newSyncer() *syncer.Syncer {
 	s.newLichess = func(onWait func(time.Duration)) syncer.Lichess {
-		return &lichess.Client{BaseURL: s.sites.Lichess, UserAgent: s.userAgent(), OnWait: onWait}
+		tok := s.lichessToken()
+		return authLichess{s: s, token: tok, inner: &lichess.Client{BaseURL: s.sites.Lichess, UserAgent: s.userAgent(), Token: tok, OnWait: onWait}}
 	}
 	// Chess.com's client waits out its 429s itself (a few seconds) and doesn't say so.
 	s.newChessCom = func(func(time.Duration)) syncer.ChessCom {
@@ -53,19 +55,28 @@ func (s *Server) newSyncer() *syncer.Syncer {
 			Lichess:  func(w func(time.Duration)) syncer.Lichess { return s.newLichess(w) },
 			ChessCom: func(w func(time.Duration)) syncer.ChessCom { return s.newChessCom(w) },
 		},
-		Added: func(id, text string) {
-			if g, err := parseFirst([]byte(text)); err == nil {
-				s.index.RefreshGame(id, g)
-			} else {
-				s.index.Refresh(id)
+		Added:   func(id, text string) { s.addedGame(id, text) },
+		Analyse: func(ids []string) { s.autoAnalyse(ids) },
+		OnState: func(st syncer.State) {
+			s.syncSends.put(st.Site+"/"+st.Name, st, st.Final())
+			if st.Final() && st.Site == store.Lichess && st.Added > 0 {
+				s.live.syncAdded(st.Name) // a website game the event stream didn't report
 			}
 		},
-		Analyse: s.autoAnalyse,
-		OnState: func(st syncer.State) { s.syncSends.put(st.Site+"/"+st.Name, st, st.Final()) },
 	})
 }
 
 func (s *Server) userAgent() string { return useragent.String(s.version, s.store.Settings().Contact) }
+
+// addedGame puts a just-saved game in the index: the parsed game when its text parses, else just its id (the
+// watcher will find the file either way).
+func (s *Server) addedGame(id, text string) {
+	if g, err := parseFirst([]byte(text)); err == nil {
+		s.index.RefreshGame(id, g)
+	} else {
+		s.index.Refresh(id)
+	}
+}
 
 // syncView is a sync state as the API and the WebSocket give it: the error said in the app's language now.
 type syncView struct {
@@ -150,15 +161,7 @@ func (s *Server) apiAddPlayer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Auto = body.Auto == nil || *body.Auto
-	if err := s.store.AddPlayer(p); err != nil {
-		s.storeError(w, err)
-		return
-	}
-	if err := s.index.LoadMeta(); err != nil { // their games (some may be here already) are synced now
-		s.storeError(w, err)
-		return
-	}
-	if _, err := s.sync.Start(p.Site, p.Name); err != nil {
+	if err := s.addPlayer(p); err != nil {
 		s.storeError(w, err)
 		return
 	}

@@ -11,15 +11,26 @@ export default {
   "sync.title": "Lichess and Chess.com",
   "sync.lede": "Keep your accounts' games in step with the library, or find anyone's games and pick the ones worth keeping.",
 
-  // ── 1. signing in to Lichess (not built yet) ──
+  // ── 1. signing in to Lichess ──
   "sync.in.h": "Lichess sign-in",
-  "sync.in.what": "Signing in to Lichess will bring",
+  "sync.in.what": "Signing in to Lichess brings",
   "sync.in.faster": "faster syncs",
   "sync.in.explorer": "the opening explorer's game search",
   "sync.in.play": "playing on Lichess from here",
   "sync.in.button": "Sign in with Lichess",
-  "sync.in.later": "Comes in a later version.",
-  "sync.in.soon": "Signing in to Lichess",
+  // signed in: "Signed in as GM Z_sl" (the title and the name link to the profile)
+  "sync.in.as": "Signed in as",
+  "sync.in.validUntil": "Valid until {date}",
+  "sync.in.note": "The account stays in Live sync. You can also revoke this sign-in on lichess.org.",
+  "sync.in.signOut": "Sign out",
+  // Lichess refused the token (401)
+  "sync.in.invalid": "Lichess no longer accepts this sign-in.",
+  "sync.in.again": "Sign in again",
+  // the toasts when the browser comes back from Lichess (#/explorer/signin/<outcome>)
+  "sync.in.ok": "Signed in to Lichess as {name}.",
+  "sync.in.denied": "Sign-in cancelled on Lichess.",
+  "sync.in.expired": "That sign-in took too long or was already used: try again.",
+  "sync.in.failed": "Couldn't sign in to Lichess: try again.",
 
   // ── 2. the live sync: the accounts whose games are kept in step ──
   "sync.live.h": "Live sync",
@@ -99,7 +110,11 @@ export default {
 
   // ── 3. other games: a search of any player's games ──
   "sync.find.h": "Other games",
-  "sync.find.note": "Not a sync: find games of any player, tick the ones you want, and add them to the library.",
+  "sync.find.note": "Not a sync: find games of any player, or the top games from a position, tick the ones you want, and add them to the library.",
+  "sync.find.mode": "What to search",
+  "sync.find.modePlayer": "A player's games",
+  "sync.find.modeTop": "Top games from a position",
+  "sync.find.database": "Database",
   "sync.find.site": "Site",
   "sync.find.user": "Player",
   "sync.find.userPlaceholder": "Their username",
@@ -182,6 +197,8 @@ export default {
   "sync.res.addNone": "+ Add to the library",
   "sync.res.addTip": "Save the ticked games in the library",
   "sync.res.capped": "Showing the newest {count}: narrow the search to reach older games.",
+  "sync.res.top": "Top",
+  "sync.res.recent": "Recent",
   "sync.res.added.one": "{count} game added",
   "sync.res.added.other": "{count} games added",
   "sync.res.seen.one": "{count} was there already",

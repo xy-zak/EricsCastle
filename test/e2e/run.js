@@ -12,11 +12,11 @@ const path = require("path");
 const fakeSites = require("./fakesites.js");
 
 const ROOT = path.resolve(__dirname, "../..");
-const GROUPS = [["board"], ["graph"], ["play"], ["library", "tour"], ["lang"], ["sync"], ["search"], ["engine"], ["bot"], ["accuracy"], ["analysis"], ["progress"]];
+const GROUPS = [["board"], ["graph"], ["play"], ["library", "tour"], ["lang"], ["sync"], ["signin"], ["fairplay"], ["livegame"], ["livestart"], ["search"], ["book"], ["topgames"], ["engine"], ["bot"], ["accuracy"], ["analysis"], ["progress"]];
 // groups that need a real engine: their server gets the dev Stockfish as its engine (1 thread, 32 MB) before they run
-const NEEDS_ENGINE = new Set(["engine", "bot", "accuracy", "analysis"]);
+const NEEDS_ENGINE = new Set(["engine", "bot", "accuracy", "analysis", "fairplay"]);
 // groups that sync: their server asks a fake Lichess and Chess.com (fakesites.js), whose address the suite gets too
-const NEEDS_SITES = new Set(["sync", "search"]);
+const NEEDS_SITES = new Set(["sync", "signin", "fairplay", "livegame", "livestart", "search", "book", "topgames"]);
 const STOCKFISH = process.env.ERICSCASTLE_STOCKFISH || path.join(os.homedir(), ".cache/ericscastle-dev/stockfish/stockfish-linux-arm64-universal");
 const PORT = 8700; // each group gets its own port (8700 + its index), so a server slow to exit can't collide with the next
 
@@ -104,7 +104,7 @@ function run(suite, url, ...more) {
       continue;
     }
     const sites = NEEDS_SITES.has(group[0]) ? await fakeSites.start() : null;
-    const srv = await start(group[0], sites ? sites.env : {}, PORT + gi);
+    const srv = await start(group[0], sites ? { ...sites.env, ERICSCASTLE_EXPLORER_URL: sites.url + "explorer" } : {}, PORT + gi);
     if (NEEDS_ENGINE.has(group[0])) await useEngine(srv.url);
     for (const s of suites) {
       console.log(`\n── ${s} (${srv.url}) ──`);

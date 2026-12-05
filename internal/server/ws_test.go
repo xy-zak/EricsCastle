@@ -30,6 +30,39 @@ type wsMsg struct {
 		CP      *int     `json:"cp"`
 		Mate    *int     `json:"mate"`
 	} `json:"lines"`
+	// the fair-play state
+	Locked bool   `json:"locked"`
+	Stream string `json:"stream"`
+	Paused string `json:"paused"`
+	Games  []struct {
+		ID             string `json:"id"`
+		URL            string `json:"url"`
+		Speed          string `json:"speed"`
+		Perf           string `json:"perf"`
+		Rated          bool   `json:"rated"`
+		Opponent       string `json:"opponent"`
+		OpponentRating int    `json:"opponentRating"`
+		AI             int    `json:"ai"`
+		Color          string `json:"color"`
+		Board          bool   `json:"board"`
+		Clock          string `json:"clock"`
+		Days           int    `json:"days"`
+	} `json:"games"`
+	// the live games
+	Game      *boardView `json:"game"`
+	GameID    string     `json:"gameId"`
+	ID        string     `json:"id"`
+	Analysing bool       `json:"analysing"`
+	Opponent  string     `json:"opponent"`
+	// the challenge lobby
+	Challenge  *challengeView  `json:"challenge"`
+	Challenges []challengeView `json:"challenges"`
+	Seek       *seekView       `json:"seek"`
+	Ended      string          `json:"ended"`
+	Why        string          `json:"why"`
+	ReasonKey  string          `json:"reasonKey"`
+	Link       string          `json:"link"`
+	Posted     string          `json:"posted"`
 }
 
 // dialWS opens the socket of s as a page of its own would (Origin = the server's address).

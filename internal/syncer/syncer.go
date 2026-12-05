@@ -33,6 +33,7 @@ import (
 type Lichess interface {
 	User(ctx context.Context, name string) (lichess.Profile, error)
 	Games(ctx context.Context, user string, opt lichess.GamesOptions, fn func(lichess.Synced) error) error
+	ExportIDs(ctx context.Context, ids []string, fn func(lichess.Synced) error) error
 }
 
 // ChessCom is what a sync asks of Chess.com (chesscom.Client).

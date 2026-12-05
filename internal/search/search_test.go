@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"ericscastle/internal/chesscom"
+	"ericscastle/internal/explorer"
 	"ericscastle/internal/lichess"
 	"ericscastle/internal/pgn"
 	"ericscastle/internal/store"
@@ -20,12 +21,36 @@ import (
 // fakeLichess is Lichess with Z_sl's games in memory, newest first. It narrows by Since and Until only, so the
 // search's own checks are what's tested; the options it was asked with are kept.
 type fakeLichess struct {
-	mu      sync.Mutex
-	games   []lichess.Synced
-	opts    []lichess.GamesOptions
-	onWait  func(time.Duration)
-	wait429 bool
-	block   chan struct{} // not nil: the stream holds after its first game until ctx ends
+	mu        sync.Mutex
+	games     []lichess.Synced
+	opts      []lichess.GamesOptions
+	exports   [][]string // the id lists ExportIDs was asked for
+	exportErr error
+	onWait    func(time.Duration)
+	wait429   bool
+	block     chan struct{} // not nil: the stream holds after its first game until ctx ends
+}
+
+func (f *fakeLichess) ExportIDs(ctx context.Context, ids []string, fn func(lichess.Synced) error) error {
+	f.mu.Lock()
+	f.exports = append(f.exports, slices.Clone(ids))
+	byID := map[string]lichess.Synced{}
+	for _, g := range f.games {
+		byID[g.ID] = g
+	}
+	err := f.exportErr
+	f.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if g, ok := byID[id]; ok {
+			if err := fn(g); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (f *fakeLichess) User(ctx context.Context, name string) (lichess.Profile, error) {
@@ -73,6 +98,8 @@ type harness struct {
 	s        *Searcher
 	li       *fakeLichess
 	cc       *fakeChessCom
+	explorer func(ctx context.Context, q explorer.Query) (explorer.Result, error)
+	masters  func(ctx context.Context, id string) (string, error)
 	mu       sync.Mutex
 	states   []State
 	done     chan State
@@ -108,6 +135,18 @@ func newHarness(t *testing.T) *harness {
 			}, nil
 		},
 		Paused: func(site string) string { return h.paused },
+		Explorer: func(ctx context.Context, q explorer.Query) (explorer.Result, error) {
+			if h.explorer == nil {
+				return explorer.Result{}, errors.New("no explorer")
+			}
+			return h.explorer(ctx, q)
+		},
+		MastersPGN: func(ctx context.Context, id string) (string, error) {
+			if h.masters == nil {
+				return "", errors.New("no masters PGN")
+			}
+			return h.masters(ctx, id)
+		},
 		OnState: func(s State) {
 			h.states = append(h.states, s) // the searcher's lock is held
 			if s.Final() {
@@ -459,5 +498,145 @@ func TestChessComSearch(t *testing.T) {
 	}
 	if st, _ := h.search(t, Params{Site: store.ChessCom, User: "nobody"}); st.Err == nil || st.Err.Error() != "There's no Chess.com player called “nobody”." {
 		t.Errorf("no player: %+v", st)
+	}
+}
+
+// two masters games, as the explorer gives their PGNs: the Site is a place, so each is an import.
+const (
+	mastersOne = "[Event \"Test\"]\n[Site \"Saint Louis USA\"]\n[Date \"2024.05.01\"]\n[Round \"1\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n" +
+		"[Result \"1-0\"]\n[WhiteElo \"2700\"]\n[BlackElo \"2650\"]\n[LichessId \"master01\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n"
+	mastersTwo = "[Event \"Test\"]\n[Site \"Saint Louis USA\"]\n[Date \"2024.05.02\"]\n[Round \"2\"]\n[White \"Gamma\"]\n[Black \"Delta\"]\n" +
+		"[Result \"0-1\"]\n[WhiteElo \"2600\"]\n[BlackElo \"2750\"]\n[LichessId \"master02\"]\n\n1. d4 d5 2. c4 e6 0-1\n"
+)
+
+func TestTopMasters(t *testing.T) {
+	h := newHarness(t)
+	pgns := map[string]string{"master01": mastersOne, "master02": mastersTwo}
+	var asked explorer.Query
+	h.explorer = func(ctx context.Context, q explorer.Query) (explorer.Result, error) {
+		asked = q
+		return explorer.Result{TopGames: []explorer.Game{{ID: "master01"}, {ID: "master02"}}}, nil
+	}
+	h.masters = func(ctx context.Context, id string) (string, error) { return pgns[id], nil }
+	st, res := h.search(t, Params{Kind: KindTop, DB: "masters", FEN: pgn.StartFEN})
+	if asked.DB != "masters" || asked.FEN != pgn.StartFEN || asked.TopGames != 15 || asked.RecentGames != 0 || len(asked.Speeds) != 0 {
+		t.Errorf("asked the explorer for %+v", asked)
+	}
+	g1, _ := pgn.Parse(mastersOne)
+	g2, _ := pgn.Parse(mastersTwo)
+	if st.State != StateDone || st.Scanned != 2 || st.Matched != 2 || st.Capped ||
+		!slices.Equal(ids(res), []string{g1[0].ID(), g2[0].ID()}) {
+		t.Fatalf("masters top: %+v %v", st, ids(res))
+	}
+	if res[0].Ref != "master01" || res[0].List != "top" || res[1].Ref != "master02" || !strings.HasPrefix(res[0].ID, "im-") {
+		t.Errorf("refs and lists: %+v", res)
+	}
+	// adding one, then importing the same PGN, is a duplicate
+	if err := h.st.AddGame(res[0].ID, []byte(mastersOne)); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.st.AddGame(g1[0].ID(), []byte(mastersOne)); !errors.Is(err, store.ErrExists) {
+		t.Errorf("importing the PGN again: %v, want ErrExists", err)
+	}
+}
+
+func TestTopLichess(t *testing.T) {
+	h := newHarness(t)
+	top1 := lichessGame("top10000", 5, "Anna", "Bob", 2000, 1900, "180+0", true, "1. e4 e5")
+	top2 := lichessGame("top20000", 4, "Cara", "Dan", 1950, 2010, "300+0", true, "1. d4 d5")
+	recent := lichessGame("rec10000", 3, "Eve", "Finn", 1800, 1810, "600+0", false, "1. c4 e5")
+	h.li.games = []lichess.Synced{top1, top2, recent}
+	h.explorer = func(ctx context.Context, q explorer.Query) (explorer.Result, error) {
+		if q.DB != "lichess" || !slices.Equal(q.Speeds, []string{"ultraBullet", "blitz"}) || !slices.Equal(q.Ratings, []int{1600}) ||
+			q.TopGames != 4 || q.RecentGames != 4 {
+			t.Errorf("asked the explorer for %+v", q)
+		}
+		// top1 is in both lists: it is kept once
+		return explorer.Result{TopGames: []explorer.Game{{ID: top1.ID}, {ID: top2.ID}}, RecentGames: []explorer.Game{{ID: recent.ID}, {ID: top1.ID}}}, nil
+	}
+	st, res := h.search(t, Params{Kind: KindTop, DB: "lichess", FEN: pgn.StartFEN, Speeds: []string{"ultrabullet", "blitz"}, Ratings: []int{1600}})
+	if st.State != StateDone || st.Matched != 3 || !slices.Equal(ids(res), []string{"li-top10000", "li-top20000", "li-rec10000"}) {
+		t.Fatalf("lichess top: %+v %v", st, ids(res))
+	}
+	if res[0].List != "top" || res[1].List != "top" || res[2].List != "recent" || res[0].Ref != top1.ID {
+		t.Errorf("lists and refs: %+v", res)
+	}
+	if len(h.li.exports) != 1 || !slices.Equal(h.li.exports[0], []string{top1.ID, top2.ID, recent.ID}) {
+		t.Errorf("the id exports: %v", h.li.exports)
+	}
+	if !slices.Equal(h.held, []string{store.Lichess}) || h.released != 1 {
+		t.Errorf("held %v, released %d", h.held, h.released)
+	}
+}
+
+func TestTopLichessSignedOut(t *testing.T) {
+	h := newHarness(t)
+	h.explorer = func(ctx context.Context, q explorer.Query) (explorer.Result, error) {
+		return explorer.Result{}, errors.New("Sign in to Lichess to see its games' statistics.")
+	}
+	st, res := h.search(t, Params{Kind: KindTop, DB: "lichess", FEN: pgn.StartFEN})
+	if st.State != StateError || st.Err == nil || st.Err.Error() != "Sign in to Lichess to see its games' statistics." || len(res) != 0 {
+		t.Fatalf("signed out: %+v %v", st, res)
+	}
+}
+
+func TestStartStopsTop(t *testing.T) {
+	h := newHarness(t)
+	block := make(chan struct{})
+	var mu sync.Mutex
+	n := 0
+	h.explorer = func(ctx context.Context, q explorer.Query) (explorer.Result, error) {
+		mu.Lock()
+		n++
+		first := n == 1
+		mu.Unlock()
+		if first {
+			close(block)
+			<-ctx.Done()
+			return explorer.Result{}, ctx.Err()
+		}
+		return explorer.Result{}, nil
+	}
+	if _, err := h.s.Start(Params{Kind: KindTop, DB: "masters", FEN: pgn.StartFEN}); err != nil {
+		t.Fatal(err)
+	}
+	<-block
+	st, _ := h.search(t, Params{Kind: KindTop, DB: "masters", FEN: pgn.StartFEN})
+	if st.ID != 2 || st.State != StateDone {
+		t.Fatalf("second: %+v", st)
+	}
+	for _, s := range h.states {
+		if s.ID == 1 && s.Final() {
+			t.Errorf("the replaced search said %+v", s)
+		}
+	}
+}
+
+func TestCheckTop(t *testing.T) {
+	p, err := Check(Params{Kind: " TOP ", DB: "lichess", FEN: pgn.StartFEN, Speeds: []string{"Blitz", "blitz"}, Ratings: []int{1600, 1600}})
+	if err != nil || p.Kind != KindTop || !slices.Equal(p.Speeds, []string{"blitz"}) || !slices.Equal(p.Ratings, []int{1600}) {
+		t.Fatalf("ok: %+v %v", p, err)
+	}
+	if p, err := Check(Params{Kind: KindTop, DB: "masters", FEN: pgn.StartFEN}); err != nil || p.Speeds == nil || p.Ratings == nil {
+		t.Errorf("empty filters: %+v %v", p, err)
+	}
+	for name, p := range map[string]Params{
+		"kind":        {Kind: "sideways", Site: store.Lichess, User: "x"},
+		"no db":       {Kind: KindTop, FEN: pgn.StartFEN},
+		"bad db":      {Kind: KindTop, DB: "chesscom", FEN: pgn.StartFEN},
+		"no fen":      {Kind: KindTop, DB: "masters"},
+		"bad fen":     {Kind: KindTop, DB: "masters", FEN: "8/8/8/8/8/8/8/8 w - - 0 1"},
+		"user":        {Kind: KindTop, DB: "masters", FEN: pgn.StartFEN, User: "x"},
+		"dates":       {Kind: KindTop, DB: "masters", FEN: pgn.StartFEN, From: "2026-01-01"},
+		"opponent":    {Kind: KindTop, DB: "masters", FEN: pgn.StartFEN, Opponent: "x"},
+		"opening":     {Kind: KindTop, DB: "masters", FEN: pgn.StartFEN, Opening: "sicilian"},
+		"rating":      {Kind: KindTop, DB: "masters", FEN: pgn.StartFEN, Rating: Range{Min: 1}},
+		"oppRating":   {Kind: KindTop, DB: "masters", FEN: pgn.StartFEN, OppRating: Range{Max: 1}},
+		"speed":       {Kind: KindTop, DB: "masters", FEN: pgn.StartFEN, Speeds: []string{"untimed"}},
+		"rating band": {Kind: KindTop, DB: "lichess", FEN: pgn.StartFEN, Ratings: []int{1500}},
+	} {
+		if _, err := Check(p); !errors.Is(err, store.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

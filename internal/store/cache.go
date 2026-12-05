@@ -2,7 +2,12 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"ericscastle/internal/fsutil"
 )
@@ -29,4 +34,38 @@ func (s *Store) WriteCache(name string, v any) error {
 		return err
 	}
 	return fsutil.WriteAtomic(s.cachePath(name), b)
+}
+
+// PruneExplorerCache removes the explorer's cached answers
+// (cache/explorer/*.json) older than maxAge, and returns how many it removed.
+// It runs once when the server starts: an old answer is a miss anyway, and the
+// folder would otherwise grow for ever. A masters game's PGN (pgn-<id>.json) is
+// kept: a past game never changes, so it never goes stale.
+func (s *Store) PruneExplorerCache(maxAge time.Duration) (int, error) {
+	dir := filepath.Join(s.root, cacheDir, "explorer")
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	cutoff := time.Now().Add(-maxAge)
+	removed := 0
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), "pgn-") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, e.Name())); err == nil {
+			removed++
+		}
+	}
+	if removed > 0 {
+		fsutil.SyncDir(dir)
+	}
+	return removed, nil
 }

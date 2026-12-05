@@ -126,7 +126,7 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   ok(page.url().endsWith('#/explorer') && (await page.title()) === 'Explorer · Eric\'s Castle', '1: the Explorer');
   await page.waitForSelector('.sy-card');
   await page.waitForSelector('[data-plr-first] input[name=lichess]');
-  ok(/Signing in to Lichess will bring/i.test(await page.textContent('.sy-card')) && await page.getAttribute('.sy-card .bk', 'aria-disabled') === 'true', 'the sign-in card: what it will bring, its button not built yet');
+  ok(/Signing in to Lichess brings/i.test(await page.textContent('.sy-card')) && !(await page.getAttribute('.sy-card .bk', 'aria-disabled')) && await page.isVisible('.sy-card .bk'), 'the sign-in card: what it brings, its button ready');
   ok(await page.isVisible('[data-plr-first] input[name=lichess]') && await page.isVisible('[data-plr-first] input[name=chesscom]'), 'no accounts: your Lichess and Chess.com usernames\' fields');
   await shot('sync-tab-empty', { fullPage: true });
 

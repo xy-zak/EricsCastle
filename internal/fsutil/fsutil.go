@@ -16,11 +16,21 @@ import (
 // file's mode (0644 for a new one), and fsyncs a newly made folder's parent so
 // the folder itself survives a crash.
 func WriteAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
 	mode := os.FileMode(0o644)
 	if st, err := os.Stat(path); err == nil {
 		mode = st.Mode().Perm()
 	}
+	return writeAtomic(path, data, mode)
+}
+
+// WriteAtomicPerm is WriteAtomic with an exact mode: it always sets perm, whatever the old file's mode was. The
+// token file (auth.json) is written with 0600, so only its owner can read it.
+func WriteAtomicPerm(path string, data []byte, perm os.FileMode) error {
+	return writeAtomic(path, data, perm)
+}
+
+func writeAtomic(path string, data []byte, mode os.FileMode) error {
+	dir := filepath.Dir(path)
 	_, err := os.Stat(dir)
 	created := os.IsNotExist(err)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

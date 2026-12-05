@@ -360,3 +360,40 @@ func TestFavouritesAndDelete(t *testing.T) {
 		t.Errorf("favourites: %v", favs)
 	}
 }
+
+// A top search: the explorer's masters games, fetched through it, as results that can be previewed and added.
+func TestSearchTop(t *testing.T) {
+	s := newTestServer(t)
+	f := &fakeExplorer{}
+	withExplorer(t, s, f)
+	c, _ := dialWS(t, s)
+	read(t, c, "hello")
+	w := do(s, "POST", "/api/search", `{"kind":"top","db":"masters","fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"}`, jsonHdr)
+	st := decode[map[string]any](t, w.Body)
+	if w.Code != http.StatusAccepted || st["id"] != 1.0 || st["params"].(map[string]any)["kind"] != "top" {
+		t.Fatalf("start: %d %s", w.Code, w.Body)
+	}
+	if done := readMsg(t, c, "search", searchDone); done["matched"] != 1.0 || done["scanned"] != 1.0 || done["capped"] != nil {
+		t.Fatalf("top: %v", done)
+	}
+	got := decode[searchBody](t, do(s, "GET", "/api/search", "", nil).Body)
+	if len(got.Results) != 1 || got.Results[0]["ref"] != "TopGame1" || got.Results[0]["list"] != "top" ||
+		!strings.HasPrefix(got.Results[0]["id"].(string), "im-") {
+		t.Fatalf("results: %+v", got.Results)
+	}
+	id := got.Results[0]["id"].(string)
+	if w := do(s, "GET", "/api/search/games/"+id, "", nil); w.Code != http.StatusOK {
+		t.Fatalf("preview: %d %s", w.Code, w.Body)
+	}
+	w = do(s, "POST", "/api/search/add", `{"ids":["`+id+`"]}`, jsonHdr)
+	if added := decode[map[string]int](t, w.Body); w.Code != http.StatusOK || added["added"] != 1 || added["seen"] != 0 {
+		t.Fatalf("add: %d %s", w.Code, w.Body)
+	}
+	if _, err := s.store.StatGame(id); err != nil {
+		t.Errorf("not saved: %v", err)
+	}
+	// the explorer was asked once, and the PGN once
+	if got := f.count(); got != 2 {
+		t.Errorf("the explorer was asked %d times, want twice (the position and its game)", got)
+	}
+}

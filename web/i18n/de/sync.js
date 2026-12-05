@@ -6,15 +6,26 @@ export default {
   "sync.title": "Lichess und Chess.com",
   "sync.lede": "Halte die Partien deiner Konten mit der Bibliothek abgeglichen, oder finde die Partien beliebiger Spieler und behalte die lohnenden.",
 
-  // ── 1. bei Lichess anmelden (noch nicht gebaut) ──
+  // ── 1. bei Lichess anmelden ──
   "sync.in.h": "Bei Lichess anmelden",
   "sync.in.what": "Die Anmeldung bei Lichess bringt",
   "sync.in.faster": "schnelleren Sync",
   "sync.in.explorer": "die Partiesuche des Eröffnungsbuchs",
   "sync.in.play": "Spielen auf Lichess von hier aus",
   "sync.in.button": "Mit Lichess anmelden",
-  "sync.in.later": "Kommt in einer späteren Version.",
-  "sync.in.soon": "Die Anmeldung bei Lichess",
+  // angemeldet: „Angemeldet als GM Z_sl“ (Titel und Name verlinken auf das Profil)
+  "sync.in.as": "Angemeldet als",
+  "sync.in.validUntil": "Gültig bis {date}",
+  "sync.in.note": "Das Konto bleibt im Live-Sync. Du kannst diese Anmeldung auch auf lichess.org widerrufen.",
+  "sync.in.signOut": "Abmelden",
+  // Lichess hat das Token abgelehnt (401)
+  "sync.in.invalid": "Lichess akzeptiert diese Anmeldung nicht mehr.",
+  "sync.in.again": "Erneut anmelden",
+  // die Hinweise, wenn der Browser von Lichess zurückkommt (#/explorer/signin/<outcome>)
+  "sync.in.ok": "Bei Lichess als {name} angemeldet.",
+  "sync.in.denied": "Anmeldung auf Lichess abgebrochen.",
+  "sync.in.expired": "Die Anmeldung hat zu lange gedauert oder wurde schon benutzt: versuch es erneut.",
+  "sync.in.failed": "Anmeldung bei Lichess fehlgeschlagen: versuch es erneut.",
 
   // ── 2. der Live-Sync: die Konten, deren Partien abgeglichen werden ──
   "sync.live.h": "Live-Sync",
@@ -85,7 +96,11 @@ export default {
 
   // ── 3. andere Partien: eine Suche in den Partien beliebiger Spieler ──
   "sync.find.h": "Andere Partien",
-  "sync.find.note": "Kein Sync: Finde Partien eines beliebigen Spielers, kreuze die gewünschten an und füge sie zur Bibliothek hinzu.",
+  "sync.find.note": "Kein Sync: Finde Partien eines beliebigen Spielers oder die besten Partien ab einer Stellung, kreuze die gewünschten an und füge sie zur Bibliothek hinzu.",
+  "sync.find.mode": "Was gesucht wird",
+  "sync.find.modePlayer": "Partien eines Spielers",
+  "sync.find.modeTop": "Beste Partien ab einer Stellung",
+  "sync.find.database": "Datenbank",
   "sync.find.site": "Seite",
   "sync.find.user": "Spieler",
   "sync.find.userPlaceholder": "Sein Benutzername",
@@ -164,6 +179,8 @@ export default {
   "sync.res.addNone": "+ Zur Bibliothek hinzufügen",
   "sync.res.addTip": "Die angekreuzten Partien in der Bibliothek speichern",
   "sync.res.capped": "Die neuesten {count} werden gezeigt: Grenze die Suche ein, um ältere Partien zu erreichen.",
+  "sync.res.top": "Top",
+  "sync.res.recent": "Neueste",
   "sync.res.added.one": "{count} Partie hinzugefügt",
   "sync.res.added.other": "{count} Partien hinzugefügt",
   "sync.res.seen.one": "{count} war schon da",

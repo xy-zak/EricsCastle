@@ -2,7 +2,9 @@
 // steps through the mainline; a move made on it starts a variation in memory, shown faint under the move it replaces.
 // The live engine (e, remembered) analyses whatever is on the board: the eval bar beside it, the top three lines in
 // the Engine tab (a move in a line previews that position), the best move as a green arrow and the second as a faint
-// one. The Lichess explorer (M5) is a dashed placeholder until then.
+// one. The Book tab has the offline opening name and, under it, Lichess's explorer (M6): the games that reached the
+// position, with each move's record, from the masters database or Lichess's own (signed in, filtered by speed and
+// rating); a move's row plays it, and hovering one draws it as an arrow.
 //
 // Analyse remembers what it shows (the game and its ply, or the free board's moves, and the variation explored):
 // leaving it and coming back to #/analyse (its tab, its key) shows the same again, also after a reload. [ New
@@ -23,7 +25,7 @@
 // This file is the view: the board and the cursor, the variation, previewing a line, the players' strips, the opening
 // and the Book tab, the game's actions and the keys. The live engine is analyselive.js (LiveEngine), game analysis
 // analysereview.js (Review); each is drawn into its part of the page and reads the cursor from the view.
-import { S, app, ANALYSE_PLACE } from "../state.js";
+import { S, app, ANALYSE_PLACE, fairLocked, fairSentence } from "../state.js";
 import { api, esc, motion, toast, ask, key, withKey, stored } from "../ui.js";
 import { Chess } from "../vendor/chess.js";
 import { Board, pieceSVG } from "../board/board.js";
@@ -34,6 +36,7 @@ import { Review, reviewHTML } from "./analysereview.js";
 import { START, fullFen, startPly, checkSquare, pinned, checkPosition, replayLine } from "../position.js";
 import { longDate, resultText, tcText, clockText, colourName } from "../words.js";
 import { syncedToast } from "../accounts.js";
+import { socket } from "../socket.js";
 import { t, th, has, num } from "../i18n/i18n.js";
 
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
@@ -42,6 +45,14 @@ const SITES = ["lichess", "chesscom"];          // a game's source the Explorer 
 
 // the tab on show, remembered by this browser (the engine's on or off and the graph's axis are live.js's and review.js's)
 const TAB = "ericscastle.analyse.tab";
+// the Book tab's choices, remembered by this browser: the database, and Lichess's filters
+const BOOK_DB = "ericscastle.analyse.book.db";
+const BOOK_SPEEDS = "ericscastle.analyse.book.speeds";
+const BOOK_RATINGS = "ericscastle.analyse.book.ratings";
+const SPEEDS = ["ultraBullet", "bullet", "blitz", "rapid", "classical", "correspondence"];
+const RATINGS = [0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500];
+const SPEEDS_DEFAULT = ["bullet", "blitz", "rapid", "classical"];
+const RATINGS_DEFAULT = [1600, 1800, 2000, 2200, 2500];
 
 // ── what Analyse shows, kept while another view is shown (here) and through a reload (this tab's sessionStorage):
 //    { kind: "game", id, ply, vr, vi, orientation } or { kind: "free", start, main: [uci], ply, vr, vi, orientation },
@@ -126,6 +137,18 @@ class Analysis {
     this.vi = 0;          // the cursor in the variation: 0 = not in it, 1… = after vr.moves[vi - 1]
     this.arrowsOn = true; // the user's right-button arrows shown (x)
     this.looks = new Map();  // FEN → the openings lookup (a promise), so stepping back and forth asks once
+    // the Book tab: its choices (remembered), the explorer's answers for them, and the Lichess account
+    this.bookT = 0;          // the debounce
+    this.bookSeq = 0;        // which Book draw is current: a slow answer for an old one is dropped
+    this.bookDB = stored.text(BOOK_DB, "masters") === "lichess" ? "lichess" : "masters";
+    this.bookSpeeds = storedList(BOOK_SPEEDS, SPEEDS_DEFAULT, SPEEDS);
+    this.bookRatings = storedList(BOOK_RATINGS, RATINGS_DEFAULT.map(String), RATINGS.map(String)).map(Number);
+    this.bookMemo = new Map();  // (db, position, filters) → a promise of the explorer's answer
+    this.bookLast = null;      // { key, res }: the last answer shown (kept, dimmed, while the next one comes)
+    this.sans = new Map();     // (fen, uci) → SAN, for the games lists
+    this.account = null;      // the Lichess account view (GET /api/lichess/account), once per view
+    this.accountOff = null;   // the socket's account handler
+    this.accountLoading = false;
     this.pv = null;       // previewing a line: { src: "engine" | "best", fen, at, line, ply, moves: [same shape as main] }; the cursor stays
     this.peeking = false; // the graph's hovered move is on the board (the cursor stays)
     this.live = null;     // the live engine (LiveEngine), once the page is drawn
@@ -361,11 +384,14 @@ class Analysis {
     this.b.badge(lab ? m.to : null, lab);
     this.arrowsHere();
   }
-  // a mainline move's label: the analysis's, else Book from the openings list (0: the start has none)
+  // a mainline move's label: the analysis's, else Book from the openings list (0: the start has none). While a Lichess
+  // game is in progress the book labels are hidden (the book is an aid); a saved analysis's labels stay.
   labelAt(k) {
     if (!k) return null;
     const an = this.review?.an;
-    return an ? an.plies[k - 1]?.label || null : this.main[k - 1]?.book ? "book" : null;
+    if (an) return an.plies[k - 1]?.label || null;
+    if (fairLocked()) return null;
+    return this.main[k - 1]?.book ? "book" : null;
   }
 
   // ── the graph's hovered move: on the board for as long as the pointer is on it; the cursor stays ──
@@ -601,22 +627,202 @@ class Analysis {
     if (motion() !== "off") box.animate({ opacity: [0.2, 1] }, { duration: 220, easing: "ease-out" });
   }
 
-  // ── the Book tab: the offline openings list for this position (the explorer needs Lichess, M5) ──
+  // ── the Book tab: the offline openings list, then Lichess's explorer (M6): the games that reached this position,
+  //    from the masters database or, signed in, Lichess's own, filtered by speed and rating. A move's row plays it;
+  //    hovering one draws it as an arrow. The answers are memoised per position and filters, and only the Book tab
+  //    that's on show asks. ──
   book() {
     clearTimeout(this.bookT);
-    const want = this.fen;
-    this.bookT = setTimeout(async () => {  // while stepping fast, only the position stopped on is looked up
-      const l = await this.lookup(want);
-      if (this.dead || want !== this.fen) return;
-      const box = this.$("[data-book]");
-      let h;
-      if (!l) h = `<p class="faint">${th("analyse.book.offline")}</p>`;
-      else if (want === START) h = `<p class="an-bk-name">${th("analyse.startPos")}</p><p class="faint">${th("analyse.book.startNote")}</p>`;
-      else if (l.name) h = `<p class="an-bk-name"><span class="num an-eco">${esc(l.eco)}</span> ${esc(l.name)}</p><p class="faint">${th("analyse.book.named")}</p>`;
-      else if (l.book) h = `<p class="an-bk-name">${th("analyse.book.in")}</p><p class="faint">${th("analyse.book.inNote")}</p>`;
-      else h = `<p class="an-bk-name">${th("analyse.book.out")}</p><p class="faint">${th("analyse.book.outNote")}</p>`;
-      box.innerHTML = h + `<p class="row"><button class="bk" type="button" aria-disabled="true" data-soon="${esc(t("analyse.book.explorer"))}" data-tip="${esc(t("app.comingSoon"))}">${th("analyse.book.signIn")}</button></p>`;
-    }, 120);
+    this.bookT = setTimeout(() => this.bookNow(), 120);  // while stepping fast, only the position stopped on is asked
+  }
+  async bookNow() {
+    clearTimeout(this.bookT);
+    if (this.dead || !this.b || this.tabName !== "book") return;
+    const box = this.$("[data-book]");
+    if (fairLocked()) {
+      // the book is an aid: nothing is asked or shown of the openings while a Lichess game is in progress
+      this.bookSeq++;
+      if (box) box.innerHTML = `<p class="an-bk-say">${esc(fairSentence())}</p>`;
+      return;
+    }
+    const want = this.fen, seq = ++this.bookSeq, db = this.bookDB;
+    this.bookOpening(want);
+    this.watchAccount();
+    if (this.account === null) this.loadAccount();
+    if (!box) return;
+    const key = this.bookKey(db, want);
+    box.innerHTML = this.bookControlsHTML() + this.bookPanelHTML(key);
+    if (db === "lichess" && !this.signedIn()) return;  // the sign-in line; nothing is asked
+    let res, err;
+    try { res = await this.fetchExplorer(db, want); } catch (e) { err = e; }
+    // a slow answer for an old position (or filters, or a tab left meanwhile) never overwrites the current one
+    if (this.dead || want !== this.fen || seq !== this.bookSeq || this.tabName !== "book") return;
+    const body = this.$("[data-bk-body]");
+    if (!body) return;
+    body.classList.remove("is-loading");
+    if (err) { body.innerHTML = `<p class="an-bk-say faint">${esc(err.message)}</p>`; return; }
+    this.bookLast = { key, res };
+    body.innerHTML = this.bookBodyHTML(res);
+  }
+  // the opening's name block, from the openings list (as before the explorer)
+  async bookOpening(want) {
+    const l = await this.lookup(want);
+    if (this.dead || want !== this.fen) return;
+    const box = this.$("[data-book-open]");
+    if (!box) return;
+    let h;
+    if (!l) h = `<p class="faint">${th("analyse.book.offline")}</p>`;
+    else if (want === START) h = `<p class="an-bk-name">${th("analyse.startPos")}</p><p class="faint">${th("analyse.book.startNote")}</p>`;
+    else if (l.name) h = `<p class="an-bk-name"><span class="num an-eco">${esc(l.eco)}</span> ${esc(l.name)}</p><p class="faint">${th("analyse.book.named")}</p>`;
+    else if (l.book) h = `<p class="an-bk-name">${th("analyse.book.in")}</p><p class="faint">${th("analyse.book.inNote")}</p>`;
+    else h = `<p class="an-bk-name">${th("analyse.book.out")}</p><p class="faint">${th("analyse.book.outNote")}</p>`;
+    box.innerHTML = h;
+  }
+  // one key for a request: the database, the position (counters dropped: the explorer ignores them) and the filters
+  bookKey(db, fen) {
+    return db + "|" + fenKey(fen) + "|" + (db === "lichess" ? [...this.bookSpeeds].sort().join(",") + "|" + [...this.bookRatings].sort((a, b) => a - b).join(",") : "");
+  }
+  // the explorer's answer for a request, asked once: a promise is kept per key, also while it's in flight
+  fetchExplorer(db, fen) {
+    const key = this.bookKey(db, fen);
+    if (this.bookMemo.has(key)) return this.bookMemo.get(key);
+    const q = new URLSearchParams({ db, fen: fenKey(fen) });
+    if (db === "lichess") {
+      q.set("speeds", [...this.bookSpeeds].sort().join(","));
+      q.set("ratings", [...this.bookRatings].sort((a, b) => a - b).join(","));
+    }
+    const p = api("/api/explorer?" + q.toString()).catch((err) => { this.bookMemo.delete(key); throw err; });
+    this.bookMemo.set(key, p);
+    return p;
+  }
+  // the database switch and (for Lichess) the filters
+  bookControlsHTML() {
+    const db = this.bookDB;
+    const chip = (attr, value, on, label) => `<button class="an-bk-chip" type="button" ${attr}="${esc(value)}" aria-pressed="${on}">${esc(label)}</button>`;
+    let h = `<div class="an-bk-open" data-book-open aria-live="polite"></div>
+      <div class="an-bk-dbs" role="group" aria-label="${esc(t("analyse.book.database"))}">
+      <button class="an-bk-db" type="button" data-db="masters" aria-pressed="${db === "masters"}">${th("analyse.book.masters")}</button>
+      <button class="an-bk-db" type="button" data-db="lichess" aria-pressed="${db === "lichess"}">${th("analyse.book.lichess")}</button>
+    </div>`;
+    if (db === "lichess") h += `<div class="an-bk-filters">
+      <p class="an-bk-frow"><span class="label faint">${th("analyse.book.speeds")}</span><span class="an-bk-chips">${SPEEDS.map((sp) => chip("data-speed", sp, this.bookSpeeds.includes(sp), this.speedName(sp))).join("")}</span></p>
+      <p class="an-bk-frow"><span class="label faint">${th("analyse.book.ratings")}</span><span class="an-bk-chips">${RATINGS.map((n) => chip("data-rating", String(n), this.bookRatings.includes(n), String(n))).join("")}</span></p>
+    </div>`;
+    return h;
+  }
+  speedName(sp) {
+    const k = "analyse.speed." + sp.toLowerCase();
+    return has(k) ? t(k) : sp;
+  }
+  // the table (the last one, dimmed, while another comes) or the sign-in line
+  bookPanelHTML(key) {
+    if (this.bookDB === "lichess" && this.account === null) return `<div class="an-bk-body is-loading" data-bk-body><p class="faint" aria-live="polite">…</p></div>`;
+    if (this.bookDB === "lichess" && !this.signedIn()) return `<div class="an-bk-signin">
+      <p class="faint">${th("analyse.book.signInLine")}</p>
+      <p class="row"><a class="bk" href="#/explorer">${th("analyse.book.signInGo")}</a></p></div>`;
+    if (this.bookLast) return `<div class="an-bk-body${this.bookLast.key === key ? "" : " is-loading"}" data-bk-body>${this.bookBodyHTML(this.bookLast.res)}</div>`;
+    return `<div class="an-bk-body is-loading" data-bk-body><p class="faint" aria-live="polite">…</p></div>`;
+  }
+  bookBodyHTML(r) {
+    const moves = r.moves || [], shown = moves.reduce((n, m) => n + m.white + m.draws + m.black, 0);
+    const all = r.white + r.draws + r.black || shown;  // the shares are of the whole position, not only the moves shown
+    const rows = moves.map((m) => {
+      const n = m.white + m.draws + m.black, share = all ? Math.round(100 * n / all) : 0;
+      return `<tr class="an-bk-row" tabindex="0" data-uci="${esc(m.uci)}">
+        <th scope="row" class="an-bk-mv">${esc(m.san)}</th>
+        <td class="an-bk-gn num">${num(n)} <span class="faint">${num(share)}%</span></td>
+        <td class="an-bk-barcell">${barHTML(m.white, m.draws, m.black)}</td>
+        <td class="an-bk-rt num faint">${m.averageRating ? m.averageRating : "–"}</td>
+      </tr>`;
+    }).join("");
+    // the whole position: the explorer's totals, and the moves' ratings weighted by their games
+    const played = moves.reduce((n, m) => n + (m.averageRating ? (m.white + m.draws + m.black) : 0), 0);
+    const rated = moves.reduce((n, m) => n + (m.averageRating ? m.averageRating * (m.white + m.draws + m.black) : 0), 0);
+    const table = moves.length ? `<table class="an-bk-table">
+      <thead><tr><th scope="col">${th("analyse.book.move")}</th><th scope="col">${th("analyse.book.games")}</th><th scope="col"><span class="sr">${th("analyse.book.results")}</span></th><th scope="col">${th("analyse.book.rating")}</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr class="an-bk-total">
+        <th scope="row">${th("analyse.book.total")}</th>
+        <td class="an-bk-gn num">${num(r.white + r.draws + r.black)}</td>
+        <td class="an-bk-barcell">${barHTML(r.white, r.draws, r.black)}</td>
+        <td class="an-bk-rt num faint">${played ? Math.round(rated / played) : "–"}</td>
+      </tr></tfoot></table>` : `<p class="an-bk-say faint">${th("analyse.book.noGames")}</p>`;
+    return table + this.bookGamesHTML(r);
+  }
+  bookGamesHTML(r) {
+    const group = (games, heading) => games.length ? `<h3 class="an-bk-gh label faint">${esc(heading)}</h3>
+      <ol class="an-bk-games">${games.map((g) => this.bookGameHTML(g)).join("")}</ol>` : "";
+    const top = this.bookDB === "masters" ? (r.topGames || []).slice(0, 8) : (r.topGames || []);  // masters sends 15; 8 fit
+    return group(top, t("analyse.book.top")) + (this.bookDB === "lichess" ? group(r.recentGames || [], t("analyse.book.recent")) : "");
+  }
+  // one game: White (rating) – Black (rating), the result, the year or month and the move from here. It opens in
+  // Other games, in top mode from this position, previewed.
+  bookGameHTML(g) {
+    const res = g.winner == null ? "1/2-1/2" : g.winner === "white" ? "1-0" : "0-1";
+    const san = this.sanAt(g.uci);
+    // masters names the year, Lichess's games their month
+    const when = this.bookDB === "lichess" ? g.month || (g.year ? String(g.year) : "") : g.year ? String(g.year) : g.month || "";
+    const side = (p) => `<span class="an-bk-gp">${esc(p.name || "?")}${p.rating ? ` <span class="faint num">${p.rating}</span>` : ""}</span>`;
+    const inner = `${side(g.white)}<span class="an-bk-gdash faint" aria-hidden="true">–</span>${side(g.black)}
+      <span class="an-bk-gres num">${esc(resultText(res))}</span>
+      ${when ? `<span class="an-bk-gwhen faint num">${esc(when)}</span>` : ""}
+      ${san ? `<span class="an-bk-gsan">${esc(san)}</span>` : ""}`;
+    const href = g.id ? `#/explorer/top/${this.bookDB}/${encodeURIComponent(this.fen)}/${encodeURIComponent(g.id)}` : "";
+    return `<li>${href
+      ? `<a class="an-bk-game" href="${href}" data-tip="${esc(t("analyse.book.openTip"))}">${inner}</a>`
+      : `<div class="an-bk-game">${inner}</div>`}</li>`;
+  }
+  // the SAN of a move at the cursor's position (the explorer sends UCI)
+  sanAt(uci) {
+    const key = this.fen + "|" + uci;
+    if (this.sans.has(key)) return this.sans.get(key);
+    let san = "";
+    try {
+      const p = uciParts(uci), pos = new Chess(this.fen), mv = pos.move({ from: p.from, to: p.to, promotion: p.promotion });
+      san = mv ? mv.san : "";
+    } catch { /* not a legal move here: no words */ }
+    this.sans.set(key, san);
+    return san;
+  }
+  switchDB(db = this.bookDB === "masters" ? "lichess" : "masters") {
+    if (db !== "masters" && db !== "lichess") return;
+    this.bookDB = db;
+    stored.setText(BOOK_DB, db);
+    this.bookNow();
+  }
+  toggleFilter(kind, value) {
+    const list = kind === "speed" ? this.bookSpeeds : this.bookRatings;
+    const i = list.indexOf(value);
+    if (i < 0) list.push(value);
+    else if (list.length > 1) list.splice(i, 1);  // at least one stays on
+    else return;
+    stored.setText(kind === "speed" ? BOOK_SPEEDS : BOOK_RATINGS, list.join(","));
+    this.bookNow();
+  }
+  // the sign-in, once per view over HTTP, then kept current by the socket
+  async loadAccount() {
+    if (this.accountLoading) return;
+    this.accountLoading = true;
+    try { this.account = (await api("/api/lichess/account")) || { signedIn: false }; }
+    catch { this.account = { signedIn: false }; }
+    this.accountLoading = false;
+    if (!this.dead && this.tabName === "book") this.book();
+  }
+  watchAccount() {
+    if (this.accountOff) return;
+    this.accountOff = socket.on("account", (m) => {
+      this.account = m;
+      if (!this.dead && this.tabName === "book") this.bookNow();
+    });
+  }
+  signedIn() { return !!this.account?.signedIn && !this.account?.invalid; }
+  // a row hovered or focused: its move as an arrow (the user's own colour, straight), then the cursor's arrows back.
+  // A preview or a peek owns the board, so it's left alone.
+  explorerArrow(uci) {
+    if (!this.b || this.dead || this.pv || this.peeking) return;
+    if (!uci) { this.arrowsHere(); return; }
+    const p = uciParts(uci);
+    this.b.arrows([{ from: p.from, to: p.to, colour: "ink" }]);
   }
   lookup(fen) {
     if (!this.looks.has(fen)) this.looks.set(fen, api("/api/openings?fen=" + encodeURIComponent(fen)).catch(() => null));
@@ -631,6 +837,8 @@ class Analysis {
     this.$("[data-book]").hidden = name !== "book";
     this.tabName = name;
     if (save) stored.setText(TAB, name);
+    if (name === "book") this.book();  // shown: ask for this position (the answer may be kept already)
+    else clearTimeout(this.bookT);
   }
 
   // The program's arrows for the cursor's position: on a slip, the better move (from the position before it) as a wavy
@@ -777,8 +985,44 @@ class Analysis {
       if (cnt) return this.review.jumpLabel(cnt.dataset.lab, cnt.dataset.side);
       const t = e.target.closest("[data-tab]");
       if (t) this.tab(t.dataset.tab);
+      const db = e.target.closest("[data-db]");
+      if (db) return this.switchDB(db.dataset.db);
+      const sp = e.target.closest("[data-speed]");
+      if (sp) return this.toggleFilter("speed", sp.dataset.speed);
+      const ra = e.target.closest("[data-rating]");
+      if (ra) return this.toggleFilter("rating", +ra.dataset.rating);
+      const row = e.target.closest("[data-uci]");
+      if (row) { const p = uciParts(row.dataset.uci); return this.played(p.from, p.to, p.promotion); }
     };
     this.root.addEventListener("click", this.onClick);
+    // a Book row has focus: Enter or Space plays it
+    this.onKeyDown = (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const row = e.target.closest?.("[data-uci]");
+      if (!row) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const p = uciParts(row.dataset.uci);
+      this.played(p.from, p.to, p.promotion);
+    };
+    this.root.addEventListener("keydown", this.onKeyDown);
+    // a Book row hovered or focused: its move as an arrow; leaving: the cursor's arrows again
+    this.onOver = (e) => {
+      const row = e.target.closest?.("[data-uci]");
+      if (!row || (e.relatedTarget && row.contains(e.relatedTarget))) return;
+      this.explorerArrow(row.dataset.uci);
+    };
+    this.onOut = (e) => {
+      const row = e.target.closest?.("[data-uci]");
+      if (!row || (e.relatedTarget && row.contains(e.relatedTarget))) return;
+      this.explorerArrow(null);
+    };
+    this.onFocusIn = (e) => { const row = e.target.closest?.("[data-uci]"); if (row) this.explorerArrow(row.dataset.uci); };
+    this.onFocusOut = (e) => { if (e.target.closest?.("[data-uci]")) this.explorerArrow(null); };
+    this.root.addEventListener("pointerover", this.onOver);
+    this.root.addEventListener("pointerout", this.onOut);
+    this.root.addEventListener("focusin", this.onFocusIn);
+    this.root.addEventListener("focusout", this.onFocusOut);
     // A click or drag on the board focuses it, and a focused board keeps ← → for its own cursor. After a pointer
     // move, give the keys back to the view so ← → step again; a board reached with Tab keeps them.
     this.onUp = () => {
@@ -791,17 +1035,40 @@ class Analysis {
       this.review?.depthHere();  // the depth as saved
     };
     document.addEventListener("settings", this.onSettings);
+    this.onFairplay = () => this.fairplayChanged();
+    document.addEventListener("fairplay", this.onFairplay);
+  }
+
+  // fairplayChanged(): a Lichess game started or ended. The engine restarts only if it was on, the book labels and
+  // the Book tab come back or go, and the game analysis section says it waits.
+  fairplayChanged() {
+    if (this.dead || !this.b) return;
+    this.live.fairplay();
+    this.renderMoves();
+    if (this.tabName === "book") this.bookNow();
+    this.review?.fairplay();
+    if (this.pv || this.peeking) return;
+    const lab = this.vi ? null : this.labelAt(this.ply);
+    this.b.badge(lab && this.here ? this.here.to : null, lab);
+    this.arrowsHere();
   }
 
   destroy() {
     clearTimeout(this.bookT);
     clearTimeout(this.upT);
+    if (this.accountOff) { this.accountOff(); this.accountOff = null; }
     if (!this.b) { this.dead = true; return; }
     this.live.destroy();  // live.stop, and every socket and status handler off
     this.dead = true;
     this.root.removeEventListener("click", this.onClick);
+    this.root.removeEventListener("keydown", this.onKeyDown);
+    this.root.removeEventListener("pointerover", this.onOver);
+    this.root.removeEventListener("pointerout", this.onOut);
+    this.root.removeEventListener("focusin", this.onFocusIn);
+    this.root.removeEventListener("focusout", this.onFocusOut);
     this.boardHost.removeEventListener("pointerup", this.onUp);
     document.removeEventListener("settings", this.onSettings);
+    document.removeEventListener("fairplay", this.onFairplay);
     this.b.destroy();
     this.ml.destroy();
     this.review?.destroy();  // the analysis and queue handlers, the graph
@@ -820,6 +1087,35 @@ function terminationWord(term) {
 const lineMoves = (fen, ucis) => replayLine(new Chess(fen), ucis);
 // a move of a line made a mainline move (as the server sends a game's), for a free board's line or a variation
 const blank = (m) => ({ ...m, clock: null, comment: "", book: false, opening: null });
+
+// a remembered filter list (the Book tab's speeds, ratings): only the known values, and never empty
+function storedList(key, fallback, all) {
+  const got = stored.text(key, fallback.join(",")).split(",").map((v) => v.trim()).filter((v) => all.includes(v));
+  return got.length ? [...new Set(got)] : fallback.slice();
+}
+
+// a FEN without its halfmove and fullmove counters: the explorer ignores them, so requests (and the memo) do too
+const fenKey = (fen) => fen.split(" ").slice(0, 4).join(" ");
+
+// the explorer's UCI move as the board's from / to / promotion. Castling may come as the king's move (e1g1) or to the
+// rook's square (e1h1); played() wants the king's.
+function uciParts(uci) {
+  const from = uci.slice(0, 2), to = uci.slice(2, 4), promotion = uci.slice(4, 5) || undefined;
+  const castle = { e1h1: "g1", e1a1: "c1", e8h8: "g8", e8a8: "c8" };
+  return { from, to: castle[from + to] || to, promotion };
+}
+
+// a White / draw / Black bar, in the three ink tones, with the share inside when a part has room
+function barHTML(white, draws, black) {
+  const n = white + draws + black;
+  if (!n) return `<span class="an-bk-bar" aria-hidden="true"></span>`;
+  const seg = (cls, v) => {
+    const p = (100 * v) / n;
+    return `<i class="an-bk-seg ${cls}" style="width:${p.toFixed(3)}%">${p >= 12 ? `<span>${num(Math.round(p))}%</span>` : ""}</i>`;
+  };
+  const label = t("analyse.book.bar", { white: Math.round((100 * white) / n), draws: Math.round((100 * draws) / n), black: Math.round((100 * black) / n) });
+  return `<span class="an-bk-bar" role="img" aria-label="${esc(label)}">${seg("an-bk-w", white)}${seg("an-bk-d", draws)}${seg("an-bk-b", black)}</span>`;
+}
 
 // ── material ──
 function counts(fen) {
@@ -855,6 +1151,7 @@ key({ keys: ["Escape"], label: t("analyse.key.pvBack"), group: G, view: "analyse
 key({ keys: ["r"], label: t("analyse.key.takeBack"), group: G, view: "analyse", when: () => ["replaced", "error"].includes(view?.live?.state) && view.live.on, run: on((a) => a.live.takeBack()) });
 key({ keys: ["i"], label: t("analyse.eng.install"), group: G, view: "analyse", when: () => ["missing", "installing"].includes(view?.live?.state) && view.live.on, run: on((a) => a.live.install()) });
 key({ keys: ["b"], label: t("analyse.key.tab"), group: G, view: "analyse", run: on((a) => { a.tab(a.tabName === "book" ? "engine" : "book"); a.$(".an-tools").scrollIntoView({ block: "nearest", behavior: motion() === "off" ? "instant" : "smooth" }); }) });
+key({ keys: ["m"], label: t("analyse.key.db"), group: G, view: "analyse", when: () => view?.tabName === "book", run: on((a) => a.switchDB()) });
 key({ keys: ["Backspace"], label: t("analyse.key.back"), group: G, view: "analyse", when: () => !!view?.vi, run: on((a) => a.backToGame()) });
 key({ keys: ["Delete"], label: t("analyse.deleteTip"), group: G, view: "analyse", when: () => view?.mode === "game", run: on((a) => a.remove()) });
 key({ keys: ["o"], label: t("analyse.key.edit"), group: G, view: "analyse", run: on((a) => a.editHere()) });

@@ -10,6 +10,7 @@
 //   arrows(opts)  draw the board's program arrows again; { engine: false } leaves the engine's out
 //   showTab()     show the Engine tab
 import { t } from "../i18n/i18n.js";
+import { fairLocked, fairSentence } from "../state.js";
 import { withKey, stored } from "../ui.js";
 import { Chess } from "../vendor/chess.js";
 import { socket } from "../socket.js";
@@ -59,15 +60,21 @@ export class LiveEngine {
     };
     document.addEventListener("visibilitychange", this.onVis);
   }
-  // begin(): on as remembered, or the bar and the panel saying it's off (once the view around it is drawn)
+  // begin(): on as remembered, or the bar and the panel saying it's off (once the view around it is drawn); while a
+  // Lichess game is in progress it says that instead, and starts nothing (fairplay() restarts it when the game ends)
   begin() {
     if (this.on) this.start();
+    this.fairplay();
+    if (fairLocked()) return;
+    if (this.on) this.here();
     else this.off();
   }
 
   // On: listen to the socket and the engine's status, and analyse each position the cursor stops on. Off: stop it,
-  // and the bar and the panel say so. Leaving the view stops it too (destroy).
+  // and the bar and the panel say so. Leaving the view stops it too (destroy). While a Lichess game is in progress
+  // the engine can't be turned on (its box is disabled, and the key says why).
   toggle(on = !this.on) {
+    if (fairLocked()) { this.fairplay(); return; }
     if (on === this.on) return;
     this.on = on;
     stored.setText(ENGINE_ON, on ? "on" : "off");
@@ -86,6 +93,29 @@ export class LiveEngine {
     this.panel.state(t("analyse.eng.off"), { idle: true });
     this.bar.set(null);
     this.host.arrows();
+  }
+  // fairplay(): the lock engaged or lifted (Analysis calls it on the fairplay event, and on arrival). Engaged:
+  // nothing is asked, the panel says why, and the on/off box is disabled, keeping the choice as it was. Lifted: the
+  // box works again, and an engine that was on starts again on the position shown.
+  fairplay() {
+    if (this.dead) return;
+    const locked = fairLocked();
+    this.els.toggle.disabled = locked;
+    if (locked) {
+      clearTimeout(this.timer);
+      if (this.sent) socket.send({ t: "live.stop" });
+      this.sent = null;
+      this.state = "fairplay";
+      this.panel.state(fairSentence());
+      this.bar.set(null);
+      this.host.arrows({ engine: false });
+      return;
+    }
+    if (this.state !== "fairplay") return;
+    this.state = "";
+    this.at = null; // ask about the position again (it wasn't asked while locked)
+    if (this.on) this.here();
+    else this.off();
   }
   // ask: turned on just now, so a missing engine opens the install dialog (once); remembered on, it only offers it
   start(ask = false) {
@@ -113,6 +143,7 @@ export class LiveEngine {
   // here(): the cursor is on a position (maybe the same one again, after a preview or a redraw)
   here() {
     if (!this.on) return;
+    if (fairLocked()) { this.fairplay(); return; }
     const fen = this.host.fen();
     if (this.at === fen) { this.host.arrows(); return; }
     this.at = fen;
@@ -146,6 +177,7 @@ export class LiveEngine {
   // send(): ask the server to analyse the position the cursor is on (it replaces anything this window asked before)
   send() {
     clearTimeout(this.timer);
+    if (fairLocked()) return; // a Lichess game in progress: the server would refuse it
     // only [ Use it here ] (takeBack) clears "replaced": a replaced window never takes the engine back by itself
     if (!this.on || this.dead || this.at !== this.host.fen() || this.state === "over" || this.state === "replaced") return;
     if (document.visibilityState === "hidden") { this.paused = true; return; }  // asked again when the window is back
@@ -211,6 +243,15 @@ export class LiveEngine {
     if (this.dead || !m || m.fen !== this.sent) return;
     clearTimeout(this.timer);  // a position asked about before this answer must not send after it
     this.sent = null;
+    if (m.reason === "fairplay") {
+      // a Lichess game in progress: the lock stops the engine, and it starts again when the game ends
+      this.state = "fairplay";
+      this.els.toggle.disabled = true;
+      this.panel.state(m.error || fairSentence());
+      this.bar.set(null);
+      this.host.arrows({ engine: false });
+      return;
+    }
     if (m.reason === "replaced") {
       this.state = "replaced";
       this.showReplaced(true, m.error);
@@ -250,6 +291,7 @@ export class LiveEngine {
 
   onStatus(st) {
     if (this.dead || !this.on) return;
+    if (fairLocked()) return; // the fair-play sentence is what the panel says
     this.els.name.textContent = st.name || "Stockfish";  // the panel's status then needs only the depth
     if (st.state === "ready") {
       if (this.state === "missing" || this.state === "installing") {

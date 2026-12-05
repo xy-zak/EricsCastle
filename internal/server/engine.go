@@ -234,6 +234,10 @@ func (s *Server) apiBotMove(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusBadRequest, errNegativeClock.With())
 		return
 	}
+	if err := s.fairPlay(); err != nil { // no engine move while a Lichess game is in progress
+		s.fail(w, http.StatusForbidden, err)
+		return
+	}
 	start, pos, ok := s.playPosition(w, body.Start, body.Moves)
 	if !ok || !s.engineReady(w) {
 		return
@@ -273,6 +277,10 @@ func (s *Server) apiHint(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := decodeBody(w, r, &body); err != nil {
 		s.bodyError(w, err, errExpected.With("example", `{"start": "", "moves": ["e2e4"]}`))
+		return
+	}
+	if err := s.fairPlay(); err != nil { // no hint while a Lichess game is in progress
+		s.fail(w, http.StatusForbidden, err)
 		return
 	}
 	start, pos, ok := s.playPosition(w, body.Start, body.Moves)
