@@ -141,9 +141,10 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 	defer eng.Close() // quit the engine processes (and a download) before the program ends
 	srv := server.New(st, idx, eng, version)
 	srv.AllowHosts(allow...)
-	srv.UseSites(server.Sites{ // tests: fakes of Lichess and Chess.com; "" is the real sites
+	srv.UseSites(server.Sites{ // tests: fakes of Lichess, Chess.com and the explorer; "" is the real sites
 		Lichess:  os.Getenv("ERICSCASTLE_LICHESS_URL"),
 		ChessCom: os.Getenv("ERICSCASTLE_CHESSCOM_URL"),
+		Explorer: os.Getenv("ERICSCASTLE_EXPLORER_URL"),
 	})
 	srvp.Store(srv)
 	srv.AutoAnalyseAll() // every game without an analysis, newest first, if auto-analyse is on and the engine is ready

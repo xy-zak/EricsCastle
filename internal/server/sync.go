@@ -22,10 +22,11 @@ import (
 const syncRate = 4
 
 // Sites are where the clients go: "" for Lichess's and Chess.com's own addresses. The e2e tests point them at a
-// fake (ERICSCASTLE_LICHESS_URL, ERICSCASTLE_CHESSCOM_URL).
+// fake (ERICSCASTLE_LICHESS_URL, ERICSCASTLE_CHESSCOM_URL, ERICSCASTLE_EXPLORER_URL).
 type Sites struct {
 	Lichess  string // lichess.Client.BaseURL, like https://lichess.org
 	ChessCom string // chesscom.Client.Base, like https://api.chess.com/pub
+	Explorer string // explorer.Client.Base, like https://explorer.lichess.ovh
 }
 
 // UseSites sets where the syncs go. Call it before serving.

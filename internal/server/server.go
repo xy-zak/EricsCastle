@@ -10,6 +10,7 @@ import (
 
 	"ericscastle/internal/analysis"
 	"ericscastle/internal/engine"
+	"ericscastle/internal/explorer"
 	"ericscastle/internal/index"
 	"ericscastle/internal/msg"
 	"ericscastle/internal/search"
@@ -45,6 +46,8 @@ type Server struct {
 
 	search      *search.Searcher // the game search (search.go)
 	searchSends *throttle        // its messages, at most syncRate a second
+
+	explorer *explorer.Cache // the opening explorer's answers, in memory and on disk (explorer.go)
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
@@ -57,7 +60,9 @@ func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string)
 	s.queue = s.newQueue()
 	s.sync = s.newSyncer()
 	s.search = s.newSearcher()
-	idx.OnAdded(s.autoAnalyseFound) // games the watcher finds
+	s.explorer = explorer.NewCache(st)
+	go func() { _, _ = st.PruneExplorerCache(explorer.MaxAge) }() // old answers are misses anyway; the folder would grow for ever
+	idx.OnAdded(s.autoAnalyseFound)                               // games the watcher finds
 	s.handler = s.guard(s.routes())
 	return s
 }
@@ -128,6 +133,7 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("GET /api/stats/progress", s.apiProgress)
 	m.HandleFunc("GET /api/openings", s.apiOpenings)
 	m.HandleFunc("GET /api/openings/suggest", s.apiOpeningsSuggest)
+	m.HandleFunc("GET /api/explorer", s.apiExplorer)
 
 	m.HandleFunc("POST /api/lichess/login", s.apiLichessLogin)
 	m.HandleFunc("GET /auth/lichess/callback", s.authCallback)

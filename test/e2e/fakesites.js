@@ -1,7 +1,7 @@
-// A fake Lichess and Chess.com for the sync suite: run.js starts it and points the app at it
-// (ERICSCASTLE_LICHESS_URL = <url>lichess, ERICSCASTLE_CHESSCOM_URL = <url>chesscom/pub), so no test ever asks the
-// real sites. The answers are shaped like the real ones, made from the clients' own test data
-// (internal/lichess/testdata, internal/chesscom/testdata).
+// A fake Lichess, Chess.com and Lichess explorer for the sync, sign-in, search and book suites: run.js starts it and
+// points the app at it (ERICSCASTLE_LICHESS_URL = <url>lichess, ERICSCASTLE_CHESSCOM_URL = <url>chesscom/pub,
+// ERICSCASTLE_EXPLORER_URL = <url>explorer), so no test ever asks the real sites. The answers are shaped like the
+// real ones, made from the clients' own test data (internal/lichess/testdata, internal/chesscom/testdata).
 //
 //   Lichess    GET /api/user/{name}          DrNykterstein, Z_sl, Tactician, SlowStream, slowpoke; anyone else 404
 //              GET /api/games/user/{name}    NDJSON, honouring since / until / max / sort=dateDesc / vs / rated /
@@ -14,6 +14,9 @@
 //              POST /api/token             checks code, PKCE S256 verifier and redirect_uri → {access_token, expires_in}
 //              GET /api/account            the signed-in account (needs the bearer token)
 //              DELETE /api/token           204 (needs the bearer token)
+//   Explorer   GET /explorer/masters?fen=   the start position, after 1.e4 and after 1.e4 e5 have moves (and games);
+//              GET /explorer/lichess?fen=  any other position has none. Lichess's numbers are three times the
+//                                            masters' and it has recent games; without the bearer token it is 401
 //   Chess.com  GET /pub/player/{name}        erik; anyone else 404 (as do its stats and archives)
 //              …/stats, …/games/archives, …/games/{yyyy}/{mm}, /pub/match/{id}, /pub/tournament/{slug}
 //   control    GET /_fake/log                every request so far: { site, path, query, ua, status }
@@ -116,6 +119,58 @@ const LICHESS = {
     slow: 1,
   },
 };
+
+// ── the opening explorer: the start position, after 1.e4 and after 1.e4 e5 have moves ──
+// A position is its first four FEN fields (the app drops the counters too).
+const pos = (fen) => (fen || "").split(/\s+/).slice(0, 4).join(" ");
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
+const E4_FEN = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -";
+const E4E5_FEN = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -";
+function explore(opening, moves, top, recent) {
+  const sum = (k) => moves.reduce((n, m) => n + m[k], 0);
+  return { opening, moves, top, recent, white: sum("white"), draws: sum("draws"), black: sum("black") };
+}
+const EXPLORER = {
+  [START_FEN]: explore(
+    { eco: "A00", name: "Starting position" },
+    [{ uci: "e2e4", san: "e4", averageRating: 2400, white: 400, draws: 300, black: 300 },
+      { uci: "d2d4", san: "d4", averageRating: 2380, white: 250, draws: 200, black: 150 },
+      { uci: "g1f3", san: "Nf3", averageRating: 2350, white: 100, draws: 80, black: 70 }],
+    [{ uci: "e2e4", id: "Ab12Cd34", winner: null, white: { name: "Carlsen, M.", rating: 2839 }, black: { name: "Nakamura, Hi", rating: 2816 }, year: 2025 },
+      { uci: "d2d4", id: "Ef56Gh78", winner: "white", white: { name: "Kasparov, G.", rating: 2812 }, black: { name: "Karpov, A.", rating: 2780 }, year: 2024 }],
+    [{ uci: "g1f3", id: "Ij90Kl12", winner: "black", speed: "blitz", mode: "rated", white: { name: "TAFLOH-07", rating: 1968 }, black: { name: "Diar015", rating: 1951 }, year: 2026, month: "2026-10" }]),
+  [E4_FEN]: explore(
+    { eco: "B00", name: "King's Pawn Opening" },
+    [{ uci: "e7e5", san: "e5", averageRating: 2390, white: 300, draws: 200, black: 200 },
+      { uci: "c7c5", san: "c5", averageRating: 2410, white: 200, draws: 150, black: 150 },
+      { uci: "e7e6", san: "e6", averageRating: 2360, white: 100, draws: 80, black: 80 }],
+    [{ uci: "c7c5", id: "Mn34Op56", winner: "black", white: { name: "Firouzja, A.", rating: 2750 }, black: { name: "Carlsen, M.", rating: 2839 }, year: 2025 }],
+    [{ uci: "e7e5", id: "Qr78St90", winner: "white", speed: "rapid", mode: "rated", white: { name: "Z_sl", rating: 1900 }, black: { name: "Rival", rating: 1880 }, year: 2026, month: "2026-11" }]),
+  [E4E5_FEN]: explore(
+    { eco: "C20", name: "King's Pawn Game" },
+    [{ uci: "g1f3", san: "Nf3", averageRating: 2400, white: 120, draws: 100, black: 90 },
+      { uci: "f1c4", san: "Bc4", averageRating: 2320, white: 80, draws: 70, black: 60 },
+      { uci: "d2d4", san: "d4", averageRating: 2370, white: 60, draws: 50, black: 40 }],
+    [{ uci: "g1f3", id: "Uv12Wx34", winner: null, white: { name: "Nakamura, Hi", rating: 2816 }, black: { name: "Firouzja, A.", rating: 2750 }, year: 2025 }],
+    [{ uci: "f1c4", id: "Yz56Ab78", winner: "white", speed: "blitz", mode: "casual", white: { name: "Diar015", rating: 1951 }, black: { name: "TAFLOH-07", rating: 1968 }, year: 2026, month: "2026-10" }]),
+};
+
+function explorer(req, res, url, log) {
+  const db = url.pathname.replace(/^\/+/, "");
+  if (db !== "masters" && db !== "lichess") return json(res, 404, { error: "Not found" }, log);
+  if (db === "lichess" && req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 401, { error: "Unauthorized" }, log);
+  const found = EXPLORER[pos(url.searchParams.get("fen"))];
+  if (!found) return json(res, 200, { white: 0, draws: 0, black: 0, moves: [], opening: { eco: "", name: "" } }, log);
+  const mul = db === "lichess" ? 3 : 1;
+  const moves = found.moves.map((m) => ({ ...m, white: m.white * mul, draws: m.draws * mul, black: m.black * mul, game: null }));
+  const out = {
+    white: found.white * mul, draws: found.draws * mul, black: found.black * mul, moves,
+    opening: db === "lichess" ? { eco: "C20", name: "King's Pawn Game" } : found.opening,
+    topGames: found.top,
+  };
+  if (db === "lichess") out.recentGames = found.recent;
+  return json(res, 200, out, log);
+}
 
 // ── Lichess sign-in (OAuth PKCE) ──
 const LI_TOKEN = "lip_fake_token";
@@ -248,13 +303,14 @@ function start(port = 0) {
     const url = new URL(req.url, "http://fake");
     if (url.pathname === "/_fake/log") return res.end(JSON.stringify(requests));
     if (url.pathname === "/_fake/oauth-deny") { liDeny = true; return res.end("ok"); }
-    const site = url.pathname.startsWith("/lichess/") ? "lichess" : url.pathname.startsWith("/chesscom/") ? "chesscom" : "";
-    const log = { site, path: url.pathname.replace(/^\/(lichess|chesscom)/, ""), query: Object.fromEntries(url.searchParams), ua: req.headers["user-agent"] || "", status: 0 };
+    const site = url.pathname.startsWith("/lichess/") ? "lichess" : url.pathname.startsWith("/chesscom/") ? "chesscom" : url.pathname.startsWith("/explorer/") ? "explorer" : "";
+    const log = { site, path: url.pathname.replace(/^\/(lichess|chesscom|explorer)/, ""), query: Object.fromEntries(url.searchParams), ua: req.headers["user-agent"] || "", status: 0 };
     requests.push(log);
     url.pathname = log.path;
     if (req.method === "GET") {
       if (site === "lichess") return lichess(req, res, url, log);
       if (site === "chesscom") return chesscom(req, res, url, log);
+      if (site === "explorer") return explorer(req, res, url, log);
       return json(res, 404, { error: "Not found" }, log);
     }
     // a body (the token exchange): read it, then answer
