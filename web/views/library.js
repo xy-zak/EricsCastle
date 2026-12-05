@@ -1147,6 +1147,8 @@ key({ keys: ["k"], label: t("library.key.prev"), group: LIB, view: "library", ru
 key({ keys: ["Enter"], label: t("library.key.open"), group: LIB, view: "library", when: () => lib && lib.at >= 0 && notOnControl(), run: on((l) => l.open()) });
 const focus = (input) => { if (!input.closest("[hidden]")) { input.focus(); input.select(); } };
 key({ keys: ["/"], label: t("library.key.search"), group: LIB, view: "library", run: on((l) => focus(l.q)) });
+// from any other view, / goes to the Library and its search (a view with its own /, the Explorer, keeps it: ui.js)
+key({ keys: ["/"], label: t("library.key.searchAny"), group: t("app.keys.anywhere"), run: () => { app.go("library"); requestAnimationFrame(() => lib && focus(lib.q)); } });
 key({ keys: ["p"], label: t("library.key.player"), group: LIB, view: "library", run: on((l) => focus(l.$("#lib-player"))) });
 key({ keys: ["o"], label: t("library.key.opening"), group: LIB, view: "library", run: on((l) => focus(l.$("#lib-opening"))) });
 key({ keys: ["y"], label: t("library.key.owner"), group: LIB, view: "library", run: on((l) => l.nextOwner()) });

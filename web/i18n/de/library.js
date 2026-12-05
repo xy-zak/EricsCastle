@@ -119,6 +119,7 @@ export default {
   // ── die Tasten der Bibliothek ──
   "library.key.next": "Nächste Partie in der Tabelle",
   "library.key.search": "Partien durchsuchen",
+  "library.key.searchAny": "Partien durchsuchen (in der Bibliothek)",
   "library.key.player": "Nach einem Spieler filtern",
   "library.key.opening": "Nach einer Eröffnung filtern",
   "library.key.owner": "Alle Partien, deine Partien, andere Partien",

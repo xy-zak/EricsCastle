@@ -132,6 +132,7 @@ export default {
   // ── the Library's keys ──
   "library.key.next": "Next game in the table",
   "library.key.search": "Search the games",
+  "library.key.searchAny": "Search the games (in the Library)",
   "library.key.player": "Filter by a player",
   "library.key.opening": "Filter by an opening",
   "library.key.owner": "All games, your games, other games",

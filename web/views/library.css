@@ -1,4 +1,4 @@
-/* The Library and Analyse views (web/views/library.js, import.js, analyse.js) and the guide's keys card.
+/* The Library and Analyse views (web/views/library.js, import.js, analyse.js).
    Shared components are in theme.css, the board and the move list in board/board.css. */
 
 /* Your games are plain paper; everyone else's are a grey paper (--others). The grey is never alone: the tabs split
@@ -256,11 +256,6 @@
 .an-comment { margin: 0.75rem 0 0; padding-left: 0.75rem; border-left: 0.125rem solid var(--line-2); color: var(--ink-2); white-space: pre-line; }
 .an-hint { margin: 0 0 0.75rem; color: var(--ink-2); }
 .an-end { margin-top: 1.25rem; }
-
-/* ── the guide's keys card (views/guide.js) ── */
-.guide-keys-h { margin: 1rem 0 0.25rem; }
-.guide-keys { margin-bottom: 0.5rem; }
-.guide-keys dt kbd + kbd { margin-left: 0.25em; }
 
 @media (max-width: 900px) {
   /* the filters' rows wrap on their own, each still a row */
