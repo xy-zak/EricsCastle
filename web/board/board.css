@@ -125,6 +125,11 @@
 
 /* ── the move list: two columns with move numbers, the label's mark after a move, the current move inked ── */
 .movelist { position: relative; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; font-size: 0.9375rem; }
+/* more moves below (above) the part in view: that edge fades out, alpha only (movelist.js sets more-end / more-start; the
+   same mask as the top bar's tabs). The mask belongs to the box, so it stays put while the moves scroll under it. */
+.movelist.more-end { mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5rem), transparent); }
+.movelist.more-start { mask-image: linear-gradient(to top, #000 calc(100% - 2.5rem), transparent); }
+.movelist.more-start.more-end { mask-image: linear-gradient(to bottom, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
 .ml-grid { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) minmax(0, 1fr); }
 .ml-n, .ml-m { padding: 0.25rem 0.5rem; border-top: 0.0625rem solid var(--line); line-height: 1.5; }
 .ml-n { padding-left: 0; color: var(--faint); font-feature-settings: "tnum"; }
@@ -137,11 +142,12 @@
 .ml-m .lab-mark { flex: none; font-size: 0.75rem; }
 .ml-m.cur .lab-box { outline: .1em solid var(--bg); }  /* a paper rim on the inked move (an ink label would vanish) */
 .ml-empty { margin: 0; padding: 0.5rem 0; border-top: 0.0625rem solid var(--line); font-size: 0.875rem; }
-/* a variation: a faint indented row under the mainline move it replaces. While the cursor is in it, its move is inked
-   and the mainline move it leaves from keeps a hairline frame. */
+/* a variation: a row of small type, faint and indented, under the mainline move it replaces (the mainline is 0.9375rem,
+   this 0.8125rem). While the cursor is in it, its move is inked and the mainline move it leaves from keeps a hairline
+   frame. */
 .ml-m.from { box-shadow: inset 0 0 0 0.0625rem var(--line-2); }
 .ml-var { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.125rem; padding: 0.25rem 0.5rem 0.375rem 1.75rem; border-top: 0.0625rem solid var(--line);
-  color: var(--faint); font-size: 0.875rem; }
+  color: var(--faint); font-size: 0.8125rem; line-height: 1.45; }
 .ml-vn { padding: 0 0.125rem 0 0.25rem; font-feature-settings: "tnum"; }
 .ml-vm { padding: 0 0.3rem; border: 0; background: none; font: inherit; color: var(--ink-2); cursor: pointer; transition: background .2s, color .2s, --rond .3s var(--ease); }
 .ml-vm:hover { background: var(--fill); color: var(--ink); --rond: 100; }

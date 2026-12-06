@@ -93,6 +93,7 @@ export class EvalGraph {
         <div class="eg-mode"></div>
         <div class="eg-phases"></div>
         <div class="eg-yax" aria-hidden="true"></div>
+        <div class="eg-div" aria-hidden="true"></div>
         <div class="eg-cap-time" aria-hidden="true"><span class="eg-cap-w">${esc(t("analyse.graph.time"))}</span><span class="eg-tax"></span></div>
         <div class="eg-chart" role="img">
           <svg class="eg-back" aria-hidden="true"></svg><svg class="eg-data" aria-hidden="true"></svg><svg class="eg-top" aria-hidden="true"></svg>
@@ -378,8 +379,11 @@ export class EvalGraph {
   renderBack() {
     const g = this.g, d = this.d;
     let h = "";
-    for (const b of bandXs(g, d.N, d.bands)) if (b.id === "middlegame") h += `<rect class="eg-band" x="${p2(b.x0)}" y="0" width="${p2(b.x1 - b.x0)}" height="${p2(g.H)}"/>`;
-    for (const b of bandXs(g, d.N, d.bands)) if (b.x0 > 0) h += `<line class="eg-bound" x1="${p2(b.x0)}" x2="${p2(b.x0)}" y1="0" y2="${p2(g.H)}"/>`;
+    // the bands and their boundaries run through the plot and, below the divider's gap, through the time graph; the gap
+    // itself stays clear, so the divider reads as a break
+    const spans = g.timeH ? [[0, g.plotH], [g.timeTop, g.H]] : [[0, g.H]];
+    for (const b of bandXs(g, d.N, d.bands)) if (b.id === "middlegame") for (const [y0, y1] of spans) h += `<rect class="eg-band" x="${p2(b.x0)}" y="${p2(y0)}" width="${p2(b.x1 - b.x0)}" height="${p2(y1 - y0)}"/>`;
+    for (const b of bandXs(g, d.N, d.bands)) if (b.x0 > 0) for (const [y0, y1] of spans) h += `<line class="eg-bound" x1="${p2(b.x0)}" x2="${p2(b.x0)}" y1="${p2(y0)}" y2="${p2(y1)}"/>`;
     h += `<g class="eg-ticks"></g>`;
     if (d.times && g.timeH) {
       // the time graph's axis: its baseline, and a gridline or two with their times in the gutter
@@ -531,6 +535,10 @@ export class EvalGraph {
     if (line) {
       line.setAttribute("x1", p2(x)); line.setAttribute("x2", p2(x));
       line.setAttribute("y1", "0"); line.setAttribute("y2", p2(this.g.H));
+      // one hairline through both graphs, with a break across the divider's gap
+      const { timeH, plotH, timeTop, H } = this.g;
+      if (timeH) line.setAttribute("stroke-dasharray", `${p2(plotH)} ${p2(timeTop - plotH)} ${p2(H - timeTop)}`);
+      else line.removeAttribute("stroke-dasharray");
     }
     this.acts.querySelector(".eg-act-" + which).style.transform = `translate(${p2(x)}px, ${p2(y)}px)`;
     // on the time graph, a dot on the mover's line

@@ -96,7 +96,7 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   ok(!!(await page.$('.an-review .an-graph .eg.eg-empty')), 'the eval graph: a low empty place in the section');
   ok(!!(await page.$('.an-review [data-go="explore"]')) && /· W$/.test(await page.getAttribute('.an-review [data-go="explore"]', 'data-tip')) && !(await page.$('[data-go="download"]')),
     'not analysed: Explore other games (w) stands alone in the export\'s place');
-  ok(await page.isHidden('[data-slip]'), 'no better move without an analysis');
+  ok((await arrows()).length === 0, 'no better move without an analysis');
   await page.keyboard.press('n');
   await page.waitForFunction(() => /hasn't been analysed/.test(document.querySelector('.toast.on')?.textContent || ''));
   ok(/hasn't been analysed/.test(await toastText()), 'n before analysing: "This game hasn\'t been analysed yet."');
@@ -245,26 +245,28 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   const k = 10, sp = an.plies[k - 1];
   await page.keyboard.press('Home');
   for (let i = 0; i < k; i++) await page.keyboard.press('ArrowRight');
-  await page.waitForSelector('[data-slip]', { state: 'visible' });
+  await page.waitForSelector('.b-arrows .ar-wave', { state: 'attached' });
   await still(page);
-  ok(await page.isVisible('[data-slip]'), 'on 5… Qg5: the better move under the move list');
-  const slipText = (await page.textContent('[data-slip]')).replace(/\s+/g, ' ');
-  ok(slipText.includes(WORD[sp.label]) && slipText.includes(`Best was ${sp.best.san[0]} (`), 'the sentence: ' + slipText.slice(0, 80));
+  ok(!(await page.$('[data-slip], .an-slip')), 'on 5… Qg5: no box under the move list (it made the page jump between moves)');
+  ok(!!(await page.$('.ml-m.cur .lab-mark')), 'the label is on the move itself');
   const ar = await arrows();
   const want = `c-${COLOUR[sp.label]}`;
   ok(ar.some((c) => c.includes(want) && c.includes('ar-wave')), `the better move as a wavy arrow in the label's colour (${want}): ${ar.join(' | ')}`);
   ok(!ar.some((c) => c.includes('c-green')), 'no engine arrows (the engine is off)');
-  const lineBtns = await page.$$('[data-slip] [data-bp]');
-  ok(lineBtns.length === sp.best.san.length, `its line: ${lineBtns.length} moves`);
   const before = fenAt(g, k - 1);
-  await page.click('[data-slip] [data-bp="2"]');
-  await until(async () => (await placement()) === (await after(before, sp.best.uci.slice(0, 2))).split(' ')[0] && await page.isVisible('[data-pvrow]'));
-  ok(await settled() === await after(before, sp.best.uci.slice(0, 2)) && await page.isVisible('[data-pvrow]') && /better line/.test(await page.textContent('[data-pvrow]')),
-    'a click on its second move previews it, from the position before the slip');
+  await page.keyboard.press('h');
+  await until(async () => (await placement()) === (await after(before, sp.best.uci.slice(0, 1))).split(' ')[0] && await page.isVisible('[data-pvrow]'));
+  ok(await settled() === await after(before, sp.best.uci.slice(0, 1)) && await page.isVisible('[data-pvrow]') && /better line/.test(await page.textContent('[data-pvrow]')),
+    'h previews the better line, from the position before the slip');
   ok((await arrows()).length === 0, 'no arrows during the preview');
-  await page.keyboard.press('ArrowLeft');
-  await until(async () => (await placement()) === (await after(before, sp.best.uci.slice(0, 1))).split(' ')[0]);
-  ok(await settled() === await after(before, sp.best.uci.slice(0, 1)), '← walks the line back');
+  if (sp.best.uci[1]) {
+    await page.keyboard.press('ArrowRight');
+    await until(async () => (await placement()) === (await after(before, sp.best.uci.slice(0, 2))).split(' ')[0]);
+    ok(await settled() === await after(before, sp.best.uci.slice(0, 2)), '→ walks the line on');
+    await page.keyboard.press('ArrowLeft');
+    await until(async () => (await placement()) === (await after(before, sp.best.uci.slice(0, 1))).split(' ')[0]);
+    ok(await settled() === await after(before, sp.best.uci.slice(0, 1)), '← walks the line back');
+  }
   await page.keyboard.press('Escape');
   await until(async () => (await placement()) === g.plies[k - 1].fen.split(' ')[0] && await page.isHidden('[data-pvrow]'));
   ok(await settled() === g.plies[k - 1].fen.split(' ')[0] && await page.isHidden('[data-pvrow]'), 'Esc: back to the game');
@@ -280,12 +282,12 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
     const v = (await page.textContent('.ml-var').catch(() => '')).replace(/\s+/g, ' ');
     ok(v.includes(sp.best.san[0]) && v.includes(sp.best.san[1]) && (await page.evaluate(() => +document.querySelector('.ml-m.from')?.dataset.ply)) === k - 1,
       `a move from the preview: a variation from before the slip (${v.trim()})`);
-    ok(await page.isHidden('[data-slip]') && !(await arrows()).some((c) => c.includes(want)), 'in the variation: no better move');
+    ok(!(await arrows()).some((c) => c.includes(want)), 'in the variation: no better move');
     await page.keyboard.press('Backspace'); await frames(page);
   }
   await page.keyboard.press('Home');
   for (let i = 0; i < k; i++) await page.keyboard.press('ArrowRight');
-  await page.waitForSelector('[data-slip]', { state: 'visible' });
+  await page.waitForSelector('.b-arrows .ar-wave', { state: 'attached' });
   await still(page);
   await shot('analysis-light');
   // the section: one, across the page under the board and the side; its head (the heading, the depth, the button) over
@@ -469,7 +471,7 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   await page.goto(BASE + '#/analyse/' + GAME);
   await page.waitForSelector('.an-sum');
   for (let i = 0; i < k; i++) await page.keyboard.press('ArrowRight');
-  await page.waitForSelector('[data-slip]', { state: 'visible' });
+  await page.waitForSelector('.b-arrows .ar-wave', { state: 'attached' });
   await still(page);
 
   // ── the keys in ? ──

@@ -2,7 +2,7 @@
 // Standard / Extensive, the analysisPreset setting itself) and [ Analyse game ], which queues the game on the server's
 // analysis queue; its progress comes over the socket, also when another window or the library started it. Analysed:
 // the eval graph, the summary per side (accuracy, accuracy per phase, an estimated performance, label counts), who
-// analysed it, the annotated PGN's export, and the slip at the cursor with its better move under the move list.
+// analysed it, the annotated PGN's export, and slipAt(): the slip at the cursor, whose better move the view draws as an arrow.
 //
 // It belongs to the view (host) and reads the game and the cursor from it: host.game, host.main, host.startPly,
 // host.ply, host.vi, host.$(selector). It asks the view to jump(ply), to peek(ply) on the graph's hover, to
@@ -11,10 +11,8 @@
 import { S, app, PRESETS as PRESET_LIST } from "../state.js";
 import { api, esc, toast, withKey, stored } from "../ui.js";
 import { pieceSVG } from "../board/board.js";
-import { evalScore } from "../analysis/evalbar.js";
-import { numbered, scoreText } from "../analysis/enginepanel.js";
 import { EvalGraph } from "../analysis/evalgraph.js";
-import { LABELS, label as labelOf, labelMark } from "../analysis/labels.js";
+import { LABELS, labelMark } from "../analysis/labels.js";
 import { socket } from "../socket.js";
 import { queueShape } from "../queue.js";
 import { ensureEngine } from "../engine.js";
@@ -33,11 +31,6 @@ const presetWord = (p) => PRESET_LIST.find((x) => x.value === p)?.text || p || "
 const presetNote = (p) => PRESET_LIST.find((x) => x.value === p)?.note || "";
 // an analysis that fits the game's mainline (one ply each), else none
 const fits = (an, n) => (an && Array.isArray(an.plies) && an.plies.length === n ? an : null);
-// a saved eval from White's side in words: "+1.20", "−M3", "#" (a mate written as cp is read as a mate)
-function evalWords(e) {
-  const s = evalScore(e);
-  return s ? scoreText(s) : "–";
-}
 // the depth, which is the analysisPreset setting (Settings, auto-analyse and Analyse all use it)
 function depth() {
   const p = S.settings?.analysisPreset;
@@ -185,21 +178,6 @@ export class Review {
     const p = this.an.plies[ply - 1], m = main[ply - 1];
     if (!p || !SLIPS.includes(p.label) || !p.best?.uci?.length || !p.best.san?.length || p.best.uci[0] === m.uci) return null;
     return { ply, label: p.label, best: p.best };
-  }
-  // under the move list on a slip: the label, "Best was Nf3 (+1.20)." and the better line, each move a button that
-  // previews it (h previews its first). Drawn again only when the slip changes, so a click is never lost.
-  renderSlip() {
-    const box = this.host.$("[data-slip]");
-    if (!box) return;
-    const s = this.slipAt(), k = s ? s.ply + " " + s.best.uci.join(" ") : "";
-    if (box.dataset.k === k) return;
-    box.dataset.k = k;
-    box.hidden = !s;
-    if (!s) return box.replaceChildren();
-    const l = labelOf(s.label), items = numbered(this.host.fenAt(s.ply - 1), s.best.san);
-    box.innerHTML = `<p class="an-slip-h">${labelMark(l.id, "open")}<b class="an-slip-w">${esc(l.word)}</b> <span>${th("analyse.slip.best", { move: { html: `<b>${esc(s.best.san[0])}</b>` }, eval: evalWords(s.best.eval) })}</span></p>` +
-      `<p class="an-slip-line" role="group" aria-label="${esc(t("analyse.slip.line"))}" data-tip="${esc(withKey(t("analyse.slip.line"), "h"))}">` +
-      items.map((x, i) => `<button class="ep-mv" type="button" tabindex="-1" data-bp="${i + 1}">${x.no ? `<span class="ep-no">${esc(x.no)}</span>` : ""}${esc(x.san)}</button>`).join("") + `</p>`;
   }
 
   // ── this game on the server's queue. The socket says how a job goes (also one another window or the library

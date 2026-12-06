@@ -1,6 +1,8 @@
 // The move list: two columns (White, Black) with move numbers, the label's dot after a labelled move (it opens into a
 // square with the glyph on the current move), and the current move inked and rounded. Clicking a move picks it; the
-// current move is kept in view. One variation can hang under the mainline move it replaces, faint and indented.
+// current move is kept in view, clear of the fade. One variation can hang under the mainline move it replaces, in small
+// faint type, indented. Where more moves lie below (or above) the visible part, that edge fades out (board.css: the
+// root's more-end / more-start, the same alpha mask as the top bar's tabs).
 //
 //   const ml = new MoveList(el, { onPick: (ply) => …, onPickVariation: (i) => … });
 //   ml.set(plies, startPly)   plies: [{ san, label? }]; startPly: the game's ply count at the start position
@@ -12,6 +14,8 @@
 import { esc, motion } from "../ui.js";
 import { labelMark } from "./labels.js";
 import { t } from "../i18n/i18n.js";
+
+const FADE = 2.5;  // rem: the depth of the fade at an edge with more beyond it (board.css)
 
 export class MoveList {
   constructor(el, { onPick, onPickVariation } = {}) {
@@ -33,6 +37,14 @@ export class MoveList {
       if (b && this.root.contains(b)) this.onPick?.(+b.dataset.ply);
     };
     this.root.addEventListener("click", this.click);
+    this.fade = () => {
+      const r = this.root, more = r.scrollHeight - r.clientHeight;
+      r.classList.toggle("more-start", more > 1 && r.scrollTop > 1);
+      r.classList.toggle("more-end", more > 1 && r.scrollTop < more - 1);
+    };
+    this.root.addEventListener("scroll", this.fade, { passive: true });
+    this.ro = typeof ResizeObserver === "function" ? new ResizeObserver(this.fade) : null;
+    this.ro?.observe(this.root);
   }
 
   set(plies, startPly = 0) {
@@ -58,6 +70,7 @@ export class MoveList {
     this.root.innerHTML = this.plies.length ? `<div class="ml-grid" role="list">${h}</div>` : this.vr ? "" : `<p class="ml-empty faint">${esc(t("analyse.noMoves"))}</p>`;
     if (this.vr) this.renderVariation();
     this.current(Math.min(this.cur, this.plies.length), this.vi, true);
+    this.fade();
   }
 
   // the variation as a row of its own, under the grid row holding the move it replaces (or at the end)
@@ -100,18 +113,22 @@ export class MoveList {
     this.root.querySelectorAll("[data-ply]").forEach((x) => x.setAttribute("tabindex", x === stop ? "0" : "-1"));
     if (!b) {
       this.root.scrollTo({ top: 0, behavior });
+      this.fade();
       return;
     }
     b.classList.add("cur");
     b.setAttribute("aria-current", "step");
-    // keep it in view inside the list only: scrollIntoView would scroll the page too
-    const pad = b.offsetHeight, top = b.offsetTop, view = this.root;
+    // keep it in view inside the list only (scrollIntoView would scroll the page too), and out from under the fade
+    const pad = Math.max(b.offsetHeight, FADE * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16)), top = b.offsetTop, view = this.root;
     if (top - pad < view.scrollTop) view.scrollTo({ top: Math.max(0, top - pad), behavior });
     else if (top + b.offsetHeight + pad > view.scrollTop + view.clientHeight) view.scrollTo({ top: top + b.offsetHeight + pad - view.clientHeight, behavior });
+    this.fade();
   }
 
   destroy() {
     this.root.removeEventListener("click", this.click);
+    this.root.removeEventListener("scroll", this.fade);
+    this.ro?.disconnect();
     this.root.remove();
   }
 }

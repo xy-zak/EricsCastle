@@ -287,8 +287,6 @@ export default {
   "analyse.depthIs": "Analysetiefe: {preset}",
 
   // ── ein Fehlzug (Ungenauigkeit, Fehler, Verpasst, Patzer): der bessere Zug unter der Zugliste ──
-  "analyse.slip.best": "Am besten war {move} ({eval}).",
-  "analyse.slip.line": "Die bessere Variante: klick einen Zug an, um ihn auf dem Brett zu sehen",
   "analyse.slip.noMore": "Nach diesem Zug kommen keine Fehlzüge mehr.",
   "analyse.slip.noEarlier": "Vor diesem Zug gibt es keine Fehlzüge.",
   "analyse.slip.noneAtAll": "Diese Partie hat keine Fehlzüge.",

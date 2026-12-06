@@ -313,8 +313,6 @@ export default {
 
   // ── a slip (an inaccuracy, mistake, miss or blunder): the better move under the move list ──
   // {move}: the engine's move instead ("Nf3"); {eval}: its score from White's side ("+1.20")
-  "analyse.slip.best": "Best was {move} ({eval}).",
-  "analyse.slip.line": "The better line: click a move to see it on the board",
   "analyse.slip.noMore": "No more slips after this move.",
   "analyse.slip.noEarlier": "No slips before this move.",
   "analyse.slip.noneAtAll": "No slips in this game.",

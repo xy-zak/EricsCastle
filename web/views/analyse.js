@@ -18,9 +18,8 @@
 // label (the move list's marks and the board's badge), the eval graph shows the game (hovering previews a position, a
 // click jumps), the summary under it sums each side up (accuracy, accuracy per phase, an estimated performance, label
 // counts), and on a slip (an inaccuracy, mistake, miss or blunder) the better move is an arrow in the label's colour,
-// wavy like every engine arrow, with "Best was Nf3 (+1.20)." and its line under the move list (h, or a click,
-// previews it). n / p go to the next and previous slip, v changes the graph's axis, d downloads and c copies the
-// annotated PGN.
+// wavy like every engine arrow (h previews its line). n / p go to the next and previous slip, v changes the graph's
+// axis, d downloads and c copies the annotated PGN.
 //
 // This file is the view: the board and the cursor, the variation, previewing a line, the players' strips, the opening
 // and the Book tab, the game's actions and the keys. The live engine is analyselive.js (LiveEngine), game analysis
@@ -38,6 +37,7 @@ import { longDate, resultText, tcText, clockText, colourName } from "../words.js
 import { syncedToast } from "../accounts.js";
 import * as lichess from "../lichess.js";
 import { socket } from "../socket.js";
+import { rangeSlider } from "../range.js";
 import { t, th, has, num } from "../i18n/i18n.js";
 
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
@@ -143,7 +143,7 @@ class Analysis {
     this.bookSeq = 0;        // which Book draw is current: a slow answer for an old one is dropped
     this.bookDB = stored.text(BOOK_DB, "masters") === "lichess" ? "lichess" : "masters";
     this.bookSpeeds = storedList(BOOK_SPEEDS, SPEEDS_DEFAULT, SPEEDS);
-    this.bookRatings = storedList(BOOK_RATINGS, RATINGS_DEFAULT.map(String), RATINGS.map(String)).map(Number);
+    this.bookRatings = ratingSpan(storedList(BOOK_RATINGS, RATINGS_DEFAULT.map(String), RATINGS.map(String)).map(Number));
     this.bookMemo = new Map();  // (db, position, filters) → a promise of the explorer's answer
     this.bookLast = null;      // { key, res }: the last answer shown (kept, dimmed, while the next one comes)
     this.sans = new Map();     // (fen, uci) → SAN, for the games lists
@@ -255,7 +255,6 @@ class Analysis {
           <p class="row an-var-row" data-pvrow hidden><span class="faint" data-pvtext></span>
             <button class="bk" type="button" data-go="pvback" data-tip="${esc(withKey(t("analyse.pvBackTip"), "Escape"))}">${th("analyse.pvBack")}</button></p>
           <p class="an-note" data-note hidden></p>
-          ${g ? `<div class="an-slip" data-slip hidden></div>` : ""}
           <div class="an-tools">
             <div class="an-tabs" role="tablist" aria-label="${esc(t("analyse.tabs"))}">
               <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-engine" id="an-tab-engine" data-tab="engine" data-tip="${esc(withKey(t("analyse.tab.engineTip"), "b"))}">${th("analyse.tab.engine")}</button>
@@ -371,7 +370,6 @@ class Analysis {
     this.$("[data-varrow]").hidden = !this.vi;
     this.strips();
     this.note();
-    this.review?.renderSlip();
     this.opening();
     this.book();
     this.live.here();
@@ -535,7 +533,6 @@ class Analysis {
     this.b.arrows([]);  // the engine's arrows are about the position, not the preview
     this.b.setOptions({ movable: this.pos.turn() === "w" ? "white" : "black" });
     this.live.panel.preview(src === "engine" ? line : null, ply);
-    this.root.querySelectorAll("[data-bp]").forEach((b) => b.classList.toggle("cur", src === "best" && +b.dataset.bp === ply));
     const fen = this.pv.fen.split(" "), first = fen[1] === "b", n = (+fen[5] || 1) + Math.floor((ply - 1 + (first ? 1 : 0)) / 2);
     const white = (ply % 2 === 1) !== first, move = `${n}${white ? "." : "…"} ${m.san}`;
     this.$("[data-pvtext]").textContent = src === "engine" ? t("analyse.previewing", { line: line + 1, move }) : t("analyse.previewingBest", { move });
@@ -555,7 +552,6 @@ class Analysis {
   endPreviewQuietly() {
     this.pv = null;
     this.live.panel.preview(null);
-    this.root.querySelectorAll("[data-bp].cur").forEach((b) => b.classList.remove("cur"));
     this.$("[data-pvrow]").hidden = true;
   }
 
@@ -653,6 +649,7 @@ class Analysis {
     if (!box) return;
     const key = this.bookKey(db, want);
     box.innerHTML = this.bookControlsHTML() + this.bookPanelHTML(key);
+    this.mountRatings();
     if (db === "lichess" && !this.signedIn()) return;  // the sign-in line; nothing is asked
     let res, err;
     try { res = await this.fetchExplorer(db, want); } catch (e) { err = e; }
@@ -707,9 +704,25 @@ class Analysis {
     </div>`;
     if (db === "lichess") h += `<div class="an-bk-filters">
       <p class="an-bk-frow"><span class="label faint">${th("analyse.book.speeds")}</span><span class="an-bk-chips">${SPEEDS.map((sp) => chip("data-speed", sp, this.bookSpeeds.includes(sp), this.speedName(sp))).join("")}</span></p>
-      <p class="an-bk-frow"><span class="label faint">${th("analyse.book.ratings")}</span><span class="an-bk-chips">${RATINGS.map((n) => chip("data-rating", String(n), this.bookRatings.includes(n), String(n))).join("")}</span></p>
+      <div class="an-bk-frow an-bk-rating"><span class="label faint">${th("analyse.book.ratings")}</span><span class="an-bk-range" data-bk-range></span></div>
     </div>`;
     return h;
+  }
+  // the rating bands as a range over Lichess's bands, mounted in the controls' place (drawn again with them, so a new
+  // slider each time). Picking asks the explorer once, when the thumb is let go (change, not input).
+  mountRatings() {
+    const host = this.$("[data-bk-range]");
+    if (!host) return;
+    const top = RATINGS[RATINGS.length - 1];
+    const sl = rangeSlider({ kind: "rating", min: RATINGS[0], max: top, stops: RATINGS, openEnds: true, typed: false, lo: Math.min(...this.bookRatings), hi: Math.max(...this.bookRatings),
+      label: t("analyse.book.ratings"), format: (n) => (n === top ? n + "+" : String(n)) });
+    sl.addEventListener("change", () => {
+      const v = sl.value;
+      this.bookRatings = ratingSpan(RATINGS.filter((n) => n >= (v.lo ?? RATINGS[0]) && n <= (v.hi ?? top)));
+      stored.setText(BOOK_RATINGS, this.bookRatings.join(","));
+      this.bookNow();
+    });
+    host.appendChild(sl);
   }
   speedName(sp) {
     const k = "analyse.speed." + sp.toLowerCase();
@@ -791,13 +804,13 @@ class Analysis {
     stored.setText(BOOK_DB, db);
     this.bookNow();
   }
-  toggleFilter(kind, value) {
-    const list = kind === "speed" ? this.bookSpeeds : this.bookRatings;
+  toggleSpeed(value) {
+    const list = this.bookSpeeds;
     const i = list.indexOf(value);
     if (i < 0) list.push(value);
     else if (list.length > 1) list.splice(i, 1);  // at least one stays on
     else return;
-    stored.setText(kind === "speed" ? BOOK_SPEEDS : BOOK_RATINGS, list.join(","));
+    stored.setText(BOOK_SPEEDS, list.join(","));
     this.bookNow();
   }
   // the sign-in, once per view over HTTP, then kept current by the socket
@@ -862,7 +875,6 @@ class Analysis {
   useAnalysis(an, stale) {
     this.review.use(an, stale);
     this.renderMoves();
-    this.review.renderSlip();
     if (this.pv || this.peeking) return;  // the cursor's badge and arrows come back when the preview ends
     const lab = this.vi ? null : this.labelAt(this.ply);
     this.b.badge(lab ? this.here.to : null, lab);
@@ -979,8 +991,6 @@ class Analysis {
         if (e.detail) dep.blur();
         return;
       }
-      const bp = e.target.closest("[data-bp]");
-      if (bp) return this.previewBest(+bp.dataset.bp);
       const cnt = e.target.closest("[data-lab]");
       if (cnt) return this.review.jumpLabel(cnt.dataset.lab, cnt.dataset.side);
       const t = e.target.closest("[data-tab]");
@@ -988,9 +998,7 @@ class Analysis {
       const db = e.target.closest("[data-db]");
       if (db) return this.switchDB(db.dataset.db);
       const sp = e.target.closest("[data-speed]");
-      if (sp) return this.toggleFilter("speed", sp.dataset.speed);
-      const ra = e.target.closest("[data-rating]");
-      if (ra) return this.toggleFilter("rating", +ra.dataset.rating);
+      if (sp) return this.toggleSpeed(sp.dataset.speed);
       const row = e.target.closest("[data-uci]");
       if (row) { const p = uciParts(row.dataset.uci); return this.played(p.from, p.to, p.promotion); }
     };
@@ -1087,6 +1095,10 @@ function terminationWord(term) {
 const lineMoves = (fen, ucis) => replayLine(new Chess(fen), ucis);
 // a move of a line made a mainline move (as the server sends a game's), for a free board's line or a variation
 const blank = (m) => ({ ...m, clock: null, comment: "", book: false, opening: null });
+
+// the rating bands from the lowest to the highest of a list: the slider picks a run of bands, so a stored list with
+// holes in it reads as the whole span
+const ratingSpan = (list) => RATINGS.filter((n) => n >= Math.min(...list) && n <= Math.max(...list));
 
 // a remembered filter list (the Book tab's speeds, ratings): only the known values, and never empty
 function storedList(key, fallback, all) {

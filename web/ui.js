@@ -169,11 +169,14 @@ function typing(t) {
   return t.closest?.("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable], [aria-haspopup][aria-expanded='true']");
 }
 
+const SLIDER_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
 export function initKeys(viewNow) {
   currentView = viewNow;
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     if (typing(e.target) || document.querySelector("dialog[open]")) return;  // an open dialog has its own keys (Esc closes it)
+    // a slider with focus keeps the keys that move it, whatever a view binds them to
+    if (e.target.matches?.("input[type=range]") && SLIDER_KEYS.includes(e.key)) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     // a view's own key wins over the same key that works anywhere (the Library's / searches it; elsewhere / goes there)
     const cands = KEYS.filter((s) => s.keys.includes(k) && (!s.view || s.view === currentView()) && (!s.when || s.when()))

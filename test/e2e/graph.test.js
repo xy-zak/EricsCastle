@@ -175,7 +175,19 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
         tax: [...root.querySelectorAll('.eg-tax span')].map((s) => s.textContent).join(' '),
         tcap: root.querySelector('.eg-cap-time .eg-cap-w').textContent,
         tkey: root.querySelector('.eg-lg-time')?.textContent,
-        bounds2: [...root.querySelectorAll('.eg-bound')].every((l) => +l.getAttribute('y2') >= T.g.g.timeTop + T.g.g.timeH - 1),
+        bounds2: [...root.querySelectorAll('.eg-bound')].some((l) => +l.getAttribute('y2') >= T.g.g.timeTop + T.g.g.timeH - 1),
+        // the divider: a gap of 0.75–1rem between the plot and the time graph, a hairline across gutter and chart in its middle,
+        // nothing of the bands or the hover hairline inside the gap
+        gapPx: (T.g.g.timeTop - T.g.g.plotH) / T.g.g.rem,
+        divider: (() => {
+          const dv = root.querySelector('.eg-div'), cs = getComputedStyle(dv), rd = dv.getBoundingClientRect(), rc = root.querySelector('.eg-chart').getBoundingClientRect(), ry = root.querySelector('.eg-yax').getBoundingClientRect();
+          const g = T.g.g, mid = rc.top + (g.plotH + g.timeTop) / 2;
+          return { shown: cs.display !== 'none' && parseFloat(cs.borderTopWidth) > 0, across: rd.left <= ry.left + 1 && rd.right >= rc.right - 1, centred: Math.abs(rd.top - mid) < 1.5 };
+        })(),
+        bandsClearGap: [...root.querySelectorAll('.eg-band, .eg-bound')].every((e) => {
+          const g = T.g.g, y0 = +(e.getAttribute('y') ?? e.getAttribute('y1')), y1 = y0 + +(e.getAttribute('height') ?? (e.getAttribute('y2') - y0));
+          return y1 <= g.plotH + 0.5 || y0 >= g.timeTop - 0.5;
+        }),
         yax: [...root.querySelectorAll('.eg-yax span')].map((s) => s.textContent).join(' '),
         xax: [...root.querySelectorAll('.eg-xax span')].map((s) => s.textContent).join(' '),
         legend: root.querySelector('.eg-legend').textContent,
@@ -197,13 +209,16 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     ok(r.bands.length === 3 && r.bands[0] === `Opening ${pr(r.pa.white.opening)}${pr(r.pa.black.opening)}` && r.bands[2].startsWith('Endgame'),
       `three phase bands with both sides' accuracy (${r.bands.join(' | ')})`);
     ok(r.bandAria === `Middlegame: White ${pr(r.pa.white.middlegame)}, Black ${pr(r.pa.black.middlegame)}`, `a band says its accuracies in words (${r.bandAria})`);
-    ok(r.bandRect === 1 && r.bounds === 2, 'the middlegame band is filled, and two hairlines divide the phases');
+    ok(r.bandRect === 2 && r.bounds === 4, 'the middlegame band is filled and two hairlines divide the phases, once in the plot and once in the time graph');
     ok(!r.strip, 'no per-move accuracy strip, and no tone key');
     ok(r.tlines === 'w b-' && r.tarea === 1 && r.inBand, `the time graph: White a solid line over a tint, Black a dashed one, under the eval graph (${r.tlines})`);
     ok(r.clips >= 1 && r.flat > 0.25, `the long think is capped with a ring, the rest not flattened (median/max ${r.flat.toFixed(2)})`);
     ok(/^(\d+[sm] ?){1,2}$/.test(r.tax) && r.tcap === 'Move time', `its own time axis and caption (${r.tcap}: ${r.tax})`);
     ok(r.tkey === 'Move timeWhiteBlack', `the legend keys its two lines (${r.tkey})`);
     ok(r.bounds2, 'the phase dividers run through the time graph too');
+    ok(r.gapPx >= 0.7 && r.gapPx <= 1.05, `a gap between the eval graph and the time graph (${r.gapPx.toFixed(2)}rem)`);
+    ok(r.divider.shown && r.divider.across && r.divider.centred, `a hairline divider across the gutter and the chart, in the middle of the gap (${JSON.stringify(r.divider)})`);
+    ok(r.bandsClearGap, 'the bands and their boundaries stay out of the gap');
     ok(r.yax === '100 50 0', `the win % axis (${r.yax})`);
     const xs = r.xax.split(' ').map(Number);
     ok(xs.length >= 4 && xs.every((v, i) => v === xs[0] * (i + 1)), `move numbers under it, evenly (${r.xax})`);
@@ -309,8 +324,10 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     await page.evaluate(() => T.mk('SHORT'));
     await settled();
     const before = await page.evaluate(() => T.root().querySelector('.eg-line').getAttribute('d'));
-    const r0 = await page.evaluate(() => ({ notime: T.root().classList.contains('eg-notime'), bars: T.root().querySelectorAll('.eg-data .eg-tline').length, bands: T.root().querySelectorAll('.eg-ph').length, mode: T.g.mode() }));
+    const r0 = await page.evaluate(() => ({ notime: T.root().classList.contains('eg-notime'), bars: T.root().querySelectorAll('.eg-data .eg-tline').length, bands: T.root().querySelectorAll('.eg-ph').length, mode: T.g.mode(),
+      div: getComputedStyle(T.root().querySelector('.eg-div')).display, gap: T.root().querySelector('.eg-chart').getBoundingClientRect().height - T.g.g.plotH }));
     ok(r0.notime && r0.bars === 0 && r0.bands === 1 && r0.mode === 'win', 'a short game: no time graph without clocks, one phase band');
+    ok(r0.div === 'none' && Math.abs(r0.gap) < 1, `and no divider or gap then (${r0.div}, ${r0.gap.toFixed(1)}px)`);
     const w0 = await page.evaluate(() => T.root().querySelector('.eg-chart').getBoundingClientRect().width);
     await page.evaluate(() => T.g.mode('eval'));
     await page.waitForFunction((before) => !!T.g.raf && T.root().querySelector('.eg-line').getAttribute('d') !== before, before);
