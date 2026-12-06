@@ -297,11 +297,10 @@ function menuRender() {
     it.id = "mi-" + ++menuN;
     it.setAttribute("role", menuRole === "menu" ? "menuitem" : "option");
     if (menuRole !== "menu") it.setAttribute("aria-selected", String(o.value === owner.value));
-    // an option this state can't take (a seek's blitz) stays listed, with its reason as a tip, and does nothing
-    if (o.disabled) {
-      it.setAttribute("aria-disabled", "true");
-      if (o.tip) it.dataset.tip = o.tip;
-    }
+    // an option this state can't take stays listed, with its reason as a tip, and does nothing; any other option
+    // may have a tip too (a Lichess time played on lichess.org, and why)
+    if (o.disabled) it.setAttribute("aria-disabled", "true");
+    if (o.tip) it.dataset.tip = o.tip;
     it.addEventListener("pointerdown", (e) => e.preventDefault());  // focus stays on the owner
     it.addEventListener("pointermove", () => menuMove(i));
     it.addEventListener("click", () => { if (o.disabled) return; menuClose(); menuPick(o.value); });

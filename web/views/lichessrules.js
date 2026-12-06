@@ -20,24 +20,26 @@ export const validLimit = (limit) =>
   limit === 0 || limit === 15 || limit === 30 || limit === 45 || limit === 90 ||
   (Number.isInteger(limit) && limit >= 60 && limit <= 10800 && limit % 60 === 0);
 
-// What each route takes: the most increment, and the slowest game (est) it may offer. The lobby only seeks
-// rapid and slower, while a challenge or the AI takes blitz and slower; correspondence is allowed everywhere.
+// What each route takes: the most increment. The lobby only seeks rapid and slower, while a challenge or the AI
+// takes blitz and slower, and nothing takes bullet; correspondence is allowed everywhere.
+// (Lichess's own rule: lila's isBoardCompatible, and the Board API's docs, "Rapid, Classical and Correspondence
+// only. For direct challenges, games vs AI, and bulk pairing, Blitz is also possible.")
 const INC_MAX = { seek: 180, challenge: 60, ai: 60, open: 60 };
-const EST_MIN = { seek: 480, challenge: 180, ai: 180, open: 180 };
 
 // routeCheck(route, {limit, inc, days}): can that route start this time control? {ok: true, speed}, or
-// {ok: false, why: <i18n key>, speed}. Bullet is its own answer ({ok: false, bullet: true}): the UI offers
-// lichess.org for it instead of an error.
+// {ok: false, why: <i18n key>, speed}. A game Lichess won't let the app play at all (bullet anywhere, blitz in
+// the lobby) is its own answer, {ok: false, web: true, why, speed}: the UI offers it on lichess.org instead, with
+// why as its one-line reason.
 export function routeCheck(route, { limit, inc, days = 0 } = {}) {
   const speed = speedOf(limit, inc, days);
-  if (speed === "bullet" || speed === "ultraBullet") return { ok: false, bullet: true, speed };
+  if (speed === "bullet" || speed === "ultraBullet") return { ok: false, web: true, why: "play.lichess.webBullet", speed };
+  if (route === "seek" && speed === "blitz") return { ok: false, web: true, why: "play.lichess.webBlitzSeek", speed };
   if (days > 0) {
     if (!DAYS.includes(days)) return { ok: false, why: "play.lichess.badDays", speed };
     return { ok: true, speed };
   }
   if (!validLimit(limit)) return { ok: false, why: "play.lichess.badLimit", speed };
   if (!(inc >= 0 && inc <= (INC_MAX[route] ?? 60))) return { ok: false, why: "play.lichess.badInc", speed };
-  if (estimate(limit, inc) < (EST_MIN[route] ?? 180)) return { ok: false, why: route === "seek" ? "play.lichess.needRapid" : "play.lichess.needBlitz", speed };
   return { ok: true, speed };
 }
 

@@ -134,10 +134,11 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
   };
   const timeOpts = () => TIMES.map((o) => {
     const check = routeCheck(routeDD.value, optionTC(o));
-    const note = o.value === "7+2" ? `${t("play.setup.rapid")} · ${t("play.lichess.playsLikeBlitz")}`
-      : o.value === "custom" ? t("play.setup.customNote") : speedWord(check.speed);
+    const note = o.value === "custom" ? t("play.setup.customNote") : speedWord(check.speed);
     const opt = { value: o.value, text: o.value === "custom" ? t("play.setup.custom") : o.days ? t("play.lichess.daysOption", { n: o.days }) : o.value, note };
-    if (!check.ok && !check.bullet) { opt.disabled = true; opt.tip = t(check.why); }
+    // one Lichess won't let the app play stays a choice, played on lichess.org: the note says so, the tip says why
+    if (check.web && o.value !== "custom") { opt.note = `${note} · ${t("play.lichess.onWeb")}`; opt.tip = t(check.why); }
+    else if (!check.ok && !check.web) { opt.disabled = true; opt.tip = t(check.why); }
     return opt;
   });
   function buildTime(announce = false) {
@@ -171,15 +172,15 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     const tc = chosenTC(), check = routeCheck(routeDD.value, tc);
     $("[data-li-custom]").hidden = timeValue !== "custom";
     const what = $("#pl-li-what");
-    what.classList.toggle("bad", !check.ok && !check.bullet);
+    what.classList.toggle("bad", !check.ok && !check.web);
     what.replaceChildren();
-    if (check.bullet) {
-      what.append(t("play.lichess.bulletLine") + " ");
+    if (check.web) {
+      what.append(t(check.why) + " ");
       const a = el("a", "inl add", t("play.lichess.playWeb"));
       a.href = webLink();
       a.target = "_blank";
       a.rel = "noopener noreferrer";
-      a.dataset.liHandoff = "bullet";
+      a.dataset.liHandoff = handoffKind(check);
       what.append(a);
     } else if (!check.ok) {
       what.append(el("span", "pl-glyph", "×"), t(check.why));
@@ -189,6 +190,9 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     updateStart();
   }
 
+  // the handoff's kind: bullet, or a blitz seek sent to the lobby
+  const handoffKind = (check) => (check.speed === "blitz" ? "lobby" : "bullet");
+
   function updateStart() {
     const check = routeCheck(routeDD.value, chosenTC());
     const btn = $("[data-li-start]"), web = $("[data-li-web]");
@@ -196,9 +200,9 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     btn.textContent = route === "seek" ? t("play.lichess.seek")
       : route === "challenge" ? t("play.lichess.sendChallenge")
       : route === "open" ? t("play.lichess.createLink") : t("play.lichess.playAi");
-    btn.hidden = !!check.bullet;
-    web.hidden = !check.bullet;
-    if (check.bullet) web.href = webLink();
+    btn.hidden = !!check.web;
+    web.hidden = !check.web;
+    if (check.web) { web.href = webLink(); web.dataset.liHandoff = handoffKind(check); }
     btn.disabled = !account.signedIn || (route === "seek" && !!S.seek);
   }
 
@@ -315,7 +319,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     if (starting) return;
     if (!account.signedIn) return toast(t("play.lichess.signInFirst"));
     const route = routeDD.value, tc = chosenTC(), check = routeCheck(route, tc);
-    if (check.bullet) { handoff("bullet"); return window.open(webLink(), "_blank", "noopener,noreferrer"); }
+    if (check.web) { handoff(handoffKind(check)); return window.open(webLink(), "_blank", "noopener,noreferrer"); }
     if (!check.ok) return toast(t(check.why));
     const color = colourDD.value, rated = $("#pl-li-rated").checked;
     let url, body;

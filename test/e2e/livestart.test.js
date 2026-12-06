@@ -50,7 +50,7 @@ if (!FAKE) {
   await until(async () => (await pageApi(page, '/api/lichess/account')).body?.signedIn, 15000);
   ok((await pageApi(page, '/api/lichess/account')).body?.username === 'Z_sl', 'signed in through the fake');
 
-  // ── the setup sheet: Lichess, its rows, a disabled time, bullet, a phone screenshot ──
+  // ── the setup sheet: Lichess, its rows, the times played on lichess.org (blitz in the lobby, bullet), a phone screenshot ──
   await openSetup();
   await chooseLichess();
   ok(await page.locator('#pl-li-route').isVisible(), 'the Lichess rows show');
@@ -60,14 +60,26 @@ if (!FAKE) {
   await pick('#pl-li-time', '10+5');
 
   await page.locator('#pl-li-time').click();
-  const slow = page.locator('#menu .mi', { hasText: '5+3' }).first();
-  ok(await slow.getAttribute('aria-disabled') === 'true', 'the lobby disables a blitz time (5+3)');
-  ok(/rapid/.test((await slow.getAttribute('data-tip')) || ''), 'with the reason as its tip: ' + (await slow.getAttribute('data-tip')));
+  const blitz = page.locator('#menu .mi', { hasText: '5+3' }).first();
+  ok(await blitz.getAttribute('aria-disabled') !== 'true' && /lichess\.org/.test(await blitz.innerText()), 'a blitz time in the lobby is a choice, noted as on lichess.org: ' + (await blitz.innerText()).replace(/\n/g, ' '));
+  ok(/lobby.*blitz/.test((await blitz.getAttribute('data-tip')) || ''), 'with why as its tip: ' + (await blitz.getAttribute('data-tip')));
+  const bullet = page.locator('#menu .mi', { hasText: '1+0' }).first();
+  ok(/bullet/.test((await bullet.getAttribute('data-tip')) || ''), 'bullet\'s tip says why too: ' + (await bullet.getAttribute('data-tip')));
+  await blitz.hover();
+  ok(await until(async () => /lobby/.test((await page.locator('.tip.on').textContent().catch(() => '')) || ''), 3000), 'the tip shows over the menu');
+  await snap(page, OUT + 'livestart-web-tip.png');
   await page.keyboard.press('Escape');
-  await pick('#pl-li-time', '1+0');
+  await pick('#pl-li-time', '5+3');
   const web = page.locator('[data-li-web]');
+  ok(await web.isVisible() && (await web.getAttribute('href')) === 'https://lichess.org/#hook', 'a blitz seek turns Start into the lobby on lichess.org');
+  ok(/lobby/.test(await page.locator('#pl-li-what').innerText()), 'and the line under the time says why');
+  await pick('#pl-li-time', '1+0');
   ok(await web.isVisible(), 'bullet turns Start into a lichess.org link');
   ok((await web.getAttribute('href')) === 'https://lichess.org/#hook', 'the seek link: ' + (await web.getAttribute('href')));
+  await pick('#pl-li-route', 'Challenge a player');
+  await pick('#pl-li-time', '5+3');
+  ok(!(await web.isVisible()) && await page.locator('[data-li-start]').isVisible(), 'a challenge plays blitz here');
+  await pick('#pl-li-route', 'Seek a game');
   await pick('#pl-li-time', '10+5');
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -157,6 +169,15 @@ if (!FAKE) {
   ok(await webAccept.count() === 1, 'a bullet challenge offers lichess.org instead');
   ok(/lichess\.org/.test((await webAccept.getAttribute('href')) || ''), 'with its link');
   await bulletCard.locator('[data-act="decline"]').click();
+
+  // a variant (which Lichess calls board-compatible) is for lichess.org too, and Decline says "not this variant"
+  await control('_fake/lichess/challenge/incoming', { id: 'in0960', from: { name: 'Fischer', rating: 2000 }, variant: 'chess960', limit: 600, increment: 0 });
+  const variantCard = page.locator('.ch-card', { hasText: 'Fischer' }).first();
+  await variantCard.waitFor({ timeout: 10000 });
+  ok(/Chess960/.test(await variantCard.innerText()), 'a variant challenge names its variant: ' + (await variantCard.innerText()).replace(/\n/g, ' · '));
+  ok(await variantCard.locator('[data-act="accept"]').count() === 0 && await variantCard.locator('a', { hasText: 'Accept on lichess.org' }).count() === 1, 'and offers lichess.org, not Accept');
+  await variantCard.locator('[data-act="decline"]').click();
+  ok(await until(async () => (await log()).some((r) => r.path === '/api/challenge/in0960/decline' && r.form?.reason === 'variant'), 10000), 'declined as "I don\'t play this variant"');
 
   await control('_fake/lichess/challenge/incoming', { id: 'in0003', from: { name: 'DrNykterstein', rating: 3200 }, limit: 600, increment: 5 });
   const inCard = page.locator('.ch-card', { hasText: 'DrNykterstein' }).first();

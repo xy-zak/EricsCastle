@@ -18,7 +18,7 @@ import (
 // wasn't in progress when it began, when a sync of the account during it adds a game, or 15 minutes after the last
 // POST; while it is on, the account is synced every two minutes.
 //
-//	POST   /api/lichess/handoff        {kind: "bullet" | "challenge"} → 204   on (or extended by 15 minutes)
+//	POST   /api/lichess/handoff        {kind: "bullet" | "lobby" | "challenge"} → 204   on (or extended by 15 minutes)
 //	DELETE /api/lichess/handoff        → 204   off ("I'm not playing")
 //	POST   /api/lichess/handoff/sync   → 202   sync the signed-in account now (at most once per 30 s)
 //
