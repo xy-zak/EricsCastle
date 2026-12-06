@@ -3,17 +3,59 @@
 // and in a Lichess game).
 import { el, withKey } from "../ui.js";
 import { th, t } from "../i18n/i18n.js";
+import { pieceSVG } from "../board/board.js";
 
 export const LOW = 20000;  // under 20 s a clock turns red and pulses
 export const other = (c) => (c === "w" ? "b" : "w");
 export const side = (c) => (c === "w" ? "white" : "black");
 
-// A player's strip above or below the board (pos "top" | "bottom"): their king, name and "to move" chip, and clock.
+// A player's strip above or below the board (pos "top" | "bottom"): their king, name and "to move" chip, the pieces
+// they have taken with the material lead (paintCaps), and clock.
 export const stripHTML = (pos) => `
       <div class="pl-strip" data-pos="${pos}">
-        <span class="pl-who"><span class="pl-king"></span><span class="pl-name"></span><span class="pl-turn label">${th("play.toMove")}</span></span>
+        <span class="pl-who"><span class="pl-king"></span><span class="pl-name"></span><span class="pl-turn label">${th("play.toMove")}</span><span class="pl-caps" role="img" hidden></span></span>
         <span class="pl-clock num" role="timer" aria-live="off"></span>
       </div>`;
+
+// ── captured pieces and the material lead ──
+const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+const ORDER = ["p", "n", "b", "r", "q"];
+
+// What each side has taken after ply `ply`, and who is ahead, for the strips. `caught[i]` is the piece type that move
+// i+1 took ("" for none), made by `startTurn` for the first move and alternating; the lead is read off `fen` (the
+// position after that ply), so a game from a custom start, or with a promotion, counts what is on the board.
+// → { w: { took: ["p", "n", …], lead }, b: { … } }: `took` is what that side captured (by type, pawns first), `lead`
+// the points it is ahead by (0 when level or behind).
+export function material(caught, startTurn, fen, ply) {
+  const took = { w: [], b: [] };
+  for (let i = 0; i < ply; i++) if (caught[i]) took[i % 2 === 0 ? startTurn : other(startTurn)].push(caught[i]);
+  const on = { w: 0, b: 0 };
+  for (const ch of fen.split(" ")[0]) {
+    const v = VALUE[ch.toLowerCase()];
+    if (v) on[ch === ch.toLowerCase() ? "b" : "w"] += v;
+  }
+  const diff = on.w - on.b;
+  const out = {};
+  for (const c of ["w", "b"]) out[c] = { took: took[c].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)), lead: Math.max(0, c === "w" ? diff : -diff) };
+  return out;
+}
+
+// The strip's captures: `info` is material()[c] for the side the strip shows. The taken pieces are the other side's,
+// drawn small in groups by type (a group's pieces overlap), then "+n" when this side is ahead. The group's label
+// says it all in a sentence. Nothing to show: the element is hidden (the strip keeps its height).
+export function paintCaps(strip, info) {
+  const caps = strip.querySelector(".pl-caps");
+  const c = strip.dataset.c, key = c + info.took.join("") + "/" + info.lead;
+  if (caps.dataset.key === key) return;
+  caps.dataset.key = key;
+  caps.hidden = !info.took.length && !info.lead;
+  if (caps.hidden) { caps.removeAttribute("aria-label"); return caps.replaceChildren(); }
+  const counts = ORDER.map((p) => [p, info.took.filter((x) => x === p).length]).filter(([, n]) => n);
+  const pieces = counts.map(([p, n]) => t("board.captured." + p, { n })).join(", ");
+  caps.setAttribute("aria-label", !info.took.length ? t("board.captured.lead", { n: info.lead }) : info.lead ? t("board.captured.listLead", { pieces, n: info.lead }) : t("board.captured.list", { pieces }));
+  caps.innerHTML = counts.map(([p, n]) => `<span class="pl-cap">${pieceSVG(other(c) + p.toUpperCase()).repeat(n)}</span>`).join("")
+    + (info.lead ? `<span class="pl-lead num faint">+${info.lead}</span>` : "");
+}
 
 // A quiet button for the status line, acting through the screen's delegated click (data-act).
 export function statusButton(text, act, { cls = "bk", tip = "" } = {}) {

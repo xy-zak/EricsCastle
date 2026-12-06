@@ -48,4 +48,20 @@ export default {
 
   // the menu a pawn's promotion asks with
   "board.promoteTo": "Promote to",
+
+  // the pieces a side has taken, said by the strip above or below the board: one sentence with the count of each kind
+  // ({n} picks .one or .other), then the whole sentence; {pieces} is those joined by commas, {n} the points ahead
+  "board.captured.p.one": "{n} pawn",
+  "board.captured.p.other": "{n} pawns",
+  "board.captured.n.one": "{n} knight",
+  "board.captured.n.other": "{n} knights",
+  "board.captured.b.one": "{n} bishop",
+  "board.captured.b.other": "{n} bishops",
+  "board.captured.r.one": "{n} rook",
+  "board.captured.r.other": "{n} rooks",
+  "board.captured.q.one": "{n} queen",
+  "board.captured.q.other": "{n} queens",
+  "board.captured.list": "Captured: {pieces}",
+  "board.captured.listLead": "Captured: {pieces} · +{n}",
+  "board.captured.lead": "Material lead: +{n}",
 };

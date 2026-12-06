@@ -222,6 +222,52 @@ const PGN = `[Event "Live game"]
   await wait(600);
   ok((await movesOf()) === 'e8d8 h5h1 b4c5 d2f3 c5d6' && await pres() === 0, 'still not legal after the reply: dropped quietly');
 
+  // ── captured pieces on the strips follow the stream: our capture, theirs (arriving from Lichess), a takeback, looking back ──
+  const CAP_GAME = 'live0004';
+  await control('_fake/lichess/game/start', {
+    gameId: CAP_GAME, color: 'white', speed: 'rapid', perf: 'rapid', rated: false,
+    clock: { initial: 600000, increment: 0 }, opponent: { id: 'rival', username: 'Rival', rating: 1800 },
+  });
+  await page.evaluate((id) => { location.hash = '#/play/lichess/' + id; }, CAP_GAME);
+  await page.waitForFunction(() => document.querySelectorAll('.pl-board .board .pc').length === 32);
+  const caps = (pos) => page.evaluate((pos) => {
+    const c = document.querySelector(`.pl-strip[data-pos="${pos}"] .pl-caps`);
+    return { shown: !c.hidden, n: c.querySelectorAll('.pc-svg').length, lead: c.querySelector('.pl-lead')?.textContent || '', label: c.getAttribute('aria-label') || '' };
+  }, pos);
+  const capsAre = (pos, n, lead, ms = 10000) => until(async () => { const c = await caps(pos); return c.n === n && c.lead === lead; }, ms);
+  ok(!(await caps('bottom')).shown && !(await caps('top')).shown, 'a new game: no captures on either strip');
+  await clickSq('e2', 'e4');
+  await control('_fake/lichess/game/state', { gameId: CAP_GAME, opponentMove: 'd7d5' });
+  ok(await pliesAre(2), 'e4 d5');
+  await clickSq('e4', 'd5');
+  ok(await capsAre('bottom', 1, '+1', 3000), 'our capture shows at once on our strip (bottom) with +1: ' + JSON.stringify(await caps('bottom')));
+  ok(!(await caps('top')).shown, "and not on the opponent's");
+  await control('_fake/lichess/game/state', { gameId: CAP_GAME, opponentMove: 'd8d5' });
+  ok(await capsAre('top', 1, ''), "the opponent's capture arrives from the stream on their strip (top): " + JSON.stringify(await caps('top')));
+  ok((await caps('bottom')).lead === '' && (await caps('top')).lead === '', 'a pawn each: no +n');
+  await clickSq('b1', 'c3');
+  await control('_fake/lichess/game/state', { gameId: CAP_GAME, opponentMove: 'd5g2' });
+  ok(await capsAre('top', 2, '+1'), 'a second capture from the stream: 2 pawns, +1: ' + JSON.stringify(await caps('top')));
+  ok((await caps('top')).label === 'Captured: 2 pawns · +1', 'in words: ' + (await caps('top')).label);
+  await page.locator('.movelist [data-ply="3"]').click();
+  ok(await capsAre('bottom', 1, '+1', 3000) && !(await caps('top')).shown, 'looking back at ply 3: the state then');
+  await page.keyboard.press('End');
+  ok(await capsAre('top', 2, '+1', 3000), 'End: the live state');
+  await page.keyboard.press('f');
+  await page.waitForFunction(() => document.querySelector('.pl-strip[data-pos="top"]').dataset.c === 'w');
+  ok(await capsAre('top', 1, '', 3000) && await capsAre('bottom', 2, '+1', 3000), 'flipped: the captures stay with their players');
+  await page.keyboard.press('f');
+  await control('_fake/lichess/game/state', { gameId: CAP_GAME, moves: ['e2e4', 'd7d5', 'e4d5'] });
+  ok(await capsAre('top', 0, '') && await capsAre('bottom', 1, '+1'), 'a takeback from the stream: the later captures are gone: ' + JSON.stringify(await caps('top')));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await wait(300);
+  const h1 = await page.evaluate(() => document.querySelector('.pl-strip[data-pos="top"]').getBoundingClientRect().height);
+  await control('_fake/lichess/game/state', { gameId: CAP_GAME, opponentMove: 'd8d5' });
+  await capsAre('top', 1, '');
+  ok(Math.abs(h1 - await page.evaluate(() => document.querySelector('.pl-strip[data-pos="top"]').getBoundingClientRect().height)) < 0.5, "390 px: the strip's height doesn't jump when a capture lands");
+  ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '390 px: no horizontal scroll with captures');
+  await page.setViewportSize({ width: 1280, height: 820 });
+
   ok(errors.length === 0, 'no console errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();
   done();

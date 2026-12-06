@@ -89,9 +89,17 @@
 .pl-strip[data-pos="top"] { order: -1; }
 .pl-who { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
 .pl-king { flex: none; width: 1.625rem; height: 1.625rem; }
-.pl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.0625rem; }
+.pl-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.0625rem; }
 .pl-name a { color: inherit; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: .2em; }
 .pl-name a:hover, .pl-name a:focus-visible { text-decoration-color: var(--ink); }
+/* the pieces this side has taken, small and grouped by type (each group's pieces overlap), then "+n" for the lead; the
+   strip's min-height keeps it steady when the first one lands */
+.pl-caps { display: flex; flex: none; align-items: center; gap: 0 0.3rem; margin-left: 0.25rem; }
+.pl-caps[hidden] { display: none; }
+.pl-cap { display: inline-flex; }
+.pl-cap .pc-svg { flex: none; width: 1.5rem; height: 1.5rem; }  /* the art fills ~¾ of its box */
+.pl-cap .pc-svg + .pc-svg { margin-left: -0.75rem; }
+.pl-lead { font-size: 0.9375rem; }
 /* the live game's head: where it comes from, and its speed, time control and mode */
 .pl-live-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; font-size: 0.8125rem; color: var(--ink-2); }
 .pl-live-meta .label { color: var(--ink); }
@@ -161,6 +169,11 @@
   .pl { padding-top: 0.75rem; gap: 1rem; }
   .pl-main { width: 100%; }
   .pl-clock { font-size: 1.5rem; }
+  /* the captures wrap under the name, under the king's width, and keep their line even when empty */
+  .pl-strip { min-height: 4.25rem; }
+  .pl-who { flex-wrap: wrap; row-gap: 0.125rem; }
+  .pl-caps, .pl-caps[hidden] { display: flex; flex: 1 0 100%; min-height: 1.5rem; margin-left: 2.125rem; }
+  .pl-caps[hidden] { visibility: hidden; }
   .pl-ctrl, .pl-result .row { gap: 0.75rem 1rem; }
   .pl-row { grid-template-columns: 5.25rem minmax(0, 1fr); gap: 0.25rem 0.75rem; }
   .pl-row-wide { grid-template-columns: minmax(0, 1fr); }

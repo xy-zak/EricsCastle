@@ -44,4 +44,20 @@ export default {
 
   // das Menü, mit dem die Umwandlung eines Bauern fragt
   "board.promoteTo": "Umwandeln in",
+
+  // die Figuren, die eine Seite geschlagen hat, gesagt vom Streifen über oder unter dem Brett: ein Satz mit der Anzahl jeder Art
+  // ({n} wählt .one oder .other), dann der ganze Satz; {pieces} sind diese, mit Kommas verbunden, {n} die Punkte Vorsprung
+  "board.captured.p.one": "{n} Bauer",
+  "board.captured.p.other": "{n} Bauern",
+  "board.captured.n.one": "{n} Springer",
+  "board.captured.n.other": "{n} Springer",
+  "board.captured.b.one": "{n} Läufer",
+  "board.captured.b.other": "{n} Läufer",
+  "board.captured.r.one": "{n} Turm",
+  "board.captured.r.other": "{n} Türme",
+  "board.captured.q.one": "{n} Dame",
+  "board.captured.q.other": "{n} Damen",
+  "board.captured.list": "Geschlagen: {pieces}",
+  "board.captured.listLead": "Geschlagen: {pieces} · +{n}",
+  "board.captured.lead": "Materialvorsprung: +{n}",
 };

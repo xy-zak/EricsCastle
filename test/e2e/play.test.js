@@ -1,5 +1,5 @@
 // Play / editor / settings browser test. Run by run.js on a server with a fresh data folder; or: node play.test.js <baseURL>
-// ONLY=scholar,resume,draw,resign,flag,autoflip,fen,promo,editor,keys,settings,looks runs a subset (in this order).
+// ONLY=scholar,resume,draw,resign,flag,autoflip,fen,promo,editor,keys,settings,looks,captures runs a subset (in this order).
 const { ok, done, until, launch, watch, api: pageApi } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
@@ -460,6 +460,82 @@ const want = (n) => !ONLY || ONLY.includes(n);
     await resultShown();
     await page.screenshot({ path: OUT + 'm-result.png', fullPage: true });
     ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '390 px result: no horizontal scroll');
+  }
+
+  if (want('captures')) {
+    console.log('— captured pieces and the material lead on the strips');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // what a strip shows: the pieces' type letters are in the sprite refs; the count of drawn pieces, "+n", the sentence
+    const caps = (pos) => page.evaluate((pos) => {
+      const c = document.querySelector(`.pl-strip[data-pos="${pos}"] .pl-caps`);
+      return { shown: !c.hidden, n: c.querySelectorAll('.pc-svg').length, lead: c.querySelector('.pl-lead')?.textContent || '', label: c.getAttribute('aria-label') || '', sprites: [...c.querySelectorAll('use')].map((u) => u.getAttribute('href').split('#')[1]).join(' ') };
+    }, pos);
+    await setup({ white: 'Alice', black: 'Bob', time: 'None' });
+    await drag('e2', 'e4'); await click('d7', 'd5');
+    ok(!(await caps('bottom')).shown && !(await caps('top')).shown, 'no captures: nothing on either strip');
+    const h0 = await page.evaluate(() => document.querySelector('.pl-strip').getBoundingClientRect().height);
+    await drag('e4', 'd5');
+    let b = await caps('bottom'), t = await caps('top');
+    ok(b.shown && b.n === 1 && b.sprites === 'bP' && b.lead === '+1' && !t.shown, "White's pawn capture shows a black pawn and +1 on White's strip (bottom): " + JSON.stringify(b));
+    ok(b.label === 'Captured: 1 pawn · +1', 'the strip says it in words: ' + b.label);
+    ok(Math.abs(h0 - (await page.evaluate(() => document.querySelector('.pl-strip').getBoundingClientRect().height))) < 0.5, "the strip's height doesn't jump");
+    await click('d8', 'd5');
+    b = await caps('bottom'); t = await caps('top');
+    ok(b.n === 1 && t.n === 1 && t.sprites === 'wP' && !b.lead && !t.lead, 'a pawn each: equal material, no +n anywhere: ' + JSON.stringify({ b, t }));
+    ok(t.label === 'Captured: 1 pawn', "without a lead the sentence is just the pieces: " + t.label);
+    await drag('b1', 'c3'); await click('d5', 'g2');
+    b = await caps('bottom'); t = await caps('top');
+    ok(t.n === 2 && t.lead === '+1' && !b.lead && b.n === 1, 'Black takes a second pawn: Black is ahead by 1 (top strip): ' + JSON.stringify({ b, t }));
+    ok(t.label === 'Captured: 2 pawns · +1', 'plural: ' + t.label);
+    await drag('f1', 'g2');
+    b = await caps('bottom'); t = await caps('top');
+    ok(b.n === 2 && b.sprites === 'bP bQ' && b.lead === '+8' && !t.lead, 'a queen for a pawn: pawns first, then the queen, +8: ' + JSON.stringify(b));
+    ok(b.label === 'Captured: 1 pawn, 1 queen · +8', 'two kinds in the sentence: ' + b.label);
+    // looking back shows that ply's state; End the live one
+    await page.locator('.movelist [data-ply="3"]').click();
+    await page.waitForFunction(() => /Looking back/i.test(document.querySelector('.pl-status')?.textContent || ''));
+    b = await caps('bottom'); t = await caps('top');
+    ok(b.n === 1 && b.lead === '+1' && !t.shown, 'looking back at ply 3: the captures and lead of that position: ' + JSON.stringify({ b, t }));
+    await page.locator('.movelist [data-ply="4"]').click();
+    b = await caps('bottom'); t = await caps('top');
+    ok(b.n === 1 && t.n === 1 && !b.lead && !t.lead, 'ply 4: a pawn each, no lead');
+    await page.keyboard.press('End');
+    await page.waitForFunction(() => !/Looking back/i.test(document.querySelector('.pl-status')?.textContent || ''));
+    ok((await caps('bottom')).lead === '+8', 'End: the live state again');
+    // the board flips: the strips swap with their players, the captures stay with them
+    await page.keyboard.press('f');
+    await page.waitForFunction(() => document.querySelector('.pl-strip[data-pos="top"]').dataset.c === 'w');
+    t = await caps('top'); b = await caps('bottom');
+    ok(t.sprites === 'bP bQ' && t.lead === '+8' && b.n === 2 && !b.lead, "flipped: White's captures are on the top strip now: " + JSON.stringify({ t, b }));
+    await page.keyboard.press('f');
+    // a takeback takes the capture back
+    await page.locator('[data-act="takeback"]').click();
+    await until(async () => (await caps('bottom')).n === 1);
+    t = await caps('top'); b = await caps('bottom');
+    ok(t.n === 2 && t.lead === '+1' && b.n === 1 && !b.lead, 'a takeback: the queen is off the strip again, Black ahead by 1: ' + JSON.stringify({ b, t }));
+    await page.reload();
+    await page.locator('.pl-game').waitFor();
+    ok((await caps('top')).lead === '+1' && (await caps('top')).n === 2, 'after a reload the captures are worked out from the saved moves');
+    // a game from a custom start: only the board counts (no captures to list, a queen ahead)
+    await api('/api/play/current', { method: 'DELETE' });
+    await go('#/play');
+    await setup({ white: 'Alice', black: 'Bob', time: 'None', fen: '4k3/8/8/8/8/8/8/Q3K3 w - - 0 1' });
+    b = await caps('bottom'); t = await caps('top');
+    ok(b.shown && b.n === 0 && b.lead === '+9' && !t.shown, 'a start with an extra queen: +9 and no pieces: ' + JSON.stringify(b));
+    ok(b.label === 'Material lead: +9', 'and said in words: ' + b.label);
+    // a promotion counts on the board, and is not a capture: 1.a8=Q Kd7 would be a queen from a pawn
+    await api('/api/play/current', { method: 'DELETE' });
+    await go('#/play');
+    await setup({ white: 'Alice', black: 'Bob', time: 'None', fen: '7k/P7/8/8/8/8/8/K7 w - - 0 1' });
+    ok((await caps('bottom')).lead === '+1' && !(await caps('bottom')).n, 'a pawn ahead: +1');
+    await api('/api/settings', { method: 'PATCH', body: { autoQueen: true } });
+    await page.reload();
+    await page.locator('.pl-game').waitFor();
+    await drag('a7', 'a8');
+    await until(async () => (await caps('bottom')).lead === '+9');
+    b = await caps('bottom');
+    ok(b.n === 0 && b.lead === '+9', 'after promoting to a queen the lead is 9, nothing was captured: ' + JSON.stringify(b));
+    await api('/api/settings', { method: 'PATCH', body: { autoQueen: false } });
   }
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ':\n  ' + errors.join('\n  ') : ''));

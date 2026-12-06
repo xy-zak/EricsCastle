@@ -16,7 +16,7 @@ import { START, startPly, checkSquare, pinned, replayLine } from "../position.js
 import { clockText, colourName } from "../words.js";
 import { setupScreen } from "./playsetup.js";
 import { liveScreen } from "./playlive.js";
-import { LOW, other, side, stripHTML, statusButton, lookingBack, premoveDests, Premove } from "./playkit.js";
+import { LOW, other, side, stripHTML, material, paintCaps, statusButton, lookingBack, premoveDests, Premove } from "./playkit.js";
 import { t, th } from "../i18n/i18n.js";
 
 // the bot's feel comes from the server (/api/info): the wait before its move shows, and the share of its clock that
@@ -159,6 +159,7 @@ class Game {
     this.fens = [start, ...moves.map((m) => m.fen)];
     this.lasts = [null, ...moves.map((m) => [m.from, m.to])];
     this.sans = moves.map((m) => m.san);
+    this.caught = moves.map((m) => m.captured);  // the piece type each move took ("": none), for the strips' captures
   }
   // who made move i (0-based)
   moverOf(i) { return i % 2 === 0 ? this.startTurn : other(this.startTurn); }
@@ -267,9 +268,11 @@ class Game {
     this.premove?.draw();
     // strips: the side at the bottom of the board is the bottom strip
     const bottom = this.board.orientation === "white" ? "w" : "b";
+    const mat = material(this.caught, this.startTurn, fen, ply);  // what each side has taken by the position on show
     for (const [pos, c] of [["bottom", bottom], ["top", other(bottom)]]) {
       const s = this.strips[pos];
       s.dataset.c = c;
+      paintCaps(s, mat[c]);
       s.querySelector(".pl-king").innerHTML = pieceSVG(c + "K");
       s.querySelector(".pl-name").textContent = this.nameOf(c);
       const toMove = !this.over && turn === c;
@@ -372,6 +375,7 @@ class Game {
     this.fens.push(this.chess.fen());
     this.lasts.push([m.from, m.to]);
     this.sans.push(m.san);
+    this.caught.push(m.captured || "");
     this.cancelHint();
     if (this.st.options.autoFlip) this.board.flip(side(this.chess.turn()));
     this.render();
@@ -512,6 +516,7 @@ class Game {
       this.fens.pop();
       this.lasts.pop();
       this.sans.pop();
+      this.caught.pop();
     }
     this.st.takebacks++;  // one takeback, however many plies it undid
     this.botError = "";

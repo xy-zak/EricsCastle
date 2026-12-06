@@ -13,7 +13,7 @@ import { Chess } from "../vendor/chess.js";
 import { START, startPly, checkSquare, pinned, replayLine } from "../position.js";
 import { clockText, colourName, speedName, tcText } from "../words.js";
 import { t, th } from "../i18n/i18n.js";
-import { LOW, other, side, stripHTML, statusButton, lookingBack, uciOf, premoveDests, Premove } from "./playkit.js";
+import { LOW, other, side, stripHTML, material, paintCaps, statusButton, lookingBack, uciOf, premoveDests, Premove } from "./playkit.js";
 
 const offerColour = (o) => (o === "white" ? "w" : o === "black" ? "b" : null);
 
@@ -189,7 +189,9 @@ class LiveGame {
     this.lasts = [null];
     this.sans = [];
     this.ucis = [];
+    this.caught = [];  // the piece type each move took ("": none), for the strips' captures
     for (const m of moves) {
+      this.caught.push(m.captured);
       this.fens.push(m.fen);
       this.lasts.push([m.from, m.to]);
       this.sans.push(m.san);
@@ -201,6 +203,7 @@ class LiveGame {
         this.fens.push(chess.fen());
         this.lasts.push([pm.from, pm.to]);
         this.sans.push(pm.san);
+        this.caught.push(pm.captured || "");
         this.ucis.push(this.pending.uci);
       } catch {
         this.pending = null;
@@ -289,7 +292,8 @@ class LiveGame {
     const meta = this.root.querySelector(".pl-live-speed");
     if (meta) meta.textContent = this.metaText();
     const bottom = this.board.orientation === "white" ? "w" : "b";
-    for (const [pos, c] of [["bottom", bottom], ["top", other(bottom)]]) this.paintStrip(pos, c, turn);
+    const mat = material(this.caught, this.startTurn, this.fens[ply], ply);  // what each side has taken by the position on show
+    for (const [pos, c] of [["bottom", bottom], ["top", other(bottom)]]) this.paintStrip(pos, c, turn, mat[c]);
     this.list.set(this.sans.map((san) => ({ san })), this.startPlyN);
     this.list.current(ply);
     this.renderStatus();
@@ -305,9 +309,10 @@ class LiveGame {
     return " · " + bits.filter(Boolean).join(" · ");
   }
 
-  paintStrip(pos, c, turn) {
+  paintStrip(pos, c, turn, mat) {
     const s = this.strips[pos];
     s.dataset.c = c;
+    paintCaps(s, mat);
     s.querySelector(".pl-king").innerHTML = pieceSVG(c + "K");
     const nameEl = s.querySelector(".pl-name");
     const name = this.nameOf(c);
