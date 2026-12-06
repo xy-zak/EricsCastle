@@ -157,13 +157,13 @@ input[type="checkbox"]:disabled { border-color: var(--line-2); cursor: default; 
 /* typed fields alone: on a phone, and wherever the track would be too short to handle (range.js sets .narrow) */
 .rng.narrow .rng-track, .rng.narrow .rng-read { display: none; }
 .rng.narrow:not(.has-typed) .rng-typed, .rng.narrow.has-typed .rng-typed { display: flex; }
-.rng.narrow.has-typed { display: flex; }
+.rng.narrow.has-typed { display: flex; flex-direction: row; }
 .rng.narrow.has-typed .rng-typed > span { display: inline; }
 .rng.narrow.has-typed .rng-typed .field:first-of-type { text-align: left; }
 @media (max-width: 560px) {
   .rng-track, .rng-read { display: none; }
   .rng:not(.has-typed) .rng-typed, .rng.has-typed .rng-typed { display: flex; }
-  .rng.has-typed { display: flex; }
+  .rng.has-typed { display: flex; flex-direction: row; }
   .rng.has-typed .rng-typed > span { display: inline; }
   .rng.has-typed .rng-typed .field:first-of-type { text-align: left; }
 }

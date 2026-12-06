@@ -13,6 +13,7 @@
 import { S, app, analysing } from "../state.js";
 import { api, el, esc, motion, toast, ask, dropdown, menuButton, combobox, key, withKey } from "../ui.js";
 import { movesOf, resultText, scoreBox, shortDate, speedName, tcText, typedDate } from "../words.js";
+import { rangeSlider, nowMonth } from "../range.js";
 import { socket } from "../socket.js";
 import { queueShape } from "../queue.js";
 import { ensureEngine } from "../engine.js";
@@ -21,8 +22,7 @@ import { importFiles, pastePGN, pasteFEN } from "./import.js";
 import { ENDED, keyOf, syncedWords } from "../accounts.js";
 import { t, th, num } from "../i18n/i18n.js";
 
-const PAGE = 100;
-const LIMIT = 1000;  // the most rows the server sends at once (index.MaxLimit)
+const PAGE = 100;  // rows a page shows (the pager's step)
 const FILTERS = ["q", "owner", "player", "result", "opening", "speed", "source", "analysed", "label", "favourite", "from", "to"];
 const OWNERS = ["", "mine", "others"];
 const SPEEDS = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence", "untimed"];
@@ -30,30 +30,34 @@ const SOURCES = { local: t("library.source.local"), import: t("library.source.im
 // the notable labels: the Label filter's choices and the Accuracy column's marks, best to worst
 const MARKS = ["brilliant", "great", "inaccuracy", "mistake", "miss", "blunder"];
 const SYNC_MS = 2000;  // while a sync brings games, the table follows at most this often
-// the sortable columns, the way each one sorts first (dates newest first, the rest A to Z), and their sort tooltip
+// the table's columns, in order: each side's name with its rating inside the same cell (elo: the rating's own sort),
+// the score between them. Sort is the column's sort key, first how it sorts first (dates newest first, the rest A to
+// Z), by its tooltip.
 const COLUMNS = [
-  { sort: "date", label: t("library.col.date"), by: t("library.sortBy.date"), first: "-date" },
-  { sort: "white", label: t("app.white"), by: t("library.sortBy.white"), first: "white" },
-  { sort: "whiteElo", label: t("library.col.rating"), by: t("library.sortBy.whiteElo"), first: "-whiteElo", cls: "c-elo num" },
+  { sort: "date", label: t("library.col.date"), by: t("library.sortBy.date"), first: "-date", cls: "c-date num" },
+  { sort: "white", label: t("app.white"), by: t("library.sortBy.white"), first: "white", cls: "c-player c-w",
+    elo: { sort: "whiteElo", label: t("library.col.rating"), by: t("library.sortBy.whiteElo"), first: "-whiteElo" } },
   { sort: "result", label: t("library.col.result"), by: t("library.sortBy.result"), first: "result", cls: "c-score" },
-  { sort: "black", label: t("app.black"), by: t("library.sortBy.black"), first: "black" },
-  { sort: "blackElo", label: t("library.col.rating"), by: t("library.sortBy.blackElo"), first: "-blackElo", cls: "c-elo num" },
-  { sort: "opening", label: t("library.col.opening"), by: t("library.sortBy.opening"), first: "opening" },
+  { sort: "black", label: t("app.black"), by: t("library.sortBy.black"), first: "black", cls: "c-player c-b",
+    elo: { sort: "blackElo", label: t("library.col.rating"), by: t("library.sortBy.blackElo"), first: "-blackElo" } },
+  { sort: "opening", label: t("library.col.opening"), by: t("library.sortBy.opening"), first: "opening", cls: "c-open" },
   { sort: "speed", label: t("library.col.speed"), by: t("library.sortBy.speed"), first: "speed", cls: "c-speed" },
   { sort: "plies", label: t("library.col.moves"), by: t("library.sortBy.moves"), first: "-plies", cls: "c-moves num" },
   { sort: "accuracy", label: t("library.col.accuracy"), by: t("library.sortBy.accuracy"), first: "-accuracy", cls: "c-acc" },
 ];
+// every sort the columns offer, in their order (a side's name then its rating): keys, validation and the S cycle
+const SORTS = COLUMNS.flatMap((c) => [c, ...(c.elo ? [c.elo] : [])]).filter((c) => c.sort);
 // a speed's name: every one of SPEEDS has library.speed.<speed>; anything else capitalised as it came
 const speedLabel = (s) => speedName(s) || cap(s);
 
 let lib = null;  // the library on screen, for the keys (registered once, below)
-// where the games were left (Library.place()), for coming back from another view: the same filters, rows, cursor and
-// scroll. Only while the page lives: a reload starts again from the address.
+// where the games were left (Library.place()), for coming back from another view: the same filters, page, rows,
+// cursor and scroll. Only while the page lives: a reload starts again from the address.
 let place = null;
 
 export default {
   title: t("app.view.library"),
-  render(root, args) {
+  render(root, args, { history = false } = {}) {
     root.innerHTML = `
       <section class="db" id="games" aria-labelledby="h-games">
       <div class="bar cur lib-bar"><h1 class="sr" id="h-games">${th("library.games")} <span data-count></span></h1><span class="lib-qhost" data-qhost></span>
@@ -74,7 +78,7 @@ export default {
         </div>
         <div class="lib-sel" data-sel role="region" aria-label="${esc(t("library.sel.label"))}" hidden></div>
         <div data-body></div>
-        <p class="row lib-more" data-more hidden></p>
+        <nav class="lib-pager" data-pager aria-label="${esc(t("library.pages"))}" hidden></nav>
       </section>
       <section class="pad empty" data-empty hidden>
         <p class="empty-big">${th("library.empty")}</p>
@@ -83,9 +87,11 @@ export default {
       </section>
       </section>`;
     // Back from another view: the bare #/library (the tab, its key, a link) is the library as it was left, its
-    // filters put back in the address; the same filters (back from a game) are too. Other filters start afresh.
-    let qs = filterQuery(parseFilters(args[0] || ""));
-    if (place && !args[0] && place.qs) {
+    // filters and page put back in the address; the same filters and page (back from a game) are too. Other filters
+    // start afresh. Walking the history (back/forward) the address is what was asked for, so a bare #/library there
+    // (page 1, say, with page 2 just left) isn't turned into the place it was left at.
+    let qs = addrQuery(parseFilters(args[0] || ""), pageOf(args[0] || ""));
+    if (place && !args[0] && place.qs && !history) {
       qs = place.qs;
       app.setArgs([qs], { replace: true });
     }
@@ -119,7 +125,7 @@ function parseFilters(qs) {
   if (!["", "yes", "no"].includes(f.analysed)) f.analysed = "";
   if (f.label && !MARKS.includes(f.label)) f.label = "";
   if (f.favourite !== "yes") f.favourite = "";
-  if (!COLUMNS.some((c) => c.sort && f.sort.replace(/^-/, "") === c.sort)) f.sort = "-date";
+  if (!SORTS.some((c) => f.sort.replace(/^-/, "") === c.sort)) f.sort = "-date";
   return f;
 }
 function filterQuery(f, { withSort = true } = {}) {
@@ -128,12 +134,24 @@ function filterQuery(f, { withSort = true } = {}) {
   if (withSort && f.sort !== "-date") p.set("sort", f.sort);
   return p.toString();
 }
+// the page in the address (1 when it's absent or no number): a view of its own, not a filter, so the API never sees it
+const pageOf = (qs) => {
+  const n = Math.floor(Number(new URLSearchParams(qs).get("page")));
+  return isFinite(n) && n > 1 ? n : 1;
+};
+const addrQuery = (f, page) => {
+  const p = new URLSearchParams(filterQuery(f));
+  if (page > 1) p.set("page", String(page));
+  return p.toString();
+};
+const lastPage = (total) => Math.max(1, Math.ceil(total / PAGE));
 
 class Library {
   // kept: the place a library on these filters was left at (place()), to draw again at once
   constructor(root, qs, kept = null) {
     this.root = root;
     this.f = parseFilters(qs);
+    this.page = pageOf(qs);   // the page shown (the address's, 1 at first)
     this.rows = [];
     this.total = 0;
     this.all = 0;         // games in the library, whatever the filters
@@ -166,32 +184,33 @@ class Library {
     else this.refresh();
   }
 
-  // where the games are, for coming back to them: the filters, every row loaded with its total and facets, the
+  // where the games are, for coming back to them: the filters and page, the rows with their total and facets, the
   // library's size (all), the cursor's game and the scroll (no rows yet: only the filters)
   place() {
-    const qs = filterQuery(this.f);
+    const qs = addrQuery(this.f, this.page);
     if (!this.lastAll) return { qs };
-    return { qs, rows: this.rows, total: this.total, facets: this.facets, all: this.lastAll, cursor: this.rows[this.at]?.id, y: scrollY };
+    return { qs, page: this.page, rows: this.rows, total: this.total, facets: this.facets, all: this.lastAll, cursor: this.rows[this.at]?.id, y: scrollY };
   }
   // back to a place: drawn at once as it was left (so the page can scroll back to it), then fetched fresh with the
   // cursor and the scroll kept (fresh(): the library's size, again(): the rows)
   restore(k) {
     this.all = k.all.total;
     this.lastAll = k.all;
+    this.dateDomain();
     this.names();
-    this.show({ rows: k.rows, total: k.total, facets: k.facets }, false, { keep: true, cursor: k.cursor });
+    this.show({ rows: k.rows, total: k.total, facets: k.facets }, { keep: true, cursor: k.cursor });
     this.fresh();
   }
 
   // ── loading ──
-  // refresh(): the library's size and the first page again (after an import or on arrival)
+  // refresh(): the library's size and the page shown again (after an import or on arrival)
   async refresh() {
     if (this.ac.signal.aborted) return;
     const seq = ++this.seq;
     let all, page;
     this.loading++;
     try {
-      [all, page] = await Promise.all([api("/api/library?limit=1"), this.fetchPage(0)]);
+      [all, page] = await Promise.all([api("/api/library?limit=1"), this.fetchPage()]);
     } catch (err) {
       if (seq === this.seq) this.failed(err);
       return;
@@ -199,62 +218,71 @@ class Library {
       this.loading--;
     }
     if (seq !== this.seq) return;
+    this.setAll(all);
+    this.names();
+    this.show(page);
+  }
+  // the library's size (a GET /api/library?limit=1): when it changed, games came or went, so the date slider's span may have
+  setAll(all) {
+    const changed = all.total !== this.all;
     this.all = all.total;
     this.lastAll = all;
-    this.names();
-    this.show(page, false);
+    if (changed) this.dateDomain();
   }
-  fetchPage(offset) {
-    const q = filterQuery(this.f);
+  fetchPage() {
+    const q = filterQuery(this.f), offset = (this.page - 1) * PAGE;
     return api(`/api/library?${q}${q ? "&" : ""}offset=${offset}&limit=${PAGE}`);
   }
-  // reload(): the filters changed, so the first page again
+  // reload(): the filters changed, so the first page again (the callers put the page back to 1)
   async reload() {
     const seq = ++this.seq;
     this.loading++;
     try {
-      const page = await this.fetchPage(0);
-      if (seq === this.seq) this.show(page, false);
+      const page = await this.fetchPage();
+      if (seq === this.seq) this.show(page);
     } catch (err) {
       if (seq === this.seq) this.failed(err);
     } finally {
       this.loading--;
     }
   }
-  // again(): the same rows, fresh (an analysis finished): every row shown so far (in pages of up to 1000, the
-  // server's most), the cursor (on the same game) and the scroll kept. It has its own sequence, so it never drops a
-  // refresh or a reload; one of those (or More) on its way makes it wait its turn, and one that starts while it
-  // loads wins (its answer is dropped).
+  // again(): the page shown, fresh (an analysis finished), the cursor kept on the same game. It has its own
+  // sequence, so it never drops a refresh or a reload; one of those (or a page change) on its way makes it wait its
+  // turn, and one that starts while it loads wins (its answer is dropped).
   async again() {
     if (this.ac.signal.aborted) return;
-    if (this.loading || this.loadingMore) return this.later("rows", () => this.again(), 300);
+    if (this.loading) return this.later("rows", () => this.again(), 300);
     const seq = this.seq, mine = ++this.againSeq;
-    const want = Math.max(PAGE, this.rows.length), cur = this.rows[this.at]?.id;
-    const q = filterQuery(this.f), base = `/api/library?${q}${q ? "&" : ""}`;
-    let pages;
+    const cur = this.rows[this.at]?.id;
+    let page;
     try {
-      const asks = [];
-      for (let off = 0; off < want; off += LIMIT) asks.push(api(`${base}offset=${off}&limit=${Math.min(LIMIT, want - off)}`));
-      pages = await Promise.all(asks);
+      page = await this.fetchPage();
     } catch {
       return; /* the next change tries again */
     }
     if (seq !== this.seq || mine !== this.againSeq || this.ac.signal.aborted) return;
-    this.show({ ...pages[0], rows: pages.flatMap((p) => p.rows) }, false, { keep: true, cursor: cur });
+    this.show(page, { keep: true, cursor: cur });
   }
-  async more() {
-    if (this.loadingMore || this.rows.length >= this.total) return;
-    this.loadingMore = true;
-    this.againSeq++;  // an again() on its way would replace the page this appends
-    const seq = this.seq;
+  // showPage(n): a page of the address (a pager button, a key), a history entry for it; at: where its cursor goes
+  // ("first" or "last": a step over the page's edge). Out of range it stops at the first or the last page.
+  async goPage(n, { at = null, replace = false } = {}) {
+    n = Math.max(1, Math.min(Math.round(n), lastPage(this.total)));
+    if (n === this.page && !at) return;
+    this.page = n;
+    this.address(replace);
+    const seq = ++this.seq;
+    this.loading++;
+    let page;
     try {
-      const page = await this.fetchPage(this.rows.length);
-      if (seq === this.seq) this.show(page, true);
+      page = await this.fetchPage();
     } catch (err) {
-      toast(err.message);
+      if (seq === this.seq) this.failed(err);
+      return;
     } finally {
-      this.loadingMore = false;
+      this.loading--;
     }
+    if (seq !== this.seq || this.ac.signal.aborted) return;
+    this.show(page, { at: at === "first" ? 0 : at === "last" ? page.rows.length - 1 : null, scroll: true });
   }
   failed(err) {
     if (this.ac.signal.aborted) return;
@@ -299,31 +327,31 @@ class Library {
       return;  // the next change tries again
     }
     if (this.ac.signal.aborted) return;
-    this.all = all.total;
-    this.lastAll = all;
+    this.setAll(all);
     this.again();
   }
 
   // ── drawing ──
-  show(page, append, { keep = false, cursor } = {}) {
+  show(page, { keep = false, cursor, at = null, scroll = false } = {}) {
     if (this.ac.signal.aborted) return;  // left the library while this was loading
     const empty = this.all === 0;
     this.$("[data-empty]").hidden = !empty;
     this.$("[data-lib]").hidden = empty;
     this.total = page.total;
-    this.rows = append ? this.rows.concat(page.rows) : page.rows;
-    if (!append) this.anchor = -1;  // a new order: a shift-click starts from the row clicked, not an old index
+    this.rows = page.rows;
+    this.anchor = -1;  // a new order: a shift-click starts from the row clicked, not an old index
     for (const r of page.rows) {
       this.games.set(r.id, t("library.queue.game", { white: r.white || "?", black: r.black || "?" }));
       this.known.set(r.id, r);
     }
-    if (!append && !keep) this.at = -1;
-    if (keep) this.at = cursor ? this.rows.findIndex((r) => r.id === cursor) : -1;
+    this.at = keep ? (cursor ? this.rows.findIndex((r) => r.id === cursor) : -1) : -1;
+    if (at != null) this.at = Math.max(0, Math.min(at, this.rows.length - 1));
     this.facets = page.facets || {};
     this.qBox.hidden = empty;
     // how many, for a screen reader (the heading's; the page shows the tabs' counts)
     this.$("[data-count]").textContent = FILTERS.some((k) => this.f[k]) ? t("library.countOf", { shown: num(this.total), all: num(this.all) }) : num(this.all);
     this.fillFilters(page.facets || {});
+    if (this.page > lastPage(this.total)) return void this.goPage(lastPage(this.total), { replace: true });  // the page shrank under it
     if (empty) return;
     const body = this.$("[data-body]");
     if (!this.total && this.f.owner && !FILTERS.some((k) => k !== "owner" && this.f[k])) {
@@ -335,21 +363,39 @@ class Library {
       body.innerHTML = `<div class="lib-none"><p class="empty-big">${th("library.noMatch")}</p>
         <p class="lede">${th("library.noMatchText")}</p>
         <p class="row"><button class="bk" type="button" data-clear data-tip="${esc(withKey(t("library.clear"), "c"))}">${th("library.clear")}</button></p></div>`;
-    } else if (append && body.querySelector("tbody")) {
-      const ctx = this.ctx();
-      body.querySelector("tbody").insertAdjacentHTML("beforeend", page.rows.map((r, i) => rowHTML(r, this.rows.length - page.rows.length + i, ctx)).join(""));
     } else {
       const ctx = this.ctx();
       body.innerHTML = `<div class="lib-scroll"><table class="lib-table">${this.headHTML()}<tbody>${this.rows.map((r, i) => rowHTML(r, i, ctx)).join("")}</tbody></table></div>`;
     }
-    const more = this.$("[data-more]");
-    more.hidden = !this.total;
-    more.innerHTML = this.rows.length < this.total
-      ? `<button class="bk" type="button" data-more-btn data-tip="${esc(withKey(t("library.moreTip", { page: PAGE }), "n"))}">${th("library.more")}</button><span class="faint num">${th("library.countOf", { shown: num(this.rows.length), all: num(this.total) })}</span>`
-      : `<span class="faint num">${th("library.allGames", { n: this.total, count: num(this.total) })}</span>`;
-    this.cursor(this.at, !keep);
+    this.drawPager();
+    this.cursor(this.at, !keep && !scroll);
+    if (scroll) this.$(".lib-scroll")?.scrollIntoView({ block: "start", behavior: "instant" });
     this.drawQueue();
     this.drawTicks();
+  }
+
+  // the pager under the table: the first and last pages and a window around this one, with … between, then how many
+  // rows this page shows of the whole. The current page is a button too (aria-current), inked.
+  drawPager() {
+    const box = this.$("[data-pager]");
+    box.hidden = !this.total;
+    if (!this.total) return void (box.innerHTML = "");
+    const last = lastPage(this.total), cur = this.page;
+    const shape = `${cur} ${last} ${this.total}`;
+    if (box.dataset.shape === shape) return;
+    box.dataset.shape = shape;
+    const pages = [...new Set([1, last, cur - 1, cur, cur + 1])].filter((n) => n >= 1 && n <= last).sort((a, b) => a - b);
+    const list = [];
+    pages.forEach((n, i) => {
+      if (i && n - pages[i - 1] > 1) list.push(`<span class="lib-pg-dots faint" aria-hidden="true">…</span>`);
+      list.push(`<button class="inl lib-pg${n === cur ? " on" : ""}" type="button" data-page="${n}" aria-label="${esc(t("library.page.go", { n }))}"${n === cur ? ' aria-current="page"' : ""}>${num(n)}</button>`);
+    });
+    const from = (cur - 1) * PAGE + 1, to = Math.min(this.total, cur * PAGE);
+    box.innerHTML =
+      `<button class="inl lib-pg-step" type="button" data-page-prev aria-label="${esc(t("library.page.prev"))}" data-tip="${esc(withKey(t("library.page.prev"), "Shift+N"))}"${cur <= 1 ? " disabled" : ""}>‹ <span class="lib-pg-w">${th("library.page.prevShort")}</span></button>` +
+      `<span class="lib-pg-list">${list.join("")}</span>` +
+      `<button class="inl lib-pg-step" type="button" data-page-next aria-label="${esc(t("library.page.next"))}" data-tip="${esc(withKey(t("library.page.next"), "n"))}"${cur >= last ? " disabled" : ""}><span class="lib-pg-w">${th("library.page.nextShort")}</span> ›</button>` +
+      `<span class="faint num lib-pg-n">${th("library.page.range", { from: num(from), to: num(to), total: num(this.total) })}</span>`;
   }
   // what a row needs besides itself: the player filter (whose side is bold, whose marks count), the queue, and the
   // ticked games
@@ -359,13 +405,18 @@ class Library {
 
   headHTML() {
     const [key, desc] = [this.f.sort.replace(/^-/, ""), this.f.sort.startsWith("-")];
+    const btn = (c) => {
+      const on = c.sort === key;
+      const tip = t(on ? "library.sortTipOn" : "library.sortTip", { sort: c.by, next: withKey(t("library.key.sort"), "s"), reverse: withKey(t("library.key.reverse"), "r") });
+      return `<button class="th-sort${on ? " on" : ""}" type="button" data-sort="${c.sort}" data-tip="${esc(tip)}">${esc(c.label)}<span class="th-dir" aria-hidden="true">${on ? (desc ? "↓" : "↑") : ""}</span></button>`;
+    };
     const cells = COLUMNS.map((c) => {
       const cls = c.cls ? ` class="${c.cls}"` : "";
-      if (!c.sort) return `<th${cls}>${esc(c.label)}</th>`;
-      const on = c.sort === key;
+      const on = c.sort === key || c.elo?.sort === key;
       const aria = on ? ` aria-sort="${desc ? "descending" : "ascending"}"` : "";
-      const tip = t(on ? "library.sortTipOn" : "library.sortTip", { sort: c.by, next: withKey(t("library.key.sort"), "s"), reverse: withKey(t("library.key.reverse"), "r") });
-      return `<th${cls}${aria}><button class="th-sort${on ? " on" : ""}" type="button" data-sort="${c.sort}" data-tip="${esc(tip)}">${esc(c.label)}<span class="th-dir" aria-hidden="true">${on ? (desc ? "↓" : "↑") : ""}</span></button></th>`;
+      // a side's header: its name and its rating, two sort buttons in one cell
+      if (c.elo) return `<th${cls}${aria}>${btn(c)}<span class="th-paren faint" aria-hidden="true"> (</span>${btn(c.elo)}<span class="th-paren faint" aria-hidden="true">)</span></th>`;
+      return `<th${cls}${aria}>${btn(c)}</th>`;
     });
     const pick = `<th class="c-pick"><span class="lib-pick"><input type="checkbox" data-tick-page aria-label="${esc(t("library.tickPage"))}" data-tip="${esc(withKey(t("library.tickPage"), "b"))}"><span class="lib-star-gap" aria-hidden="true"></span></span></th>`;
     return `<thead><tr>${pick}${cells.join("")}</tr></thead>`;
@@ -472,21 +523,14 @@ class Library {
     this.opening = combobox(op, { suggest: (q) => this.suggest("opening", q), pick: (v) => this.setFilter("opening", v) });
     dd("result", t("library.filter.result"), t("library.any"));
     dd("speed", t("library.filter.speed"), t("library.any"));
-    // the date: from and to
-    const dates = el("span", "lib-dates");
-    for (const [name, label, tip] of [["from", t("library.from"), t("library.fromTip")], ["to", t("library.to"), t("library.toTip")]]) {
-      const input = el("input", "field num");
-      input.value = this.f[name];
-      input.placeholder = t("library.datePlaceholder");
-      input.inputMode = "numeric";
-      input.autocomplete = "off";
-      input.dataset.date = name;
-      input.dataset.tip = tip;
-      input.setAttribute("aria-label", label);
-      dates.appendChild(input);
-      if (name === "from") dates.appendChild(el("span", "faint", "–"));
-    }
-    slot(t("library.filter.date"), dates, "lib-f-date");
+    // the date: one range over the months the library spans, its ends open (no limit)
+    this.dateSlider = rangeSlider({ kind: "date", min: nowMonth(), max: nowMonth(), lo: this.f.from || null, hi: this.f.to || null, label: t("library.filter.date"), typed: true, openEnds: true });
+    this.dateSlider.set(this.f.from || null, this.f.to || null);  // (the options' lo and hi aren't taken at construction)
+    this.dateSlider.addEventListener("change", () => {
+      const { lo, hi } = this.dateSlider.value;
+      this.setDates(lo || "", hi || "");
+    });
+    slot(t("library.filter.date"), this.dateSlider, "lib-f-date");
 
     // the library's own: where a game came from, its analysis and labels, favourites; Clear filters at the end
     newRow(t("library.filterLibrary"));
@@ -558,6 +602,7 @@ class Library {
   setFilter(name, value, { typing = false } = {}) {
     if (this.f[name] === value) return;
     this.f[name] = value;
+    this.page = 1;
     if (name === "player" && !value) {
       // won and lost only mean something for a player
       if (this.f.result === "win" || this.f.result === "loss") this.f.result = "";
@@ -570,19 +615,21 @@ class Library {
   // every filter but the tab (your games or the others')
   clear() {
     for (const k of FILTERS) if (k !== "owner") this.f[k] = "";
+    this.page = 1;
     this.q.value = "";
     this.player.set("");
     this.opening.set("");
-    this.root.querySelectorAll("[data-date]").forEach((i) => (i.value = ""));
+    this.dateSlider?.set(null, null);
     this.clearSel();
     this.address(false);
     this.reload();
   }
   sortBy(col) {
-    const c = COLUMNS.find((x) => x.sort === col);
+    const c = SORTS.find((x) => x.sort === col);
     if (!c) return;
     const cur = this.f.sort.replace(/^-/, "");
     this.f.sort = cur === col ? (this.f.sort.startsWith("-") ? col : "-" + col) : c.first;
+    this.page = 1;
     this.address(false);
     this.reload();
   }
@@ -590,29 +637,43 @@ class Library {
     this.setFilter("owner", OWNERS[(OWNERS.indexOf(this.f.owner) + 1) % OWNERS.length]);
   }
   nextSort() {
-    const cols = COLUMNS.filter((c) => c.sort), i = cols.findIndex((c) => c.sort === this.f.sort.replace(/^-/, ""));
-    this.sortBy(cols[(i + 1) % cols.length].sort);
+    const i = SORTS.findIndex((c) => c.sort === this.f.sort.replace(/^-/, ""));
+    this.sortBy(SORTS[(i + 1) % SORTS.length].sort);
   }
   reverse() {
     this.f.sort = this.f.sort.startsWith("-") ? this.f.sort.slice(1) : "-" + this.f.sort;
+    this.page = 1;
     this.address(false);
     this.reload();
   }
   address(replace) {
-    const qs = filterQuery(this.f);
+    const qs = addrQuery(this.f, this.page);
     app.setArgs(qs ? [qs] : [], { replace });
   }
 
-  // a typed date: 2025 / 2025-03 / 2025-03-14 (dots and slashes too). From fills in the start, To the end.
-  setDate(input) {
-    const name = input.dataset.date, v = typedDate(input.value, name === "to");
-    if (v == null) {
-      toast(t("library.badDate"));
-      input.value = this.f[name];
-      return;
+  // the date slider's ends (from, to): both filters set at once, one reload, page 1 (a filter change, so a history
+  // entry as any filter's is). Only a released thumb or a typed date gets here, never every step of a drag.
+  setDates(lo, hi) {
+    if (this.f.from === lo && this.f.to === hi) return;
+    this.f.from = lo;
+    this.f.to = hi;
+    this.page = 1;
+    this.clearSel();
+    this.address(false);
+    this.reload();
+  }
+  // the slider's domain: from the month of the oldest game to this month, asked once (the oldest first, sort=date)
+  async dateDomain() {
+    let oldest = "";
+    try {
+      const j = await api("/api/library?sort=date&limit=1");
+      oldest = j.rows?.[0]?.date || "";
+    } catch {
+      return;  /* the domain stays this month alone */
     }
-    input.value = v;
-    this.setFilter(name, v, { typing: true });
+    if (this.ac.signal.aborted || !this.dateSlider) return;
+    const m = /^(\d{4})[.\-/](\d{1,2})/.exec(String(oldest));
+    this.dateSlider.setDomain(m ? +m[1] * 12 + (+m[2] - 1) : nowMonth(), nowMonth());
   }
 
   // ── the row cursor: j/k move it, Enter opens its game ──
@@ -629,8 +690,12 @@ class Library {
   }
   async step(d) {
     if (!this.rows.length) return;
-    if (d > 0 && this.at >= this.rows.length - 1 && this.rows.length < this.total) await this.more();
-    this.cursor(this.at < 0 ? 0 : this.at + d);
+    if (this.at < 0) return this.cursor(0);
+    const next = this.at + d;
+    // over the page's edge: the next page's first row, or the previous page's last
+    if (next >= this.rows.length && this.page < lastPage(this.total)) return this.goPage(this.page + 1, { at: "first" });
+    if (next < 0 && this.page > 1) return this.goPage(this.page - 1, { at: "last" });
+    this.cursor(next);
   }
   open(i = this.at) {
     const r = this.rows[i];
@@ -655,7 +720,9 @@ class Library {
       if (t.closest("[data-owner]")) return this.setFilter("owner", t.closest("[data-owner]").dataset.owner);
       if (t.closest("[data-sort]")) return this.sortBy(t.closest("[data-sort]").dataset.sort);
       if (t.closest("[data-clear]")) return this.clear();
-      if (t.closest("[data-more-btn]")) return this.more();
+      if (t.closest("[data-page]")) return this.goPage(+t.closest("[data-page]").dataset.page);
+      if (t.closest("[data-page-prev]")) return this.goPage(this.page - 1);
+      if (t.closest("[data-page-next]")) return this.goPage(this.page + 1);
       if (t.closest("[data-analyse-all]")) return this.analyseAll();
       if (t.closest("[data-cancel-queue]")) return this.cancelQueue();
       if (t.closest("[data-paste]")) return pastePGN(this);
@@ -672,18 +739,10 @@ class Library {
       this.selectAll();
     }, { signal });
     root.addEventListener("change", (e) => {
-      if (e.target.matches("[data-date]")) this.setDate(e.target);
       if (e.target.matches("[data-fav-filter]")) this.setFilter("favourite", e.target.checked ? "yes" : "");
       if (e.target.matches("[data-files]")) {
         importFiles(this, [...e.target.files]);
         e.target.value = "";
-      }
-    }, { signal });
-    root.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && e.target.matches("[data-date]")) e.target.blur();  // change fires on blur
-      if (e.key === "Escape" && e.target.matches("[data-date]")) {
-        e.target.value = this.f[e.target.dataset.date];  // Escape discards the half-typed date
-        e.target.blur();
       }
     }, { signal });
     const imp = this.$("[data-import]");
@@ -1065,9 +1124,15 @@ function rowHTML(r, i, ctx) {
   const bot = r.whiteBot || r.blackBot;
   const cls = (r.mine ? "r-mine" : "") + (bot ? " r-bot" : "");
   const yours = yourSides(r);
-  const player = (name, side, isBot, yours) =>
-    `<td class="c-player c-${side[0]}"><span class="pn${yours ? " you" : ""}">${esc(name || "?")}</span>${isBot ? ` <span class="lib-bot">${th("library.bot")}</span>` : ""}</td>`;
-  const rating = (side, elo, level) => `<td class="c-elo c-${side}elo num">${elo ? elo : level ? esc(t("library.level", { n: level })) : ""}</td>`;
+  // a side's cell: its name, an engine's Bot mark, and its rating (or an engine's level) in brackets, faint. The name
+  // gives way (…) before the rating does; White's side is right-aligned against the score, Black's starts after it.
+  const player = (name, side, isBot, you, elo, level) => {
+    const rate = elo ? String(elo) : level ? t("library.level", { n: level }) : "";
+    return `<td class="c-player c-${side[0]}"><span class="pn-cell">` +
+      `<span class="pn${you ? " you" : ""}">${esc(name || "?")}</span>` +
+      (isBot ? ` <span class="lib-bot">${th("library.bot")}</span>` : "") +
+      (rate ? ` <span class="pn-elo num">(${esc(rate)})</span>` : "") + `</span></td>`;
+  };
   // the score between the players: White's then Black's, each in a solid box for how that side did
   const sc = scoreBox(r.result);
   const score = `<td class="c-score num" aria-label="${esc(resultText(r.result))}">` +
@@ -1079,8 +1144,8 @@ function rowHTML(r, i, ctx) {
     `<td class="c-pick"><span class="lib-pick"><input type="checkbox" data-tick${ticked ? " checked" : ""} aria-label="${esc(t("library.tick"))}" data-tip="${esc(t("library.tickTip"))}">${starHTML(r)}</span></td>` +
     `<td class="num c-date"><a href="#/analyse/${encodeURIComponent(r.id)}" tabindex="-1">${esc(shortDate(r.date))}</a>` +
     (here ? `<span class="lib-here" data-tip="${esc(t("library.inAnalyseTip"))}">${th("library.inAnalyse")}</span>` : "") + `</td>` +
-    player(r.white, "white", r.whiteBot, yours.white) + rating("w", r.whiteElo, r.whiteLevel) + score +
-    player(r.black, "black", r.blackBot, yours.black) + rating("b", r.blackElo, r.blackLevel) +
+    player(r.white, "white", r.whiteBot, yours.white, r.whiteElo, r.whiteLevel) + score +
+    player(r.black, "black", r.blackBot, yours.black, r.blackElo, r.blackLevel) +
     `<td class="c-open">${r.opening ? esc(r.opening) : `<span class="faint">—</span>`}${r.eco ? ` <span class="faint num nw">${esc(r.eco)}</span>` : ""}</td>` +
     `<td class="c-speed">${esc(speedLabel(r.speed))}${tc ? ` <span class="faint num">${esc(tc)}</span>` : ""}</td>` +
     `<td class="c-moves num">${movesOf(r.plies)}</td>` +
@@ -1155,7 +1220,8 @@ key({ keys: ["y"], label: t("library.key.owner"), group: LIB, view: "library", r
 key({ keys: ["c"], label: t("library.clear"), group: LIB, view: "library", run: on((l) => l.clear()) });
 key({ keys: ["s"], label: t("library.key.sort"), group: LIB, view: "library", run: on((l) => l.nextSort()) });
 key({ keys: ["r"], label: t("library.key.reverse"), group: LIB, view: "library", run: on((l) => l.reverse()) });
-key({ keys: ["n"], label: t("library.key.more", { page: PAGE }), group: LIB, view: "library", run: on((l) => l.more()) });
+key({ keys: ["n"], label: t("library.key.nextPage"), group: LIB, view: "library", run: on((l) => l.goPage(l.page + 1)) });
+key({ keys: ["n"], shift: true, label: t("library.key.prevPage"), group: LIB, view: "library", run: on((l) => l.goPage(l.page - 1)) });
 key({ keys: ["i"], label: t("library.key.import"), group: LIB, view: "library", run: on((l) => { const b = l.$("[data-import]"); b.focus(); b.click(); }) });
 key({ keys: ["a"], label: t("library.key.analyseAll"), group: LIB, view: "library", run: on((l) => (l.sel.size ? l.analyseAll(false, [...l.sel]) : l.analyseAll())) });
 key({ keys: ["q"], label: t("library.key.cancelQueue"), group: LIB, view: "library", when: () => !!(lib && (lib.queue.running || lib.queue.queued)), run: on((l) => l.cancelQueue()) });

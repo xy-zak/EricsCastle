@@ -48,8 +48,12 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
     else await libChange(() => page.press(`#lib-${filter}`, 'Enter'), `${filter}=`);
   };
   const menuItems = () => page.evaluate(() => [...document.querySelectorAll('#menu .mi')].map((m) => m.textContent));
-  // the columns: the tick (and star), date, white, rating, result, black, rating, opening, speed, moves, accuracy
-  const C = { date: 1, white: 2, whiteElo: 3, res: 4, black: 5, blackElo: 6, open: 7, speed: 8, moves: 9 };
+  // the columns: the tick (and star), date, White (name and rating), the result, Black (name and rating), opening,
+  // speed, moves, accuracy
+  const C = { date: 1, white: 2, res: 3, black: 4, open: 5, speed: 6, moves: 7 };
+  // a player cell's rating (or an engine's level) as it shows in brackets: "z_sl (1606)", and the name alone
+  const eloOf = (cell) => /\(([^)]*)\)\s*$/.exec(cell || '')?.[1] || '';
+  const bare = (cell) => (cell || '').replace(/\s*\([^)]*\)\s*$/, '');
   // the games in view at once (a filter's menu needs room under it)
   const toGames = () => page.evaluate(() => document.getElementById('games')?.scrollIntoView({ behavior: 'instant' }));
   const inGames = () => page.waitForFunction(() => { const r = document.getElementById('games')?.getBoundingClientRect(); return r && r.top < innerHeight && r.bottom > 0; });
@@ -136,11 +140,71 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 100);
   ok((await toast()) === '130 added', 'big file: "130 added" (got "' + (await toast()) + '")');
   ok(await total() === 100, 'paging: the first 100 rows');
-  ok((await page.textContent('[data-more]')).includes('100 of 139'), 'paging: "100 of 139"');
-  await page.click('[data-more-btn]');
-  await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 139);
-  ok(await total() === 139, 'paging: [ More ] loads the rest (139)');
-  ok((await page.textContent('[data-more]')).includes('All 139 games'), 'paging: "All 139 games"');
+  ok((await page.textContent('[data-pager]')).includes('1–100 of 139'), 'paging: "1–100 of 139"');
+  await page.click('[data-page="2"]');
+  await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 39);
+  ok(await total() === 39, 'paging: page 2 has the rest (39)');
+  ok((await page.textContent('[data-pager]')).includes('101–139 of 139') && page.url().includes('page=2'), 'paging: "101–139 of 139", page=2 in the address');
+  await libChange(() => page.goBack());
+  await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 100);
+  ok(!page.url().includes('page='), 'back: page 1 again, page= gone from the address');
+  await libChange(() => page.goForward());
+  await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 39);
+  ok(page.url().includes('page=2'), 'forward: page 2 again');
+  await libChange(() => page.click('[data-sort="date"]'), 'sort=date');
+  await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 100);
+  ok(!page.url().includes('page='), 'a sort change goes back to page 1');
+  await libChange(() => page.click('[data-sort="date"]'));
+  await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 100);
+  // the pager's parts, the keys, and the cursor stepping over a page's edge
+  {
+    const rowsIs = (n) => page.waitForFunction((n) => document.querySelectorAll('.lib-table tbody tr').length === n, n);
+    const pg = await page.evaluate(() => ({
+      tags: [...document.querySelectorAll('[data-pager] button')].map((b) => b.tagName + (b.getAttribute('aria-label') ? '' : '!')).join(''),
+      cur: document.querySelector('[data-pager] [aria-current="page"]')?.textContent,
+      prevOff: document.querySelector('[data-page-prev]').disabled, nextOff: document.querySelector('[data-page-next]').disabled,
+      tip: document.querySelector('[data-page-next]').dataset.tip,
+    }));
+    ok(/^(BUTTON)+$/.test(pg.tags) && pg.cur === '1' && pg.prevOff && !pg.nextOff, 'the pager: real buttons with labels, page 1 current, Prev off ' + JSON.stringify(pg));
+    ok(/ · N$/.test(pg.tip), 'Next page\'s tooltip names its key (' + pg.tip + ')');
+    await page.evaluate(() => document.activeElement.blur());
+    await libChange(() => page.keyboard.press('n'), 'offset=100');
+    await rowsIs(39);
+    ok(page.url().includes('page=2') && await page.getAttribute('[data-pager] [aria-current="page"]', 'aria-label') === 'Page 2', 'n: the next page (page=2)');
+    await libChange(() => page.keyboard.press('Shift+N'), 'offset=0');
+    await rowsIs(100);
+    ok(!page.url().includes('page='), '⇧N: the previous page');
+    for (let i = 0; i < 100; i++) await page.keyboard.press('j');
+    await page.waitForSelector('.lib-table tbody tr.cur[data-i="99"]');
+    await libChange(() => page.keyboard.press('j'), 'offset=100');
+    await rowsIs(39);
+    ok(page.url().includes('page=2') && await page.getAttribute('.lib-table tbody tr.cur', 'data-i') === '0', 'j past the last row: the next page, its first row under the cursor');
+    const top = await page.evaluate(() => Math.round(document.querySelector('.lib-scroll').getBoundingClientRect().top));
+    ok(top >= 0 && top < 200, 'a page change brings the table\'s top into view (' + top + ')');
+    await libChange(() => page.keyboard.press('k'), 'offset=0');
+    await rowsIs(100);
+    ok(!page.url().includes('page=') && await page.getAttribute('.lib-table tbody tr.cur', 'data-i') === '99', 'k before the first row: the previous page, its last row');
+    // a filter change goes back to page 1 (and ticks stay across pages: by id)
+    await libChange(() => page.keyboard.press('n'), 'offset=100');
+    await rowsIs(39);
+    await page.click('.lib-table tbody tr:first-child [data-tick]');
+    await libChange(() => page.keyboard.press('Shift+N'), 'offset=0');
+    await rowsIs(100);
+    ok((await page.textContent('[data-sel]')).includes('1 selected'), 'a tick stays across a page change');
+    await page.keyboard.press('Escape');
+    await libChange(() => page.click('[data-page="2"]'), 'offset=100');
+    await rowsIs(39);
+    await libChange(() => page.click('[data-owner="mine"]'), 'owner=mine');
+    ok(!page.url().includes('page='), 'a filter change goes back to page 1');
+    await libChange(() => page.click('[data-owner=""]'));
+    await rowsIs(100);
+    // an address past the last page shows the last one
+    await page.goto(BASE + '#/library/page=999');
+    await rowsIs(39);
+    ok(page.url().includes('page=2'), 'page=999 in the address: the last page, the address corrected');
+    await libChange(() => page.click('[data-page="1"]'), 'offset=0');
+    await rowsIs(100);
+  }
   await page.evaluate(() => scrollTo(0, 0));
   await page.waitForFunction(() => scrollY === 0);
   await shot('lib-light');
@@ -230,16 +294,27 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   ok((await count()).trim() === '139 of 139', 'source Imported: all 139 (every game here was imported)');
   await libChange(() => page.keyboard.press('c'));
   await countIs('139');
-  await page.fill('[data-date="from"]', '2026-11');
-  await page.press('[data-date="from"]', 'Enter');
-  await page.fill('[data-date="to"]', '2026-11-30');
-  await libChange(() => page.press('[data-date="to"]', 'Enter'), 'to=2026-11-30');
+  // the date range: a slider with typed ends (2025 / 2025-03 / 2025-03-14); From fills in the start, To the end
+  const dateFrom = page.locator('.lib-f-date .rng-typed input').nth(0);
+  const dateTo = page.locator('.lib-f-date .rng-typed input').nth(1);
+  await libChange(async () => { await dateFrom.fill('2026-11'); await dateFrom.press('Enter'); }, 'from=2026-11-01');
+  await libChange(async () => { await dateTo.fill('2026-11-30'); await dateTo.press('Enter'); }, 'to=2026-11-30');
   const dates = await col(C.date);
-  ok(await page.inputValue('[data-date="from"]') === '2026-11-01', 'from: "2026-11" becomes 2026-11-01');
+  ok(await dateFrom.inputValue() === '2026-11-01', 'from: "2026-11" becomes 2026-11-01');
   ok(dates.length > 0 && dates.every((d) => d >= '2026-11-01' && d <= '2026-11-30'), `dates: every row in November 2026 (${dates.length})`);
+  await page.evaluate(() => document.activeElement?.blur());
   await libChange(() => page.keyboard.press('c'));
-  await page.waitForFunction(() => document.querySelector('[data-date="from"]')?.value === '');
-  ok(await page.inputValue('[data-date="from"]') === '', 'clear empties the date fields');
+  await page.waitForFunction(() => [...document.querySelectorAll('.lib-f-date .rng-typed input')].every((i) => i.value === ''));
+  ok(await dateFrom.inputValue() === '', 'clear empties the date range');
+  ok(!(await page.getAttribute('.lib-f-date .rng', 'class')).includes('narrow'), 'the date range is a slider at this width, not its typed fields alone');
+  // the slider spans the library's months (the oldest game's to now); from and to in the address come up in it
+  await page.goto(BASE + '#/library/from=2026-11-01&to=2026-11-30');
+  await page.waitForFunction(() => document.querySelectorAll('.lib-f-date .rng-typed input')[1]?.value === '2026-11-30');
+  ok(await dateFrom.inputValue() === '2026-11-01', 'from= and to= in the address: the range shows them');
+  const span = () => page.evaluate(() => { const i = document.querySelector('.lib-f-date input[type=range]'); return Number(i.max) - Number(i.min); });
+  ok(await until(async () => (await span()) > 12, 5000), 'the range spans the library\'s months (' + (await span()) + ')');
+  await page.evaluate(() => document.activeElement?.blur());
+  await libChange(() => page.keyboard.press('c'));
   await page.keyboard.press('/');
   ok(await page.evaluate(() => document.activeElement.matches('[data-q]') && !!document.activeElement.closest('.lib-bar')), '/ focuses the search at the head of the games');
   const najdorf = page.waitForResponse((r) => /\/api\/library\?.*offset=/.test(r.url()) && r.url().includes('q=najdorf'));
@@ -247,7 +322,7 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.waitForFunction(() => location.hash.includes('q=najdorf'));
   await najdorf; await frames();
   const opens = await col(C.open);
-  if (!opens.length) console.log('     najdorf debug:', page.url(), await count(), await page.inputValue('[data-q]'), await page.inputValue('[data-date="from"]'), await page.inputValue('[data-date="to"]'));
+  if (!opens.length) console.log('     najdorf debug:', page.url(), await count(), await page.inputValue('[data-q]'));
   ok(opens.length > 0 && opens.every((o) => /najdorf/i.test(o)), `filter "najdorf": every row a Najdorf (${opens.length})`);
   ok(page.url().includes('q=najdorf'), 'filter field: in the address');
   await page.fill('[data-q]', 'zzqqxx nothing');
@@ -264,18 +339,18 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   const dateCol = await col(C.date);
   ok(sorted(dateCol, -1), 'default: newest first');
   await libChange(() => page.click('[data-sort="white"]'), 'sort=white');
-  ok(sorted(await col(C.white), 1) && page.url().includes('sort=white'), 'sort White: A to Z');
+  ok(sorted((await col(C.white)).map(bare), 1) && page.url().includes('sort=white'), 'sort White: A to Z');
   await libChange(() => page.click('[data-sort="white"]'), 'sort=-white');
-  ok(sorted(await col(C.white), -1) && page.url().includes('sort=-white'), 'sort White again: Z to A');
+  ok(sorted((await col(C.white)).map(bare), -1) && page.url().includes('sort=-white'), 'sort White again: Z to A');
   await libChange(() => page.keyboard.press('s'), 'sort=-whiteElo');
-  const elos = (await col(C.whiteElo)).map((x) => (x ? Number(x) : 0));
+  const elos = (await col(C.white)).map((x) => { const n = Number(eloOf(x)); return isFinite(n) ? n : 0; });
   const known = elos.filter(Boolean);
   const firstUnknown = elos.indexOf(0);
   ok(page.url().includes('sort=-whiteElo') && known.every((x, i) => !i || known[i - 1] >= x) && (firstUnknown < 0 || elos.slice(firstUnknown).every((x) => !x)), 's: next column (White\'s rating, highest first, unknown last)');
   await libChange(() => page.keyboard.press('s'), 'sort=result');
   ok(page.url().includes('sort=result'), 's: next column (the result, between the players)');
   await libChange(() => page.keyboard.press('s'), 'sort=black');
-  ok(sorted(await col(C.black), 1), 's: next column (Black, A to Z)');
+  ok(sorted((await col(C.black)).map(bare), 1), 's: next column (Black, A to Z)');
   await libChange(() => page.click('[data-sort="plies"]'), 'sort=');
   const mv = (await col(C.moves)).map(Number);
   ok(mv.every((x, i) => !i || mv[i - 1] >= x), 'sort Moves: most first');
@@ -302,42 +377,42 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   ok(await page.evaluate(() => !document.querySelector('.lib-q')), 'the search is the library\'s alone');
 
   // ── the library keeps its place: left for another view and come back to (the tab, its key), the same filters,
-  //    rows (More's too), cursor and scroll; a reload starts again ──
+  //    page, rows, cursor and scroll; a reload starts from the address (the page too) ──
   {
     await lib('#/library/sort=white');
-    await page.click('[data-more-btn]');
-    await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 139);
+    await page.click('[data-page="2"]');
+    await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 39);
     await page.evaluate(() => document.activeElement.blur());
     for (let i = 0; i < 3; i++) await page.keyboard.press('j');
     await page.waitForSelector('.lib-table tbody tr.cur[data-i="2"]');
-    await page.evaluate(() => document.querySelector('.lib-table tbody tr[data-i="120"]').scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await page.waitForFunction(() => { const r = document.querySelector('.lib-table tbody tr[data-i="120"]')?.getBoundingClientRect(); return r && r.top >= 0 && r.bottom <= innerHeight; });
-    const where = () => page.evaluate(() => ({ y: Math.round(scrollY), rows: document.querySelectorAll('.lib-table tbody tr').length, cur: document.querySelector('.lib-table tbody tr.cur')?.dataset.id || '', hash: location.hash, mid: document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('tr')?.dataset.i }));
+    await page.evaluate(() => document.querySelector('.lib-table tbody tr[data-i="20"]').scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.waitForFunction(() => { const r = document.querySelector('.lib-table tbody tr[data-i="20"]')?.getBoundingClientRect(); return r && r.top >= 0 && r.bottom <= innerHeight; });
+    const where = () => page.evaluate(() => ({ y: Math.round(scrollY), rows: document.querySelectorAll('.lib-table tbody tr').length, cur: document.querySelector('.lib-table tbody tr.cur')?.dataset.id || '', hash: location.hash, page: document.querySelector('[data-pager] [aria-current="page"]')?.textContent || '', mid: document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('tr')?.dataset.i }));
     const left = await where();
-    ok(left.rows === 139 && left.cur && left.y > 2000, `the place: ${JSON.stringify(left)}`);
+    ok(left.rows === 39 && left.cur && left.page === '2' && left.y > 200, `the place: ${JSON.stringify(left)}`);
     await page.keyboard.press('4');  // not a click on the tab: Playwright's click scrolls the page first (the bar is sticky)
     await page.waitForSelector('.view-play');
     await frames();
     await page.click('.tab[data-view="library"]');
     await page.waitForSelector('.view-library .lib-table tbody tr');
-    await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 139);
+    await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 39);
     let back = await where();
-    ok(back.hash === '#/library/sort=white' && back.rows === 139 && back.cur === left.cur && back.mid === left.mid && Math.abs(back.y - left.y) < 2, `4 to Play, then the Library tab: the same filters, rows, cursor and place at once: ${JSON.stringify(back)}`);
+    ok(back.hash === '#/library/sort=white&page=2' && back.page === '2' && back.rows === 39 && back.cur === left.cur && back.mid === left.mid && Math.abs(back.y - left.y) < 2, `4 to Play, then the Library tab: the same filters, page, rows, cursor and place at once: ${JSON.stringify(back)}`);
     await page.waitForLoadState('networkidle');  // then fetched fresh, the place kept
     back = await where();
-    ok(back.rows === 139 && back.cur === left.cur && Math.abs(back.y - left.y) < 2, `and still, once fetched fresh: ${JSON.stringify(back)}`);
+    ok(back.rows === 39 && back.cur === left.cur && Math.abs(back.y - left.y) < 2, `and still, once fetched fresh: ${JSON.stringify(back)}`);
     await page.keyboard.press('7');
     await page.waitForSelector('.view-settings');
     await page.keyboard.press('2');
     await page.waitForSelector('.view-library .lib-table tbody tr');
-    await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 139);
+    await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 39);
     back = await where();
-    ok(back.hash === '#/library/sort=white' && back.rows === 139 && back.cur === left.cur && Math.abs(back.y - left.y) < 2, `7 then 2: the same: ${JSON.stringify(back)}`);
+    ok(back.hash === '#/library/sort=white&page=2' && back.page === '2' && back.rows === 39 && back.cur === left.cur && Math.abs(back.y - left.y) < 2, `7 then 2: the same: ${JSON.stringify(back)}`);
     await page.reload();
     await page.waitForSelector('.view-library .lib-table tbody tr');
-    await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 100);
+    await page.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 39);
     back = await where();
-    ok(back.hash === '#/library/sort=white' && back.rows === 100 && !back.cur, `a reload: the filters (the address's), the first rows, no cursor: ${JSON.stringify(back)}`);
+    ok(back.hash === '#/library/sort=white&page=2' && back.page === '2' && back.rows === 39 && !back.cur, `a reload: the filters and page (the address's), its rows, no cursor: ${JSON.stringify(back)}`);
   }
 
   // ── your games and the others', engines as one player, ratings ──
@@ -381,14 +456,14 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   ok(items.length === 1 && /^Stockfish/.test(items[0]) && /bot/i.test(items[0]), `player "stock": one Stockfish, marked bot (${items.join(' | ')})`);
   await libChange(() => page.locator('#menu .mi', { hasText: 'Stockfish' }).first().click(), 'player=');
   const sf = await page.evaluate(() => [...document.querySelectorAll('.lib-table tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent.trim())));
-  ok(sf.length === 2 && sf.every((r) => r.includes('Stockfish Bot')), 'Stockfish: both games, the name alone, marked Bot');
-  ok(sf.map((r) => r[C.whiteElo] || r[C.blackElo]).sort().join() === '1800,2100', 'Stockfish: its strength in the rating column (1800, 2100)');
+  ok(sf.length === 2 && sf.every((r) => r.some((x) => x.includes('Stockfish') && x.includes('Bot'))), 'Stockfish: both games, the name alone, marked Bot');
+  ok(sf.map((r) => eloOf(r[C.white]) || eloOf(r[C.black])).sort().join() === '1800,2100', 'Stockfish: its strength in the rating column (1800, 2100)');
   await page.evaluate(() => document.activeElement.blur());
   await libChange(() => page.keyboard.press('c'));
   await countIs('142');
   await libChange(() => page.fill('[data-q]', 'lichess ai'), 'q=lichess');
   const ai = await page.evaluate(() => { const tr = document.querySelector('.lib-table tbody tr'); return { cells: [...tr.children].map((td) => td.textContent.trim()), cls: tr.className }; });
-  ok(ai.cells[C.black] === 'Lichess AI Bot' && ai.cells[C.blackElo] === 'Level 6' && ai.cls.includes('r-bot') && !ai.cls.includes('r-mine'), 'Lichess AI: one player, its level as the rating, the grey (others\' bot) row');
+  ok(ai.cells[C.black].startsWith('Lichess AI') && /Bot/.test(ai.cells[C.black]) && eloOf(ai.cells[C.black]) === 'Level 6' && ai.cls.includes('r-bot') && !ai.cls.includes('r-mine'), 'Lichess AI: one player, its level as the rating, the grey (others\' bot) row');
   await page.fill('[data-q]', '');
   await countIs('142');
   for (const id of botIds) await call('DELETE', '/api/games/' + id);

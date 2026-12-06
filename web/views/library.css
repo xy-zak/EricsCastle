@@ -36,21 +36,36 @@
 .lib-in { width: 12rem; border-bottom-color: var(--faint); padding: 0 0 0.0625rem; }
 .lib-f-opening .lib-in { width: 16rem; }
 .lib-in::placeholder { color: var(--ink-2); }
-.lib-dates { display: inline-flex; align-items: baseline; gap: 0.5rem; }
-.lib-dates .field { width: 6.25rem; padding: 0 0 0.0625rem; border-bottom-color: var(--faint); }
+.lib-dates { display: inline-flex; align-items: baseline; gap: 0.5rem; }  /* the Progress tab's date range */
+/* the Library's date range: a real width, so its track is long enough to drag (range.js turns to typed fields only when it isn't) */
+.lib-f-date { width: 24rem; max-width: 100%; }
+.lib-f-date .rng { width: 100%; }
 .lib-f-end { align-self: end; font-size: 0.875rem; }
 /* the Player and Opening fields' suggestions (the shared menu): you, engines, and whole opening families */
 .mi.mi-bot > span:first-child { color: var(--ink-2); }
 .mi.act.mi-bot > span:first-child { color: inherit; }
 
-/* ── the games table: Vopus's (theme.css), with sortable headers and a row cursor ── */
-.lib-scroll { overflow-x: auto; }
-.lib-table { min-width: 44rem; }
-.lib-table th { white-space: nowrap; }
+/* ── the games table: Vopus's (theme.css), with sortable headers and a row cursor. The columns share the page's
+   width: the opening takes what the others leave, the players just enough for a name and a rating. ── */
+.lib-scroll { overflow-x: auto; scroll-margin-top: calc(var(--top-h, 3.5rem) + 0.5rem); }
+.lib-table { min-width: 56rem; }
+.lib-table th { white-space: nowrap; padding-right: 0.75rem; }
 .th-sort { display: inline-flex; align-items: baseline; gap: 0.25em; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer;
   transition: color .2s, --rond .3s var(--ease); }
 .th-sort:hover, .th-sort.on { color: var(--ink); --rond: 100; }
+.th-paren { letter-spacing: 0; }
+.c-player .th-dir:empty { display: none; }  /* a side's two sort buttons sit close in the brackets until one is on */
 .th-dir { display: inline-block; min-width: 0.75em; }
+/* the widths: Date, Speed and Moves compact, the players a name and a rating wide, Accuracy its numbers and marks,
+   Opening all the room left */
+.lib-table .c-pick { width: 1%; }
+.lib-table .c-date { width: 6.5rem; }
+.lib-table .c-player { width: 12rem; max-width: 12rem; }
+.lib-table .c-score { width: 1%; }
+.lib-table .c-open { width: auto; min-width: 14rem; }
+.lib-table .c-speed { width: 7rem; }
+.lib-table .c-moves { width: 4rem; }
+.lib-table .c-acc { width: 8.5rem; }
 .lib-table tbody tr { cursor: pointer; transition: background .15s; }
 .lib-table tbody tr:hover { background: var(--fill); }
 .lib-table tbody tr:not(.r-mine) { background: var(--others); }
@@ -60,10 +75,18 @@
 .lib-table tbody tr.r-here { outline: 0.125rem solid var(--ink); outline-offset: -0.125rem; }
 .lib-here { display: inline-block; margin-left: 0.5rem; padding: 0 0.3125rem; background: var(--ink); color: var(--bg); font-size: 0.6875rem; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; line-height: 1.5; vertical-align: 0.0625rem; }  /* the cursor: an ink edge, over the row's own paper */
 .lib-table tbody tr.cur.r-mine { background: var(--fill); }
-/* the names are plain; between them, each side's score in a solid box: green won, red lost, grey drew (the number
-   says it too); an unfinished game has a dash */
-.pn { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
-.lib-table .c-score { white-space: nowrap; }
+/* the names are plain; the ratings faint in brackets, inside the name's cell; between the two cells, each side's
+   score in a solid box: green won, red lost, grey drew (the number says it too); an unfinished game has a dash. The
+   three cells read as one: White's name against the score's left, Black's from its right. */
+.pn-cell { display: flex; align-items: baseline; gap: 0.3em; min-width: 0; }
+.c-w .pn-cell { justify-content: flex-end; }
+.c-b .pn-cell { justify-content: flex-start; }
+.pn { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.pn-elo { flex: none; color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lib-table .c-w { text-align: right; padding-right: 0.4rem; }
+.lib-table .c-b { padding-left: 0.4rem; }
+.lib-table th.c-w { text-align: right; }
+.lib-table .c-score { padding-left: 0.4rem; padding-right: 0.4rem; white-space: nowrap; }
 .lib-table th.c-score { text-align: center; }
 .c-score { text-align: center; }
 .sc { display: inline-block; min-width: 1.625em; padding: 0.0625rem 0.3em; font-weight: 600; text-align: center; line-height: 1.35; }
@@ -71,18 +94,22 @@
 .sc-win { background: var(--green); color: var(--bg); }
 .sc-loss { background: var(--del); color: var(--bg); }
 .sc-draw { background: color-mix(in srgb, var(--ink) 22%, var(--bg)); color: var(--ink); }
-.lib-bot { margin-left: 0.15em; padding: 0 0.3em; border: 0.0625rem solid var(--line-2); color: var(--faint); font-size: 0.6875rem; font-weight: 450; text-transform: uppercase; letter-spacing: .03em; vertical-align: 0.1em; }
+.lib-bot { flex: none; margin-left: 0.15em; padding: 0 0.3em; border: 0.0625rem solid var(--line-2); color: var(--faint); font-size: 0.6875rem; font-weight: 450; text-transform: uppercase; letter-spacing: .03em; vertical-align: 0.1em; }
 .lib-table td:first-child { padding-left: 0.5rem; white-space: nowrap; font-weight: inherit; }  /* the date: not bold */
 .lib-table th:first-child { padding-left: 0.5rem; }
 .lib-table td a { display: block; }
-.c-player { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.c-elo { width: 1%; white-space: nowrap; color: var(--ink-2); }
-.lib-table th.c-elo { padding-right: 1.5rem; }
 .lib-table .nw { white-space: nowrap; }
-.c-open { min-width: 12rem; }
 .c-speed, .c-moves, .c-acc { white-space: nowrap; }
-.lib-more { margin-top: 1.25rem; }
 .lib-none { padding: 0.5rem 0 1rem; }
+
+/* ── the pager under the table: ‹ Prev 1 2 3 … 12 … 384 Next › and how many rows this page is ── */
+.lib-pager { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; margin-top: 1.25rem; font-size: 0.9375rem; }
+.lib-pg-list { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.125rem 0.375rem; }
+.lib-pg { min-width: 1.5em; padding: 0 0.25em; font-variant-numeric: tabular-nums; text-align: center; }
+.lib-pg.on { color: var(--ink); font-weight: 650; text-decoration: underline; text-decoration-color: var(--ink); text-underline-offset: 0.2em; }
+.lib-pg:disabled, .lib-pg-step:disabled { color: var(--line-2); cursor: default; }
+.lib-pg-dots { padding: 0 0.125rem; }
+.lib-pg-n { margin-left: auto; }
 
 /* ── ticking games (the first column), the selection's bar over the table, and the stars ── */
 .lib-table .c-pick { width: 1%; padding-right: 0.625rem; white-space: nowrap; vertical-align: top; }
@@ -259,8 +286,15 @@
   /* the filters' rows wrap on their own, each still a row */
   .lib-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem; }
   .lib-frow { display: flex; flex-wrap: wrap; align-items: end; gap: 0.875rem 1.75rem; }
+  .lib-f-date { flex: 1 1 22rem; width: auto; max-width: 30rem; }
   .lib-f-end { margin-left: auto; }
   .lib-table .c-moves { display: none; }  /* the accuracy matters more here than the number of moves */
+  .lib-table { min-width: 0; }
+  .lib-table .c-date { width: 6rem; }
+  .lib-table .c-player { width: 9rem; max-width: 9rem; }
+  .lib-table .c-open { min-width: 8rem; }
+  .lib-table .c-speed { width: 6rem; }
+  .lib-table .c-acc { width: 7rem; }
   .an { --bw: min(100%, calc(100svh - var(--top-h, 3.5rem) - 9rem), 40rem); grid-template-columns: minmax(0, 1fr); }
   .an-left { justify-content: center; }
   .an-col { width: var(--bw); max-width: calc(100vw - 2 * var(--gutter) - var(--ebw) - var(--ebg)); }
@@ -278,19 +312,19 @@
   .lib-filters { gap: 0.75rem 1.25rem; }
   .lib-dd { min-width: 0; }
   .lib-f-date, .lib-f-player, .lib-f-opening { flex: 1 1 100%; }
+  .lib-f-date { width: auto; max-width: none; }
   .lib-in, .lib-f-opening .lib-in { width: 100%; }
   .lib-f-end { margin-left: 0; }
-  /* narrow: each game is a small card (players and result, then the date, then the opening); the headers stay as a
-     row of sort buttons */
+  /* narrow: each game is a small card (players, each with its rating, beside the result, then the date, then the
+     opening); the headers stay as a row of sort buttons */
   .lib-table { min-width: 0; }
   .lib-table, .lib-table thead, .lib-table tbody { display: block; }
   .lib-table thead tr { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding-bottom: 0.5rem; }
   .lib-table th { padding: 0; }
   .lib-table th:first-child { padding-left: 0; }
   .lib-table .c-speed, .lib-table .c-moves { display: none; }
-  .lib-table th.c-elo { display: none; }  /* the ratings sit by the names; sort by them on a wider screen */
   /* each side's score beside its name, the two boxes stacked; the date under the opening, beside the accuracy */
-  .lib-table tbody tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "pick res white welo" "pick res black belo" "pick open open open" "pick date date acc";
+  .lib-table tbody tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "pick res white white" "pick res black black" "pick open open open" "pick date date acc";
     gap: 0 0.625rem; padding: 0.5rem 0.5rem 0.625rem; border-top: 0.0625rem solid var(--line); }
   .lib-table td { padding: 0; border: 0; font-size: 0.9375rem; }
   .lib-table td.c-pick { grid-area: pick; padding: 0.125rem 0 0; }
@@ -298,18 +332,16 @@
   .lib-sel { gap: 0.375rem 1rem; }
   .lib-sel-do { width: 100%; margin-left: 0; }
   .lib-table td.c-date { grid-area: date; margin-top: 0.125rem; padding: 0; font-weight: 450; font-size: 0.8125rem; color: var(--faint); }
-  .lib-table td.c-w { grid-area: white; }
-  .lib-table td.c-elo { width: auto; }
-  .lib-table td.c-welo { grid-area: welo; justify-self: end; font-size: 0.875rem; }
-  .lib-table td.c-b { grid-area: black; }
-  .lib-table td.c-belo { grid-area: belo; justify-self: end; font-size: 0.875rem; }
-  .lib-table td.c-score { grid-area: res; display: flex; flex-direction: column; justify-content: space-around; }
+  .lib-table td.c-w { grid-area: white; text-align: left; padding: 0; }
+  .lib-table td.c-b { grid-area: black; padding: 0; }
+  .lib-table td.c-w .pn-cell, .lib-table td.c-b .pn-cell { justify-content: flex-start; }
+  .lib-table td.c-score { grid-area: res; display: flex; flex-direction: column; justify-content: space-around; padding: 0 0.4rem; }
   .lib-table td.c-score .sc + .sc { margin-left: 0; }
   .lib-table td.c-open { grid-area: open; margin-top: 0.25rem; color: var(--ink-2); font-size: 0.875rem; }
   .lib-table td.c-acc { grid-area: acc; justify-self: end; margin-top: 0.25rem; font-size: 0.875rem; }
-  .c-player { max-width: none; }
   .lib-table td .faint { font-weight: 450; }
-  .c-open { min-width: 0; }
+  .lib-table .c-player, .lib-table .c-date, .lib-table .c-score, .lib-table .c-acc { width: auto; max-width: none; }
+  .lib-pg-n { flex-basis: 100%; margin-left: 0; }
   .an { --ebw: 1.125rem; --ebg: 0.375rem; --bw: calc(100vw - 2 * var(--gutter) - var(--ebw) - var(--ebg)); padding-top: 0.5rem; }
   .ep-line { grid-template-columns: 3.25rem minmax(0, 1fr); }
   .ep-mvs { height: 1.5em; }  /* one row each on a phone (all of the line being previewed) */

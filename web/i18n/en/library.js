@@ -124,10 +124,14 @@ export default {
   "library.clear": "Clear filters",
   // games shown of all of them: "120 of 1,234"
   "library.countOf": "{shown} of {all}",
-  "library.more": "More",
-  "library.moreTip": "Show the next {page}",
-  "library.allGames.one": "{count} game",
-  "library.allGames.other": "All {count} games",
+  // the pager: "‹ Prev 1 2 3 … 12 … 384 Next ›" and "1–100 of 38,201"
+  "library.pages": "Pages",
+  "library.page.prev": "Previous page",
+  "library.page.next": "Next page",
+  "library.page.prevShort": "Prev",
+  "library.page.nextShort": "Next",
+  "library.page.go": "Page {n}",
+  "library.page.range": "{from}–{to} of {total}",
 
   // ── the Library's keys ──
   "library.key.next": "Next game in the table",
@@ -140,7 +144,8 @@ export default {
   "library.key.open": "Open the game under the cursor",
   "library.key.sort": "Sort by the next column",
   "library.key.reverse": "Reverse the order",
-  "library.key.more": "Show the next {page} games",
+  "library.key.nextPage": "Next page of games",
+  "library.key.prevPage": "Previous page of games",
   "library.key.import": "Import: paste PGN or FEN, choose files",
 
   // ── analysis (M4): the Accuracy column, its filters and sort, Analyse all and the queue's line ──

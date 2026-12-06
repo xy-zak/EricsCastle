@@ -78,6 +78,15 @@ app.revealData = async () => {
 // ── views: #/home, #/explorer, #/library, #/analyse, #/play, #/progress, #/guide, #/settings, each with optional arguments:
 //    #/analyse/<game id> ──
 let cleanup = null, first = true, shown = null;
+// Each history entry gets a number in history.state (__nav) the first time it is shown, and every new entry the app
+// pushes gets one too. So a show that finds one already there is the browser walking its history (back/forward), not a
+// fresh pick: views like the Library then follow the address rather than where they were left.
+let navSeq = 0;
+const tagEntry = () => {
+  if (history.state?.__nav != null) return;
+  history.replaceState({ ...(history.state || {}), __nav: ++navSeq }, "");
+};
+const entryNav = () => history.state?.__nav != null;
 
 // app.go("analyse", id) opens #/analyse/<id>. Arguments are URL-encoded, so any string is safe; = & + , : stay as
 // they are (they are fine in an address and keep a query string like the library's filters readable).
@@ -95,6 +104,7 @@ app.setArgs = (args, { replace = false } = {}) => {
   const h = hashOf(S.view, args);
   if (location.hash === h) return;
   history[replace ? "replaceState" : "pushState"](null, "", h);
+  tagEntry();
   shown = S.view + "/" + args.join("/");
 };
 
@@ -114,6 +124,8 @@ function show() {
   if (/^#\/explorer\/signin(\/|$)/.test(location.hash)) history.replaceState(null, "", "#/settings/signin" + location.hash.slice("#/explorer/signin".length));
   const { id, args } = wanted();
   const key = id + "/" + args.join("/");
+  const walking = entryNav();
+  tagEntry();
   if (key === shown) return;
   const same = id === S.view;
   if (cleanup) {
@@ -126,7 +138,7 @@ function show() {
   main.replaceChildren();
   main.className = "view view-" + id;
   try {
-    cleanup = v.render(main, args) || null;
+    cleanup = v.render(main, args, { history: walking }) || null;
   } catch (err) {
     console.error(err);
     shown = null;  // the same address can try again

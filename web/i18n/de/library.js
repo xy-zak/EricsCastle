@@ -111,10 +111,14 @@ export default {
   "library.noMatchText": "Nichts in der Bibliothek passt zu allen Filtern zugleich. Lockere einen, oder lösche alle.",
   "library.clear": "Filter löschen",
   "library.countOf": "{shown} von {all}",
-  "library.more": "Mehr",
-  "library.moreTip": "Die nächsten {page} zeigen",
-  "library.allGames.one": "{count} Partie",
-  "library.allGames.other": "Alle {count} Partien",
+  // der Seitenwechsler: „‹ Zurück 1 2 3 … 12 … 384 Weiter ›“ und „1–100 von 38.201“
+  "library.pages": "Seiten",
+  "library.page.prev": "Vorige Seite",
+  "library.page.next": "Nächste Seite",
+  "library.page.prevShort": "Zurück",
+  "library.page.nextShort": "Weiter",
+  "library.page.go": "Seite {n}",
+  "library.page.range": "{from}–{to} von {total}",
 
   // ── die Tasten der Bibliothek ──
   "library.key.next": "Nächste Partie in der Tabelle",
@@ -127,7 +131,8 @@ export default {
   "library.key.open": "Die Partie unter dem Cursor öffnen",
   "library.key.sort": "Nach der nächsten Spalte sortieren",
   "library.key.reverse": "Die Reihenfolge umkehren",
-  "library.key.more": "Die nächsten {page} Partien zeigen",
+  "library.key.nextPage": "Nächste Seite Partien",
+  "library.key.prevPage": "Vorige Seite Partien",
   "library.key.import": "Importieren: PGN oder FEN einfügen, Dateien wählen",
 
   // ── Analyse (M4): die Spalte Genauigkeit, ihre Filter und Sortierung, Alle analysieren und die Zeile der Warteschlange ──

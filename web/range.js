@@ -46,7 +46,7 @@ export function rangeSlider({
   const nearest = (n) => S.reduce((b, s, i) => (Math.abs(s - n) < Math.abs(S[b] - n) ? i : b), 0);
 
   let pLo = domMin, pHi = domMax;   // the thumbs' positions (a value, or a month index)
-  let vLo = null, vHi = null;       // the values handed out (null: no limit)
+  let vLo = lo ?? null, vHi = hi ?? null;  // the values handed out (null: no limit), from the options at first
   let tLo = null, tHi = null;       // the typed fields
 
   const clamp = (p) => Math.max(domMin, Math.min(domMax, p));

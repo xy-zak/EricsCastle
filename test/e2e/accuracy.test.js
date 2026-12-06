@@ -316,7 +316,7 @@ function analysisFor(game, s) {
     ok(curId && await p.getAttribute('.lib-table tbody tr.cur', 'data-id') === curId && await p.getAttribute('.lib-table tbody tr.cur', 'data-i') !== '2',
       'again(): the cursor stays on its game when the rows move');
     await p.unroute(isFirst);
-    // 3. more than 1000 rows shown (padded answers): again() asks for them all, in pages of 1000, and keeps them
+    // 3. again() asks only for the page shown: 100 rows at the page's offset (page 2: offset 100)
     const real = (await api('/api/library?limit=100')).body.rows;
     const asked = [];
     const isPage = (u) => u.pathname === '/api/library' && u.searchParams.has('offset');
@@ -330,16 +330,13 @@ function analysisFor(game, s) {
     });
     await p.reload();
     await p.waitForSelector('.lib-table tbody tr');
-    for (let i = 0; i < 10; i++) {
-      await p.click('[data-more-btn]');
-      await until(async () => await rowsNow() >= 100 * (i + 2), 5000);
-    }
-    const before = await rowsNow();
+    await p.click('[data-page="2"]');
+    await until(async () => await rowsNow() === 100 && (await p.textContent('[data-pager]')).includes('101–200 of 1,100'), 10000);
     asked.length = 0;
     done();
-    await until(async () => await rowsNow() === 1100 && asked.includes('0+1000') && asked.includes('1000+100'), 15000);
-    ok(before === 1100 && await rowsNow() === 1100 && asked.includes('0+1000') && asked.includes('1000+100'),
-      'again(): 1100 rows shown stay 1100, asked as 0+1000 and 1000+100 (had ' + before + ', asked ' + asked.join(' ') + ')');
+    await until(() => asked.includes('100+100'), 15000);
+    ok(await rowsNow() === 100 && asked.length > 0 && asked.every((x) => x === '100+100'),
+      'again(): the page shown is fetched again, only it (100+100) (asked ' + asked.join(' ') + ')');
     await p.unroute(isPage);
     await c.close();
   }

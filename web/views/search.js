@@ -203,8 +203,8 @@ export class Search {
           <div class="sy-res-bar" data-sbar></div>
           <p class="faint sy-capped" data-scapped hidden></p>
           <div class="lib-scroll"><table class="sy-table"><thead><tr>
-            <th class="c-pick"><span class="sr">${th("sync.res.pick")}</span></th><th>${th("library.col.date")}</th><th>${th("app.white")}</th><th class="c-elo">${th("library.col.rating")}</th>
-            <th class="c-score">${th("library.col.result")}</th><th>${th("app.black")}</th><th class="c-elo">${th("library.col.rating")}</th>
+            <th class="c-pick"><span class="sr">${th("sync.res.pick")}</span></th><th>${th("library.col.date")}</th><th class="c-w">${th("app.white")}</th>
+            <th class="c-score">${th("library.col.result")}</th><th class="c-b">${th("app.black")}</th>
             <th>${th("library.col.opening")}</th><th class="c-speed">${th("library.col.speed")}</th><th class="c-moves num">${th("library.col.moves")}</th>
           </tr></thead><tbody data-srows></tbody></table></div>
         </div>
@@ -877,11 +877,14 @@ export class Search {
     const site = this.state?.params?.site;
     // top games say which list they came from (a Lichess position has both)
     const list = r.list ? ` <span class="faint sy-list">${esc(t(r.list === "recent" ? "sync.res.recent" : "sync.res.top"))}</span>` : "";
+    // a side's cell: its name and its rating in brackets (as the library's), White's right-aligned against the score
+    const player = (name, side, elo) => `<td class="c-player c-${side[0]}"><span class="pn-cell"><span class="pn">${esc(name || "?")}</span>` +
+      (elo ? ` <span class="pn-elo num">(${esc(String(elo))})</span>` : "") + `</span></td>`;
     return `<tr data-id="${esc(r.id)}" class="${r.inLibrary ? "r-in" : ""}${cur ? " cur" : ""}">` +
       `<td class="c-pick">${pick}</td><td class="num c-date">${esc(shortDate(r.date))}${list}</td>` +
-      `<td class="c-player c-w"><span class="pn">${esc(r.white || "?")}</span></td><td class="c-elo c-welo num">${r.whiteElo || ""}</td>` +
+      player(r.white, "white", r.whiteElo) +
       `<td class="c-score num" aria-label="${esc(resultText(r.result))}">${score}</td>` +
-      `<td class="c-player c-b"><span class="pn">${esc(r.black || "?")}</span></td><td class="c-elo c-belo num">${r.blackElo || ""}</td>` +
+      player(r.black, "black", r.blackElo) +
       `<td class="c-open">${r.opening ? esc(r.opening) : `<span class="faint">—</span>`}${r.eco ? ` <span class="faint num nw">${esc(r.eco)}</span>` : ""}</td>` +
       `<td class="c-speed">${esc(speedWord(r.speed, site))}${tc ? ` <span class="faint num">${esc(tc)}</span>` : ""}</td>` +
       `<td class="c-moves num">${movesOf(r.plies)}</td></tr>`;

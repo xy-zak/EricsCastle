@@ -131,10 +131,12 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
 .sy-table .c-date { white-space: nowrap; }
 .sy-table tr.r-in td:not(.c-pick) { color: var(--ink-2); }
 .sy-in { padding: 0 0.3em; border: 0.0625rem solid var(--line-2); color: var(--faint); font-size: 0.6875rem; text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
-.sy-table .c-elo { width: 1%; white-space: nowrap; color: var(--ink-2); }
-.sy-table .c-score { white-space: nowrap; text-align: center; }
+.sy-table .c-score { white-space: nowrap; text-align: center; padding: 0 0.4rem; }
 .sy-table .c-speed, .sy-table .c-moves { white-space: nowrap; }
-.sy-table .c-player { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sy-table .c-player { width: 12rem; max-width: 12rem; overflow: hidden; }
+.sy-table .c-w { text-align: right; padding-right: 0.4rem; }
+.sy-table .c-b { padding-left: 0.4rem; }
+.sy-table th.c-w { text-align: right; }
 /* the preview: the players and the result, the board, ← →, the moves, Add this game */
 .sy-pre { position: sticky; top: calc(var(--top-h, 3.5rem) + 0.75rem); display: grid; gap: 0.5rem; min-width: 0; padding-top: 0.625rem; border-top: 0.0625rem solid var(--ink);
   animation: plr-in .35s var(--spring) both; }
@@ -169,7 +171,7 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
   .sy-table { min-width: 0; }
   .sy-table, .sy-table tbody { display: block; }
   .sy-table thead { display: none; }
-  .sy-table tbody tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "pick res white welo" "pick res black belo" "pick open open open" "pick date speed speed";
+  .sy-table tbody tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "pick res white white" "pick res black black" "pick open open open" "pick date speed speed";
     gap: 0 0.625rem; padding: 0.5rem 0.5rem 0.625rem; border-top: 0.0625rem solid var(--line); }
   .sy-table td { padding: 0; border: 0; font-size: 0.9375rem; }
   .sy-table td.c-pick { grid-area: pick; padding: 0.25rem 0 0; width: auto; }
@@ -177,11 +179,9 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
   .sy-table td.c-pick .sy-in { display: inline-block; width: 0.8125rem; padding: 0; border: 0; font-size: 0; text-align: center; }
   .sy-table td.c-pick .sy-in::before { content: "\2713"; color: var(--faint); font-size: 0.875rem; }
   .sy-table td.c-date { grid-area: date; margin-top: 0.125rem; font-size: 0.8125rem; color: var(--faint); }
-  .sy-table td.c-w { grid-area: white; max-width: none; }
-  .sy-table td.c-b { grid-area: black; max-width: none; }
-  .sy-table td.c-elo { width: auto; }
-  .sy-table td.c-welo { grid-area: welo; justify-self: end; font-size: 0.875rem; }
-  .sy-table td.c-belo { grid-area: belo; justify-self: end; font-size: 0.875rem; }
+  .sy-table td.c-w { grid-area: white; max-width: none; text-align: left; padding: 0; }
+  .sy-table td.c-b { grid-area: black; max-width: none; padding: 0; }
+  .sy-table td.c-w .pn-cell, .sy-table td.c-b .pn-cell { justify-content: flex-start; }
   .sy-table td.c-score { grid-area: res; display: flex; flex-direction: column; justify-content: space-around; }
   .sy-table td.c-score .sc + .sc { margin-left: 0; }
   .sy-table td.c-open { grid-area: open; margin-top: 0.25rem; color: var(--ink-2); font-size: 0.875rem; }
