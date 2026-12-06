@@ -292,8 +292,9 @@ function liSpeed(limit = 0, increment = 0, days = 0) {
   return est < 30 ? "ultraBullet" : est < 180 ? "bullet" : est < 480 ? "blitz" : est < 1500 ? "rapid" : "classical";
 }
 
-// whether the Board API can play a challenge: standard chess, blitz or slower (a challenge is a friend's game).
-const liBoardable = (ch) => (!ch.variant?.key || ch.variant.key === "standard") && ch.speed !== "bullet" && ch.speed !== "ultraBullet";
+// compat.board as Lichess says it: blitz or slower (a challenge is a friend's game). Lichess's Board API plays the
+// variants too, so a Chess960 or Atomic challenge is board-compatible here as there: the app must refuse it itself.
+const liBoardable = (ch) => ch.speed !== "bullet" && ch.speed !== "ultraBullet";
 
 // a new Lichess id: 8 letters and digits
 const liNewID = () => ("c" + (++liChallengeSeq).toString(36)).padEnd(8, "x");

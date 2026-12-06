@@ -419,6 +419,23 @@ func TestLiveGameStartAndFinish(t *testing.T) {
 	}
 }
 
+// A variant's game is a website game, though Lichess marks it board-compatible; one from a position is the app's.
+func TestLiveVariantGameNotBoard(t *testing.T) {
+	f := &fakeLive{events: make(chan string)}
+	s, _ := signedIn(t, f)
+	until(t, "the stream", func() bool { return s.live.view().Stream == "connected" })
+	atomic, pos := eventGame("atomic12"), eventGame("frompos1")
+	atomic.Variant, pos.Variant = "atomic", "fromPosition"
+	f.send(t, gameLine(t, "gameStart", atomic))
+	f.send(t, gameLine(t, "gameStart", pos))
+	until(t, "both games", func() bool { return len(s.live.view().Games) == 2 })
+	for _, g := range s.live.view().Games {
+		if want := g.ID == "frompos1"; g.Board != want {
+			t.Errorf("%s: board %v, want %v", g.ID, g.Board, want)
+		}
+	}
+}
+
 // A website game's clock comes from its export (once, when it enters the set), and is broadcast with the game.
 func TestLiveWebsiteGameClock(t *testing.T) {
 	f := &fakeLive{events: make(chan string), gameInfos: map[string]string{

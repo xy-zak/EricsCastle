@@ -60,6 +60,10 @@ export function timeWords(tc) {
   return limit ? tcText(limit, tc.increment || 0) : `0+${tc.increment || 0}`;
 }
 const nameOf = (u) => u?.name || "?";
+// a variant other than standard chess (Chess960, Atomic…): the app plays standard chess only, so such a challenge
+// is accepted on lichess.org, and declined with Lichess's "I don't play this variant".
+const variantOf = (c) => (c?.variant && c.variant !== "standard" ? c.variant : "");
+const variantWord = (v) => (has("analyse.variant." + v) ? t("analyse.variant." + v) : v);
 
 // ── the cards ──
 let stack = null;
@@ -70,7 +74,8 @@ const incoming = () =>
     .sort((a, b) => (a.since || 0) - (b.since || 0));
 const newest = () => incoming().at(-1) || null;
 
-const REASONS = () => [
+const REASONS = (c) => [
+  ...(variantOf(c) ? [{ value: "variant", text: t("play.lichess.reason.variant") }] : []),
   { value: "later", text: t("play.lichess.reason.later") },
   { value: "tooFast", text: t("play.lichess.reason.tooFast") },
   { value: "tooSlow", text: t("play.lichess.reason.tooSlow") },
@@ -87,7 +92,8 @@ async function answer(c, act, reason) {
       await api(`/api/lichess/challenges/${encodeURIComponent(c.id)}/accept`, { method: "POST" });
       expectGame(c.id);
     } else {
-      await api(`/api/lichess/challenges/${encodeURIComponent(c.id)}/decline`, { method: "POST", body: { reason: reason || "generic" } });
+      const why = reason || (variantOf(c) ? "variant" : "generic");
+      await api(`/api/lichess/challenges/${encodeURIComponent(c.id)}/decline`, { method: "POST", body: { reason: why } });
     }
   } catch (err) {
     answered.delete(c.id);
@@ -104,11 +110,12 @@ function card(c, isNewest) {
   const u = c.challenger || {};
   const who = esc(u.name || "?") + (u.rating ? ` <span class="ch-rating num">(${esc(u.rating)})</span>` : "");
   const rematch = c.rematchOf && S.lgames.has(c.rematchOf);
+  const variant = variantOf(c);
   const acceptTip = isNewest ? withKey(t("play.lichess.accept"), "Shift+A") : t("play.lichess.accept");
   const declineTip = isNewest ? withKey(t("play.lichess.decline"), "Shift+D") : t("play.lichess.decline");
   wrap.innerHTML = `
     <p class="ch-who"><b>${who}</b> ${th("play.lichess.challengesYou")}${rematch ? ` · ${th("play.lichess.rematchWanted")}` : ""}</p>
-    <p class="ch-meta"><span class="num">${esc(timeWords(c.timeControl))}</span> ${esc(speedWord(c.speed))} · ${esc(c.rated ? t("analyse.rated") : t("analyse.casual"))} · ${th("play.lichess.youPlay", { colour: esc(colourWord(c.finalColor || c.color)) })}</p>
+    <p class="ch-meta">${variant ? `<b class="ch-variant">${esc(variantWord(variant))}</b> · ` : ""}<span class="num">${esc(timeWords(c.timeControl))}</span> ${esc(speedWord(c.speed))} · ${esc(c.rated ? t("analyse.rated") : t("analyse.casual"))} · ${th("play.lichess.youPlay", { colour: esc(colourWord(c.finalColor || c.color)) })}</p>
     <p class="ch-acts">
       ${c.board
         ? `<button class="do go" type="button" data-ch="${esc(c.id)}" data-act="accept" data-tip="${esc(acceptTip)}">${th("play.lichess.accept")}</button>`
@@ -123,7 +130,7 @@ function card(c, isNewest) {
     b.type = "button";
     b.dataset.tip = t("play.lichess.reasonTip");
     b.setAttribute("aria-label", t("play.lichess.reason"));
-    menuButton(b, REASONS(), (v) => answer(c, "decline", v));
+    menuButton(b, REASONS(c), (v) => answer(c, "decline", v));
     slot.replaceWith(b);
   }
   return wrap;

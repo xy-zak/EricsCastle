@@ -302,14 +302,24 @@ func (l *live) replace(gen int, games []lichess.EventGame) {
 	})
 }
 
-// apply adds or updates one game (gameStart); a status other than created or started means it has finished.
+// apply adds or updates one game (gameStart); a status other than created or started means it has finished. A
+// variant's game is a website game whatever its compat says: Lichess marks Chess960, Atomic… board-compatible, but
+// the app's board plays standard rules only (from the start or from a position).
 func (l *live) apply(gen int, g lichess.EventGame) {
+	if !standardRules(g.Variant) {
+		g.Compat.Board = false
+	}
 	switch g.Status.Name {
 	case "", "created", "started":
 		l.update(gen, func(m map[string]lichess.EventGame) { m[g.GameID] = g })
 	default:
 		l.finish(gen, g.GameID)
 	}
+}
+
+// standardRules is whether a game's variant plays by standard chess's rules: standard, or from a position.
+func standardRules(v lichess.EventVariant) bool {
+	return v == "" || v == "standard" || v == "fromPosition"
 }
 
 // finish takes a game out (gameFinish).

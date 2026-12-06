@@ -627,6 +627,29 @@ func TestAcceptNotBoard(t *testing.T) {
 	}
 }
 
+// A variant's challenge is one to accept on lichess.org, though Lichess marks it board-compatible.
+func TestAcceptVariant(t *testing.T) {
+	s, f := lobbySignedIn(t)
+	c, _ := dialWS(t, s)
+	read(t, c, "hello")
+	read(t, c, "fairplay")
+	read(t, c, "challenges")
+	ch := incoming("ch960In")
+	ch.Variant = "chess960"
+	f.send(t, challengeEvent(t, "challenge", ch, lichess.EventCompat{Board: true}))
+	if m := read(t, c, "challenge"); m.Challenge == nil || m.Challenge.Board || m.Challenge.Variant != "chess960" {
+		t.Fatalf("challenge = %+v", m.Challenge)
+	}
+	before := len(f.lobbyTook())
+	w := do(s, "POST", "/api/lichess/challenges/ch960In/accept", "", jsonHdr)
+	if w.Code != http.StatusConflict || !strings.Contains(errorOf(t, w.Body), "accept it on lichess.org") {
+		t.Errorf("accept: %d %s", w.Code, w.Body)
+	}
+	if after := len(f.lobbyTook()); after != before {
+		t.Errorf("a refused accept asked Lichess %d times", after-before)
+	}
+}
+
 // A new event stream connection resynchronises the lobby from GET /api/challenge.
 func TestLobbyResync(t *testing.T) {
 	s, f := lobbySignedIn(t)
