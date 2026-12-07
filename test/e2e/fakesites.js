@@ -3,11 +3,15 @@
 // ERICSCASTLE_EXPLORER_URL = <url>explorer), so no test ever asks the real sites. The answers are shaped like the
 // real ones, made from the clients' own test data (internal/lichess/testdata, internal/chesscom/testdata).
 //
-//   Lichess    GET /api/user/{name}          DrNykterstein, Z_sl, Tactician, SlowStream, slowpoke; anyone else 404
+//   Lichess    GET /api/user/{name}          DrNykterstein, Z_sl, Tactician, SlowStream, slowpoke, Rival; anyone else 404.
+//                                            Z_sl and Rival have a profile.flag and some provisional perfs, for the
+//                                            player cards (live game); Rival is an IM
 //              GET /api/games/user/{name}    NDJSON, honouring since / until / max / sort=dateDesc / vs / rated /
 //                                            perfType; slowpoke's first ask: 429. Tactician has 36 made-up games
 //                                            (speeds, ratings, openings, opponents, a month apart from Jan 2023);
-//                                            SlowStream 40, sent one every 300 ms
+//                                            SlowStream 40, sent one every 300 ms. With moves=false (a player card's
+//                                            record) the lines are slim and come from LI_RECORDS (Z_sl against Rival:
+//                                            two wins, a draw, two losses, an aborted game and one still going)
 //              GET /oauth                  consent, auto-approved: 302 to redirect_uri with a code (and state), the
 //                                            code remembering the challenge; with ?deny (or /_fake/oauth-deny first)
 //                                            302 with error=access_denied instead
@@ -101,9 +105,9 @@ const OPENINGS = [
 const PERFS = [["bullet", "60+0"], ["blitz", "180+2"], ["rapid", "600+5"], ["classical", "1800+20"], ["blitz", "300+0"], ["ultraBullet", "15+0"], ["correspondence", "-"]];
 const OPPONENTS = ["Rival", "Bobby", "Carla"];
 const MONTH = 30.5 * 24 * HOUR;
-function madeUser(name, ratings) {
+function madeUser(name, ratings, extra = {}) {
   const perfs = Object.fromEntries(Object.entries(ratings).map(([k, r]) => [k, { games: 40, rating: r, rd: 60, prog: 0 }]));
-  return { id: name.toLowerCase(), username: name, url: "https://lichess.org/@/" + name, perfs, createdAt: 1600000000000, count: { all: 40, rated: 30 } };
+  return { id: name.toLowerCase(), username: name, url: "https://lichess.org/@/" + name, perfs, createdAt: 1600000000000, count: { all: 40, rated: 30 }, ...extra };
 }
 function madeGames(name, n, first) {
   const out = [];
@@ -152,13 +156,43 @@ const LICHESS = {
   // a long, slow stream (a game every 300 ms): a sync of it is still running when a search starts
   slowstream: { user: madeUser("SlowStream", { blitz: 1700 }), games: madeGames("SlowStream", 40, Date.UTC(2024, 0, 3, 9)), every: 300 },
   // the sign-in's account: a few games, so its first sync has something to add
-  z_sl: { user: madeUser("Z_sl", { blitz: 1900, rapid: 1850 }), games: madeGames("Z_sl", 3, Date.UTC(2024, 2, 3, 9)) },
+  z_sl: {
+    user: madeUser("Z_sl", { blitz: 1900, rapid: 1850 }, { profile: { flag: "GB-SCT", bio: "hi" }, title: "FM" }),
+    games: madeGames("Z_sl", 3, Date.UTC(2024, 2, 3, 9)),
+  },
+  // the opponent of the live games' cards: an IM from Germany, a provisional rapid rating, no bullet games, and (an
+  // older account) the country in profile.country alone is covered by the Go tests
+  rival: {
+    user: {
+      id: "rival", username: "RiVaL", title: "IM", url: "https://lichess.org/@/RiVaL", profile: { flag: "DE" }, createdAt: 1500000000000,
+      perfs: { bullet: { games: 0, rating: 1500, rd: 500, prog: 0, prov: true }, blitz: { games: 1532, rating: 1950, rd: 60, prog: 4 },
+        rapid: { games: 9, rating: 1700, rd: 140, prog: 0, prov: true }, classical: { games: 150, rating: 1850, rd: 70, prog: -2 },
+        puzzle: { games: 400, rating: 2300 }, chess960: { games: 12, rating: 1600, prov: true } },
+      count: { all: 1700, rated: 1600 },
+    },
+    games: [],
+  },
   // asked us to slow down: its first ask for games is answered 429 (Lichess's rule: wait a minute)
   slowpoke: {
     user: { id: "slowpoke", username: "SlowPoke", url: "https://lichess.org/@/SlowPoke", perfs: { blitz: { games: 12, rating: 1503, rd: 80, prog: 0 } }, createdAt: 1700000000000, count: { all: 12, rated: 12 } },
     games: [],
     slow: 1,
   },
+};
+
+// What a player card's record asks for (GET /api/games/user/{user}?vs=…&moves=false…): slim lines, by "user|vs".
+const slim = (id, white, black, status, winner) => ({ id, status, ...(winner ? { winner } : {}),
+  players: { white: { user: { name: white, id: white.toLowerCase() } }, black: { user: { name: black, id: black.toLowerCase() } } } });
+const LI_RECORDS = {
+  "z_sl|rival": [
+    slim("rec00001", "Z_sl", "RiVaL", "mate", "white"),           // a win
+    slim("rec00002", "RiVaL", "Z_sl", "resign", "black"),         // a win, with Black
+    slim("rec00003", "Z_sl", "RiVaL", "resign", "black"),         // a loss
+    slim("rec00004", "RiVaL", "Z_sl", "outoftime", "white"),      // a loss, with Black
+    slim("rec00005", "RiVaL", "Z_sl", "stalemate"),               // a draw
+    slim("rec00006", "Z_sl", "RiVaL", "aborted"),                 // not counted
+    slim("rec00007", "Z_sl", "RiVaL", "started"),                 // the game going on now: not counted
+  ],
 };
 
 // ── the opening explorer: the start position, after 1.e4 and after 1.e4 e5 have moves ──
@@ -763,7 +797,14 @@ function lichess(req, res, url, log, body = "") {
     }
     // Lichess's own filters: since / until (ms, inclusive), sort (dateAsc here unless dateDesc), vs (the opponent,
     // any case), rated (true / false), perfType (a comma list), max (after the rest)
-    const q = url.searchParams, since = +(q.get("since") || 0), until = +(q.get("until") || 0), max = +(q.get("max") || 0);
+    const q = url.searchParams;
+    if (q.get("moves") === "false") { // a player card's record: slim lines, one request, no delay between them
+      const lines = LI_RECORDS[decodeURIComponent(m[1]).toLowerCase() + "|" + (q.get("vs") || "").toLowerCase()] || [];
+      log.status = 200;
+      res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+      return res.end(lines.map((g) => JSON.stringify(g) + "\n").join(""));
+    }
+    const since = +(q.get("since") || 0), until = +(q.get("until") || 0), max = +(q.get("max") || 0);
     const vs = (q.get("vs") || "").toLowerCase(), rated = q.get("rated"), perfs = (q.get("perfType") || "").split(",").filter(Boolean);
     const side = (g, c) => g.players?.[c]?.user?.name?.toLowerCase() || "";
     let games = p.games.filter((g) => g.createdAt >= since && (!until || g.createdAt <= until) &&
