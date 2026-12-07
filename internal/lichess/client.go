@@ -40,8 +40,9 @@ type Client struct {
 
 // Rating is one speed's rating on a Profile.
 type Rating struct {
-	Rating int `json:"rating"`
-	Games  int `json:"games"`
+	Rating int  `json:"rating"`
+	Games  int  `json:"games"`
+	Prov   bool `json:"prov"` // provisional: too few games for the rating to settle
 }
 
 // Profile is what the library shows of a player.
@@ -49,6 +50,7 @@ type Profile struct {
 	Name    string            // as Lichess spells it ("Z_sl")
 	Title   string            // "GM", "BOT"… or ""
 	URL     string            // https://lichess.org/@/Z_sl
+	Flag    string            // the country flag's code ("DE", "GB-SCT", "_pirate"…) or ""; profile.flag, older accounts' profile.country
 	Ratings map[string]Rating // ultraBullet, bullet, blitz, rapid, classical, correspondence: only with games > 0
 	Closed  bool              // disabled or tosViolation
 }
@@ -102,9 +104,10 @@ func (c *Client) User(ctx context.Context, name string) (Profile, error) {
 			return Profile{}, err
 		}
 		var body struct {
-			Username     string                     `json:"username"`
-			Title        string                     `json:"title"`
-			URL          string                     `json:"url"`
+			Username     string `json:"username"`
+			Title        string `json:"title"`
+			URL          string `json:"url"`
+			Profile      struct{ Flag, Country string }
 			Perfs        map[string]json.RawMessage `json:"perfs"`
 			Count        struct{ All int }          `json:"count"`
 			Disabled     bool                       `json:"disabled"`
@@ -116,7 +119,10 @@ func (c *Client) User(ctx context.Context, name string) (Profile, error) {
 		if body.Username == "" {
 			return Profile{}, fmt.Errorf("lichess: %s gave no username", path)
 		}
-		p := Profile{Name: body.Username, Title: body.Title, URL: body.URL, Closed: body.Disabled || body.TosViolation}
+		p := Profile{Name: body.Username, Title: body.Title, URL: body.URL, Flag: body.Profile.Flag, Closed: body.Disabled || body.TosViolation}
+		if p.Flag == "" {
+			p.Flag = body.Profile.Country
+		}
 		if p.URL == "" { // a closed account's record is bare
 			p.URL = "https://lichess.org/@/" + body.Username
 		}

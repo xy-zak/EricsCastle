@@ -74,6 +74,7 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case path == "/api/user/z_sl":
 		w.Write([]byte(`{"id":"z_sl","username":"Z_sl","url":"https://lichess.org/@/Z_sl","title":"FM",
+			"profile":{"flag":"GB-SCT","country":"GB"},
 			"perfs":{"bullet":{"games":5012,"rating":2101,"rd":45,"prog":3},"blitz":{"games":6400,"rating":2190,"rd":50,"prog":-8},
 			"rapid":{"games":12,"rating":1990,"rd":110,"prog":0,"prov":true},"classical":{"games":0,"rating":1500,"rd":500,"prog":0,"prov":true},
 			"chess960":{"games":40,"rating":1800},"puzzle":{"games":900,"rating":2300},"storm":{"runs":4,"score":30}},
@@ -415,8 +416,8 @@ func TestUser(t *testing.T) {
 	c, waits, _ := client(t, f)
 	ctx := context.Background()
 	p, err := c.User(ctx, "z_sl")
-	want := map[string]Rating{"bullet": {2101, 5012}, "blitz": {2190, 6400}, "rapid": {1990, 12}}
-	if err != nil || p.Name != "Z_sl" || p.Title != "FM" || p.URL != "https://lichess.org/@/Z_sl" || p.Closed || len(p.Ratings) != 3 {
+	want := map[string]Rating{"bullet": {2101, 5012, false}, "blitz": {2190, 6400, false}, "rapid": {1990, 12, true}} // rapid is provisional
+	if err != nil || p.Name != "Z_sl" || p.Title != "FM" || p.Flag != "GB-SCT" || p.URL != "https://lichess.org/@/Z_sl" || p.Closed || len(p.Ratings) != 3 {
 		t.Fatalf("User: %+v %v", p, err)
 	}
 	for k, r := range want {
@@ -432,6 +433,24 @@ func TestUser(t *testing.T) {
 	}
 	if _, err := c.User(ctx, "nobody"); !errors.Is(err, ErrNoPlayer) {
 		t.Errorf("a missing player: %v", err)
+	}
+}
+
+// The flag is profile.flag; an older account has profile.country only; many have neither.
+func TestUserFlag(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"username":"A","profile":{"flag":"DE","country":"AT"}}`: "DE",
+		`{"username":"A","profile":{"country":"NL"}}`:             "NL",
+		`{"username":"A","profile":{"bio":"hi"}}`:                 "",
+		`{"username":"A"}`: "",
+	} {
+		hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) }))
+		c := &Client{BaseURL: hs.URL, UserAgent: useragent.String("test", "")}
+		p, err := c.User(context.Background(), "a")
+		hs.Close()
+		if err != nil || p.Flag != want {
+			t.Errorf("%s: flag %q (%v), want %q", body, p.Flag, err, want)
+		}
 	}
 }
 
