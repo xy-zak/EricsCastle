@@ -1,0 +1,114 @@
+/* The Study tab (web/views/study.js and its helpers): the shelf, the import dialogs and a study's page.
+   Shared components are in theme.css; only tokens are used here, so both themes and every motion setting follow. */
+
+/* ── the head: the title, the lede and the two ways to add a study ── */
+.st-head { padding-bottom: 1.25rem; }
+.st-head .lede { margin-bottom: 1rem; }
+.st-act { gap: 0.75rem 1.25rem; }
+.st-back { margin: 0 0 1.25rem; }
+
+/* ── the controls: the search and the filters, on the warm paper edge to edge, ruled off from the table ── */
+.st-shelf { padding-top: 0; }
+.st-controls { margin: 0 calc(-1 * var(--gutter)) 0.75rem; padding: 0.875rem var(--gutter) 1rem; background: var(--fill);
+  border-top: 0.0625rem solid var(--line-2); border-bottom: 0.0625rem solid var(--line-2); display: flex; flex-wrap: wrap; align-items: end; gap: 0.875rem 2rem; }
+.st-controls .field, .st-controls .dd { background: transparent; }
+.st-q { flex: 1 1 14rem; width: auto; max-width: 26rem; }
+.st-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.875rem 2rem; }
+.st-f { display: grid; gap: 0.25rem; min-width: 0; }
+.st-f-l { font-size: 0.75rem; }
+.st-f-end { align-self: end; font-size: 0.875rem; }
+.st-dd { min-width: 6.5rem; max-width: 13rem; font-size: 0.9375rem; color: var(--ink-2); }
+.st-dd.on { color: var(--ink); font-weight: 650; border-bottom-color: var(--ink); }  /* a filter in use: ink and bold, not colour alone */
+.st-count { margin: 0 0 0.5rem; min-height: 1.4em; font-size: 0.875rem; }
+.st-empty { padding-top: 0; }
+.st-none { padding: 0.5rem 0 1rem; }
+
+/* ── the table (shelf and chapters): the app's table, with its own scroll when it is wider than the screen ── */
+.st-scroll { overflow-x: auto; }
+.st-table { min-width: 44rem; }
+.st-table th { white-space: nowrap; padding-right: 0.75rem; }
+.st-table td.num, .st-table th.num { text-align: right; font-variant-numeric: tabular-nums; padding-right: 1.5rem; }
+.st-table .nw, .st-table .c-src, .st-table .c-added { white-space: nowrap; }
+.st-title { color: inherit; border-bottom: 0.0625rem solid var(--line-2); text-decoration: none; transition: border-color .2s, --rond .3s var(--ease); }
+.st-title:hover, .st-title:focus-visible { border-bottom-color: var(--ink); --rond: 100; }
+.st-ext { color: inherit; border-bottom: 0.0625rem solid var(--line-2); text-decoration: none; transition: border-color .2s; overflow-wrap: anywhere; }
+.st-ext:hover, .st-ext:focus-visible { border-bottom-color: var(--ink); }
+.st-ext::after { content: " ↗"; color: var(--faint); font-size: 0.8125rem; }  /* it opens another site: the mark as well as the new tab */
+.st-del { padding: 0.125rem 0.625rem; font-size: 0.8125rem; white-space: nowrap; }
+.st-table .c-act { width: 1%; text-align: right; padding-right: 0; }
+.st-table td.c-act { vertical-align: middle; }
+.st-chapters { min-width: 36rem; }
+.st-chapters td:first-child { font-weight: 450; color: var(--faint); }
+.st-chapters .c-name { font-weight: 600; }
+
+/* ── a study's page: the details as a list of terms, and Edit's form ── */
+.st-about { padding: 0.75rem var(--gutter) 1.5rem; }
+.st-meta { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.875rem 2rem; margin: 0; }
+.st-m { display: grid; gap: 0.125rem; min-width: 0; }
+.st-m dt { font-size: 0.75rem; }
+.st-m dd { margin: 0; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.st-edit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; margin-top: 1rem; }
+
+/* ── forms in the dialogs and on the page ── */
+.st-form .st-l { display: block; margin: 0.875rem 0 0.25rem; font-size: 0.75rem; }
+.st-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 1.5rem; margin-top: 0.25rem; }
+.st-field { min-width: 0; }
+.st-field-topics { grid-column: 1 / -1; }
+.st-field .field, .st-field .dd { font-size: 0.9375rem; }
+.st-field .dd { width: 100%; max-width: 16rem; }
+.st-field[hidden] { display: none; }
+.st-topics { display: flex; flex-wrap: wrap; gap: 0.375rem 1.25rem; padding-top: 0.25rem; }
+.st-lang { display: grid; gap: 0.375rem; max-width: 16rem; }
+.st-code { font-size: 0.9375rem; }
+.st-opt { margin-top: 0.875rem !important; font-size: 0.8125rem !important; }
+.st-ta { min-height: 7rem; }
+.st-pick { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1.25rem; margin-top: 0.875rem; }
+.st-files { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-size: 0.9375rem; }
+.st-files[hidden] { display: none; }
+.st-file { display: inline-flex; align-items: baseline; gap: 0.4rem; min-width: 0; }
+.st-file-n { overflow-wrap: anywhere; }
+.st-status { margin-right: auto !important; font-size: 0.875rem !important; }
+.st-bad { margin: 0.5rem 0 0 !important; color: var(--del) !important; font-size: 0.9375rem; }
+.st-bad::before { content: "× "; font-weight: 650; }  /* the mark as well as the colour */
+.st-bad[hidden] { display: none; }
+.st-li .field { font-size: 0.875rem; }
+
+/* ── what an import found ── */
+.ask.st-dlg { width: min(40rem, calc(100vw - 2 * var(--gutter))); max-height: calc(100svh - 2rem); overflow-y: auto; }
+.st-sum { margin-bottom: 0.75rem !important; color: var(--ink) !important; font-size: 1.0625rem !important; font-weight: 600; }
+.st-open { margin-bottom: 1rem !important; }
+.st-open .do { display: inline-block; text-decoration: none; }
+.st-had, .st-errs { margin: 0.25rem 0 0.75rem; padding: 0; list-style: none; font-size: 0.9375rem; }
+.st-had li, .st-errs li { padding: 0.375rem 0; border-top: 0.0625rem solid var(--line); overflow-wrap: anywhere; }
+.st-eh { margin: 1rem 0 0.25rem; font-size: 1rem; font-weight: 650; }
+
+/* ── dropping files: a dashed teal outline over the page (as the library's) ── */
+.st-drop { position: fixed; inset: 0.625rem; z-index: var(--z-toast); display: grid; place-items: center; border: 0.125rem dashed var(--add); background: color-mix(in srgb, var(--bg) 82%, transparent);
+  pointer-events: none; opacity: 0; transform: scale(1.01); transition: opacity .2s var(--ease), transform .3s var(--spring); }
+.st-drop.on { opacity: 1; transform: none; }
+.st-drop p { display: grid; gap: 0.25rem; justify-items: center; margin: 0; padding: 1rem 1.5rem; background: var(--bg); }
+.st-drop .label { color: var(--add); font-size: 1.1875rem; font-weight: 650; }
+
+@media (max-width: 700px) {
+  .st-fields { grid-template-columns: minmax(0, 1fr); }
+  /* narrow: each study is a small card (title and Delete, then language, chapters and source); author, topics and the
+     date stay on the study's page */
+  .st-shelf .st-table { min-width: 0; }
+  .st-shelf .st-table, .st-shelf .st-table thead, .st-shelf .st-table tbody { display: block; }
+  .st-shelf .st-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+  .st-shelf .st-table tbody tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "title title title act" "lang ch src src";
+    gap: 0.25rem 0.875rem; align-items: baseline; padding: 0.625rem 0; border-top: 0.0625rem solid var(--line); }
+  .st-shelf .st-table td { padding: 0; border: 0; font-size: 0.9375rem; }
+  .st-shelf .st-table td.c-title { grid-area: title; overflow-wrap: anywhere; }
+  .st-shelf .st-table td.c-act { grid-area: act; width: auto; }
+  .st-shelf .st-table td.c-lang { grid-area: lang; color: var(--ink-2); }
+  .st-shelf .st-table td.c-ch { grid-area: ch; text-align: left; padding: 0; color: var(--ink-2); }
+  .st-shelf .st-table td.c-ch::before { content: attr(data-l) ": "; color: var(--faint); }
+  .st-shelf .st-table td.c-src { grid-area: src; color: var(--ink-2); }
+  .st-shelf .st-table td.c-author, .st-shelf .st-table td.c-topics, .st-shelf .st-table td.c-added { display: none; }
+  .st-controls { gap: 0.75rem 1.25rem; }
+  .st-q { flex-basis: 100%; max-width: none; }
+  .st-filters { gap: 0.75rem 1.25rem; }
+  .st-chapters .c-seen, .st-chapters .c-pos { display: none; }
+  .st-chapters { min-width: 0; }
+}

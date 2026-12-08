@@ -9,15 +9,16 @@ import home from "./views/home.js";
 import library from "./views/library.js";
 import play from "./views/play.js";
 import analyse from "./views/analyse.js";
+import study from "./views/study.js";
 import explorer from "./views/sync.js";
 import progress from "./views/progress.js";
 import guide from "./views/guide.js";
 import settings from "./views/settings.js";
 import editor from "./views/editor.js";
 
-const VIEWS = { home, explorer, library, analyse, play, progress, guide, settings, editor };  // home, editor: no tab (not in ORDER)
+const VIEWS = { home, explorer, library, analyse, study, play, progress, guide, settings, editor };  // home, editor: no tab (not in ORDER)
 // the tabs' order. The app opens on the title page (an empty address is #/home), which the name in the top bar opens
-const ORDER = ["explorer", "library", "analyse", "play", "progress", "guide", "settings"];
+const ORDER = ["explorer", "library", "analyse", "study", "play", "progress", "guide", "settings"];
 const root = document.documentElement;
 const main = document.getElementById("view");
 const top = document.getElementById("top");

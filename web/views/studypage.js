@@ -1,0 +1,213 @@
+// A study's page (#/study/<id>): its details (title, author, language, topics, source, licence and the link to
+// lichess.org), the chapters as a list, and Edit, Download PGN and Delete. The reader of a chapter comes later
+// (#/study/<id>/<chapter>); the rows are made so that their names become links to it. renderStudy draws the page into
+// the view and returns its cleanup.
+import { app } from "../state.js";
+import { api, el, button } from "../ui.js";
+import { movesOf } from "../words.js";
+import { t, num } from "../i18n/i18n.js";
+import { langName, topicName, sourceName, lichessURL, studyTitle, chapterName, dateText, langPicker, topicBoxes, deleteStudy } from "./studykit.js";
+
+// the pieces of the standard start position: a chapter that starts from it is "from the start"
+const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+
+export function renderStudy(root, id) {
+  const page = new Page(root, id);
+  return () => page.destroy();
+}
+
+class Page {
+  constructor(root, id) {
+    this.root = root;
+    this.id = id;
+    this.ac = new AbortController();
+    this.s = null;
+    root.append(el("p", "pad faint", t("study.page.loading")));
+    this.load();
+  }
+  async load() {
+    let s;
+    try {
+      s = await api("/api/studies/" + encodeURIComponent(this.id), { signal: this.ac.signal });
+    } catch (err) {
+      if (this.ac.signal.aborted) return;
+      return this.missing(err);
+    }
+    if (this.ac.signal.aborted) return;
+    s.chapters = Array.isArray(s.chapters) ? s.chapters : [];
+    this.s = s;
+    this.draw();
+  }
+  missing(err) {
+    const box = el("section", "page st-head");
+    box.append(this.back(), el("h1", "page-h", err.status === 404 ? t("study.page.missing") : err.message));
+    this.root.replaceChildren(box);
+  }
+  back() {
+    const p = el("p", "st-back"), a = el("a", "bk", t("study.page.back"));
+    a.href = "#/study";
+    a.dataset.back = "";
+    p.appendChild(a);
+    return p;
+  }
+
+  // ── the page: the head with its actions, the details, the chapters ──
+  draw() {
+    const s = this.s;
+    document.title = studyTitle(s) + " · Eric's Castle";
+    const head = el("section", "page st-head");
+    const h1 = el("h1", "page-h", studyTitle(s));
+    h1.dataset.title = "";
+    head.append(this.back(), h1);
+    if (s.author) head.appendChild(el("p", "lede", t("study.page.by", { author: s.author })));
+    const act = el("p", "row st-act");
+    const edit = button(t("study.page.edit"), () => this.edit(), "do");
+    edit.dataset.edit = "";
+    const dl = el("a", "bk", t("study.page.download"));
+    dl.href = `/api/studies/${encodeURIComponent(s.id)}/pgn`;
+    dl.setAttribute("download", "");
+    dl.dataset.tip = t("study.page.downloadTip");
+    dl.dataset.download = "";
+    const del = button(t("study.page.delete"), async () => {
+      if (await deleteStudy(s)) app.go("study");
+    }, "do stop");
+    del.dataset.delete = "";
+    act.append(edit, dl, del);
+    head.appendChild(act);
+
+    const about = el("section", "st-about");
+    about.dataset.about = "";
+    this.about = about;
+    this.showMeta();
+    this.root.replaceChildren(head, el("h2", "bar", t("study.page.about")), about, el("h2", "bar", t("study.page.chapters", { n: s.chapters.length, count: num(s.chapters.length) })), this.chapters());
+    this.head = head;
+    this.h1 = h1;
+    this.editBtn = edit;
+  }
+
+  // the details, as a list of terms; a row with nothing to say is left out
+  showMeta() {
+    const s = this.s, src = s.source || {};
+    const dl = el("dl", "st-meta");
+    const row = (label, ...kids) => {
+      const d = el("div", "st-m");
+      const dd = el("dd");
+      dd.append(...kids);
+      d.append(el("dt", "label faint", label), dd);
+      dl.appendChild(d);
+    };
+    if (s.author) row(t("study.page.author"), s.author);
+    row(t("study.page.language"), s.language ? langName(s.language) : t("study.notSet"));
+    row(t("study.page.topics"), (s.topics || []).map(topicName).join(", ") || t("study.page.none"));
+    row(t("study.page.source"), sourceName(src.kind));
+    const url = lichessURL(s);
+    if (url) {
+      const a = el("a", "st-ext", url.replace(/^https?:\/\//, ""));
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener";
+      row(t("study.page.lichess"), a);
+    }
+    if (s.licence) row(t("study.page.licence"), s.licence);
+    if (s.added) row(t("study.page.added"), dateText(s.added));
+    if (src.fetched) row(t("study.page.fetched"), dateText(src.fetched));
+    if (src.modified) row(t("study.page.modified"), dateText(src.modified));
+    this.about.replaceChildren(dl);
+  }
+
+  // ── Edit: the title, language and topics, saved by PATCH; a refusal said in place ──
+  edit() {
+    const s = this.s;
+    this.editBtn.hidden = true;
+    const form = el("form", "st-form st-edit");
+    form.noValidate = true;
+    const title = el("input", "field");
+    title.id = "st-edit-title";
+    title.value = s.title || "";
+    title.autocomplete = "off";
+    const lang = langPicker(s.language || "");
+    const topics = topicBoxes(s.topics || []);
+    const fields = el("div", "st-fields");
+    const field = (label, control, forId = "") => {
+      const f = el("div", "st-field"), l = el(forId ? "label" : "span", "label faint st-l", label);
+      if (forId) l.htmlFor = forId;
+      f.append(l, control);
+      fields.appendChild(f);
+    };
+    field(t("study.imp.titleField"), title, title.id);
+    field(t("study.imp.language"), lang.el);
+    field(t("study.imp.topics"), topics.el);
+    const bad = el("p", "st-bad");
+    bad.setAttribute("role", "alert");
+    bad.hidden = true;
+    const save = el("button", "do go", t("study.page.save"));
+    save.type = "submit";
+    const row = el("div", "st-edit-row");
+    row.append(save, button(t("app.cancel"), () => this.cancelEdit(), "bk"));
+    form.append(fields, bad, row);
+    this.about.replaceChildren(form);
+    title.focus();
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const code = lang.value();
+      if (code === null) return;
+      save.disabled = true;
+      bad.hidden = true;
+      try {
+        const r = await api("/api/studies/" + encodeURIComponent(s.id), { method: "PATCH", body: { title: title.value.trim(), language: code, topics: topics.value() } });
+        const { chapters, ...rest } = r || {};
+        Object.assign(this.s, rest, { title: title.value.trim(), language: code, topics: topics.value() });
+        if (Array.isArray(chapters)) this.s.chapters = chapters;
+      } catch (err) {
+        save.disabled = false;
+        bad.textContent = err.message;
+        bad.hidden = false;
+        return;
+      }
+      this.cancelEdit();
+      this.h1.textContent = studyTitle(this.s);
+      document.title = studyTitle(this.s) + " · Eric's Castle";
+    });
+  }
+  cancelEdit() {
+    this.editBtn.hidden = false;
+    this.showMeta();
+    this.editBtn.focus();
+  }
+
+  // ── the chapters: number, name, which side the board is seen from, the position it starts from, the mainline's
+  //    length in moves, the opening. A chapter's name will become a link to the reader at #/study/<id>/<n>. ──
+  chapters() {
+    const s = this.s;
+    if (!s.chapters.length) return el("p", "pad faint", t("study.page.noChapters"));
+    const wrap = el("div", "pad st-scroll");
+    const table = el("table", "st-table st-chapters");
+    const head = el("tr");
+    for (const [cls, label] of [["num", t("study.ch.number")], ["", t("study.ch.name")], ["c-seen", t("study.ch.seen")], ["c-pos", t("study.ch.position")], ["num c-moves", t("study.ch.moves")], ["c-open", t("study.ch.opening")]]) {
+      head.appendChild(Object.assign(el("th", cls, label), { scope: "col" }));
+    }
+    table.appendChild(el("thead")).appendChild(head);
+    const tb = table.appendChild(el("tbody"));
+    for (const c of s.chapters) {
+      const tr = el("tr");
+      tr.dataset.chapter = c.number;
+      const fresh = !c.start || c.start.startsWith(START);  // the game's own start, not a set position
+      const black = (c.start || "").split(" ")[1] === "b";
+      const open = [c.eco, c.opening].filter((x) => x && x !== "?").join(" · ");
+      const cell = (cls, text) => tr.appendChild(el("td", cls, text));
+      cell("num", String(c.number));
+      cell("c-name", chapterName(c));
+      cell("c-seen", t(c.orientation === "black" ? "study.ch.sideBlack" : "study.ch.sideWhite"));
+      cell("c-pos", fresh ? t("study.ch.start") : t(black ? "study.ch.black" : "study.ch.white"));
+      cell("num c-moves", c.plies ? num(movesOf(c.plies)) : "—");
+      cell("c-open", open || "—");
+      tb.appendChild(tr);
+    }
+    wrap.appendChild(el("div", "st-scroll")).appendChild(table);
+    return wrap;
+  }
+
+  destroy() {
+    this.ac.abort();
+  }
+}

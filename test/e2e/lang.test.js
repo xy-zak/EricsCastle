@@ -5,7 +5,7 @@ const { ok, done, still, frames, launch, watch, api: pageApi } = require('./lib.
 const fs = require('fs');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
-const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 'settings', 'editor'];
+const VIEWS = ['explorer', 'library', 'analyse', 'study', 'play', 'progress', 'guide', 'settings', 'editor'];
 
 (async () => {
   const { browser, page } = await launch({ viewport: { width: 1360, height: 860 } });
@@ -43,7 +43,7 @@ const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 's
   await page.goto(BASE + '#/library');
   await page.waitForSelector('.view-library');
   ok(await lang() === 'en', 'English by default: <html lang="en">');
-  ok(await tabs() === 'Explorer Library Analyse Play Progress Guide Settings', 'the tabs in English');
+  ok(await tabs() === 'Explorer Library Analyse Study Play Progress Guide Settings', 'the tabs in English');
   const info = (await api('/api/info')).body;
   ok(info.languages.map((l) => l.code + ':' + l.name).join(' ') === 'de:Deutsch en:English', 'the info lists Deutsch and English, each in its own name');
   await youResign('You', 'You resign with White, and Eric wins.', 'Eric wins', 'You resigned with White.');
@@ -62,7 +62,7 @@ const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 's
   await page.waitForSelector('#set-lang');
   ok(await lang() === 'de', 'picking Deutsch reloads the page in German: <html lang="de">');
   ok(page.url().endsWith('#/settings'), 'and stays on Settings');
-  ok(await tabs() === 'Explorer Bibliothek Analyse Spielen Fortschritt Anleitung Einstellungen', 'the tabs in German');
+  ok(await tabs() === 'Explorer Bibliothek Analyse Studien Spielen Fortschritt Anleitung Einstellungen', 'the tabs in German');
   ok((await page.textContent('h1')) === 'Einstellungen' && (await page.textContent('#set-lang')).includes('Deutsch'), 'Settings in German, the dropdown on Deutsch');
   ok((await page.title()) === 'Einstellungen · Eric\'s Castle', 'the window title in German');
 
@@ -161,7 +161,7 @@ const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 's
   await page.locator('#menu .mi', { hasText: 'English' }).click();
   await back;
   await page.waitForSelector('.view-settings');
-  ok(await lang() === 'en' && await tabs() === 'Explorer Library Analyse Play Progress Guide Settings', 'Settings switched back to English');
+  ok(await lang() === 'en' && await tabs() === 'Explorer Library Analyse Study Play Progress Guide Settings', 'Settings switched back to English');
   ok((await api('/api/settings')).body.lang === 'en', 'and the setting is saved');
 
   ok(errors.length === 0, 'no console errors or failed requests' + (errors.length ? ':\n  ' + errors.join('\n  ') : ''));

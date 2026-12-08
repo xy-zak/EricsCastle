@@ -76,10 +76,10 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   await page.goto(BASE);
   await page.waitForSelector('.view-home');
   await still(page);
-  ok((await page.evaluate(() => [...document.querySelectorAll('.tabs .tab')].map((t) => t.textContent.trim()).join(' '))) === 'Explorer Library Analyse Play Progress Guide Settings', 'the tabs: Explorer Library Analyse Play Progress Guide Settings');
+  ok((await page.evaluate(() => [...document.querySelectorAll('.tabs .tab')].map((t) => t.textContent.trim()).join(' '))) === 'Explorer Library Analyse Study Play Progress Guide Settings', 'the tabs: Explorer Library Analyse Study Play Progress Guide Settings');
   ok(!(await page.$('.tab[aria-current="page"]')) && (await page.title()) === 'Eric\'s Castle', 'an empty address: Home (the title page), no tab current');
   ok(await page.getAttribute('.tab-set', 'data-view') === 'guide', 'Guide and Settings set apart, after the rule');
-  const TABS = [['explorer', 'Explorer'], ['library', 'Library'], ['analyse', 'Analyse'], ['play', 'Play'], ['progress', 'Progress'], ['guide', 'Guide'], ['settings', 'Settings']];
+  const TABS = [['explorer', 'Explorer'], ['library', 'Library'], ['analyse', 'Analyse'], ['study', 'Study'], ['play', 'Play'], ['progress', 'Progress'], ['guide', 'Guide'], ['settings', 'Settings']];
   for (const [i, [id, name]] of TABS.entries()) {
     ok(await page.getAttribute(`.tab[data-view="${id}"]`, 'data-tip') === name, `the ${name} tab's tooltip is its name (no key now): ${await page.getAttribute(`.tab[data-view="${id}"]`, 'data-tip')}`);
   }
@@ -396,7 +396,7 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
     return { tight: document.getElementById('top').classList.contains('tight'), overlap: tabs.some((t) => hit(t, b) || hit(t, m)) || hit(b, m), over: document.documentElement.scrollWidth - innerWidth, h: document.getElementById('top').offsetHeight };
   });
   const fill = (on) => page.evaluate((on) => { const mid = document.getElementById('top-mid'); if (on) mid.innerHTML = '<button class="bk" type="button" style="font-size:0.8125rem">New analysis</button>'; else mid.replaceChildren(); }, on);
-  for (const [w, on, tight] of [[1280, false, false], [1280, true, false], [900, true, false], [720, false, false], [720, true, true], [640, false, true], [600, true, true]]) {
+  for (const [w, on, tight] of [[1280, false, false], [1280, true, false], [900, true, false], [720, false, true], [720, true, true], [640, false, true], [600, true, true]]) {
     await page.setViewportSize({ width: w, height: 820 });
     await fill(on);
     await frames(page);

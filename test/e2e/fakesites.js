@@ -12,6 +12,8 @@
 //                                            SlowStream 40, sent one every 300 ms. With moves=false (a player card's
 //                                            record) the lines are slim and come from LI_RECORDS (Z_sl against Rival:
 //                                            two wins, a draw, two losses, an aborted game and one still going)
+//              GET /api/study/{id}.pgn     one public study, FkStudy1 (three chapters, Lichess's chapter tags, a set position, comments,
+//                                            a variation; written for the tests), with Last-Modified; any other id 404 (STUDY_ID)
 //              POST /_fake/lichess/user/game  {name}: one more game for the player (a month after their newest), as a
 //                                            game they just played: the next sync from the cursor brings it (autosync)
 //              GET /oauth                  consent, auto-approved: 302 to redirect_uri with a code (and state), the
@@ -603,7 +605,33 @@ function redirect(res, to) {
   res.end();
 }
 
+// the fake study: three chapters in Lichess's own export shape (Event "<study>: <chapter>", StudyName, ChapterName,
+// ChapterURL, Annotator, Orientation; a chapter from a set position has FEN and SetUp), written for the tests
+const STUDY_ID = "FkStudy1";
+const STUDY_MODIFIED = "Wed, 02 Dec 2026 10:00:00 GMT";
+const studyChapter = (n, id, name, tags, moves) => [
+  ["Event", `Fake Study: ${name}`], ["Site", `https://lichess.org/study/${STUDY_ID}/${id}`], ["Result", "*"],
+  ["UTCDate", "2026.12.01"], ["UTCTime", "10:00:00"], ["Variant", "Standard"],
+  ["Annotator", "https://lichess.org/@/someone"], ["StudyName", "Fake Study"], ["ChapterName", name],
+  ["ChapterURL", `https://lichess.org/study/${STUDY_ID}/${id}`], ...tags,
+].map(([k, v]) => `[${k} "${v}"]`).join("\n") + "\n\n" + moves + "\n\n";
+const STUDY_PGN =
+  studyChapter(1, "Ch4pter1", "Opening ideas", [["ECO", "C60"], ["Opening", "Ruy Lopez"], ["Orientation", "white"]],
+    "{ The Ruy Lopez: White pins the knight that guards e5.\n\nA second paragraph of the note. } 1. e4 e5 2. Nf3 { Develops with a threat. } Nc6 ( 2... d6 { A quieter reply. } 3. d4 ) 3. Bb5 a6 { The Morphy Defence. } 4. Ba4 Nf6 5. O-O *") +
+  studyChapter(2, "Ch4pter2", "The Queen's Gambit, from Black's side", [["ECO", "D30"], ["Opening", "Queen's Gambit Declined"], ["Orientation", "black"]],
+    "1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 *") +
+  studyChapter(3, "Ch4pter3", "Pawn ending", [["ECO", "?"], ["Opening", "?"], ["Orientation", "white"], ["FEN", "8/8/8/4k3/8/4K3/4P3/8 w - - 0 1"], ["SetUp", "1"]],
+    "{ The opposition decides: the pawn only gets through if the king leads it. } 1. Kd3 Kd5 2. e3 Ke5 3. e4 Kd6 4. Kc4 Ke6 5. Kd4 Kd6 6. e5+ Ke6 7. Ke4 Ke7 8. Kd5 Kd7 9. e6+ Ke7 10. Ke5 Ke8 11. Kd6 Kd8 12. e7+ Ke8 13. Ke6 1/2-1/2");
+
 function lichess(req, res, url, log, body = "") {
+  // a public study: every chapter in one PGN
+  const study = /^\/api\/study\/([^/]+)\.pgn$/.exec(url.pathname);
+  if (study && req.method === "GET") {
+    if (decodeURIComponent(study[1]) !== STUDY_ID) return json(res, 404, { error: "Not found" }, log);
+    log.status = 200;
+    res.writeHead(200, { "Content-Type": "application/x-chess-pgn", "Last-Modified": STUDY_MODIFIED });
+    return res.end(STUDY_PGN);
+  }
   // a game's settings by id (the fair-play view's clock): JSON, no moves. Lichess's clock is in seconds here.
   const exp = /^\/game\/export\/([^/]+)$/.exec(url.pathname);
   if (exp && req.method === "GET") {

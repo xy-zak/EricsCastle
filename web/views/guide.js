@@ -9,7 +9,7 @@ import { LABELS, labelMark } from "../analysis/labels.js";
 // the steps to start: [catalog key, the views they link to]
 const STEPS = [["bring", ["explorer", "library"]], ["review", ["analyse"]], ["play", ["play"]], ["progress", ["progress"]]];
 // the tiles: every view but this one, in the tabs' order; the editor (no tab) after Play
-const TILES = ["explorer", "library", "analyse", "play", "editor", "progress", "settings"];
+const TILES = ["explorer", "library", "analyse", "study", "play", "editor", "progress", "settings"];
 const POINTS = 3;  // each tile's points: app.guide.tile.<view>.1 … 3 (one the catalog hasn't got is left out)
 const GOOD = ["brilliant", "great", "best", "excellent", "good", "book"], SLIPS = ["inaccuracy", "mistake", "miss", "blunder"];
 // the keys there are, by where they work: [keys, catalog key of what they do]
