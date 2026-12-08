@@ -1,6 +1,8 @@
 // Review: Analyse's game analysis, one section under the board (a game only). Its head has the depth (Quick /
-// Standard / Extensive, the analysisPreset setting itself) and [ Analyse game ], which queues the game on the server's
-// analysis queue; its progress comes over the socket, also when another window or the library started it. Analysed:
+// Standard / Extensive, the analysisPreset setting itself) and [ Analyse game ], which starts the game at once on the
+// server's analysis queue (the game being analysed goes back in the line, behind it, and starts over later); while this
+// game waits behind others, [ Analyse now ] sits beside Stop and asks the same. Its progress comes over the socket,
+// also when another window or the library started it. Analysed:
 // the eval graph, the summary per side (accuracy, accuracy per phase, an estimated performance, label counts), who
 // analysed it, the annotated PGN's export, and slipAt(): the slip at the cursor, whose better move the view draws as an arrow.
 //
@@ -31,7 +33,7 @@ const presetWord = (p) => PRESET_LIST.find((x) => x.value === p)?.text || p || "
 const presetNote = (p) => PRESET_LIST.find((x) => x.value === p)?.note || "";
 // an analysis that fits the game's mainline (one ply each), else none
 const fits = (an, n) => (an && Array.isArray(an.plies) && an.plies.length === n ? an : null);
-// the depth, which is the analysisPreset setting (Settings, auto-analyse and Analyse all use it)
+// the depth, which is the analysisPreset setting (Settings, auto-analyse and Analyse all selected use it)
 function depth() {
   const p = S.settings?.analysisPreset;
   return PRESETS.includes(p) ? p : "standard";
@@ -245,14 +247,16 @@ export class Review {
   }
 
   // ── the section's changing parts: the button in its head (a): Analyse game, Analyse again (at the depth beside
-  //    it), Stop while queued or running, Try again after an error; under the head what's happening; the summary; who
-  //    analysed it; the export ──
+  //    it), Stop while queued or running (and, queued behind other games, Analyse now beside it), Try again after an
+  //    error; under the head what's happening; the summary; who analysed it; the export ──
   render() {
     const $ = this.host.$;
     if (!$("[data-review]")) return;
     const j = this.job, a = this.an, busy = j && j.state !== "error";
-    const go = (cls, act, word, tip) => `<button class="${cls}" type="button" data-go="${act}" data-tip="${esc(withKey(t(tip), "a"))}">${th(word)}</button>`;
-    $("[data-r-go]").innerHTML = busy ? go("bk", "stop", "analyse.review.stop", "analyse.review.stopTip")
+    const go = (cls, act, word, tip, key = "a") => `<button class="${cls}" type="button" data-go="${act}" data-tip="${esc(key ? withKey(t(tip), key) : t(tip))}">${th(word)}</button>`;
+    // waiting behind other games: Analyse now starts this one at once (the one running goes back in the line)
+    const analyseNow = j?.state === "queued" && j.position > 0 ? go("do go", "now", "analyse.review.now", "analyse.review.nowTip", null) : "";
+    $("[data-r-go]").innerHTML = busy ? analyseNow + go("bk", "stop", "analyse.review.stop", "analyse.review.stopTip")
       : j ? go("do go", "analyse", "analyse.review.tryAgain", "analyse.review.tryAgainTip")
       : a ? go("do go", "analyse", "analyse.review.again", "analyse.review.againTip")
       : go("do go", "analyse", this.stale ? "analyse.review.again" : "analyse.analyseGame", "analyse.review.analyseTip");

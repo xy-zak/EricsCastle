@@ -3,6 +3,7 @@ package analysis
 import (
 	"context"
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"sync"
@@ -19,6 +20,9 @@ type host struct {
 	states  []State
 	ready   error
 	onLoad  func(id string, n int) // called on each Load (n counts per id)
+	onSave  func(id string)        // called as each Save starts
+	plies   func(id string) int    // the queue's Plies, when set
+	now     func() time.Time       // the queue's clock, when set
 	loads   map[string]int
 	engine  *fakeEngine
 	gateMu  sync.Mutex
@@ -61,6 +65,9 @@ func (h *host) queue(t *testing.T) *Queue {
 			return g, nil
 		},
 		Save: func(id string, a *Analysis) error {
+			if h.onSave != nil {
+				h.onSave(id)
+			}
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			if _, ok := h.games[id]; !ok {
@@ -94,6 +101,8 @@ func (h *host) queue(t *testing.T) *Queue {
 			h.mu.Unlock()
 		},
 		Throttle: 50 * time.Millisecond,
+		Plies:    h.plies,
+		Now:      h.now,
 	})
 	t.Cleanup(q.Close)
 	return q
@@ -168,7 +177,7 @@ func TestQueueOrder(t *testing.T) {
 	if pos, added := q.Add("a", "quick", true, false); added || pos != 0 {
 		t.Errorf("a (running) again: position %d, added %v", pos, added)
 	}
-	// Analyse all: to the back, skipping what's queued.
+	// Analyse all selected: to the back, skipping what's queued.
 	if n := q.AddMany([]string{"c", "e"}, "quick", false); n != 1 {
 		t.Errorf("analyse all added %d", n)
 	}
@@ -381,7 +390,7 @@ func TestQueueThrottle(t *testing.T) {
 	}
 }
 
-// Analyse all (AddMany by hand) over games already there as auto jobs makes them the user's: turning auto-analyse
+// Analyse all selected (AddMany by hand) over games already there as auto jobs makes them the user's: turning auto-analyse
 // off then keeps them, the running one too.
 func TestQueueAddManyClaimsAutoJobs(t *testing.T) {
 	h := newHost("a", "b", "c")
@@ -468,4 +477,275 @@ func TestQueueLateCancelAndKeptChanging(t *testing.T) {
 	if n := h.loads["moving"]; n != 2*maxPasses { // before and after each pass
 		t.Errorf("moving loaded %d times", n)
 	}
+}
+
+// Now on an idle queue starts the game at once, with a queued event (as Add gives a game asked for on its own).
+func TestQueueNowIdle(t *testing.T) {
+	h := newHost("a")
+	q := h.queue(t)
+	if pos, added := q.Now("a", "quick"); pos != 0 || !added {
+		t.Errorf("position %d, added %v", pos, added)
+	}
+	h.waitFor(t, "a saved", func() bool { return h.saved["a"] != nil })
+	if got := h.order(StateQueued); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("queued events %v", got)
+	}
+	if got := h.order(StateDone); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("done events %v", got)
+	}
+}
+
+// Now with another game running: that one is interrupted, put back right behind the new one (events: queued, no
+// cancelled), and analysed from the start after it, with its own preset.
+func TestQueueNowBumps(t *testing.T) {
+	h := newHost("a", "b", "c")
+	h.shut()
+	q := h.queue(t)
+	q.Add("a", "deep", true, false)
+	q.Add("c", "quick", false, false)
+	h.waitFor(t, "a running", func() bool { s := h.states[len(h.states)-1]; return s.Running != nil && s.Running.ID == "a" })
+	if pos, added := q.Now("b", "standard"); pos != 0 || !added {
+		t.Errorf("position %d, added %v", pos, added)
+	}
+	// a's pass ends quietly and the line is b (first), a (right behind), c
+	h.waitFor(t, "b running", func() bool { s := h.states[len(h.states)-1]; return s.Running != nil && s.Running.ID == "b" })
+	if s := q.State(); !slices.Equal(s.Queued, []string{"a", "c"}) || s.Left != 3 {
+		t.Errorf("state %+v", s)
+	}
+	if got := h.order(StateCancelled); len(got) != 0 {
+		t.Errorf("cancelled events %v", got)
+	}
+	// a (asked for on its own) hears it is waiting again, and b that it is queued
+	if got := h.order(StateQueued); !slices.Equal(got, []string{"a", "c", "a", "b"}) {
+		t.Errorf("queued events %v", got)
+	}
+	h.open()
+	h.waitFor(t, "all saved", func() bool { return len(h.saved) == 3 })
+	if got := h.order(StateDone); !slices.Equal(got, []string{"b", "a", "c"}) {
+		t.Errorf("done in order %v", got)
+	}
+	if h.saved["a"].Preset != "deep" || h.saved["b"].Preset != "standard" {
+		t.Errorf("presets a %s b %s", h.saved["a"].Preset, h.saved["b"].Preset)
+	}
+	if h.loads["a"] != 3 { // before the pass it was interrupted in, and before and after the one that finished
+		t.Errorf("a loaded %d times", h.loads["a"])
+	}
+	// the interrupted pass says nothing after the bump, until b is running
+	ev := h.snapshot()
+	bump := slices.IndexFunc(ev, func(e Event) bool { return e.ID == "b" && e.State == StateQueued })
+	for i := bump; i < len(ev) && !(ev[i].ID == "b" && ev[i].State == StateRunning); i++ {
+		if ev[i].ID == "a" && ev[i].State == StateRunning {
+			t.Errorf("a reported progress after the bump: %+v", ev[i])
+		}
+	}
+}
+
+// An auto job that is bumped has no events of its own, and keeps being an auto job.
+func TestQueueNowBumpsAutoJob(t *testing.T) {
+	h := newHost("a", "b")
+	h.shut()
+	q := h.queue(t)
+	q.AddMany([]string{"a"}, "quick", true)
+	h.waitFor(t, "a running", func() bool { s := h.states[len(h.states)-1]; return s.Running != nil && s.Running.ID == "a" })
+	q.Now("b", "quick")
+	h.waitFor(t, "b running", func() bool { s := h.states[len(h.states)-1]; return s.Running != nil && s.Running.ID == "b" })
+	if got := h.order(StateQueued); !slices.Equal(got, []string{"b"}) {
+		t.Errorf("queued events %v", got)
+	}
+	q.DropAuto() // a is still auto: turning auto-analyse off drops it
+	if s := q.State(); len(s.Queued) != 0 || s.Running == nil || s.Running.ID != "b" {
+		t.Errorf("state %+v", s)
+	}
+	h.open()
+	h.waitFor(t, "b saved", func() bool { return h.saved["b"] != nil })
+	time.Sleep(30 * time.Millisecond)
+	if h.saved["a"] != nil {
+		t.Error("a was analysed")
+	}
+}
+
+// Now for a game that waits in the line: it moves first (taking the new preset), and the running one is bumped.
+func TestQueueNowQueuedGame(t *testing.T) {
+	h := newHost("a", "b", "c", "d")
+	h.shut()
+	q := h.queue(t)
+	q.AddMany([]string{"a", "b", "c", "d"}, "quick", false)
+	h.waitFor(t, "a running", func() bool { s := h.states[len(h.states)-1]; return s.Running != nil && s.Running.ID == "a" })
+	q.Now("c", "deep")
+	h.waitFor(t, "c running", func() bool { s := h.states[len(h.states)-1]; return s.Running != nil && s.Running.ID == "c" })
+	if s := q.State(); !slices.Equal(s.Queued, []string{"a", "b", "d"}) || s.Running.Preset != "deep" || s.Left != 4 {
+		t.Errorf("state %+v", s)
+	}
+	h.open()
+	h.waitFor(t, "all saved", func() bool { return len(h.saved) == 4 })
+	if got := h.order(StateDone); !slices.Equal(got, []string{"c", "a", "b", "d"}) {
+		t.Errorf("done in order %v", got)
+	}
+	if h.saved["c"].Preset != "deep" || h.saved["a"].Preset != "quick" {
+		t.Errorf("presets c %s a %s", h.saved["c"].Preset, h.saved["a"].Preset)
+	}
+}
+
+// Now for the game running: with the same preset nothing changes; with another it starts again with it, and no other
+// game is bumped.
+func TestQueueNowRunningGame(t *testing.T) {
+	h := newHost("a", "b")
+	h.shut()
+	q := h.queue(t)
+	q.Add("a", "quick", true, false)
+	q.Add("b", "quick", false, false)
+	h.waitFor(t, "a running", func() bool { s := h.states[len(h.states)-1]; return s.Running != nil && s.Running.ID == "a" })
+	n := len(h.snapshot())
+	if pos, added := q.Now("a", "quick"); pos != 0 || added {
+		t.Errorf("same preset: position %d, added %v", pos, added)
+	}
+	if s := q.State(); s.Running == nil || s.Running.ID != "a" || !slices.Equal(s.Queued, []string{"b"}) || len(h.snapshot()) != n {
+		t.Errorf("state %+v, events %+v", s, h.snapshot()[n:])
+	}
+	if _, added := q.Now("a", "deep"); !added {
+		t.Error("another preset: not added")
+	}
+	h.open()
+	h.waitFor(t, "both saved", func() bool { return len(h.saved) == 2 })
+	if h.saved["a"].Preset != "deep" || h.saved["b"].Preset != "quick" {
+		t.Errorf("presets a %s b %s", h.saved["a"].Preset, h.saved["b"].Preset)
+	}
+	if got := h.order(StateCancelled); len(got) != 0 {
+		t.Errorf("cancelled %v", got)
+	}
+	if got := h.order(StateDone); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("done in order %v", got)
+	}
+}
+
+// The bumped game can be cancelled while it winds down: it is gone from the line, says cancelled, and isn't analysed.
+func TestQueueNowThenCancelBumped(t *testing.T) {
+	h := newHost("a", "b")
+	h.shut()
+	q := h.queue(t)
+	q.Add("a", "quick", true, false)
+	h.waitFor(t, "a running", func() bool { s := h.states[len(h.states)-1]; return s.Running != nil && s.Running.ID == "a" })
+	q.Now("b", "quick")
+	if !q.Cancel("a") {
+		t.Error("a can't be cancelled")
+	}
+	h.open()
+	h.waitFor(t, "b saved", func() bool { return h.saved["b"] != nil })
+	time.Sleep(30 * time.Millisecond)
+	if h.saved["a"] != nil || q.Has("a") {
+		t.Error("a was kept")
+	}
+	if got := h.order(StateCancelled); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("cancelled %v", got)
+	}
+}
+
+// A pass that is already saving when it is bumped finishes: its copy in the line is dropped, so it isn't analysed twice.
+func TestQueueNowDuringSave(t *testing.T) {
+	h := newHost("a", "b")
+	var q *Queue
+	h.onSave = func(id string) {
+		if id == "a" {
+			q.Now("b", "quick")
+		}
+	}
+	q = h.queue(t)
+	q.Add("a", "quick", true, false)
+	h.waitFor(t, "both saved", func() bool { return len(h.saved) == 2 })
+	h.waitFor(t, "idle", func() bool { s := h.states[len(h.states)-1]; return s.Running == nil && len(s.Queued) == 0 })
+	if got := h.order(StateDone); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("done in order %v", got)
+	}
+	if h.loads["a"] != 2 { // before and after its one pass
+		t.Errorf("a loaded %d times", h.loads["a"])
+	}
+	if got := h.order(StateCancelled); len(got) != 0 {
+		t.Errorf("cancelled %v", got)
+	}
+}
+
+// The time left is about the nodes still to search times the engine's speed.
+func TestEtaSeconds(t *testing.T) {
+	if got := etaSeconds(0, []work{{10, 1000}}); got != 0 {
+		t.Errorf("no rate: %d", got)
+	}
+	if got := etaSeconds(0.001, nil); got != 0 {
+		t.Errorf("nothing to do: %d", got)
+	}
+	// 2 ms per 1000 nodes: (10 × 1000 + 5 × 4000) nodes at 2e-6 s each = 60 ms, rounded up to a second
+	if got := etaSeconds(2e-6, []work{{10, 1000}, {5, 4000}}); got != 1 {
+		t.Errorf("rounded up: %d", got)
+	}
+	if got := etaSeconds(2e-6, []work{{1000, 1_000_000}, {500, 4_000_000}}); got != 6000 {
+		t.Errorf("long: %d", got)
+	}
+	if positionsOf(40, 80) != 41 || positionsOf(0, 80) != 81 {
+		t.Errorf("positions %d %d", positionsOf(40, 80), positionsOf(0, 80))
+	}
+}
+
+func TestAddRate(t *testing.T) {
+	r := addRate(0, 10)
+	if r != 10 {
+		t.Fatalf("first sample: %v", r)
+	}
+	if r = addRate(r, 20); r != 12 {
+		t.Errorf("second sample: %v", r)
+	}
+	if r = addRate(r, 12); r != 12 {
+		t.Errorf("same sample: %v", r)
+	}
+}
+
+// Left counts the running game and the queued ones; ETA stays out until a search has been timed, then comes from the
+// engine's speed (a fake clock, 10 ms between searches) and each game's plies (from Plies, else the average).
+func TestQueueLeftAndETA(t *testing.T) {
+	h := newHost("a", "b", "c", "d")
+	var clock sync.Mutex
+	at := time.Unix(1_000_000, 0)
+	h.now = func() time.Time { // every call is 10 ms after the one before it
+		clock.Lock()
+		defer clock.Unlock()
+		at = at.Add(10 * time.Millisecond)
+		return at
+	}
+	h.plies = func(id string) int {
+		switch id {
+		case "c":
+			return 10
+		case "d":
+			return 0 // unknown
+		}
+		return 4
+	}
+	q := h.queue(t)
+	if s := q.State(); s.Left != 0 || s.ETA != 0 {
+		t.Errorf("idle: %+v", s)
+	}
+	h.shut()
+	q.Add("a", "quick", true, false)
+	h.waitFor(t, "a running", func() bool { s := h.states[len(h.states)-1]; return s.Running != nil && s.Running.ID == "a" })
+	if s := q.State(); s.Left != 1 || s.ETA != 0 {
+		t.Errorf("one running, nothing timed: %+v", s)
+	}
+	h.open()
+	h.waitFor(t, "a saved", func() bool { return h.saved["a"] != nil })
+	h.waitFor(t, "idle", func() bool { s := h.states[len(h.states)-1]; return s.Running == nil })
+	q.mu.Lock()
+	rate := q.rate
+	q.mu.Unlock()
+	if want := 0.010 / 250_000; math.Abs(rate-want) > want/1000 {
+		t.Fatalf("rate %v, want %v", rate, want)
+	}
+	// b runs (nothing searched yet), c and d wait: d's plies are unknown, so the average of b's and c's known ones (4, 10) = 7
+	h.shut()
+	q.Add("b", "quick", true, false)
+	q.AddMany([]string{"c", "d"}, "deep", false)
+	h.waitFor(t, "b running", func() bool { s := h.states[len(h.states)-1]; return s.Running != nil && s.Running.ID == "b" })
+	s := q.State()
+	nodes := float64(5*250_000 + 11*4_000_000 + 8*4_000_000)
+	if want := int(math.Ceil(rate * nodes)); s.Left != 3 || s.ETA != want {
+		t.Errorf("state %+v, want eta %d", s, want)
+	}
+	h.open()
 }

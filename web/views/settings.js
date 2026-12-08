@@ -110,7 +110,7 @@ export default {
     $('[data-slot="motion"]').replaceWith(mot);
     $('[data-slot="lang"]').replaceWith(lang);
     langDD = lang;
-    // the analysis depth: the preset Analyse game, Analyse all and auto-analyse use
+    // the analysis depth: the preset Analyse game, Analyse all selected and auto-analyse use
     const depth = dropdown(PRESETS, S.settings.analysisPreset || "standard", { name: t("app.set.depth") });
     depth.setAttribute("aria-labelledby", "l-depth");
     depth.id = "set-depth";

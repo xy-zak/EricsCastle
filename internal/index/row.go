@@ -59,7 +59,7 @@ type Row struct {
 	// Unanalysable: the game can't be analysed as its file is now: a variant other than standard chess, or moves
 	// (or a start) the full PGN reader refuses, found when the queue tried (Index.MarkUnanalysable). Such a game
 	// counts as neither analysed nor not analysed (the analysed filter and facet leave it out), and auto-analyse
-	// and Analyse all skip it, until its file changes.
+	// and Analyse all selected skip it, until its file changes.
 	Unanalysable bool `json:"unanalysable"`
 }
 

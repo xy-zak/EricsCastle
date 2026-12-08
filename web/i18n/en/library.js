@@ -148,7 +148,7 @@ export default {
   "library.key.prevPage": "Previous page of games",
   "library.key.import": "Import: paste PGN or FEN, choose files",
 
-  // ── analysis (M4): the Accuracy column, its filters and sort, Analyse all and the queue's line ──
+  // ── analysis (M4): the Accuracy column, its filters and sort, Analyse all selected and the queue's line ──
   "library.sortBy.accuracy": "Sort by accuracy",
   "library.filter.analysed": "Analysed",
   "library.filter.label": "Label",
@@ -167,18 +167,14 @@ export default {
   "library.acc.tip": "Accuracy: White {white}, Black {black}. Played like {wperf} and {bperf} (an estimate).",
   "library.acc.tipLabels": "{side}: {list}.",
   "library.acc.count": "{label} {n}",
-  // Analyse all, beside the queue's line
-  "library.analyseAll": "Analyse all",
-  "library.analyseAllTip": "Analyse every game here that isn't analysed yet",
-  "library.analyseAllTipN.one": "Analyse the {count} game here that isn't analysed yet",
-  "library.analyseAllTipN.other": "Analyse the {count} games here that aren't analysed yet",
-  "library.analyseAllNone": "Every game here is analysed",
-  // the queue's line: "Analysing Zak – Bob ▬ 12 of 80 half-moves · 14 more queued [ Cancel ]"; idle: "112 of 139 analysed"
+  // the queue's line: "Analysing Zak – Bob ▬ 12 of 80 half-moves · 14 more queued · about 25 min left [ Cancel ]"; idle: "112 of 139 analysed"
   "library.queue.game": "{white} – {black}",
   "library.queue.aGame": "a game",
   "library.queue.running": "Analysing {game}",
   "library.queue.auto": "Auto-analysing {game}",
   "library.queue.progress": "{ply} of {plies} half-moves",
+  // {time} is app.dur's: "about 25 min", "under a minute"
+  "library.queue.eta": "{time} left",
   "library.queue.more.one": "{count} more queued",
   "library.queue.more.other": "{count} more queued",
   "library.queue.waiting.one": "{count} game queued for analysis",
@@ -191,8 +187,7 @@ export default {
   "library.queue.cancelled": "Analysis cancelled.",
   "library.queue.queued.one": "{count} game queued for analysis.",
   "library.queue.queued.other": "{count} games queued for analysis.",
-  "library.queue.nothing": "Nothing to analyse here: every game is analysed or queued.",
-  "library.key.analyseAll": "Analyse the ticked games, or with none ticked every game in the table, that aren't analysed yet",
+  "library.key.analyseSelected": "Analyse all the ticked games that aren't analysed yet",
 
   // the card for a game: its date and result, the colour and the opponent, the numbers, how to open it
   // for a screen reader
@@ -238,8 +233,10 @@ export default {
   "library.sel.all.one": "Select the {count} matching",
   "library.sel.all.other": "Select all {count} matching",
   "library.sel.allTip": "Every game the filters match, not only the ones shown",
-  "library.sel.analyse": "Analyse selected",
-  "library.sel.analyseTip": "Analyse the ticked games that aren't analysed yet, in the table's order",
+  "library.sel.analyse": "Analyse all selected",
+  "library.sel.analyseTip": "Analyse the ticked games that aren't analysed yet, in the table's order (at most {max} at a time)",
+  // the button's tip over the limit, and what pressing it says
+  "library.sel.analyseMax": "Analyse at most {max} games at a time: untick some",
   "library.sel.analyseNone": "Nothing to analyse: every ticked game is analysed or already waiting.",
   "library.sel.fav": "★ Favourite",
   "library.sel.favTip": "Make the ticked games favourites",

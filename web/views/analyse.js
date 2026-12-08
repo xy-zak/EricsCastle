@@ -12,8 +12,9 @@
 // from this position (w) opens the Explorer's Other games on the board's position.
 //
 // Game analysis (M4, a game only) is one section under the board. Its head has the depth (Quick / Standard /
-// Extensive, q: the analysisPreset setting itself) and [ Analyse game ] (a), which queues the game on the server's
-// analysis queue; its progress comes over the socket, also when another window or the library started it, and a
+// Extensive, q: the analysisPreset setting itself) and [ Analyse game ] (a), which starts the game at once on the
+// server's analysis queue (a game being analysed goes back in the line behind it; queued behind others, [ Analyse now ]
+// does the same); its progress comes over the socket, also when another window or the library started it, and a
 // finished analysis is loaded in place (the cursor, the variation and a preview stay). Analysed, every move has its
 // label (the move list's marks and the board's badge), the eval graph shows the game (hovering previews a position, a
 // click jumps), the summary under it sums each side up (accuracy, accuracy per phase, an estimated performance, label
@@ -981,7 +982,7 @@ class Analysis {
       const go = e.target.closest("[data-go]")?.dataset.go;
       const acts = { start: () => this.first(), prev: () => this.prev(), next: () => this.next(), end: () => this.last(), flip: () => this.flip(),
         arrows: () => this.toggleArrows(), back: () => this.backToGame(), delete: () => this.remove(), star: () => this.star(), play: () => this.playFromHere(), edit: () => this.editHere(),
-        pvback: () => this.endPreview(), analyse: () => this.review.analyse(), stop: () => this.review.stop(), download: () => this.review.download(),
+        pvback: () => this.endPreview(), analyse: () => this.review.analyse(), now: () => this.review.analyse(), stop: () => this.review.stop(), download: () => this.review.download(),
         copy: () => this.review.copy(), explore: () => this.explore() };
       if (go && acts[go]) return acts[go]();
       const dep = e.target.closest("[data-preset]");

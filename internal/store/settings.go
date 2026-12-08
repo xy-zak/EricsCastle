@@ -27,7 +27,7 @@ type Settings struct {
 	// on either side is yours in the library. Games played here are always yours.
 	Names []string `json:"names"`
 	// Game analysis: analyse new games in the background (when the engine is ready; it's never installed for this),
-	// and the depth Analyse game, Analyse all and auto-analyse use (analysis.PresetNames).
+	// and the depth Analyse game, Analyse all selected and auto-analyse use (analysis.PresetNames).
 	AutoAnalyse    bool   `json:"autoAnalyse"`
 	AnalysisPreset string `json:"analysisPreset"`
 	// An email address sent in the User-Agent of every request to Lichess and Chess.com, so they can reach whoever

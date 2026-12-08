@@ -123,6 +123,11 @@ export default {
   "app.ago.d.one": "yesterday",
   "app.ago.d.other": "{count} days ago",
   "app.ago.on": "on {date}",
+  // how long a time still to come takes (words.js duration), rounded: "under a minute", "about 25 min", "about 1 h 15 min"
+  "app.dur.under": "under a minute",
+  "app.dur.min": "about {n} min",
+  "app.dur.h": "about {h} h",
+  "app.dur.hmin": "about {h} h {m} min",
 
   // ── the engine's install dialog (engine.js) ──
   "app.engine.title": "Stockfish",
@@ -318,7 +323,7 @@ export default {
   "app.set.autoAnalyseBox": "Analyse new games by themselves",
   "app.set.autoAnalyseNote": "Games you import, play here or put in the data folder are analysed in the background, one at a time, once the engine is installed (it is never downloaded for this); any game left unanalysed is queued when the app starts. The bot never waits for it. Turning it off stops the games it queued.",
   "app.set.depth": "Depth",
-  "app.set.depthNote": "How hard the engine looks at each position, for Analyse game, Analyse all and auto-analyse. The more extensive, the more exact, and the slower.",
+  "app.set.depthNote": "How hard the engine looks at each position, for Analyse game, Analyse all selected and auto-analyse. The more extensive, the more exact, and the slower.",
   "app.set.depthTip": "How deeply games are analysed",
   "app.set.key.depth": "Pick the analysis depth",
   "app.preset.quick": "Quick",
