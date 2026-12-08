@@ -1,7 +1,7 @@
 // Playing the bot, hints, and Settings' engine section. Run by run.js on a server whose engine is the dev Stockfish
 // (1 thread, 32 MB); or: node bot.test.js <baseURL> (it sets that up itself, idempotently, from ERICSCASTLE_STOCKFISH).
 // ONLY=setup,white,black,timed,errors,settings,missing,looks runs a subset (in this order).
-const { ok, done, until, launch, watch, api: pageApi, wait } = require('./lib.js');
+const { ok, done, until, launch, watch, api: pageApi, wait, shot: snap } = require('./lib.js');
 const os = require('os');
 const path = require('path');
 const BASE = process.argv[2] || 'http://localhost:8484/';
@@ -187,7 +187,7 @@ const sleep = wait;
     await pick(page.locator('#pl-colour'), 'Black');
     ok(await orientation() === 'black', 'the preview turns to Black when you play Black');
     await settled();
-    await page.screenshot({ path: OUT + 'bot-setup-light.png' });
+    await snap(page, OUT + 'bot-setup-light.png');
     // remembered
     await page.reload();
     await page.waitForFunction(() => document.querySelector('#pl-elo')?.value === '2400' && /Bot/.test(document.querySelector('#pl-opp')?.textContent || ''));
@@ -222,7 +222,7 @@ const sleep = wait;
     await until(async () => (await current()).hints === 1);
     ok((await current()).hints === 1 && /hint/i.test(await text('.pl-status')), 'the hint is counted and saved (hints 1), named in the status: ' + (await text('.pl-status')));
     ok(await page.locator('[data-act="hint"]').isDisabled(), 'one hint per position');
-    await page.screenshot({ path: OUT + 'bot-hint-light.png' });
+    await snap(page, OUT + 'bot-hint-light.png');
     await playLegal(0);
     await page.waitForFunction(() => document.querySelectorAll('.b-arrows .ar.c-blue:not(.ar-out)').length === 0);
     ok(await page.locator('.b-arrows .ar.c-blue:not(.ar-out)').count() === 0, 'the arrow goes with the next move');
@@ -413,7 +413,7 @@ const sleep = wait;
     const st = (await api('/api/engine')).body;
     ok(st.custom === false && await page.locator('[data-eng="reset"]').count() === 0, 'Reset: no longer custom, Reset gone (' + st.state + ')');
     if (st.state === 'missing') ok(/Not installed/.test(await text('.set-eng-state')) && await page.locator('[data-eng="install"]').count() === 1, 'missing: Not installed, with ↓ Download');
-    await page.screenshot({ path: OUT + 'bot-settings-missing.png', fullPage: true });
+    await snap(page, OUT + 'bot-settings-missing.png', { fullPage: true });
     // and back to the dev Stockfish through the field
     await page.fill('#set-path', STOCKFISH);
     await page.locator('[data-eng="use"]').click();
@@ -421,7 +421,7 @@ const sleep = wait;
     ok((await api('/api/engine')).body.state === 'ready' && /Stockfish 19/.test(await text('.set-eng-state')) && /Using Stockfish/.test(await toastText()), 'Use: ready again, live in the section');
     const links = await page.locator('.set-eng-links a').evaluateAll((as) => as.map((a) => a.textContent + ' ' + a.href));
     ok(links.length === 2 && /GPL-3 licence .*Copying\.txt/.test(links[0]) && /Source code .*Stockfish/.test(links[1]), 'licence and source links: ' + links.join(' | '));
-    await page.screenshot({ path: OUT + 'bot-settings-light.png', fullPage: true });
+    await snap(page, OUT + 'bot-settings-light.png', { fullPage: true });
   }
 
   if (want('missing')) {
@@ -434,7 +434,7 @@ const sleep = wait;
       await pick(page.locator('#pl-opp'), 'Bot');
       await page.locator('dialog.eng-ask[open]').waitFor({ timeout: 5000 }).catch(() => {});
       ok(await page.locator('dialog.eng-ask[open]').count() === 1 && /to play the bot/.test(await text('dialog[open]')), 'the install dialog opens, saying why');
-      await page.screenshot({ path: OUT + 'bot-install-dialog.png' });
+      await snap(page, OUT + 'bot-install-dialog.png');
       await page.locator('dialog[open] .ask-head button').click();
       await page.waitForFunction(() => /Friend/.test(document.querySelector('#pl-opp')?.textContent || ''));
       ok(/Friend/.test(await text('#pl-opp')) && await page.locator('#pl-white').isVisible(), 'closed: still Friend');
@@ -449,16 +449,16 @@ const sleep = wait;
     await api('/api/settings', { method: 'PATCH', body: { theme: 'dark' } });
     await freshSetup();
     if (!/Bot/.test(await text('#pl-opp'))) await pick(page.locator('#pl-opp'), 'Bot');
-    await page.screenshot({ path: OUT + 'bot-setup-dark.png' });
+    await snap(page, OUT + 'bot-setup-dark.png');
     await go('#/settings');
     await page.locator('.set-eng').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: OUT + 'bot-settings-dark.png' });
+    await snap(page, OUT + 'bot-settings-dark.png');
     await api('/api/settings', { method: 'PATCH', body: { theme: 'light' } });
     await page.setViewportSize({ width: 390, height: 844 });
     await freshSetup();
     if (!/Bot/.test(await text('#pl-opp'))) await pick(page.locator('#pl-opp'), 'Bot');
     ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '390 px setup: no horizontal scroll');
-    await page.screenshot({ path: OUT + 'm-bot-setup.png', fullPage: true });
+    await snap(page, OUT + 'm-bot-setup.png', { fullPage: true });
     await botGame({ elo: 1320, colour: 'White', time: '5+3', you: 'Alexandra the Great' });
     await drag('e2', 'e4', 0);
     await movesReach(2);
@@ -467,11 +467,11 @@ const sleep = wait;
     await page.locator('.b-arrows .ar.c-blue').first().waitFor({ timeout: 10000 }).catch(() => {});
     await page.waitForFunction(() => !!document.querySelector('.b-arrows .ar.c-blue'));
     ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '390 px game: no horizontal scroll');
-    await page.screenshot({ path: OUT + 'm-bot-game.png', fullPage: true });
+    await snap(page, OUT + 'm-bot-game.png', { fullPage: true });
     await go('#/settings');
     ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '390 px settings: no horizontal scroll');
     await page.locator('.set-eng').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: OUT + 'm-bot-settings.png' });
+    await snap(page, OUT + 'm-bot-settings.png');
     await api('/api/play/current', { method: 'DELETE' });
   }
 

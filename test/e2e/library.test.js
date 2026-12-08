@@ -737,7 +737,7 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   ok(new RegExp(`Select all ${all} matching`).test(await selText()), `the bar offers "Select all ${all} matching"`);
   await page.locator('[data-sel]').scrollIntoViewIfNeeded();
   await frames();
-  await page.screenshot({ path: OUT + 'lib-selection.png' });
+  await snap(page, OUT + 'lib-selection.png');
   await page.click('[data-sel-all]');
   await page.waitForFunction((n) => new RegExp('^' + n.toLocaleString('en') + ' selected').test(document.querySelector('[data-sel]')?.textContent || ''), all);
   ok(new RegExp(`^${all.toLocaleString('en')} selected`).test(await selText()) && !(await page.$('[data-sel-all]')), `Select all matching: ${all} selected`);
@@ -819,7 +819,7 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.click('[data-go="star"]');
   await page.waitForFunction(() => document.querySelector('[data-go="star"]')?.textContent === '★');
   ok((await page.textContent('[data-go="star"]')) === '★' && (await page.evaluate(async (id) => (await (await fetch('/api/games/' + encodeURIComponent(id))).json()).row.favourite, firstIds[1])), 'the star: a favourite again');
-  await page.screenshot({ path: OUT + 'an-star.png' });
+  await snap(page, OUT + 'an-star.png');
 
   // ── Home, the title page (a wide window): its own view, the one the app opens on; the castling plays on arrival
   //    and each time the name in the top bar is pressed ──
@@ -883,13 +883,13 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
     await p.waitForSelector('.lib-table tbody tr');
     await p.evaluate(() => document.getElementById('games').scrollIntoView());
     await p.waitForFunction(() => { const r = document.getElementById('games')?.getBoundingClientRect(); return r && r.top < innerHeight && r.bottom > 0; });
-    await p.screenshot({ path: OUT + 'lib-' + tag + '.png' });
+    await snap(p, OUT + 'lib-' + tag + '.png');
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${tag}: library has no sideways scroll`);
     await p.goto(BASE + '#/analyse/li-Qw3rTy12');
     await p.waitForSelector('.an-board .board');
     for (let i = 0; i < 22; i++) await p.keyboard.press('ArrowRight');
     await p.waitForFunction(() => !document.querySelector('.an-board .board')?.getAnimations({ subtree: true }).length);
-    await p.screenshot({ path: OUT + 'an-' + tag + '.png', fullPage: width < 600 });
+    await snap(p, OUT + 'an-' + tag + '.png', { fullPage: width < 600 });
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${tag}: analyse has no sideways scroll`);
     await c.close();
   }

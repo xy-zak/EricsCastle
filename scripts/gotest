@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# go test, queued behind every other heavy test run (browser suites, other go test ./... runs) on one machine:
+# waits for the lock test/e2e/run.js also takes, then runs `go test "$@"` from the repo root.
+#   scripts/gotest ./...            the whole Go suite (use this, not plain go test ./...)
+#   scripts/gotest -count=1 ./internal/pgn/
+# The lock is /tmp/ericscastle-heavy.lock (ERICSCASTLE_HEAVY_LOCK overrides it); it is released when this script
+# ends, however it ends. ERICSCASTLE_NO_LOCK=1 skips it (for a run already inside the lock). Short runs of one
+# package may use plain go test.
+set -eu
+cd "$(dirname "$0")/.."
+if [ -z "${ERICSCASTLE_NO_LOCK:-}" ]; then
+  lock="${ERICSCASTLE_HEAVY_LOCK:-/tmp/ericscastle-heavy.lock}"
+  exec 9>>"$lock"
+  if ! flock -n 9; then
+    echo "waiting for another test run to finish (lock $lock)" >&2
+    flock 9
+  fi
+fi
+go test "$@"

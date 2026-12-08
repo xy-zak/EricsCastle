@@ -1,7 +1,7 @@
 // Languages: English by default, German picked in Settings (the page reloads in it), every view in German with no
 // word missing, the server's sentences and pages in German, dates in German, Settings back to English, and
 // screenshots of every view in German (both themes, and 390 px). Or: node lang.test.js <baseURL>
-const { ok, done, still, frames, launch, watch, api: pageApi } = require('./lib.js');
+const { ok, done, still, frames, launch, watch, api: pageApi, shot: snap } = require('./lib.js');
 const fs = require('fs');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
@@ -74,7 +74,7 @@ const VIEWS = ['explorer', 'library', 'analyse', 'study', 'play', 'progress', 'g
       await page.reload();
       await page.waitForSelector('.view-' + v);
       await still(page);
-      await page.screenshot({ path: `${OUT}lang-de-${v}-${theme}.png`, fullPage: true });
+      await snap(page, `${OUT}lang-de-${v}-${theme}.png`, { fullPage: true });
     }
   }
   await api('/api/settings', { method: 'PATCH', body: { theme: 'system' } });
@@ -84,7 +84,7 @@ const VIEWS = ['explorer', 'library', 'analyse', 'study', 'play', 'progress', 'g
   await page.reload();
   await page.waitForSelector('.view-guide');
   ok((await page.textContent('.guide-keys')).includes('Überall') && (await page.textContent('.guide-keys')).includes('Partien durchsuchen'), 'the Guide\'s keys in German');
-  await page.screenshot({ path: `${OUT}lang-de-keys.png` });
+  await snap(page, `${OUT}lang-de-keys.png`);
 
   // a date in German, in Home's summary (drawn once the library has answered)
   await page.goto(BASE + '#/home');
@@ -101,7 +101,7 @@ const VIEWS = ['explorer', 'library', 'analyse', 'study', 'play', 'progress', 'g
   expect404 = true;
   const res = await page.goto(BASE + 'nothing-here');
   ok(res.status() === 404 && await lang() === 'de', 'the 404 page is in German: <html lang="de">');
-  await page.screenshot({ path: `${OUT}lang-de-404.png` });
+  await snap(page, `${OUT}lang-de-404.png`);
   expect404 = false;
 
   // ── 390 px ──
@@ -113,7 +113,7 @@ const VIEWS = ['explorer', 'library', 'analyse', 'study', 'play', 'progress', 'g
     await still(page);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     ok(wide <= 0, `390 px, ${v}: nothing wider than the window (${wide} px over)`);
-    await page.screenshot({ path: `${OUT}lang-de-${v}-390.png`, fullPage: true });
+    await snap(page, `${OUT}lang-de-${v}-390.png`, { fullPage: true });
   }
   // the tabs scroll sideways at 390 px in German: the edge with more beyond it fades, the current tab is in view
   const tabState = () => page.evaluate(() => {

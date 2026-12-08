@@ -2,7 +2,7 @@
 // exercises set() (castling, en passant, promotion, captures), long jumps, interruption, flip, arrows, marks, badges,
 // mouse drag / click-click / illegal drop / promotion menu, keyboard moves, motion modes and the move list.
 // Screenshots go to ./shots/t-*.png.
-const { ok, done, until, launch, watch } = require('./lib.js');
+const { ok, done, until, launch, watch, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
@@ -99,7 +99,7 @@ const LONG = ('e4 d6 d4 Nf6 Nc3 g6 Be3 Bg7 Qd2 c6 f3 b5 Nge2 Nbd7 Bh6 Bxh6 Qxh6 
     };
   }, { GAME, LONG });
 
-  const shot = async (name) => { await page.screenshot({ path: OUT + 't-' + name + '.png' }); };
+  const shot = async (name) => { await snap(page, OUT + 't-' + name + '.png'); };
   const run = (name) => !ONLY || ONLY.includes(name);
   const theme = (t) => page.evaluate((t) => (document.documentElement.dataset.theme = t), t);
   const motionMode = (m) => page.evaluate((m) => (document.documentElement.dataset.motion = m), m);

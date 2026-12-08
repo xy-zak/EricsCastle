@@ -1,6 +1,6 @@
 // The tour: screenshots of the main views in light and dark, and checks of fixes made in review. Run by run.js on the
 // server the library suite just filled (it opens li-abcdEFGH); or: node tour.test.js <baseURL>
-const { ok, done, until, launch, watch, api: pageApi } = require('./lib.js');
+const { ok, done, until, launch, watch, api: pageApi, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
 
@@ -101,7 +101,7 @@ const OUT = __dirname + '/shots/';  // gitignored
       await page.waitForLoadState('networkidle');
       if (mid) await until(async () => { const v = await castle(); return v && v.k > v.r; }, 6000);  // the castling under way
       else await settled();
-      await page.screenshot({ path: OUT + name + '-' + theme + '.png' });
+      await snap(page, OUT + name + '-' + theme + '.png');
     }
   };
   // Analyse (variation is lost on reload: show the game at a ply)
@@ -112,7 +112,7 @@ const OUT = __dirname + '/shots/';  // gitignored
   await settled();
   await click('b1'); await click('c3');
   await until(async () => !!(await page.$('.ml-var')), 4000);
-  await page.screenshot({ path: OUT + 'analyse-variation-dark.png' });
+  await snap(page, OUT + 'analyse-variation-dark.png');
 
   await page.goto(BASE + '#/home');
   await shoot('home', '.view-home .cs-k', true);  // mid-castling
@@ -120,7 +120,7 @@ const OUT = __dirname + '/shots/';  // gitignored
   await shoot('library', '.lib-table');
   await page.evaluate(() => document.getElementById('games').scrollIntoView({ behavior: 'instant' }));
   await page.waitForFunction(() => { const r = document.getElementById('games')?.getBoundingClientRect(); return r && r.top < innerHeight && r.bottom > 0; });
-  await page.screenshot({ path: OUT + 'library-table-dark.png' });
+  await snap(page, OUT + 'library-table-dark.png');
 
   // Play mid-game: a timed game, a few moves in
   const put = await api('/api/play/current', { method: 'PUT', body: { white: 'Eric', black: 'Zak', opponent: 'friend', start: '', timeControl: { base: 300000, inc: 3000 }, options: { takebacks: true, autoFlip: false }, moves: ['e2e4', 'c7c5', 'g1f3', 'd7d6', 'd2d4', 'c5d4', 'f3d4', 'g8f6', 'b1c3', 'a7a6'], clocks: [300000, 299000, 296000, 290000, 288000, 281000, 284000, 270000, 280000, 262000], takebacks: 0, started: '' } });
@@ -135,12 +135,12 @@ const OUT = __dirname + '/shots/';  // gitignored
   await page.goto(BASE + '#/analyse/li-abcdEFGH');
   await page.waitForSelector('.an-board .board');
   await settled();
-  await page.screenshot({ path: OUT + 'analyse-390-dark.png', fullPage: true });
+  await snap(page, OUT + 'analyse-390-dark.png', { fullPage: true });
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '390 px: no sideways scroll on Analyse');
   await page.goto(BASE + '#/play');
   await page.waitForSelector('.board');
   await settled();
-  await page.screenshot({ path: OUT + 'play-390-dark.png', fullPage: true });
+  await snap(page, OUT + 'play-390-dark.png', { fullPage: true });
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '390 px: no sideways scroll on Play');
   await api('/api/play/current', { method: 'DELETE' });
   await api('/api/settings', { method: 'PATCH', body: { theme: 'system' } });

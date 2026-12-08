@@ -425,7 +425,7 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   await still(page);
 
   // ── screenshots: the section alone (light, dark, 900, 390), the page dark, 900, 390 ──
-  const secShot = (name) => page.locator('.an-review').screenshot({ path: OUT + name + '.png' });
+  const secShot = (name) => snap(page.locator('.an-review'), OUT + name + '.png');
   await secShot('analysis-section-light');
   await page.emulateMedia({ colorScheme: 'dark' }); await still(page);
   await secShot('analysis-section-dark');

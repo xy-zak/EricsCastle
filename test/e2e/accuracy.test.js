@@ -338,12 +338,12 @@ function analysisFor(game, s) {
     const tag = `${width}-${scheme}`;
     await p.evaluate(() => document.querySelector('.lib-table').scrollIntoView());
     await frames(p);
-    await p.screenshot({ path: OUT + 'acc-rows-' + tag + '.png' });
+    await snap(p, OUT + 'acc-rows-' + tag + '.png');
     await p.goto(BASE + '#/settings');
     await p.waitForSelector('#set-depth');
     await p.evaluate(() => document.querySelector('#set-depth').scrollIntoView({ block: 'center' }));
     await frames(p);
-    await p.screenshot({ path: OUT + 'acc-settings-' + tag + '.png' });
+    await snap(p, OUT + 'acc-settings-' + tag + '.png');
     await c.close();
   }
 

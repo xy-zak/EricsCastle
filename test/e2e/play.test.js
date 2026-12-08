@@ -1,6 +1,6 @@
 // Play / editor / settings browser test. Run by run.js on a server with a fresh data folder; or: node play.test.js <baseURL>
 // ONLY=scholar,resume,draw,resign,flag,autoflip,fen,promo,editor,keys,settings,looks,captures runs a subset (in this order).
-const { ok, done, until, launch, watch, api: pageApi } = require('./lib.js');
+const { ok, done, until, launch, watch, api: pageApi, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
@@ -126,7 +126,7 @@ const want = (n) => !ONLY || ONLY.includes(n);
     await page.keyboard.press('End');
     await page.waitForFunction(() => !/Looking back/i.test(document.querySelector('.pl-status')?.textContent || ''));
     ok(!/Looking back/i.test(await text('.pl-status')), 'End returns to the game');
-    await page.screenshot({ path: OUT + 'result-light.png' });
+    await snap(page, OUT + 'result-light.png');
     // Analyse goes to the game
     await page.locator('.pl-result [data-act="analyse"]').click();
     await page.waitForFunction(() => location.hash.startsWith('#/analyse/'));
@@ -227,7 +227,7 @@ const want = (n) => !ONLY || ONLY.includes(n);
     ok(await page.locator('.pl-strip[data-pos="top"].low.ticking').count() === 1, 'under 20 s: low and running');
     const anim = await page.evaluate(() => getComputedStyle(document.querySelector('.pl-strip.low.ticking .pl-clock')).animationName);
     ok(anim === 'pl-pulse', 'the low clock pulses');
-    await page.screenshot({ path: OUT + 'low-clock.png' });
+    await snap(page, OUT + 'low-clock.png');
     ok(await resultShown() || await resultShown(), 'flag falls → result');
     ok(/Alice wins/.test(await text('.pl-res-h')) && /ran out of time/.test(await text('.pl-result')), 'win on time in words');
     const lib = (await api('/api/library?q=Bob')).body;
@@ -258,7 +258,7 @@ const want = (n) => !ONLY || ONLY.includes(n);
     await page.keyboard.press('f');
     await page.waitForFunction(() => document.querySelector('.pl-board .board')?.getAttribute('aria-label')?.includes('black at the bottom'));
     ok(await orientation() === 'black', 'f flips');
-    await page.screenshot({ path: OUT + 'game-light.png' });
+    await snap(page, OUT + 'game-light.png');
   }
 
   if (want('fen')) {
@@ -359,7 +359,7 @@ const want = (n) => !ONLY || ONLY.includes(n);
     await page.waitForFunction(() => document.querySelector('[data-castle="k"]')?.checked);
     await page.locator('.pl-h').click();
     ok(await page.locator('[data-castle="k"]').isChecked() && /legal/.test(await text('#ed-check')), 'pasted FEN loads, castling ticked');
-    await page.screenshot({ path: OUT + 'editor-light.png' });
+    await snap(page, OUT + 'editor-light.png');
     await page.locator('[data-act="play"]').click();
     await page.waitForFunction(() => location.hash.startsWith('#/play/fen/'));
     ok(decodeURIComponent(page.url()).includes('#/play/fen/r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1'), 'Play from here → #/play/fen/<FEN>');
@@ -414,31 +414,31 @@ const want = (n) => !ONLY || ONLY.includes(n);
   if (want('looks')) {
     console.log('— screenshots: light, dark, 390 px');
     await go('#/play');
-    await page.screenshot({ path: OUT + 'play-game-light.png' });
+    await snap(page, OUT + 'play-game-light.png');
     await api('/api/settings', { method: 'PATCH', body: { theme: 'dark' } });
     await go('#/play');
-    await page.screenshot({ path: OUT + 'play-game-dark.png' });
+    await snap(page, OUT + 'play-game-dark.png');
     await go('#/editor');
-    await page.screenshot({ path: OUT + 'editor-dark.png' });
+    await snap(page, OUT + 'editor-dark.png');
     await api('/api/play/current', { method: 'DELETE' });
     await go('#/play');
-    await page.screenshot({ path: OUT + 'setup-dark.png' });
+    await snap(page, OUT + 'setup-dark.png');
     await api('/api/settings', { method: 'PATCH', body: { theme: 'light' } });
     await page.setViewportSize({ width: 390, height: 844 });
     for (const [name, hash] of [['setup', '#/play'], ['editor', '#/editor'], ['settings', '#/settings']]) {
       await go(hash);
       const sw = await page.evaluate(() => document.documentElement.scrollWidth);
       ok(sw <= 390, `390 px ${name}: no horizontal scroll (${sw})`);
-      await page.screenshot({ path: OUT + `m-${name}.png`, fullPage: name !== 'settings' });
+      await snap(page, OUT + `m-${name}.png`, { fullPage: name !== 'settings' });
     }
     await setup({ white: 'Alexandra the Great', black: 'Bob', time: '3+2' });
     await drag('e2', 'e4'); await drag('e7', 'e5');
-    await page.screenshot({ path: OUT + 'm-game.png', fullPage: true });
+    await snap(page, OUT + 'm-game.png', { fullPage: true });
     ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '390 px game: no horizontal scroll');
     await page.locator('[data-act="resign"]').click();
     await confirm();
     await resultShown();
-    await page.screenshot({ path: OUT + 'm-result.png', fullPage: true });
+    await snap(page, OUT + 'm-result.png', { fullPage: true });
     ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '390 px result: no horizontal scroll');
   }
 

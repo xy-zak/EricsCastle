@@ -104,6 +104,35 @@ Where the code differs from [PLAN.md](PLAN.md), milestone by milestone: the choi
 - The Lichess site is held while a card asks (`Syncer.WithSite`, which player look-ups use too): Lichess wants one request at a time, and `/api/games/user` is the endpoint the sync streams from, so a running sync pauses and goes on after, and two cards (or a card and a look-up) ask one after the other. A card's question gives up after 20 s, the wait for its turn included, and says Lichess is busy. A 401 marks the sign-in invalid as everywhere else.
 - The answers are kept in memory on the server: a profile for 10 minutes (by lower-case name), a record for 30 (by the user, the name and the game id, so it is fetched once per game). Expired entries go when a new one is added, and each kind is capped at 200.
 
+## Test runs: lock, targeted suites, lighter runs
+
+Two heavy runs at once (a browser run and `go test ./...`, or two of either) starved each other on the Pi: `go test ./internal/server` went past Go's 10-minute timeout, and the timing-sensitive suites (`graph`'s "the change of axis is animated", `studyreader`'s aborted `pieces.svg`, `library`, `fairplay`) failed at random. Agents had been serialising by hand with `pgrep` loops that matched themselves. So:
+
+- **One lock.** `node run.js` holds `flock` on `/tmp/ericscastle-heavy.lock` (`ERICSCASTLE_HEAVY_LOCK`) for the whole run; run.js opens the file, has `flock -x` lock that open file, and keeps the descriptor itself, so the lock goes when run.js does, even if it is killed. `scripts/gotest` takes the same lock and runs `go test "$@"`. While another holds it, both print "waiting for another test run to finish (lock …)" once. `--no-lock` / `ERICSCASTLE_NO_LOCK=1` for a run inside a run. A fixed path under `/tmp`, not `os.tmpdir()`, because each agent has its own `TMPDIR`.
+- **Targeted runs.** `node run.js --changed [base]` picks suites from `test/e2e/suites.js`: per suite, its views (their imports are followed from the files) and the Go files, fixtures and fakes behind it, plus the `*.test.js` itself. A changed shared file (app shell, server plumbing, store, `lib.js`, `run.js`) selects the smoke set (`lang`, `sync`, `signin`, `book`, `study`, `movetree`: about 2 minutes); a file nobody lists does too, and is named. `--list` prints the selection. On a long branch the selection is nearly everything, which is right.
+- **Lighter.** Screenshots are off unless `--shots` / `E2E_SHOTS=1` (all suites go through `lib.js` `shot()`; none used a screenshot's result). Each suite's time and the total are printed. Time limits are per suite (about 3× the slowest normal time, 60 s at least) instead of 15 minutes for all. An interrupt stops the servers and browser too.
+- **Looked at and left alone.** `go build` takes 0.2 s when nothing changed (1.4 s after a change): no skip. The fake sites start in 5 ms, and their state (request log, Lichess streams, 429 counters) is per `start()` on purpose: not shared across groups. Chromium's `--disable-gpu` made no difference (board: 45–46 s either way).
+
+Measured on the Pi, nothing else running except the other session's work (the before run shared the machine with some `go test` runs; the after run was alone). The full `node run.js`, seconds per suite:
+
+| suite | before | after | | suite | before | after |
+|---|---|---|---|---|---|---|
+| board | 49 | 45 | | search | 29 | 27 |
+| graph | 9 | 7 | | book | 8 | 8 |
+| play | 127 | 124 | | topgames | 15 | 16 |
+| library | 71 | 68 | | engine | 52 | 50 |
+| tour | 27 | 25 | | bot | 63 | 60 |
+| lang | 41 | 36 | | accuracy | 71 | 67 |
+| sync | 28 | 28 | | analysis | 74 | 70 |
+| autosync | 13 | 13 | | progress | 22 | 20 |
+| signin | 10 | 9 | | study | 31 | 28 |
+| fairplay | 16 | 15 | | studyfind | 17 | 16 |
+| livegame | 62 (failed) | 24 | | movetree | 5 | 5 |
+| livestart | 19 | 20 | | studyreader | 63 | 60 |
+| | | | | studynotes | 27 | 26 |
+
+Total: 956 s (16 min) before, 859 s (14 min) for the same 25 suites after (911 s with the new `studywiki`); in the after run `graph` and `study` failed early (7 s and 13 s: a timing check in `graph`, passing alone; a drop step in `study`, failing about one run in three with or without screenshots), so the table shows `study`'s time from a passing run, and the total is a little low. Peak memory of the run (run.js, the app, Chromium and Stockfish together): 1.86 GB before, 1.81 GB after, with 4.6–4.7 GB of the 8 GB still available. Turning screenshots off saves about 10%: the time is in the suites' own work (a bot thinking, an analysis pass, real waits), so the way to a cheaper run is running fewer suites, which `--changed` does: a change to one tab runs 1–3 suites, 5 s to 2 minutes. `go test -count=1 ./...`: 46 s (`internal/server` 37 s, `engine` 6 s, `analysis` 5 s, the rest under 2 s each).
+
 ## The Study tab ([STUDY.md](STUDY.md))
 
 - Step 1, the move tree: `pgn.ParseTree` (`internal/pgn/tree.go`) beside `Parse`, which is unchanged. `Parse` splits and checks the games; each game's text is then lexed again into a tree. As planned, with these choices: `PathOf` returns `(path, ok)` (a node from another tree is false); `At` also takes `0` (no steps); a variation repeating a sibling's move merges into it, taking its comments, glyphs and shapes; a `(` with no move before it inside a variation skips only the variation it opens, with a warning (`server.pgn.variationNoMove`), and a variation that breaks on an illegal or null move is cut there (`server.pgn.variationCut`). Read against two real Lichess exports (a Practice study and a 44-chapter book study) without errors. After `main` took M7's saved variations (`Game.Variations`, numbered by `N`), a top-level variation's first node carries that number as `RAV`, checked against `Parse` on every fixture.
