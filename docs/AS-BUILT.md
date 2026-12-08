@@ -9,6 +9,7 @@ Where the code differs from [PLAN.md](PLAN.md), milestone by milestone: the choi
 - **M5:** the Sync tab became the **Explorer**; Other games is a search, not a sync; Progress and Home became views of their own.
 - **M6:** sign-in is a POST from the page, so it works behind Tailscale; the server enforces the fair-play lock; bullet is handed to lichess.org.
 - **M7:** see its section at the end.
+- **M8, the Study tab:** see its section at the end (it is planned in [STUDY.md](STUDY.md)).
 - **After M7 (UI tweaks):** green and red action rules, range sliders, sign-in in Settings, Other games by name or position, Library pages, a calmer Analyse, captured pieces in Play, an analysis queue that says how long it has left, and Analyse game that starts at once.
 
 ---

@@ -4,7 +4,7 @@ A personal chess library and analysis tool. You play locally, against a friend o
 
 ## Summary
 
-- **Status:** all eight milestones (M0–M7) are done. See [Milestones](#milestones).
+- **Status:** all nine milestones (M0–M8) are done. See [Milestones](#milestones). M8, the Study tab, was planned on its own, in [STUDY.md](STUDY.md).
 - **What's left:** the checks on real Windows and Mac computers before each release ([RELEASE.md](RELEASE.md)), and the [risks](#risks-to-settle-early) still open there.
 - **Read next:** [ARCHITECTURE.md](ARCHITECTURE.md) for the code as it is, and [AS-BUILT.md](AS-BUILT.md) for where it differs from this plan.
 
@@ -26,6 +26,7 @@ Eric's Castle is one program with nothing to install, and it runs the way Mother
 | **Chess.com** | Link any Chess.com username through its public API (no sign-in): its games are synced alongside Lichess's, a month at a time. |
 | **Import** | Paste PGN, drop `.pgn` files anywhere (multi-game files too), or paste a FEN. Duplicates are recognised. |
 | **Analyse** | Step through a game with an animated board. You get an eval bar, the engine's top lines as arrows, opening names and book moves (offline), and the Lichess explorer's move statistics (online). Move labels run from **Brilliant** to **Blunder**, with an accuracy score per player and an eval graph. Analysis runs **on demand** (Analyse game / Analyse all selected). |
+| **Study** | A shelf of annotated studies, in chapters with notes and side lines: from Lichess studies (a curated catalogue, a link, a player's list), Wikibooks' *Chess Opening Theory*, or your own PGN books, kept as local copies. A reader with the engine, the endgame tablebase, the Wikibooks page for the position and your own notes. Analyse's Book tab says which studies cover the position. Planned in [STUDY.md](STUDY.md). |
 
 ## Decisions (from the Q&A)
 
@@ -86,6 +87,7 @@ Each milestone ends with something usable.
 | M5 ✓ | **Lichess + Chess.com sync** (done) | The Explorer tab (first named Sync): Live sync (the accounts kept in step, Lichess and Chess.com side by side, each optionally synced when the app starts) with incremental, resumable syncs and their progress; Other games, a search of any player's games (dates, speeds, rated, opponent, opening, a position, both ratings) to pick games from and add; favourites, ticking and bulk delete in the Library. No sign-in. |
 | M6 ✓ | **Lichess account + live play** (done) | OAuth sign-in (the Explorer tab's first section), the explorer's top games as a second way to search Other games, playing rated and casual Lichess games live in the app through the Board API (seeks from 8+0, blitz by challenge or against the Lichess AI), bullet handed off to lichess.org, finished games saved and synced on their own, the explorer and the Book tab. See [Lichess account and live play](#lichess-account-and-live-play-m6). |
 | M7 ✓ | **Polish + release** (done) | The keys list, `/` searching the games from any view, the Guide tab redesigned, empty and error states (a bar when the program has stopped), trash with undo and restore, saved variations, the README and licences, a smoke test of each binary, a GitHub release. See [AS-BUILT.md](AS-BUILT.md#m7-polish-and-release). |
+| M8 ✓ | **Study tab** (done) | A tab between Analyse and Play (the shelf and the reader, planned in [STUDY.md](STUDY.md)): studies in the data folder, imported from PGN files or fetched from Lichess (the catalogue, a link, a player's list, your own studies with `study:read`) or Wikibooks, kept as local copies and fetched again on request; the reader with the engine, the Lichess tablebase for 7 pieces or fewer, the Wikibooks page for the position and Eric's own notes, saved apart from the source and merged into the download; Analyse's Book tab listing the studies and the Wikibooks page for a position, and a game's own variations and comments shown in Analyse's move list; the fair-play lock over all of it. Practice modes (guess the move, drill) were dropped. See [AS-BUILT.md](AS-BUILT.md#the-study-tab-studymd). |
 
 **As built.** Where the code ended up differing from this plan is in [AS-BUILT.md](AS-BUILT.md), milestone by milestone. [ARCHITECTURE.md](ARCHITECTURE.md) describes what exists.
 

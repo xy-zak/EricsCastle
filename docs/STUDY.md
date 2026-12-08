@@ -136,7 +136,7 @@ The client (the MediaWiki API, cached 30 days, the User-Agent), wikitext to plai
 ### 11. Analyse links *(done; see AS-BUILT, "Step 11a" and "Step 11b")*
 Analyse's Book tab lists the studies and the Wikibooks page for the position (`/api/studies/at`), each opening the reader there. Analyse's move list shows an imported game's own variations and comments with `MoveTree` (the one-variation list stays for exploring). M7's saved variations are the top-level ones: a node's `RAV` is its `Variation.N`, so Remove still works on them from the tree.
 
-### 12. Finish
+### 12. Finish *(docs done; the whole test runs, the review and the PR are left)*
 The Guide's Study section (its tile's third point is now Eric's notes), README's table, ARCHITECTURE (parts, rules, API, data folder), PLAN (the milestone), TRANSLATING if the new word file needs a line; the whole Go and browser suites; a review of the branch; a PR into `main`.
 
 ### Later, if wanted
