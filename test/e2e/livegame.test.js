@@ -4,7 +4,8 @@
 // Sign in through the fake; the API section starts a game, moves, offers a draw and resigns (the finished game is
 // saved). The UI section starts another: the toast and the top bar, #/play opening it, names and clocks, our move and
 // the reply, the clocks ticking, a refused move, a premove, the opponent's draw and takeback offers, our own offer,
-// opponentGone and Claim victory, a phone screenshot, then resign and Analyse.
+// opponentGone and Claim victory, a phone screenshot, then resign and Analyse. The player cards (hover, focus or tap
+// a name in the strips) are checked in the UI section, after the clocks.
 const { ok, done, until, launch, watch, api: pageApi, request, wait, shot: snap, still } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const FAKE = process.argv[3];
@@ -194,6 +195,135 @@ const PGN = `[Event "Live game"]
   ok(c1 !== c2, `our clock counts down (${c1} → ${c2})`);
   ok(await page.locator('.pl-strip[data-pos="bottom"].ticking').count() === 1, 'and is marked as running');
 
+  // ── the player cards: hover, focus or tap a name; the opponent's has the record, ours hasn't ──
+  const topName = page.locator('.pl-strip[data-pos="top"] .pl-name button');
+  const bottomName = page.locator('.pl-strip[data-pos="bottom"] .pl-name button');
+  const cardOpen = () => page.evaluate(() => !!document.querySelector('.pl-card')?.matches(':popover-open'));
+  const cardIs = (open, ms = 5000) => until(async () => (await cardOpen()) === open, ms);
+  const cardText = () => page.locator('.pl-card').innerText();
+  const cardBox = () => page.locator('.pl-card').boundingBox();
+  const rows = () => page.locator('.pl-card tr').evaluateAll((trs) => trs.map((tr) => ({
+    speed: tr.querySelector('th').textContent, rating: tr.children[1].textContent, games: tr.children[2].textContent, on: tr.classList.contains('on'),
+  })));
+  const fakeAsked = async (path, vs) => (await log()).filter((r) => r.path === path && (!vs || r.query.vs === vs) && (vs ? r.query.moves === 'false' : true)).length;
+  ok(await page.locator('.pl-strip .pl-name a').count() === 0, 'no name is a link to the game any more');
+  const gameLink = page.locator('.pl-live-meta .pl-live-link');
+  ok(await gameLink.isVisible() && /^https:\/\/lichess\.org\/\w{8}/.test(await gameLink.getAttribute('href') || '') && (await gameLink.getAttribute('target')) === '_blank', 'the game link to lichess.org sits on the Lichess line: ' + await gameLink.getAttribute('href'));
+  ok(await topName.evaluate((b) => b.tagName === 'BUTTON' && b.type === 'button') && /^Rival 1800$/.test(await topName.textContent()), "the opponent's name is a button with the same text");
+  ok(await topName.getAttribute('aria-expanded') === 'false' && await topName.getAttribute('aria-haspopup') === 'dialog', 'collapsed, and it says it opens a dialog');
+  ok(!(await cardOpen()), 'no card is open yet');
+
+  await topName.hover();
+  ok(await cardIs(true), "hovering the opponent's name opens the card");
+  ok(await topName.getAttribute('aria-expanded') === 'true' && (await topName.getAttribute('aria-controls')) === (await page.locator('.pl-card').getAttribute('id')), 'aria-expanded and aria-controls');
+  ok(await until(async () => /Germany/.test(await cardText()), 8000), 'the profile arrives: the country as the browser names it: ' + (await cardText()).replace(/\n+/g, ' | '));
+  ok(await page.locator('.pl-card-badge').textContent() === 'IM' && /RiVaL/.test(await page.locator('.pl-card-name').textContent()), 'the title badge, and the name as Lichess spells it');
+  ok(await page.locator('.pl-card-emoji').textContent() === '🇩🇪' && await page.locator('.pl-card-emoji').getAttribute('aria-hidden') === 'true', 'the flag, hidden from a screen reader');
+  const rr = await rows();
+  ok(rr.map((r) => r.speed).join() === 'Bullet,Blitz,Rapid,Classical', 'the four speeds, in order: ' + JSON.stringify(rr));
+  ok(rr[0].rating === '–' && rr[0].games === '', 'no games at a speed: a dash');
+  ok(rr[1].rating === '1950' && /1,?532 games/.test(rr[1].games), 'a rating and its games: ' + JSON.stringify(rr[1]));
+  ok(rr[2].rating === '1700?' && rr[2].games === '9 games', 'a provisional rating has a ?: ' + JSON.stringify(rr[2]));
+  ok(rr.filter((r) => r.on).map((r) => r.speed).join() === 'Rapid', "the game's own speed (rapid) is marked: " + JSON.stringify(rr.filter((r) => r.on)));
+  ok(await until(async () => /2 wins/.test(await cardText()), 8000), 'the record arrives');
+  ok(/Your games against them/i.test(await cardText()) && /2 wins\s+1 draw\s+2 losses/.test(await cardText()), 'wins, a draw and losses from our side; aborted and unfinished games not counted: ' + (await cardText()).replace(/\n+/g, ' | '));
+  const link = page.locator('.pl-card-link');
+  ok(await link.getAttribute('href') === 'https://lichess.org/@/RiVaL' && await link.getAttribute('target') === '_blank' && /noopener/.test(await link.getAttribute('rel')) && /noreferrer/.test(await link.getAttribute('rel')), 'the profile link opens in a new tab, safely');
+  const nb = await topName.boundingBox(), cb0 = await cardBox();
+  ok(cb0.y >= nb.y + nb.height && cb0.x >= 8 && cb0.x + cb0.width <= 1280 - 8, "the top strip's card is below the name, in the window");
+  ok(await fakeAsked('/api/user/Rival') === 1 && await fakeAsked('/api/games/user/Z_sl', 'Rival') === 1, 'Lichess was asked once for the profile and once for the record');
+
+  // it stays while the pointer is on the card, and goes a moment after the pointer leaves both
+  await page.mouse.move(cb0.x + cb0.width / 2, cb0.y + cb0.height / 2);
+  await wait(600);
+  ok(await cardOpen(), 'the card stays open while the pointer is on it');
+  await page.mouse.move(5, 5);
+  ok(await cardIs(false), 'it closes once the pointer has left both');
+  ok(await topName.getAttribute('aria-expanded') === 'false', 'and aria-expanded goes back');
+  await topName.hover();
+  ok(await cardIs(true) && /2 wins/.test(await cardText()), 'hovering again opens it with the data at once');
+  ok(await fakeAsked('/api/user/Rival') === 1 && await fakeAsked('/api/games/user/Z_sl', 'Rival') === 1, 'and Lichess is not asked again');
+
+  // Escape closes it and the focus goes to the name
+  await page.keyboard.press('Escape');
+  ok(await cardIs(false, 2000), 'Escape closes the card');
+  ok(await topName.evaluate((b) => document.activeElement === b), 'the focus is on the name');
+  await wait(500);
+  ok(!(await cardOpen()), 'and the card does not open again by itself');
+  await page.mouse.move(5, 5);
+
+  // a tap or click opens it and a second one closes it; a click elsewhere closes it
+  await topName.click();
+  ok(await cardIs(true, 3000), 'a click opens the card');
+  await page.mouse.move(5, 5);
+  await wait(600);
+  ok(await cardOpen(), 'a clicked card stays when the pointer leaves');
+  // a repaint (a state from the stream) doesn't rebuild the name's button or close the card
+  await topName.evaluate((b) => { b.dataset.mark = 'kept'; b.focus(); });
+  await control('_fake/lichess/game/state', { gameId: UI_GAME, bdraw: true });
+  ok(await until(async () => /offers a draw/.test(await text('.pl-status')), 8000), 'a new state arrives and the strips repaint');
+  await control('_fake/lichess/game/state', { gameId: UI_GAME, bdraw: false });
+  ok(await topName.getAttribute('data-mark') === 'kept' && await cardOpen() && await topName.evaluate((b) => document.activeElement === b), 'the repaint kept the button, its focus and the open card');
+  await topName.click();
+  ok(await cardIs(false, 3000), 'a second click closes it');
+  await topName.click();
+  ok(await cardIs(true, 3000), 'and a third opens it again');
+  await page.mouse.click(5, 300);
+  ok(await cardIs(false, 3000), 'a click elsewhere closes the card');
+  await page.mouse.move(5, 5);
+
+  // our own name has a card too, with no record, above the name (it is the bottom strip's)
+  await bottomName.hover();
+  ok(await cardIs(true), 'hovering our own name opens its card');
+  ok(await until(async () => /Scotland/.test(await cardText()), 8000), 'ours: the profile (a flag of Scotland, a name from the catalog-free tag flag)');
+  ok(await page.locator('.pl-card-badge').textContent() === 'FM' && /Z_sl/.test(await page.locator('.pl-card-name').textContent()), 'ours: title and name');
+  const ours = await rows();
+  ok(ours.find((r) => r.on)?.speed === 'Rapid' && ours.find((r) => r.on)?.rating === '1850', 'ours: the rapid row is marked: ' + JSON.stringify(ours));
+  ok(await page.locator('.pl-card-record').count() === 0 && !/Your games against/.test(await cardText()), 'no record on our own card');
+  ok(await page.locator('.pl-card-link').getAttribute('href') === 'https://lichess.org/@/Z_sl', 'ours: the link to our profile');
+  const bn = await bottomName.boundingBox(), cb1 = await cardBox();
+  ok(cb1.y + cb1.height <= bn.y, "the bottom strip's card is above the name");
+  ok(await fakeAsked('/api/games/user/Z_sl', 'Z_sl') === 0, 'no record was asked for ourselves');
+  await page.mouse.move(5, 5);
+  ok(await cardIs(false), 'it closes');
+
+  // by keyboard: Tab to the name opens the card, Tab again goes into it (the link), Escape closes and goes back
+  await page.mouse.click(5, 300);
+  let reached = false;
+  for (let i = 0; i < 60 && !reached; i++) {
+    await page.keyboard.press('Tab');
+    reached = await topName.evaluate((b) => document.activeElement === b);
+  }
+  ok(reached, 'Tab reaches the opponent\'s name');
+  ok(await cardIs(true, 3000), 'focusing the name by key opens the card');
+  await page.keyboard.press('Tab');
+  ok(await page.evaluate(() => document.activeElement?.classList.contains('pl-card-link')) && await cardOpen(), 'Tab goes into the card, to its link, and the card stays');
+  await page.keyboard.press('Escape');
+  ok(await cardIs(false, 2000) && await topName.evaluate((b) => document.activeElement === b), 'Escape closes it and the name has the focus again');
+  await topName.evaluate((b) => b.blur());
+  await page.mouse.move(5, 5);
+
+  // a phone: the card fits the window, and the page doesn't scroll sideways
+  await page.setViewportSize({ width: 390, height: 844 });
+  await wait(400);
+  await topName.click();
+  ok(await cardIs(true, 3000) && await until(async () => /Germany/.test(await cardText()), 8000), '390 px: the card opens');
+  const cp = await cardBox();
+  ok(cp.x >= 7.5 && cp.x + cp.width <= 390 - 7.5 && cp.y >= 7.5 && cp.y + cp.height <= 844 - 7.5, '390 px: the card is inside the window: ' + JSON.stringify(cp));
+  ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '390 px: no horizontal scroll with the card open');
+  await wait(500);  // past the card's fade-in
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.pl-card')).opacity) === '1', '390 px: the card is fully shown');
+  await snap(page, OUT + 'livegame-card-390.png');
+  await page.mouse.click(5, 300);
+  await bottomName.click();
+  ok(await cardIs(true, 3000) && await until(async () => /Scotland/.test(await cardText()), 8000), '390 px: our own card opens too');
+  const cq = await cardBox();
+  ok(cq.x >= 7.5 && cq.x + cq.width <= 390 - 7.5 && cq.y >= 7.5 && cq.y + cq.height <= 844 - 7.5, '390 px: and fits: ' + JSON.stringify(cq));
+  await page.mouse.click(5, 300);
+  ok(await cardIs(false, 3000), '390 px: a tap elsewhere closes it');
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await wait(300);
+
   // ── a refused move goes back, with a toast ──
   await control('_fake/lichess/game/state', { gameId: UI_GAME, refuseNext: true });
   await clickSq('g1', 'f3');
@@ -329,6 +459,20 @@ const PGN = `[Event "Live game"]
   ok(Math.abs(h1 - await page.evaluate(() => document.querySelector('.pl-strip[data-pos="top"]').getBoundingClientRect().height)) < 0.5, "390 px: the strip's height doesn't jump when a capture lands");
   ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '390 px: no horizontal scroll with captures');
   await page.setViewportSize({ width: 1280, height: 820 });
+
+  // ── the computer has no card: its name is plain text; ours is still a button ──
+  const AI_GAME = 'live0005';
+  await control('_fake/lichess/game/start', {
+    gameId: AI_GAME, color: 'white', speed: 'rapid', perf: 'rapid', rated: false,
+    clock: { initial: 600000, increment: 0 }, opponent: { ai: 3, username: 'Stockfish', rating: 1700 },
+  });
+  await page.evaluate((id) => { location.hash = '#/play/lichess/' + id; }, AI_GAME);
+  await page.waitForFunction(() => document.querySelectorAll('.pl-board .board .pc').length === 32);
+  ok(/Lichess AI · level 3/.test(await page.locator('.pl-strip[data-pos="top"] .pl-name').innerText()) && await page.locator('.pl-strip[data-pos="top"] .pl-name button').count() === 0, "the computer's name is plain text");
+  ok(await page.locator('.pl-strip[data-pos="bottom"] .pl-name button').count() === 1, 'while ours is a button');
+  await page.locator('.pl-strip[data-pos="top"] .pl-name').hover();
+  await wait(700);
+  ok(!(await cardOpen()), "hovering the computer's name opens nothing");
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();

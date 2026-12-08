@@ -59,6 +59,8 @@ type Server struct {
 	boards *boards // the live games: their streams, states and actions (board.go)
 
 	challenges *challenges // the challenge lobby: challenges, the seek, open challenges (challenge.go)
+
+	cards *cardCache // what the player cards were told, for a while (playercard.go)
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
@@ -75,6 +77,7 @@ func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string)
 	s.boards = newBoards(s)
 	s.live = newLive(s)
 	s.challenges = newChallenges(s)
+	s.cards = newCardCache()
 	s.explorer = explorer.NewCache(st)
 	go func() { _, _ = st.PruneExplorerCache(explorer.MaxAge) }() // old answers are misses anyway; the folder would grow for ever
 	idx.OnAdded(s.autoAnalyseFound)                               // games the watcher finds
@@ -179,6 +182,8 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("POST /api/lichess/challenges/{id}/accept", s.apiLichessChallengeAccept)
 	m.HandleFunc("POST /api/lichess/challenges/{id}/decline", s.apiLichessChallengeDecline)
 	m.HandleFunc("POST /api/lichess/challenges/{id}/cancel", s.apiLichessChallengeCancel)
+	m.HandleFunc("GET /api/lichess/players/{name}", s.apiLichessPlayer)
+	m.HandleFunc("GET /api/lichess/players/{name}/record", s.apiLichessRecord)
 
 	m.HandleFunc("GET /api/players", s.apiPlayers)
 	m.HandleFunc("POST /api/players", s.apiAddPlayer)

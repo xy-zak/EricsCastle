@@ -13,6 +13,7 @@ import { Chess } from "../vendor/chess.js";
 import { START, startPly, checkSquare, pinned, replayLine } from "../position.js";
 import { clockText, colourName, speedName, tcText } from "../words.js";
 import { t, th } from "../i18n/i18n.js";
+import { PlayerCards } from "./playercard.js";
 import { LOW, other, side, stripHTML, material, paintCaps, statusButton, lookingBack, uciOf, premoveDests, Premove, boardKeysBack } from "./playkit.js";
 
 const offerColour = (o) => (o === "white" ? "w" : o === "black" ? "b" : null);
@@ -86,7 +87,7 @@ class LiveGame {
       <section class="pl pl-game">
         <div class="pl-main">${stripHTML("top")}<div class="pl-board"></div>${stripHTML("bottom")}</div>
         <aside class="pl-side">
-          <p class="pl-live-meta"><span class="label">Lichess</span><span class="pl-live-speed"></span></p>
+          <p class="pl-live-meta"><span class="label">Lichess</span><span class="pl-live-speed"></span><a class="pl-live-link" target="_blank" rel="noopener noreferrer" hidden>${th("play.live.gameLink")}</a></p>
           <div class="pl-head">
             <p class="pl-status" role="status"></p>
             <button class="bk" type="button" data-act="flip" data-tip="${esc(withKey(t("play.flipBoard"), "f"))}">${th("play.flip")}</button>
@@ -103,6 +104,8 @@ class LiveGame {
           <div class="pl-moves"></div>
         </aside>
       </section>`;
+    this.cards?.destroy();
+    this.cards = new PlayerCards({ game: this.id, speed: this.v.speed });
     this.strips = {};
     for (const s of this.root.querySelectorAll(".pl-strip")) {
       this.strips[s.dataset.pos] = s;
@@ -351,6 +354,11 @@ class LiveGame {
     this.premove.draw();
     const meta = this.root.querySelector(".pl-live-speed");
     if (meta) meta.textContent = this.metaText();
+    const link = this.root.querySelector(".pl-live-link");  // the game on lichess.org (the names open the player cards)
+    if (link) {
+      link.hidden = !this.v.url;
+      if (this.v.url && link.getAttribute("href") !== this.v.url) link.href = this.v.url;
+    }
     const bottom = this.board.orientation === "white" ? "w" : "b";
     const mat = material(this.caught, this.startTurn, this.fens[ply], ply);  // what each side has taken by the position on show
     for (const [pos, c] of [["bottom", bottom], ["top", other(bottom)]]) this.paintStrip(pos, c, turn, mat[c]);
@@ -376,20 +384,26 @@ class LiveGame {
     s.dataset.c = c;
     paintCaps(s, mat);
     s.querySelector(".pl-king").innerHTML = pieceSVG(c + "K");
-    const nameEl = s.querySelector(".pl-name");
-    const name = this.nameOf(c);
-    nameEl.replaceChildren();
-    if (c !== this.our() && this.v.url) {
-      const a = el("a", null, name);
-      a.href = this.v.url;
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-      nameEl.append(a);
-    } else nameEl.textContent = name;
+    this.paintName(s.querySelector(".pl-name"), c);
     const on = !this.over && turn === c;
     s.classList.toggle("on", on);
     s.classList.toggle("ticking", on && this.running());
     s.querySelector(".pl-clock").setAttribute("aria-label", t("play.clock", { colour: colourName(c) }));
+  }
+
+  // A person's name is a button that opens their card (the computer's, or a side with no name yet, is plain text).
+  // This runs on every repaint, so the button stays as it is (and keeps the focus, and an open card) when nothing changed.
+  paintName(nameEl, c) {
+    const p = this.playerOf(c), text = this.nameOf(c);
+    const btn = nameEl.firstElementChild;
+    if (!p || p.ai || !p.name) {
+      if (btn || nameEl.textContent !== text) nameEl.textContent = text;
+      return;
+    }
+    const b = btn || this.cards.button();
+    if (!btn) nameEl.replaceChildren(b);
+    if (b.textContent !== text) b.textContent = text;
+    this.cards.bind(b, { name: p.name, title: p.title, self: c === this.our() });
   }
 
   renderStatus() {
@@ -729,5 +743,6 @@ class LiveGame {
     this.boardKeysBack?.();
     this.list?.destroy();
     this.board?.destroy();
+    this.cards?.destroy();
   }
 }

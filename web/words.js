@@ -1,5 +1,5 @@
 // A game's values in words, shared by the views: sides, dates, results, time controls and clocks.
-import { t, num, has } from "./i18n/i18n.js";
+import { t, num, has, LANG } from "./i18n/i18n.js";
 
 export const colourName = (c) => t(c === "w" ? "app.white" : "app.black");  // "w" | "b"
 
@@ -94,4 +94,38 @@ export function clockText(ms) {
   const t = Math.max(0, ms), s = Math.floor(t / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
   const mmss = (h ? h + ":" + String(m).padStart(2, "0") : String(m)) + ":" + String(x).padStart(2, "0");
   return t < 10000 ? mmss + "." + Math.floor((t % 1000) / 100) : mmss;
+}
+
+// ── a player's country flag, from the code Lichess keeps in a profile ──
+// Two letters ("DE", also "EU" and "XK") are a region: the flag is the two regional-indicator letters, the name the
+// browser's own (Intl.DisplayNames, in the app's language). Lichess's other codes get their names from the catalog.
+// Nothing is loaded from Lichess, only text.
+const tagFlag = (sub) => "\u{1F3F4}" + [...sub].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("") + "\u{E007F}";
+const SPECIAL = {
+  "GB-ENG": [tagFlag("gbeng"), "england"],
+  "GB-SCT": [tagFlag("gbsct"), "scotland"],
+  "GB-WLS": [tagFlag("gbwls"), "wales"],
+  "GB-NIR": ["", "northernIreland"],  // no flag emoji: the name alone
+  "_earth": ["\u{1F30D}", "earth"],
+  "_rainbow": ["\u{1F3F3}\uFE0F\u200D\u{1F308}", "rainbow"],
+  "_pirate": ["\u{1F3F4}\u200D\u2620\uFE0F", "pirate"],
+  "_transgender": ["\u{1F3F3}\uFE0F\u200D\u26A7\uFE0F", "transgender"],
+  "_united-nations": ["\u{1F1FA}\u{1F1F3}", "unitedNations"],
+};
+let regions;
+
+// flagOf("DE") → { emoji: "🇩🇪", name: "Germany" }; emoji is "" when the flag has none; a code it doesn't know → null
+export function flagOf(code) {
+  code = String(code || "").trim();
+  if (/^[A-Za-z]{2}$/.test(code)) {
+    code = code.toUpperCase();
+    let name = code;
+    try {
+      regions ??= new Intl.DisplayNames([LANG], { type: "region" });
+      name = regions.of(code) || code;
+    } catch { /* a code the browser has no name for: the code stands in */ }
+    return { emoji: String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)), name };
+  }
+  const known = SPECIAL[code.startsWith("_") ? code.toLowerCase() : code.toUpperCase()];
+  return known ? { emoji: known[0], name: t("play.live.card.flag." + known[1]) } : null;
 }
