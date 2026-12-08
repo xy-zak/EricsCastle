@@ -1,6 +1,6 @@
-// Eric's Castle auf Deutsch: der Explorer-Tab (views/sync.js): die Anmeldung bei Lichess (später), der
-// Live-Sync deiner Konten (views/players.js) mit der Kontakt-E-Mail, und Andere Partien, die Suche in den Partien
-// beliebiger Spieler (views/search.js). Übersetzt aus en/sync.js (docs/TRANSLATING.md).
+// Eric's Castle auf Deutsch: die Anmeldung bei Lichess (die Kontozeile in den Einstellungen), der Explorer-Tab
+// (views/sync.js): der Live-Sync deiner Konten (views/players.js) mit der Kontakt-E-Mail, und Andere Partien, die
+// Suche in den Partien beliebiger Spieler (views/search.js). Übersetzt aus en/sync.js (docs/TRANSLATING.md).
 export default {
   // ── der Kopf der Seite ──
   "sync.title": "Lichess und Chess.com",
@@ -21,7 +21,7 @@ export default {
   // Lichess hat das Token abgelehnt (401)
   "sync.in.invalid": "Lichess akzeptiert diese Anmeldung nicht mehr.",
   "sync.in.again": "Erneut anmelden",
-  // die Hinweise, wenn der Browser von Lichess zurückkommt (#/explorer/signin/<outcome>)
+  // die Hinweise, wenn der Browser von Lichess zurückkommt (#/settings/signin/<outcome>)
   "sync.in.ok": "Bei Lichess als {name} angemeldet.",
   "sync.in.denied": "Anmeldung auf Lichess abgebrochen.",
   "sync.in.expired": "Die Anmeldung hat zu lange gedauert oder wurde schon benutzt: versuch es erneut.",
@@ -29,10 +29,10 @@ export default {
 
   // ── 2. der Live-Sync: die Konten, deren Partien abgeglichen werden ──
   "sync.live.h": "Live-Sync",
-  "sync.live.note": "Die Konten, deren Partien mit der Bibliothek abgeglichen werden: Synchronisieren holt ihre neuen Partien, und auf Wunsch auch der Start der App.",
+  "sync.live.note": "Die Konten, deren Partien mit der Bibliothek abgeglichen werden: Synchronisieren holt ihre neuen Partien, und auf Wunsch auch die automatische Synchronisierung: beim Start der App und bei Lichess jede Minute, solange sie läuft.",
   "sync.first.lichess": "Dein Lichess-Benutzername",
   "sync.first.chesscom": "Dein Chess.com-Benutzername",
-  "sync.first.note": "Deine Partien kommen herein, und weiter bei jedem Start der App. Das Konto eines Freundes lässt sich danach hinzufügen.",
+  "sync.first.note": "Deine Partien kommen herein, und weiter bei jedem Start der App (Lichess wird außerdem jede Minute geprüft, solange die App offen ist). Das Konto eines Freundes lässt sich danach hinzufügen.",
   "sync.first.add": "+ Hinzufügen",
   "sync.first.addTip": "Die Namen bei den Seiten prüfen, dann ihre Partien synchronisieren",
   "sync.first.typeOne": "Gib zuerst einen Benutzernamen ein.",
@@ -54,9 +54,15 @@ export default {
   "sync.pl.autoTip": "Die neuen Partien von {name} bei jedem Start von Eric's Castle holen",
   "sync.pl.autoOn": "{name} wird beim Start der App synchronisiert.",
   "sync.pl.autoOff": "{name} wird nur noch synchronisiert, wenn du es willst.",
+  "sync.pl.autoLichess": "Automatisch synchronisieren",
+  "sync.pl.autoTipLichess": "Die neuen Partien von {name} beim Start von Eric's Castle holen und, solange es läuft, jede Minute auf Lichess nach weiteren sehen",
+  "sync.pl.autoOnLichess": "{name} wird beim Start der App und danach jede Minute synchronisiert.",
   "sync.pl.onSite": "{name} auf {site}",
   "sync.pl.games.one": "{count} Partie",
   "sync.pl.games.other": "{count} Partien",
+  // unter dem Lichess-Konto, zu dem die Anmeldung gehört (der Link öffnet den Lichess-Abschnitt der Einstellungen)
+  "sync.pl.signedIn": "Bei Lichess mit diesem Konto angemeldet · <a href=\"#/settings/lichess\">Einstellungen</a>",
+  "sync.pl.signedInExpired": "Lichess-Anmeldung abgelaufen · <a href=\"#/settings/lichess\">Melde dich in den Einstellungen erneut an</a>",
   "sync.pl.synced": "synchronisiert {when}",
   "sync.pl.never": "noch nicht synchronisiert",
   "sync.pl.daily": "Täglich",
@@ -82,6 +88,8 @@ export default {
   "sync.add.meTip": "Den Namen auch zu deinen Namen (Einstellungen) hinzufügen, damit seine Partien deine sind",
   "sync.add.auto": "Beim Start der App synchronisieren",
   "sync.add.autoTip": "Seine neuen Partien bei jedem Start von Eric's Castle holen",
+  "sync.add.autoLichess": "Automatisch synchronisieren",
+  "sync.add.autoTipLichess": "Seine neuen Partien beim Start von Eric's Castle holen und, solange es läuft, jede Minute auf Lichess nach weiteren sehen",
   "sync.add.add": "+ Hinzufügen",
   "sync.add.addTip": "Den Namen bei der Seite prüfen, dann seine Partien synchronisieren",
   "sync.add.checking": "Frage {site}…",
@@ -97,6 +105,11 @@ export default {
   // ── 3. andere Partien: eine Suche in den Partien beliebiger Spieler ──
   "sync.find.h": "Andere Partien",
   "sync.find.note": "Kein Sync: Finde Partien eines beliebigen Spielers oder die besten Partien ab einer Stellung, kreuze die gewünschten an und füge sie zur Bibliothek hinzu.",
+  "sync.find.tabs": "Was gesucht wird",
+  "sync.find.tabName": "Nach Namen suchen",
+  "sync.find.tabPosition": "Nach Stellung suchen",
+  "sync.find.source": "Quelle",
+  "sync.find.playersGames": "Partien eines Spielers",
   "sync.find.mode": "Was gesucht wird",
   "sync.find.modePlayer": "Partien eines Spielers",
   "sync.find.modeTop": "Beste Partien ab einer Stellung",
@@ -197,13 +210,4 @@ export default {
   "sync.pre.loading": "Die Partie wird geladen…",
   "sync.pre.prev": "Einen Zug zurück",
   "sync.pre.next": "Einen Zug vor",
-
-  // ── die Tasten des Explorers ──
-  "sync.key.add": "Ein Lichess- oder Chess.com-Konto hinzufügen",
-  "sync.key.syncAll": "Alle Konten synchronisieren",
-  "sync.key.contact": "Deine Kontakt-E-Mail für Lichess und Chess.com",
-  "sync.key.user": "Suche: den Benutzernamen des Spielers eingeben",
-  "sync.key.addTicked": "Die angekreuzten Partien zur Bibliothek hinzufügen",
-  "sync.key.stop": "Die Suche anhalten",
-  "sync.key.close": "Die Vorschau schließen",
 };

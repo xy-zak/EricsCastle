@@ -1,6 +1,6 @@
-// Eric's Castle in English: the Explorer tab (views/sync.js): signing in to Lichess (later), the live sync of your
-// accounts (views/players.js: each account's row and its sync, + Account, the contact email the requests carry), and
-// Other games, the search for any player's games to pick from (views/search.js).
+// Eric's Castle in English: the Lichess sign-in (Settings' account row), the Explorer tab (views/sync.js): the live
+// sync of your accounts (views/players.js: each account's row and its sync, + Account, the contact email the requests
+// carry), and Other games, the search for any player's games to pick from (views/search.js).
 //
 // English is the source every other language is translated from (docs/TRANSLATING.md). One entry per line:
 // "key": "text", where the key starts with this file's name. {name} is filled in by the code; a key with .one and
@@ -26,7 +26,7 @@ export default {
   // Lichess refused the token (401)
   "sync.in.invalid": "Lichess no longer accepts this sign-in.",
   "sync.in.again": "Sign in again",
-  // the toasts when the browser comes back from Lichess (#/explorer/signin/<outcome>)
+  // the toasts when the browser comes back from Lichess (#/settings/signin/<outcome>)
   "sync.in.ok": "Signed in to Lichess as {name}.",
   "sync.in.denied": "Sign-in cancelled on Lichess.",
   "sync.in.expired": "That sign-in took too long or was already used: try again.",
@@ -34,11 +34,11 @@ export default {
 
   // ── 2. the live sync: the accounts whose games are kept in step ──
   "sync.live.h": "Live sync",
-  "sync.live.note": "The accounts whose games are kept in step with the library: Sync brings their new games, and so does starting the app when you ask it to.",
+  "sync.live.note": "The accounts whose games are kept in step with the library: Sync brings their new games, and so does Auto-sync: when the app starts, and for Lichess every minute while it runs.",
   // with no accounts yet: your own names, one per site
   "sync.first.lichess": "Your Lichess username",
   "sync.first.chesscom": "Your Chess.com username",
-  "sync.first.note": "Your games come in, and keep coming each time the app starts. A friend's account can be added after.",
+  "sync.first.note": "Your games come in, and keep coming each time the app starts (Lichess is also checked every minute while the app is open). A friend's account can be added after.",
   "sync.first.add": "+ Add",
   "sync.first.addTip": "Check the names with the sites, then sync their games",
   "sync.first.typeOne": "Type a username first.",
@@ -56,15 +56,22 @@ export default {
   "sync.pl.removeText": "Their games stay in the library.",
   "sync.pl.remove": "− Remove",
   "sync.pl.removed": "{name} removed. Their games stay.",
+  // Chess.com's accounts sync when the app starts; Lichess's also every minute while it runs (the …Lichess keys)
   "sync.pl.auto": "Sync when the app starts",
   "sync.pl.autoTip": "Fetch {name}'s new games each time Eric's Castle starts",
   "sync.pl.autoOn": "{name} syncs when the app starts.",
   "sync.pl.autoOff": "{name} syncs only when you ask.",
+  "sync.pl.autoLichess": "Auto-sync",
+  "sync.pl.autoTipLichess": "Fetch {name}'s new games when Eric's Castle starts, and look for more on Lichess every minute while it runs",
+  "sync.pl.autoOnLichess": "{name} syncs when the app starts and every minute after.",
   // the name's tooltip: "Z_sl on Lichess"
   "sync.pl.onSite": "{name} on {site}",
   // under the ratings: "1,204 games · synced 2 h ago"
   "sync.pl.games.one": "{count} game",
   "sync.pl.games.other": "{count} games",
+  // under the Lichess account the sign-in belongs to (the link opens Settings' Lichess section)
+  "sync.pl.signedIn": "Signed in to Lichess with this account · <a href=\"#/settings/lichess\">Settings</a>",
+  "sync.pl.signedInExpired": "Lichess sign-in expired · <a href=\"#/settings/lichess\">Sign in again in Settings</a>",
   "sync.pl.synced": "synced {when}",
   "sync.pl.never": "not synced yet",
   // Chess.com's correspondence games (Lichess's are library.speed.correspondence)
@@ -95,6 +102,8 @@ export default {
   "sync.add.meTip": "Also add the name to your names (Settings), so its games are yours",
   "sync.add.auto": "Sync when the app starts",
   "sync.add.autoTip": "Fetch its new games each time Eric's Castle starts",
+  "sync.add.autoLichess": "Auto-sync",
+  "sync.add.autoTipLichess": "Fetch its new games when Eric's Castle starts, and look for more on Lichess every minute while it runs",
   "sync.add.add": "+ Add",
   "sync.add.addTip": "Check the name with the site, then sync its games",
   "sync.add.checking": "Asking {site}…",
@@ -111,6 +120,11 @@ export default {
   // ── 3. other games: a search of any player's games ──
   "sync.find.h": "Other games",
   "sync.find.note": "Not a sync: find games of any player, or the top games from a position, tick the ones you want, and add them to the library.",
+  "sync.find.tabs": "What to search",
+  "sync.find.tabName": "Search by name",
+  "sync.find.tabPosition": "Search by position",
+  "sync.find.source": "Source",
+  "sync.find.playersGames": "A player's games",
   "sync.find.mode": "What to search",
   "sync.find.modePlayer": "A player's games",
   "sync.find.modeTop": "Top games from a position",
@@ -216,13 +230,4 @@ export default {
   "sync.pre.loading": "Loading the game…",
   "sync.pre.prev": "Back a move",
   "sync.pre.next": "Forward a move",
-
-  // ── the Explorer's keys ──
-  "sync.key.add": "Add a Lichess or Chess.com account",
-  "sync.key.syncAll": "Sync every account",
-  "sync.key.contact": "Your contact email for Lichess and Chess.com",
-  "sync.key.user": "Search: type the player's username",
-  "sync.key.addTicked": "Add the ticked games to the library",
-  "sync.key.stop": "Stop the search",
-  "sync.key.close": "Close the preview",
 };

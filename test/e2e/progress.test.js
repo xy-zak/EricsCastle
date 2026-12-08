@@ -83,6 +83,24 @@ function seed() {
   await settle();
   // the career card
   ok((await page.textContent('.pg-games .pg-num')).trim() === '44', 'the career card has the games');
+  // the date slider's domain is all the account's games (the first is on 3 Jan 2025), and setting the dates doesn't shrink it
+  const rngEnds = () => page.evaluate(() => [...document.querySelectorAll('.pg-filters .rng-typed input')].map((i) => i.placeholder).join(' … '));
+  const ends0 = await rngEnds();
+  ok(/^Jan 2025 … \S+ \d{4}$/.test(ends0), `the date range says its first and last month before it is touched (${ends0})`);
+  const scaleOf = (sel) => page.evaluate((s) => { const r = document.querySelector(s), L = [...r.querySelectorAll('.rng-scale > span:not([hidden])')].filter((e) => getComputedStyle(e).visibility !== 'hidden' && e.textContent).map((e) => e.getBoundingClientRect()); return { kind: r.dataset.scale, ticks: r.querySelectorAll('.rng-marks i').length, labels: r.querySelectorAll('.rng-lab:not([hidden])').length, clash: L.some((a, i) => L.some((b, j) => j > i && a.left < b.right && b.left < a.right)) }; }, sel);
+  const sc0 = await scaleOf('.pg-filters .rng');
+  ok(sc0.kind === 'month' && sc0.ticks > 20 && sc0.labels > 0 && !sc0.clash, `the date range draws a months' scale for its 2 years (${sc0.kind}: ${sc0.ticks} ticks, ${sc0.labels} labels)`);
+  const lowFrom = page.locator('.pg-filters .rng-typed input').nth(0);
+  const loaded = page.waitForResponse((r) => /\/api\/stats\/progress\?.*from=2025-09-01/.test(r.url()));
+  await lowFrom.fill('2025-09');
+  await lowFrom.press('Enter');
+  await loaded;
+  await settle();
+  ok(await lowFrom.inputValue() === '2025-09-01' && await rngEnds() === ends0, `a From date doesn't move its ends (${await rngEnds()})`);
+  const cleared = page.waitForResponse((r) => /\/api\/stats\/progress\?/.test(r.url()) && !r.url().includes('from='));
+  await page.click('[data-clear]');
+  await cleared;
+  await settle();
   ok((await page.locator('.pg-results .pg-wdl i').count()) >= 2, 'the W/D/L bar');
   ok((await page.locator('.pg-rate').count()) === 2, 'a tile per rating (blitz, rapid)');
   // the accounts
@@ -93,20 +111,20 @@ function seed() {
   ok((await hash()) === '#/progress/account=lichess:friend', 'a tab puts the account in the address');
   ok(await page.isVisible('[data-whose]'), "someone else's account says whose games these are");
   ok((await page.textContent('.pg-games .pg-num')).trim() === '4', "the friend's 4 games");
-  await page.keyboard.press('y');
+  await page.click('[data-account=""]');
   await settle();
-  ok((await hash()) === '#/progress', 'y goes round to your games');
+  ok((await hash()) === '#/progress', 'the first tab goes back to your games');
   await page.reload();
   await page.waitForSelector('.pg-career');
-  // the filters: s opens the speed, picking one narrows the numbers and goes in the address; c clears
-  await page.keyboard.press('s');
+  // the filters: the speed menu, picking one narrows the numbers and goes in the address; Clear filters clears
+  await page.click('button.dd[aria-label^="Speed"]');
   await page.waitForSelector('.menu .mi');
   await page.click('.menu .mi:has-text("Rapid")');
   await settle();
   ok(/speed=rapid/.test(await hash()) && (await page.textContent('.pg-games .pg-num')).trim() === '10', 'the speed filter (10 rapid games)');
-  await page.keyboard.press('c');
+  await page.click('[data-clear]');
   await settle();
-  ok((await hash()) === '#/progress', 'c clears the filters');
+  ok((await hash()) === '#/progress', 'Clear filters clears them');
 
   // the rating: a line per series, the chosen one in ink; hovering follows it with a card
   await page.locator('.pg-rating').scrollIntoViewIfNeeded();
@@ -118,11 +136,11 @@ function seed() {
   await page.waitForSelector('.pg-card.on');
   ok(/Rating/i.test(await page.textContent('.pg-card')) && await page.isVisible('.pg-card.on'), 'hovering the rating shows its card');
   const was = await page.locator('.pg-series .lib-own.on').textContent();
-  await page.keyboard.press('e');
+  await page.click('.pg-series .lib-own:not(.on)');
   await page.waitForFunction((was) => document.querySelector('.pg-series .lib-own.on')?.textContent !== was, was);
-  ok((await page.locator('.pg-series .lib-own.on').textContent()) !== was, 'e picks the next rating');
+  ok((await page.locator('.pg-series .lib-own.on').textContent()) !== was, 'a rating chip picks that rating');
 
-  // the calendar: a square a day, a card on hover; [ and ] step the years; h shows wins less losses
+  // the calendar: a square a day, a card on hover; the arrows step the years; the measure shows wins less losses
   await page.locator('.pg-cal').scrollIntoViewIfNeeded();
   await page.waitForSelector('.pg-cal .pg-day');
   const year = +(await page.textContent('[data-year-now]'));
@@ -130,13 +148,15 @@ function seed() {
   await page.locator('.pg-cal .pg-day[data-c]').first().hover();
   await page.waitForFunction(() => /won|drawn|lost/.test(document.querySelector('.pg-card')?.textContent || ''));
   ok(/won|drawn|lost/.test(await page.textContent('.pg-card')), "a day's card");
-  await page.keyboard.press('[');
+  await page.click('[data-year="-1"]');
   await page.waitForFunction((year) => document.querySelector('[data-year-now]')?.textContent.trim() === String(year - 1), year);
-  ok(+(await page.textContent('[data-year-now]')) === year - 1, '[ goes back a year');
-  await page.keyboard.press('h');
+  ok(+(await page.textContent('[data-year-now]')) === year - 1, '‹ goes back a year');
+  await page.click('[data-cal-mode] button.dd');
+  await page.locator('.menu .mi', { hasText: /wins/i }).first().click();
   await page.waitForFunction(() => /More wins/.test(document.querySelector('[data-cal-legend]')?.textContent || ''));
-  ok(/More wins/.test(await page.textContent('[data-cal-legend]')), 'h: wins less losses, with its legend');
-  await page.keyboard.press('h');
+  ok(/More wins/.test(await page.textContent('[data-cal-legend]')), 'the measure: wins less losses, with its legend');
+  await page.click('[data-cal-mode] button.dd');
+  await page.locator('.menu .mi').first().click();
 
   // the sunburst: a click opens a move out, the middle goes back
   await page.locator('.pg-sun').scrollIntoViewIfNeeded();
@@ -147,9 +167,9 @@ function seed() {
   await page.locator('.pg-sun-back').dispatchEvent('click');
   await page.waitForFunction(() => !document.querySelector('.pg-sun-line'));
   ok((await page.locator('.pg-sun-line').count()) === 0, 'the middle goes back');
-  await page.keyboard.press('b');
+  await page.click('.pg-sides [data-side="black"]');
   await page.waitForFunction(() => /As Black/.test(document.querySelector('.pg-sides .lib-own.on')?.textContent || ''));
-  ok(/As Black/.test(await page.textContent('.pg-sides .lib-own.on')), 'b shows your moves as Black');
+  ok(/As Black/.test(await page.textContent('.pg-sides .lib-own.on')), 'As Black shows your moves as Black');
 
   // the opponents, the flow, the galleries
   ok((await page.locator('.pg-expect .pg-xp').count()) >= 3, 'expected and actual: the dots');
@@ -172,8 +192,8 @@ function seed() {
   await page.waitForSelector('.pg-career');
   await settle();
 
-  // the year in review: w opens the years, Enter picks the newest; the cards step with →
-  await page.keyboard.press('w');
+  // the year in review: its button opens the years, Enter picks the newest; the cards step with →
+  await page.click('[data-yir-host] button');
   await page.waitForSelector('.menu .mi');
   await page.keyboard.press('Enter');
   await page.waitForSelector('.pg-yir-card');
@@ -189,18 +209,11 @@ function seed() {
   await page.locator('#pg-cmp-h').scrollIntoViewIfNeeded();
   await page.waitForSelector('.pg-cmp tbody tr', { timeout: 10000 });
   ok((await page.locator('.pg-cmp tbody tr').count()) >= 10, 'then and now: the table');
-  await page.keyboard.press('n');
+  await page.click('[data-cmp-jump]');
   await page.waitForSelector('.menu .mi');
   await page.click('.menu .mi:has-text("Your first half")');
   await page.waitForFunction(() => /Then ·/.test(document.querySelector('.pg-cmp thead')?.textContent || ''));
   ok(/Then ·/.test(await page.textContent('.pg-cmp thead')), 'another pair of stretches');
-
-  // the keys list has Progress's keys
-  await page.keyboard.press('?');
-  await page.waitForSelector('.ask.keys');
-  const keys = await page.textContent('.ask.keys');
-  ok(/Year in review/.test(keys) && /Next player/.test(keys), "the keys list names Progress's keys");
-  await page.keyboard.press('Escape');
 
   // screenshots: both themes, and a phone
   for (const theme of ['light', 'dark']) {

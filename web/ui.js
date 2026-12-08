@@ -7,7 +7,7 @@ export function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
-// el("button", "do add", "+ Import"): text is set as text, never as HTML.
+// el("button", "do go", "+ Import"): text is set as text, never as HTML.
 export function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -76,21 +76,43 @@ export function handoff(kind) {
 
 // ── tooltips: anything with data-tip shows it in the app's own type after a short pause, never the browser's ──
 export function initTips() {
+  // A manual popover, so a tip is in the browser's top layer: above an open menu and above a modal dialog, which
+  // z-index alone can't reach. It is shown again on every appearance, so it is always the top-most of them.
   const tip = el("div", "tip");
   tip.setAttribute("role", "tooltip");
+  tip.setAttribute("popover", "manual");
   document.body.appendChild(tip);
   let timer, owner = null;
   function show(t) {
     owner = t;
     tip.textContent = t.dataset.tip;
+    if (tip.matches(":popover-open")) tip.hidePopover();
+    tip.showPopover();
     tip.classList.add("on");
     const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
-    let y = r.bottom + 6;
-    if (y + h > innerHeight - 8) y = r.top - h - 6;
-    tip.style.left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8)) + "px";
-    tip.style.top = y + "px";
+    const clampX = (x) => Math.max(8, Math.min(x, innerWidth - w - 8));
+    const clampY = (y) => Math.max(8, Math.min(y, innerHeight - h - 8));
+    const menu = t.closest(".menu");
+    if (menu) {
+      // an option in the open menu: beside the menu (right, or left when there's no room), level with the option,
+      // so the tip never covers the other choices
+      const m = menu.getBoundingClientRect();
+      const x = m.right + 8 + w <= innerWidth - 8 ? m.right + 8 : m.left - w - 8;
+      tip.style.left = clampX(x) + "px";
+      tip.style.top = clampY(r.top + r.height / 2 - h / 2) + "px";
+    } else {
+      let y = r.bottom + 6;
+      if (y + h > innerHeight - 8) y = r.top - h - 6;
+      tip.style.left = clampX(r.left + r.width / 2 - w / 2) + "px";
+      tip.style.top = clampY(y) + "px";
+    }
   }
-  function hide() { clearTimeout(timer); owner = null; tip.classList.remove("on"); }
+  function hide() {
+    clearTimeout(timer);
+    owner = null;
+    tip.classList.remove("on");
+    if (tip.matches(":popover-open")) tip.hidePopover();
+  }
   function at(t, wait) {
     if (t === owner) return;
     hide();
@@ -103,7 +125,11 @@ export function initTips() {
   });
   document.addEventListener("focusout", hide);
   document.addEventListener("pointerdown", hide);
-  addEventListener("scroll", hide, { passive: true, capture: true });
+  // a scroll hides the tip, except the open menu's own scrollIntoView under a tip that points into that menu
+  addEventListener("scroll", (e) => {
+    if (owner && e.target instanceof Element && e.target.matches(".menu") && e.target.contains(owner)) return;
+    hide();
+  }, { passive: true, capture: true });
 }
 
 // ── not built yet: a control with data-soon="Importing PGN" says so when pressed ──
@@ -116,24 +142,21 @@ export function initSoon() {
   });
 }
 
-// ── keys. Every action has a key, named in its tooltip; ? lists them all.
-//    key({ keys: ["t"], label: "Switch theme", group: "Anywhere", run, view: null }): view limits it to one view. ──
+// ── keys. Almost everything is a button; the few keys are search (/) and, on a game's board, stepping through its
+//    moves (← → Home End), flipping it (f) and leaving a previewed line (Esc). The ones tied to a control (Esc closing
+//    a dialog, ↑ ↓ in a menu, a slider's arrows, Enter in a field) belong to that control, not to this registry.
+//    key({ keys: ["f"], run, view: "play", when }): view limits it to one view; when, to a state of it. ──
 const KEYS = [];
-let currentView = () => null;
 export function key(spec) { KEYS.push(spec); return spec; }
-// every registered key, in the order the views registered them (the Guide shows them all, ? the current view's)
-export function keyList() { return KEYS.slice(); }
 
 const KEY_NAMES = {
-  " ": t("app.key.space"), ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Escape: t("app.key.escape"), Enter: t("app.key.enter"),
-  Home: t("app.key.home"), End: t("app.key.end"), PageUp: t("app.key.pageUp"), PageDown: t("app.key.pageDown"),
-  Backspace: t("app.key.backspace"), Delete: t("app.key.delete"), Tab: t("app.key.tab"),
+  ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Escape: t("app.key.escape"), Home: t("app.key.home"), End: t("app.key.end"),
 };
+// the key as it is printed on a keycap: ←, Esc, F, /
 export function keyName(k) {
-  if (/^Shift\+.$/.test(k)) return "⇧" + k.slice(6).toUpperCase();  // Shift+A: ⇧A
   return KEY_NAMES[k] || (k.length === 1 ? k.toUpperCase() : k);
 }
-// "Settings · 5": a tooltip that names its key
+// "Flip the board · F": a tooltip that names its key
 export function withKey(label, k) { return label + " · " + keyName(k); }
 
 // typing in a field, or picking from an open dropdown or menu: the keys are theirs. A closed dropdown, a checkbox
@@ -143,44 +166,21 @@ function typing(t) {
   return t.closest?.("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable], [aria-haspopup][aria-expanded='true']");
 }
 
+const SLIDER_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
 export function initKeys(viewNow) {
-  currentView = viewNow;
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     if (typing(e.target) || document.querySelector("dialog[open]")) return;  // an open dialog has its own keys (Esc closes it)
+    // a slider with focus keeps the keys that move it, whatever a view binds them to
+    if (e.target.matches?.("input[type=range]") && SLIDER_KEYS.includes(e.key)) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     // a view's own key wins over the same key that works anywhere (the Library's / searches it; elsewhere / goes there)
-    const cands = KEYS.filter((s) => s.keys.includes(k) && (!s.view || s.view === currentView()) && (!s.when || s.when()))
-      .sort((a, b) => !!b.view - !!a.view);
-    // a key declared for Shift wins over the same key without it (⇧A is not A); a plain key never runs on Shift
-    const spec = e.shiftKey ? cands.find((s) => s.shift) || cands.find((s) => !s.shift) : cands.find((s) => !s.shift);
+    const spec = KEYS.filter((s) => s.keys.includes(k) && (!s.view || s.view === viewNow()) && (!s.when || s.when()))
+      .sort((a, b) => !!b.view - !!a.view)[0];
     if (!spec) return;
     e.preventDefault();
     spec.run(e);
   });
-}
-
-export function showKeys() {
-  const groups = new Map();
-  for (const s of [{ keys: ["Escape"], label: t("app.keys.close"), group: t("app.keys.anywhere") }, ...KEYS]) {
-    if (s.view && s.view !== currentView()) continue;
-    if (!s.view && KEYS.some((v) => v.view === currentView() && !v.when && v.keys.some((k) => s.keys.includes(k)))) continue;  // shadowed here
-    if (!groups.has(s.group)) groups.set(s.group, []);
-    groups.get(s.group).push(s);
-  }
-  const body = el("div", "keys-cols");
-  for (const [name, list] of groups) {
-    const g = el("section", "keys-grp"), dl = el("dl");
-    g.appendChild(el("h3", "label faint", name));
-    for (const s of list) {
-      const dt = el("dt");
-      s.keys.forEach((k) => dt.appendChild(el("kbd", null, keyName(s.shift && k.length === 1 ? "Shift+" + k : k))));
-      dl.append(dt, el("dd", null, s.label));
-    }
-    g.appendChild(dl);
-    body.appendChild(g);
-  }
-  return dialog({ title: t("app.keys.title"), body, cls: "keys", closeLabel: t("app.close") });
 }
 
 // ── the app's own dialog (never the browser's). picks: [[label, class, value]] after Cancel; resolves the value
@@ -268,11 +268,10 @@ function menuRender() {
     it.id = "mi-" + ++menuN;
     it.setAttribute("role", menuRole === "menu" ? "menuitem" : "option");
     if (menuRole !== "menu") it.setAttribute("aria-selected", String(o.value === owner.value));
-    // an option this state can't take (a seek's blitz) stays listed, with its reason as a tip, and does nothing
-    if (o.disabled) {
-      it.setAttribute("aria-disabled", "true");
-      if (o.tip) it.dataset.tip = o.tip;
-    }
+    // an option this state can't take stays listed, with its reason as a tip, and does nothing; any other option
+    // may have a tip too (a Lichess time played on lichess.org, and why)
+    if (o.disabled) it.setAttribute("aria-disabled", "true");
+    if (o.tip) it.dataset.tip = o.tip;
     it.addEventListener("pointerdown", (e) => e.preventDefault());  // focus stays on the owner
     it.addEventListener("pointermove", () => menuMove(i));
     it.addEventListener("click", () => { if (o.disabled) return; menuClose(); menuPick(o.value); });

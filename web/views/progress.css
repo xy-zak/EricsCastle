@@ -1,5 +1,5 @@
 /* Progress (web/views/progress.js and its chart modules). Shared components are in theme.css; the library's scope tabs
-   (.lib-scope, .lib-own), filters (.lib-filters, .lib-f, .lib-dd, .lib-dates) and section bars (.bar) are reused as
+   (.lib-scope, .lib-own), filters (.lib-filters, .lib-f, .lib-dd) and section bars (.bar) are reused as
    they are.
 
    Colour is rationed, as everywhere: charts are ink tones on paper, hairline grids, Allo with tabular figures. A result
@@ -11,6 +11,8 @@
 .pg-head { padding-top: 0; padding-bottom: 0.25rem; }
 .pg-whose { margin: 0.5rem 0 0; font-size: 0.875rem; }
 .pg-filters { padding-bottom: 0.75rem; }
+.pg-filters .lib-f-date { order: 1; }  /* Clear stays with the dropdowns; the date range has the row under them */
+@media (max-width: 900px) { .pg-filters .lib-f-date { order: 0; } }
 .pg-cover { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1.25rem; margin: 0; color: var(--ink-2); font-size: 0.875rem; }
 .pg-busy .pg-body, .pg-busy-box { opacity: .45; transition: opacity .2s; }
 .pg-body { transition: opacity .25s; }

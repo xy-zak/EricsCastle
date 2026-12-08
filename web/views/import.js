@@ -78,7 +78,7 @@ export async function pastePGN(lib) {
   ta.spellcheck = false;
   ta.setAttribute("aria-label", "PGN");
   body.append(ta, el("p", "faint imp-hint", t("library.paste.hint")));
-  const go = dialog({ title: t("library.pastePGN"), body, picks: [[t("library.paste.import"), "do add", true]], cls: "imp-dlg", enter: true });
+  const go = dialog({ title: t("library.pastePGN"), body, picks: [[t("library.paste.import"), "do go", true]], cls: "imp-dlg", enter: true });
   ta.focus();
   if (!(await go)) return;
   if (!ta.value.trim()) return toast(t("library.paste.nothing"));
@@ -96,7 +96,7 @@ export async function pasteFEN(text = "", problem = "") {
   input.autocomplete = "off";
   body.appendChild(input);
   if (problem) body.appendChild(el("p", "imp-bad", problem));
-  const go = dialog({ title: t("library.pasteFEN"), text: t("library.fen.text"), body, picks: [[t("library.fen.analyse"), "do", true]], cls: "imp-dlg", enter: true });
+  const go = dialog({ title: t("library.pasteFEN"), text: t("library.fen.text"), body, picks: [[t("library.fen.analyse"), "do go", true]], cls: "imp-dlg", enter: true });
   input.focus();
   input.select();
   if (!(await go)) return;

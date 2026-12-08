@@ -1,10 +1,13 @@
-/* Shared components: the base, the seven kinds of control, the top bar, and the surfaces (menus, dialogs, toasts, tips).
+/* Shared components: the base, the eight kinds of control, the top bar, and the surfaces (menus, dialogs, toasts, tips).
    The views' own layout is in app.css, board/board.css and views/*.css.
 
    The controls, one look per kind, everywhere (from the VOPUS Design Changelog):
-   1. Quiet   [ Label ]   moves, shows or closes; never changes the library. The brackets spread apart on hover.
-   2. Action  a ruled box that fills on hover, for a change: .add  + Import (teal), .del  − Delete (red, always last in
-      its row, and it asks first), plain ink for any other change.
+   1. Quiet   [ Label ]   moves, shows or closes; never changes anything. The brackets spread apart on hover.
+   2. Action  a ruled box that fills on hover, for a change, ONE size everywhere: .go  + Start / Create (green), .stop
+      − Resign / Delete (red, always last in its row, and it asks first when it can't be undone), plain ink for any
+      other change. Green starts or creates something (a game, a seek, a search, an analysis, an import); red ends or
+      removes something (resign, abort, delete, sign out, decline, cancel a seek). Where a button was smaller or a
+      different colour in one view, that view no longer overrides it.
    3. Inline  text only, for one item in a list or table: .add  + Tag ⌄;  × takes the item out (red on hover).
    4. Dropdown  VALUE ⌄  sets one property where it is shown. All share one menu, which filters as you type.
    5. Field   typed in place: a hairline under it on hover, ink when focused; it saves when you leave it.
@@ -13,6 +16,9 @@
       usable on a phone.
    7. Segmented  one of a few choices in one hairline frame, the one in use filled: a radiogroup that ← → step while
       it has focus (Analyse's depth, .an-depth in views/analyse.css).
+   8. Range  two thumbs over one hairline track, the span between them inked, square thumbs that round and ink when
+      held (web/range.js, a rating or a date range, with typed fields at its ends). On a phone, or wherever the track
+      would be shorter than 10rem, it is the typed fields alone.
    Every action has a key, named in its tooltip; ? lists them all, / searches, Esc closes the top-most thing. */
 
 @property --rond { syntax: "<number>"; inherits: true; initial-value: 30; }  /* registered, so it animates */
@@ -66,14 +72,14 @@ kbd { display: inline-block; min-width: 1.5em; padding: 0 .35em; border: 0.0625r
   font: inherit; font-size: 0.8125rem; font-weight: 450; text-transform: uppercase; letter-spacing: .02em; line-height: 1.4; white-space: nowrap;
 }
 .do:hover, .do:focus-visible { background: var(--ink); color: var(--bg); }
-.do.add { border-color: var(--add); color: var(--add); }
-.do.del { border-color: var(--del); color: var(--del); }
-.do.add:hover, .do.add:focus-visible { background: var(--add); color: var(--bg); }
-.do.del:hover, .do.del:focus-visible { background: var(--del); color: var(--bg); }
+.do.go { border-color: var(--add); color: var(--add); }
+.do.stop { border-color: var(--del); color: var(--del); }
+.do.go:hover, .do.go:focus-visible { background: var(--add); color: var(--bg); }
+.do.stop:hover, .do.stop:focus-visible { background: var(--del); color: var(--bg); }
 .do:disabled { border-color: var(--line); background: var(--bg); color: var(--faint); cursor: default; }
 /* an action that opens the shared menu (menuButton: + Import ⌄) stays rounded, a teal one filled, while the menu is open */
 .do[aria-expanded="true"] { --rond: 100; }
-.do.add[aria-expanded="true"] { background: var(--add); color: var(--bg); }
+.do.go[aria-expanded="true"] { background: var(--add); color: var(--bg); }
 /* not built yet: looks quiet, says so when pressed (aria-disabled, so its tooltip still shows) */
 .do[aria-disabled="true"], .bk[aria-disabled="true"] { border-style: dashed; border-color: var(--line-2); background: var(--bg); color: var(--faint); cursor: default; --rond: 30; }
 .bk[aria-disabled="true"]::before, .bk[aria-disabled="true"]::after { color: var(--line-2); margin: 0 .55em; }
@@ -109,6 +115,84 @@ input[type="checkbox"]:disabled { border-color: var(--line-2); cursor: default; 
 /* a checkbox with its words after it, all of it clickable: <label class="check"><input type="checkbox"> Takebacks</label> */
 .check { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.9375rem; cursor: pointer; white-space: nowrap; }
 .check:has(input:disabled) { color: var(--faint); cursor: default; }
+
+/* ── 8. range: two thumbs over one hairline track, the span between them inked (web/range.js) ── */
+.rng { --thumb: 1.125rem; --track: 0.375rem; display: flex; flex-direction: column; gap: 0.375rem; min-width: 0; }
+.rng-track { position: relative; height: 1.75rem; }
+.rng-rail { position: absolute; left: 0; right: 0; top: 50%; height: var(--track); translate: 0 -50%; border: 0.0625rem solid var(--ink); background: var(--bg); }
+.rng-fill { position: absolute; top: 0; bottom: 0; background: var(--ink);
+  left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--lo, 0));
+  width: calc((100% - var(--thumb)) * (var(--hi, 1) - var(--lo, 0))); }
+.rng input[type="range"] { -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: transparent; cursor: pointer; outline: none; pointer-events: none; }
+.rng input[type="range"]::-webkit-slider-runnable-track { height: 100%; border: 0; background: transparent; }
+.rng input[type="range"]::-moz-range-track { height: 100%; border: 0; background: transparent; }
+.rng input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; pointer-events: auto; width: var(--thumb); height: var(--thumb); margin-top: calc((1.75rem - var(--thumb)) / 2);
+  border: 0.0625rem solid var(--ink); border-radius: 0; background: var(--bg); transition: border-radius .3s var(--spring), background .2s;
+}
+.rng input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box; pointer-events: auto; width: var(--thumb); height: var(--thumb); border: 0.0625rem solid var(--ink); border-radius: 0; background: var(--bg);
+  transition: border-radius .3s var(--spring), background .2s;
+}
+/* one rule per engine: a selector list with the other engine's pseudo-element is dropped whole */
+.rng input[type="range"]:hover::-webkit-slider-thumb, .rng input[type="range"]:active::-webkit-slider-thumb, .rng input[type="range"]:focus-visible::-webkit-slider-thumb { border-radius: 50%; background: var(--ink); }
+.rng input[type="range"]:hover::-moz-range-thumb, .rng input[type="range"]:active::-moz-range-thumb, .rng input[type="range"]:focus-visible::-moz-range-thumb { border-radius: 50%; background: var(--ink); }
+.rng input[type="range"]:focus-visible::-webkit-slider-thumb { outline: 0.0938rem solid var(--ink); outline-offset: 0.1875rem; }
+.rng input[type="range"]:focus-visible::-moz-range-thumb { outline: 0.0938rem solid var(--ink); outline-offset: 0.1875rem; }
+.rng-ticks { position: absolute; inset: 0; pointer-events: none; }
+.rng-ticks i { position: absolute; top: calc(50% + var(--track) / 2 + 0.1875rem); width: 0.0625rem; height: 0.3125rem; background: var(--line-2);
+  left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--f)); }
+.rng-read { margin: 0; font-size: 0.8125rem; color: var(--ink-2); }
+/* a date range takes the width it's given (the whole row of a filter bar, or a half-screen column) */
+.rng[data-kind="date"] { width: 100%; }
+/* a date range's scale (range.js): ticks along the track under the rail, and under them the labels (placed in px by the
+   script, never over each other or over an end). Years: one rank of ticks, all labelled. Months: small month ticks, a
+   larger January tick with the year. Days: small day ticks, a medium one on Mondays, a large one on each 1st. The
+   row's height is held while the domain is pending, so the page doesn't jump when it arrives. */
+.rng-marks { position: absolute; inset: 0; pointer-events: none; }
+.rng-marks i { position: absolute; top: calc(50% + var(--track) / 2 + 0.1875rem); width: 0.0625rem; height: var(--h, 0.25rem); background: var(--line-2);
+  left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--f)); }
+.rng-marks i.maj { --h: 0.4375rem; background: var(--ink-2); }
+.rng[data-scale="month"] .rng-marks i.min { --h: 0.25rem; }
+.rng[data-scale="day"] .rng-marks i.min { --h: 0.1875rem; }
+.rng[data-scale="day"] .rng-marks i.mid { --h: 0.3125rem; background: var(--ink-2); }
+.rng-scale { position: relative; margin-top: -0.125rem; height: 1rem; font-size: 0.75rem; line-height: 1.2; color: var(--ink-2); pointer-events: none; user-select: none; }
+.rng-scale > span { position: absolute; top: 0; white-space: nowrap; }
+.rng-end:first-child { left: 0; }
+.rng-end:nth-child(2) { right: 0; }
+.rng-lab.maj { color: var(--ink); }
+/* a day's date is longer than a month's: its typed fields are wider */
+.rng[data-unit="day"] .rng-typed .field { width: 7.25rem; }
+/* before the domain is known: a dimmed track to wait on */
+.rng.pending .rng-track { opacity: .45; }
+.rng input[type="range"]:disabled { cursor: default; }
+/* the typed fields' placeholders are the open ends' words (the domain's first and last month): readable, not faint */
+.rng .field::placeholder { color: var(--ink-2); opacity: 1; }
+.rng-typed { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; }
+.rng-typed .field { width: 5.5rem; }
+.rng[data-kind="rating"] .rng-typed .field { width: 3.5rem; }
+.rng:not(.has-typed) .rng-typed { display: none; }
+/* with typed fields: they sit at the track's two ends ([1200] ━━■━━━■━━ [1800]) and are the readout, so the words go */
+.rng.has-typed { display: grid; grid-template-columns: auto minmax(6rem, 1fr) auto; align-items: center; column-gap: 0.75rem; row-gap: 0; }
+.rng.has-typed .rng-read, .rng.has-typed .rng-typed > span { display: none; }
+.rng.has-typed .rng-typed { display: contents; }
+.rng.has-typed .rng-typed .field:first-of-type { grid-area: 1 / 1; text-align: right; }
+.rng.has-typed .rng-track { grid-area: 1 / 2; }
+.rng.has-typed .rng-typed .field:last-of-type { grid-area: 1 / 3; }
+.rng.has-typed .rng-scale { grid-area: 2 / 2; }
+/* typed fields alone: on a phone, and wherever the track would be too short to handle (range.js sets .narrow) */
+.rng.narrow .rng-track, .rng.narrow .rng-read, .rng.narrow .rng-scale { display: none; }
+.rng.narrow:not(.has-typed) .rng-typed, .rng.narrow.has-typed .rng-typed { display: flex; }
+.rng.narrow.has-typed { display: flex; flex-direction: row; }
+.rng.narrow.has-typed .rng-typed > span { display: inline; }
+.rng.narrow.has-typed .rng-typed .field:first-of-type { text-align: left; }
+@media (max-width: 560px) {
+  .rng-track, .rng-read, .rng-scale { display: none; }
+  .rng:not(.has-typed) .rng-typed, .rng.has-typed .rng-typed { display: flex; }
+  .rng.has-typed { display: flex; flex-direction: row; }
+  .rng.has-typed .rng-typed > span { display: inline; }
+  .rng.has-typed .rng-typed .field:first-of-type { text-align: left; }
+}
 
 /* ── the top bar: the name (home), search in the middle, the views as tabs on the right ── */
 .top {
@@ -196,14 +280,6 @@ input[type="checkbox"]:disabled { border-color: var(--line-2); cursor: default; 
 .eng-words { margin-top: 0.375rem !important; font-size: 0.8125rem !important; color: var(--faint) !important; }
 .eng-bad { color: var(--del) !important; }
 .eng-bad::before { content: "× "; font-weight: 650; }  /* the mark as well as the colour */
-/* the keys list (?): two columns of groups on a wide screen */
-.ask.keys { width: min(52rem, calc(100vw - 2 * var(--gutter))); max-height: calc(100svh - 2rem); overflow-y: auto; }
-.keys-cols { columns: 2 22rem; column-gap: 2.5rem; }
-.keys-grp { break-inside: avoid; margin: 0 0 1rem; }
-.keys-grp h3 { margin: 0.5rem 0 0.25rem; }
-.keys-grp dl { display: grid; grid-template-columns: 7rem minmax(0, 1fr); margin: 0; }
-.keys-grp dt, .keys-grp dd { margin: 0; padding: 0.3125rem 0; border-top: 0.0625rem solid var(--line); font-size: 0.875rem; }
-.keys-grp dt kbd + kbd { margin-left: .25em; }
 
 /* ── what just happened, for a few seconds, bottom left ── */
 /* the server gone (app.js): a bar under the top bar until the socket is back */
@@ -232,7 +308,11 @@ input[type="checkbox"]:disabled { border-color: var(--line-2); cursor: default; 
 .ch-rating { opacity: .7; }
 .ch-meta { margin-top: 0.125rem !important; font-size: 0.8125rem; opacity: .85; }
 .ch-acts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1rem; margin-top: 0.5rem !important; }
+/* on the card's ink, an action keeps the paper's words; Accept and Decline are solid green and red, mixed toward the
+   card's ink so their paper words read in both themes (near-black card in light, near-white in dark) */
 .ch-card .do { border-color: var(--bg); background: none; color: var(--bg); }
+.ch-card .do.go { border-color: var(--add); background: color-mix(in srgb, var(--add) 72%, var(--ink)); color: var(--bg); }
+.ch-card .do.stop { border-color: var(--del); background: color-mix(in srgb, var(--del) 72%, var(--ink)); color: var(--bg); }
 .ch-card .do:hover, .ch-card .do:focus-visible { background: var(--bg); color: var(--ink); }
 .ch-card .bk { color: var(--bg); }
 .ch-card .bk::before, .ch-card .bk::after { color: color-mix(in srgb, var(--bg) 55%, var(--ink)); }
@@ -243,7 +323,8 @@ input[type="checkbox"]:disabled { border-color: var(--line-2); cursor: default; 
 .ch-why { margin-top: 0.375rem !important; font-size: 0.8125rem; opacity: .8; }
 @media (max-width: 560px) { .ch-stack { left: var(--gutter); right: var(--gutter); width: auto; } }
 /* tooltips (data-tip): the toast's ink, small, after a pause; never the browser's title */
-.tip { position: fixed; z-index: var(--z-tip); max-width: min(22.5rem, calc(100vw - 1rem)); padding: 0.25rem 0.5rem; background: var(--ink); color: var(--bg); font-size: 0.75rem; text-transform: none; letter-spacing: 0;
+/* a manual popover (ui.js), so it sits above an open menu or dialog: the UA's popover box is reset to nothing */
+.tip { position: fixed; inset: auto; margin: 0; border: 0; overflow: visible; max-width: min(22.5rem, calc(100vw - 1rem)); padding: 0.25rem 0.5rem; background: var(--ink); color: var(--bg); font-size: 0.75rem; text-transform: none; letter-spacing: 0;
   pointer-events: none; opacity: 0; transform: translateY(-3px); transition: opacity .2s var(--ease), transform .2s var(--ease); }
 .tip.on { opacity: 1; transform: none; }
 

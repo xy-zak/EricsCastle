@@ -81,20 +81,24 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   ok(await page.getAttribute('.tab-set', 'data-view') === 'guide', 'Guide and Settings set apart, after the rule');
   const TABS = [['explorer', 'Explorer'], ['library', 'Library'], ['analyse', 'Analyse'], ['play', 'Play'], ['progress', 'Progress'], ['guide', 'Guide'], ['settings', 'Settings']];
   for (const [i, [id, name]] of TABS.entries()) {
-    ok(await page.getAttribute(`.tab[data-view="${id}"]`, 'data-tip') === `${name} · ${i + 1}`, `the ${name} tab's tooltip names its key: ${await page.getAttribute(`.tab[data-view="${id}"]`, 'data-tip')}`);
+    ok(await page.getAttribute(`.tab[data-view="${id}"]`, 'data-tip') === name, `the ${name} tab's tooltip is its name (no key now): ${await page.getAttribute(`.tab[data-view="${id}"]`, 'data-tip')}`);
   }
-  ok(await page.getAttribute('.brand', 'data-tip') === 'Home · 0' && await page.getAttribute('.brand', 'href') === '#/home', 'the name in the top bar: Home · 0');
+  ok(await page.getAttribute('.brand', 'data-tip') === 'Home' && await page.getAttribute('.brand', 'href') === '#/home', 'the name in the top bar: Home');
+  const hash0 = await page.evaluate(() => location.hash), theme0 = await page.evaluate(() => document.documentElement.dataset.theme);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('3');
+  await page.keyboard.press('t');
+  ok(await page.evaluate(() => location.hash) === hash0 && await page.evaluate(() => document.documentElement.dataset.theme) === theme0, 'the number keys and T do nothing any more');
   for (const [i, [id, name]] of [...TABS.entries()].reverse()) {
-    await page.evaluate(() => document.activeElement?.blur());
-    await page.keyboard.press(String(i + 1));
+    await page.click(`.tab[data-view="${id}"]`);
     await page.waitForSelector('.view-' + id);
-    ok(page.url().endsWith('#/' + id) && (await page.title()) === `${name} · Eric's Castle` && await page.getAttribute('.tab[aria-current="page"]', 'data-view') === id, `${i + 1}: ${name}`);
+    ok(page.url().endsWith('#/' + id) && (await page.title()) === `${name} · Eric's Castle` && await page.getAttribute('.tab[aria-current="page"]', 'data-view') === id, `the ${name} tab`);
   }
   // Progress: its page (taken apart in progress.test.js), asking for its numbers
   const asks = [];
   const onAsk = (r) => { if (/\/api\//.test(r.url())) asks.push(r.url()); };
   page.on('request', onAsk);
-  await page.keyboard.press('5');
+  await page.click('.tab[data-view="progress"]');
   await page.waitForSelector('.view-progress');
   await until(async () => asks.some((u) => u.includes('/api/stats/progress')), 5000);
   page.off('request', onAsk);
@@ -121,12 +125,11 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   await page.goto(BASE + '#/home');
   await page.waitForFunction(() => /sync from/.test(document.querySelector('[data-summary]')?.textContent || ''));
   ok(/sync from Lichess or Chess\.com/.test(await page.textContent('[data-summary]')), 'Home\'s summary, with no accounts: ' + await page.textContent('[data-summary]'));
-  await page.keyboard.press('1');
+  await page.click('.tab[data-view="explorer"]');
   await page.waitForSelector('.view-explorer [data-players]');
-  ok(page.url().endsWith('#/explorer') && (await page.title()) === 'Explorer · Eric\'s Castle', '1: the Explorer');
-  await page.waitForSelector('.sy-card');
+  ok(page.url().endsWith('#/explorer') && (await page.title()) === 'Explorer · Eric\'s Castle', 'the Explorer tab');
   await page.waitForSelector('[data-plr-first] input[name=lichess]');
-  ok(/Signing in to Lichess brings/i.test(await page.textContent('.sy-card')) && !(await page.getAttribute('.sy-card .bk', 'aria-disabled')) && await page.isVisible('.sy-card .bk'), 'the sign-in card: what it brings, its button ready');
+  ok(!(await page.$('[data-signin]')), 'the sign-in is in Settings now, not on the Explorer');
   ok(await page.isVisible('[data-plr-first] input[name=lichess]') && await page.isVisible('[data-plr-first] input[name=chesscom]'), 'no accounts: your Lichess and Chess.com usernames\' fields');
   await shot('sync-tab-empty', { fullPage: true });
 
@@ -140,6 +143,9 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   ok(await page.getAttribute(`${row('lichess', 'DrNykterstein')} .plr-name`, 'href') === 'https://lichess.org/@/DrNykterstein', 'the name links to the player on Lichess');
   ok(await page.isVisible(`[data-plr-site="lichess"] ${row('lichess', 'DrNykterstein')}`), 'in the Lichess column');
   ok(await page.isChecked(`${row('lichess', 'DrNykterstein')} [data-plr-auto]`) && (await player('lichess', 'DrNykterstein')).auto === true, 'yours: synced when the app starts (auto)');
+  const label = (sel) => page.evaluate((q) => document.querySelector(q)?.textContent.trim(), sel);
+  ok(await label(`${row('lichess', 'DrNykterstein')} .plr-auto-row`) === 'Auto-sync', 'a Lichess row\'s box says Auto-sync: ' + await label(`${row('lichess', 'DrNykterstein')} .plr-auto-row`));
+  ok(/every minute/.test(await page.getAttribute(`${row('lichess', 'DrNykterstein')} .plr-auto-row`, 'data-tip')), 'and its tip says Lichess is checked every minute');
   let st = await ended('lichess', 'DrNykterstein');
   ok(st.state === 'done' && st.added === 3, `the first sync: done, 3 added (${st.state}, ${st.added})`);
   ok(await total('source=lichess') === 3, 'the games are in the library, as Lichess\'s');
@@ -181,8 +187,10 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   await page.click('[data-plr-add]');
   await page.waitForSelector('.plr-form:not([hidden])');
   ok(!(await page.isChecked('.plr-form input[name=me]')) && await page.isChecked('.plr-form input[name=auto]'), 'on Lichess, where you have an account: It\'s me unticked, Sync when the app starts ticked');
+  ok(await label('.plr-form .plr-auto') === 'Auto-sync', 'the form on Lichess: Auto-sync');
   await page.click('.plr-site-dd');
   await page.locator('#menu .mi', { hasText: 'Chess.com' }).first().click();
+  ok(await label('.plr-form .plr-auto') === 'Sync when the app starts' && !/every minute/.test(await page.getAttribute('.plr-form .plr-auto', 'data-tip')), 'the form follows its site: Chess.com says Sync when the app starts');
   ok(await page.isChecked('.plr-form input[name=me]'), 'on Chess.com, where you have none: It\'s me ticked');
   await page.press('.plr-form input[name=name]', 'Escape');
 
@@ -208,6 +216,7 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   ok(/Rapid\s*1875/.test(ccRates) && /Daily\s*1502/.test(ccRates), 'Chess.com: its ratings, rapid and daily: ' + ccRates.trim());
   ok(!((await api('/api/settings')).body.names || []).includes('erik'), 'It\'s me unticked: erik isn\'t one of your names');
   ok((await player('chesscom', 'erik')).auto === true && await page.isChecked(`${row('chesscom', 'erik')} [data-plr-auto]`), 'erik: synced when the app starts, as the form said');
+  ok(await label(`${row('chesscom', 'erik')} .plr-auto-row`) === 'Sync when the app starts', 'a Chess.com row keeps Sync when the app starts: ' + await label(`${row('chesscom', 'erik')} .plr-auto-row`));
   await page.click(`${row('chesscom', 'erik')} [data-plr-auto]`);
   await until(async () => (await player('chesscom', 'erik')).auto === false, 5000);
   ok((await player('chesscom', 'erik')).auto === false && !(await page.isChecked(`${row('chesscom', 'erik')} [data-plr-auto]`)), 'unticked on the row: auto off (PATCH)');
@@ -237,8 +246,8 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
 
   // ── the contact email, on the Explorer now: refused when it isn't one, saved when it is ──
   ok(/Nothing else about you is sent/.test(await page.textContent('.sy-contact')), 'the contact email under the accounts, what is sent explained');
-  await page.keyboard.press('e');
-  ok(await page.evaluate(() => document.activeElement?.id) === 'sy-contact', 'e: the contact email\'s field');
+  await page.click('#sy-contact');
+  ok(await page.evaluate(() => document.activeElement?.id) === 'sy-contact', 'the contact email\'s field');
   await page.fill('#sy-contact', 'not an email');
   await page.press('#sy-contact', 'Enter');
   await until(() => page.isVisible('#sy-contact-bad'));
@@ -269,17 +278,17 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   ok(after.length > 0 && after.every((r) => UA_CONTACT.test(r.ua)), 'with a contact email, every request carries it: ' + (after[0] || {}).ua);
   ok(await total() === 6, 'Chess.com again: nothing new (6 games)');
 
-  // ── Sync all (u): everyone in turn (each asked of its site again; the states' times are to the second) ──
+  // ── Sync all: everyone in turn (each asked of its site again; the states' times are to the second) ──
   const asked = (await fakeLog()).length;
   const askedOf = async () => {
     const since = (await fakeLog()).slice(asked).map((r) => r.path.toLowerCase());
     return ['/api/games/user/drnykterstein', '/api/games/user/slowpoke', '/player/erik/games/'].filter((x) => since.some((p) => p.includes(x)));
   };
   await page.locator('h1').click();
-  await page.keyboard.press('u');
+  await page.click('[data-plr-all]');
   await until(async () => (await askedOf()).length === 3 && (await players()).every((p) => p.sync && ENDED.includes(p.sync.state)), 60000);
   const all = await players();
-  ok((await askedOf()).length === 3 && all.length === 3 && all.every((p) => p.sync?.state === 'done'), 'u, Sync all: every account synced again: ' + all.map((p) => `${p.name} ${p.sync?.state}`).join(', ') + ' · asked ' + (await askedOf()).join(' '));
+  ok((await askedOf()).length === 3 && all.length === 3 && all.every((p) => p.sync?.state === 'done'), 'Sync all: every account synced again: ' + all.map((p) => `${p.name} ${p.sync?.state}`).join(', ') + ' · asked ' + (await askedOf()).join(' '));
   await still(page);
   await shot('sync-tab', { fullPage: true });
 
@@ -314,7 +323,7 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   ok(await page.isVisible(row('chesscom', 'erik')) && !!(await player('chesscom', 'erik')), 'Cancel: the account stays');
   await page.click(`${row('chesscom', 'erik')} [data-plr-rm]`);
   await page.waitForSelector('dialog[open]');
-  await page.click('dialog[open] .ask-row .do.del');
+  await page.click('dialog[open] .ask-row .do.stop');
   await until(async () => !(await page.$(row('chesscom', 'erik'))));
   ok(!(await page.$(row('chesscom', 'erik'))) && !(await player('chesscom', 'erik')), 'Remove: the account is gone');
   ok(await total('source=chesscom') === 3 && await total() === 6, 'Remove: its games stay (3 Chess.com, 6 in all)');
@@ -326,30 +335,20 @@ const NEWEST = 1795636441790 + 2 * 3600e3;
   await page.click('[data-sel-del]');
   await page.waitForSelector('dialog[open]');
   ok(/Delete 1 game\?/.test(await page.textContent('dialog[open]')), 'unsynced: Delete asks first: ' + (await page.textContent('dialog[open] h2')));
-  await page.click('dialog[open] .ask-row .do.del');
+  await page.click('dialog[open] .ask-row .do.stop');
   await until(async () => (await total('source=chesscom')) === 2, 5000);
   ok((await api('/api/games/' + encodeURIComponent(ccId))).status === 404 && await total('source=chesscom') === 2, 'the game is deleted once its account has left Live sync');
   ok(/1 game deleted/.test(await toast()), 'the toast: ' + await toast());
 
-  // ── the keys: + opens the form; dark and narrow screenshots ──
+  // ── the add form opens; Esc closes it; dark and narrow screenshots ──
   await page.goto(BASE + '#/explorer');
   await page.waitForSelector(row('lichess', 'DrNykterstein'));
-  await page.keyboard.press('+');
+  await page.click('[data-plr-add]');
   await page.waitForSelector('.plr-form:not([hidden])');
-  ok(await page.evaluate(() => document.activeElement?.name) === 'name', '+: the form, its name field focused');
+  ok(await page.evaluate(() => document.activeElement?.name) === 'name', '+ Add an account: the form, its name field focused');
   await page.keyboard.press('Escape');
   await page.keyboard.press('?');
-  await page.waitForSelector('dialog.keys');
-  const keys = await page.textContent('dialog.keys');
-  ok(/Add a Lichess or Chess\.com account/.test(keys) && /Sync every account/.test(keys) && /Your contact email/.test(keys), 'the keys list has the Explorer\'s keys');
-  await page.keyboard.press('Escape');
-  await page.waitForSelector('dialog.keys', { state: 'detached' });
-  await page.goto(BASE + '#/library');
-  await page.waitForSelector('.view-library');
-  await page.keyboard.press('?');
-  await page.waitForSelector('dialog.keys');
-  ok(!/Sync every account|Add a Lichess or Chess\.com/.test(await page.textContent('dialog.keys')), 'the Library\'s keys: no + or U any more');
-  await page.keyboard.press('Escape');
+  ok(await page.locator('dialog[open]').count() === 0, '? opens nothing: the keys list is gone');
   await api('/api/settings', { method: 'PATCH', body: { theme: 'dark' } });
   await page.goto(BASE + '#/explorer');
   await page.reload();

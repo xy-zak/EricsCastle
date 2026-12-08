@@ -2,7 +2,7 @@
 
    A grid: a gutter on the left (the axis dropdown, the y axis's numbers, the time graph's caption and its times), the
    chart on the right (the phases' names over it, the move numbers and the legend under it). The chart is the eval
-   graph over a small time graph, one figure: three SVG layers in px (the bands and hairlines; the area, line, marks and
+   graph over a small time graph (a gap between them with a hairline divider across its middle), one figure: three SVG layers in px (the bands and hairlines; the area, line, marks and
    time lines, which sweep in; the hairlines of the hovered and current ply) and the active marks over them. Its rows'
    heights are set here and read by the JS.
    Colour is rationed: ink tones for the line, its area and the time lines; the palette only for the labels'
@@ -12,7 +12,7 @@
    one, the same way round in both themes (like the eval bar); on the time graph White's line is light and solid over a
    tint, Black's darker and dashed. */
 .eg {
-  --eg-plot: 9.5rem; --eg-time: 5rem;
+  --eg-plot: 9.5rem; --eg-time: 5rem; --eg-gap: 1rem;  /* the gap between the two graphs, with the divider across its middle */
   /* the area between the line and 50%: White's side a light tone, Black's a dark one (lighter and darker than the
      paper in dark mode too, so it never reads the wrong way round) */
   --eg-w: light-dark(color-mix(in srgb, var(--ink) 5%, transparent), color-mix(in srgb, var(--side-white) 13%, transparent));
@@ -22,11 +22,16 @@
 }
 .eg-grid {
   display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 0.75rem;
-  grid-template-rows: 2.75rem var(--eg-plot) var(--eg-time) 1.5rem auto;
-  grid-template-areas: "mode phase" "yax chart" "timel chart" ". xax" ". legend";
+  grid-template-rows: 2.75rem var(--eg-plot) var(--eg-gap) var(--eg-time) 1.5rem auto;
+  grid-template-areas: "mode phase" "yax chart" "gap chart" "timel chart" ". xax" ". legend";
 }
-.eg-notime .eg-grid { grid-template-rows: 2.75rem var(--eg-plot) 0 1.5rem auto; }
+.eg-notime .eg-grid { grid-template-rows: 2.75rem var(--eg-plot) 0 0 1.5rem auto; }
 .eg-notime .eg-cap-time { visibility: hidden; }
+
+/* the divider between the eval / Win % graph and the time graph: a hairline across the gutter and the chart, in the
+   middle of the gap (none without move times, or before there is an analysis) */
+.eg-div { grid-column: 1 / -1; grid-row: 3; align-self: center; height: 0; border-top: 0.0625rem solid var(--line-2); pointer-events: none; }
+.eg-notime .eg-div, .eg-empty .eg-div { display: none; }
 
 /* ── the gutter ── */
 .eg-mode { grid-area: mode; align-self: end; padding-bottom: 0.3125rem; }
@@ -55,7 +60,7 @@
 .eg-ph-none > * { display: none; }
 
 /* ── the chart ── */
-.eg-chart { grid-area: 2 / 2 / 4 / 3; position: relative; cursor: pointer; touch-action: pan-y; outline: none; }
+.eg-chart { grid-area: 2 / 2 / 5 / 3;  /* the plot, the gap and the time graph */ position: relative; cursor: pointer; touch-action: pan-y; outline: none; }
 .eg-chart:focus-visible { outline: 0.0938rem solid var(--ink); outline-offset: 0.25rem; }
 .eg-chart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .eg-empty .eg-chart { grid-row: 2 / 3; cursor: default; outline: 0.0625rem dashed var(--line-2); outline-offset: -0.0625rem; }  /* no analysis: just its place */
@@ -143,15 +148,15 @@
 .eg-c-meta .label { font-size: 0.6875rem; }
 
 @media (max-width: 900px) {
-  .eg { --eg-plot: 8.5rem; --eg-time: 4.5rem; }
+  .eg { --eg-plot: 8.5rem; --eg-time: 4.5rem; --eg-gap: 0.875rem; }
 }
 /* narrow: shorter plots, the phases' names only (their accuracies are in the panel), only the time graph's key in the
    legend, and the axis's dropdown under it all */
 @media (max-width: 560px) {
-  .eg { --eg-plot: 7.5rem; --eg-time: 4rem; }
-  .eg-grid { column-gap: 0.5rem; grid-template-rows: 1.5rem var(--eg-plot) var(--eg-time) 1.375rem auto auto;
-    grid-template-areas: ". phase" "yax chart" "timel chart" ". xax" ". legend" ". mode"; }
-  .eg-notime .eg-grid { grid-template-rows: 1.5rem var(--eg-plot) 0 1.375rem auto auto; }
+  .eg { --eg-plot: 7.5rem; --eg-time: 4rem; --eg-gap: 0.75rem; }
+  .eg-grid { column-gap: 0.5rem; grid-template-rows: 1.5rem var(--eg-plot) var(--eg-gap) var(--eg-time) 1.375rem auto auto;
+    grid-template-areas: ". phase" "yax chart" "gap chart" "timel chart" ". xax" ". legend" ". mode"; }
+  .eg-notime .eg-grid { grid-template-rows: 1.5rem var(--eg-plot) 0 0 1.375rem auto auto; }
   .eg-ph-acc, .eg-lg:not(.eg-lg-time) { display: none; }
   .eg-lg-time { margin-left: 0; }
   .eg-legend:not(:has(.eg-lg-time)) { display: none; }

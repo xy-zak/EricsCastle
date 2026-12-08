@@ -44,23 +44,59 @@ const FINAL = ['done', 'error', 'cancelled'];
 
   // the form, every field set (anything not given: empty, no chips, either rated)
   const F = '[data-sform] ';
+  const tab = async (name) => {
+    if ((await page.getAttribute(`[data-tab-btn="${name}"]`, 'aria-selected')) !== 'true') await page.click(`[data-tab-btn="${name}"]`);
+  };
+  const src = async (name) => {
+    if ((await page.getAttribute(`[data-src="${name}"]`, 'aria-pressed')) !== 'true') await page.click(`[data-src="${name}"]`);
+  };
+  const goBtn = () => page.locator('[data-panel-position]:not([hidden]) [data-sgo-pos], [data-panel-name]:not([hidden]) [data-sgo]').first();
+  const saySel = () => page.locator('[data-ssay]:visible, [data-ssay-pos]:visible').first();
+  // a range slider's typed fields: "from" then "to" ('' is no limit)
+  async function setRange(host, lo, hi) {
+    const fields = page.locator(`${host} .rng-typed input`);
+    await fields.nth(0).fill(lo == null ? '' : String(lo));
+    await fields.nth(0).dispatchEvent('change');
+    await fields.nth(1).fill(hi == null ? '' : String(hi));
+    await fields.nth(1).dispatchEvent('change');
+  }
+  const pickSite = async (labelSel, site) => {
+    const want = site === 'lichess' ? 'Lichess' : 'Chess.com';
+    if ((await page.textContent(`[aria-labelledby="${labelSel}"] .dd-v`)).trim() === want) return;
+    await page.evaluate((s) => document.querySelector(`[aria-labelledby="${s}"]`).scrollIntoView({ block: 'center', behavior: 'instant' }), labelSel);
+    await page.click(`[aria-labelledby="${labelSel}"]`);
+    await page.locator('#menu .mi', { hasText: want }).first().click();
+  };
   async function setForm(p) {
+    const pos = !!p.pos;
+    await tab(pos ? 'position' : 'name');
     const site = p.site || 'lichess';
-    if ((await page.textContent('[aria-labelledby="sy-l-site"] .dd-v')).trim() !== (site === 'lichess' ? 'Lichess' : 'Chess.com')) {
-      await page.evaluate(() => document.querySelector('[aria-labelledby="sy-l-site"]').scrollIntoView({ block: 'center', behavior: 'instant' }));
-      await page.click('[aria-labelledby="sy-l-site"]');
-      await page.locator('#menu .mi', { hasText: site === 'lichess' ? 'Lichess' : 'Chess.com' }).first().click();
+    if (pos) {
+      await src('player');
+      await pickSite('sy-l-psite', site);
+      await page.fill(F + 'input[name=puser]', p.user || '');
+      await setRange('[data-panel-position] [data-range="posDate"]', p.from, p.to);
+      const speeds = p.speeds || [];
+      for (const s of await page.$$eval('[data-speed-pos]', (cs) => cs.map((c) => c.dataset.speedPos))) {
+        const chip = page.locator(`[data-speed-pos="${s}"]`);
+        if (((await chip.getAttribute('aria-pressed')) === 'true') !== speeds.includes(s)) await chip.click();
+      }
+      return;
     }
-    for (const [n, v] of [['user', p.user], ['from', p.from], ['to', p.to], ['opponent', p.opponent], ['ratingMin', p.rating?.[0]], ['ratingMax', p.rating?.[1]], ['oppRatingMin', p.opp?.[0]], ['oppRatingMax', p.opp?.[1]]]) {
+    await pickSite('sy-l-site', site);
+    for (const [n, v] of [['user', p.user], ['opponent', p.opponent]]) {
       await page.fill(F + `input[name=${n}]`, v == null ? '' : String(v));
       await page.dispatchEvent(F + `input[name=${n}]`, 'change');
     }
+    await setRange('[data-panel-name] [data-range="nameDate"]', p.from, p.to);
+    await setRange('[data-panel-name] [data-range="nameRating"]', p.rating?.[0], p.rating?.[1]);
+    await setRange('[data-panel-name] [data-range="nameOppRating"]', p.opp?.[0], p.opp?.[1]);
     await page.fill(F + 'input[name=opening]', p.opening || '');
     await page.press(F + 'input[name=opening]', 'Enter');
     const speeds = p.speeds || [];
-    for (const chip of await page.$$('[data-speed]')) {
-      const s = await chip.getAttribute('data-speed'), on = (await chip.getAttribute('aria-pressed')) === 'true';
-      if (on !== speeds.includes(s)) await chip.click();
+    for (const s of await page.$$eval('[data-speed]', (cs) => cs.map((c) => c.dataset.speed))) {
+      const chip = page.locator(`[data-speed="${s}"]`);
+      if (((await chip.getAttribute('aria-pressed')) === 'true') !== speeds.includes(s)) await chip.click();
     }
     const rated = { '': 'Rated or casual', rated: 'Rated only', casual: 'Casual only' }[p.rated || ''];
     if ((await page.textContent('[aria-labelledby="sy-l-rated"] .dd-v')).trim() !== rated) {
@@ -73,7 +109,7 @@ const FINAL = ['done', 'error', 'cancelled'];
   async function search(p) {
     if (p) await setForm(p);
     const before = (await state())?.id || 0;
-    await page.click('[data-sgo]');
+    await goBtn().click();
     const st = await until(async () => { const s = await state(); return s && s.id > before && FINAL.includes(s.state) ? s : null; }, 30000);
     await until(async () => (await rows()) === (st?.matched || 0), 5000);
     await frames(page);
@@ -82,21 +118,25 @@ const FINAL = ['done', 'error', 'cancelled'];
 
   await page.goto(BASE + '#/explorer');
   await page.waitForSelector('[data-sform]');
-  await page.waitForSelector('[data-posboard] .board');
-  ok(await page.isVisible('[data-sform] [data-posboard] .board') && (await page.textContent('[data-posname]')) === 'Any position', 'the form, with its small board: any position');
+  ok(await page.isVisible('[data-tab-btn="name"]') && await page.getAttribute('[data-tab-btn="name"]', 'aria-selected') === 'true', 'the form: Search by name first');
+  ok(await page.isHidden('[data-posboard] .board'), 'the name tab has no board');
   ok(/about 20 games a second/.test(await page.textContent('[data-slow]')), 'the note on Lichess\'s speed');
   ok((await page.$$eval('[data-speed]', (cs) => cs.map((c) => c.textContent).join(' '))) === 'Ultrabullet Bullet Blitz Rapid Classical Correspondence', 'Lichess\'s speeds as chips');
+  await page.click('[data-tab-btn="position"]');
+  await page.waitForSelector('[data-posboard] .board');
+  ok(await page.isVisible('[data-posboard] .board') && (await page.textContent('[data-posname]')) === 'Any position', 'the position tab, with its board: any position');
+  await page.click('[data-tab-btn="name"]');
 
   // ── a username missing: said in place, nothing asked ──
   await setForm({});
-  await page.click('[data-sgo]');
+  await goBtn().click();
   await page.waitForSelector('[data-ssay]', { state: 'visible' });
   ok(await page.isVisible('[data-ssay]') && /username first/.test(await page.textContent('[data-ssay]')) && !(await state()), 'no username: "Type the player\'s username first.", no search');
-  // a rating range the wrong way round
-  await setForm({ user: 'tactician', rating: [2000, 1800] });
-  await page.click('[data-sgo]');
-  await page.waitForFunction(() => /can't be above/.test(document.querySelector('[data-ssay]')?.textContent || ''));
-  ok(/can't be above/.test(await page.textContent('[data-ssay]')) && !(await state()), 'min above max: said in place, no search');
+  // a rating range the wrong way round (the slider keeps lo ≤ hi, so the typed fields meet in the middle)
+  await setForm({ user: 'tactician', rating: [2000, 1000] });
+  const rangeText = await page.locator('[data-panel-name] [data-range="nameRating"] .rng-read').textContent();
+  const [rLo, rHi] = rangeText.split('–').map((x) => +x.trim());
+  ok(rLo <= rHi && !(await state()), 'a range set the wrong way round: the slider keeps its order: ' + rangeText);
 
   // ── a plain search: newest first, every game ──
   let r = await search({ user: 'tactician' });
@@ -124,7 +164,13 @@ const FINAL = ['done', 'error', 'cancelled'];
   want = count((g) => g.createdAt >= Date.UTC(2025, 0, 1) && g.createdAt < Date.UTC(2025, 6, 1));
   const q = (await lastGamesAsk('tactician')).query;
   ok(r.n === want && +q.since === Date.UTC(2025, 0, 1), `played 2025-01 to 2025-06: ${r.n} of ${want} (since ${q.since}, until ${q.until})`);
-  ok(await page.inputValue(F + 'input[name=from]') === '2025-01-01' && await page.inputValue(F + 'input[name=to]') === '2025-06-30', 'the dates written out: 2025-01-01 to 2025-06-30');
+  const dateFields = page.locator('[data-panel-name] [data-range="nameDate"] .rng-typed input');
+  const scaleOf = (sel) => page.evaluate((s) => { const r = document.querySelector(s), L = [...r.querySelectorAll('.rng-scale > span:not([hidden])')].filter((e) => getComputedStyle(e).visibility !== 'hidden' && e.textContent).map((e) => e.getBoundingClientRect()); return { kind: r.dataset.scale, ticks: r.querySelectorAll('.rng-marks i').length, labels: r.querySelectorAll('.rng-lab:not([hidden])').length, clash: L.some((a, i) => L.some((b, j) => j > i && a.left < b.right && b.left < a.right)) }; }, sel);
+  const sc0 = await scaleOf('[data-panel-name] [data-range="nameDate"] .rng');
+  ok(sc0.kind === 'year' && sc0.ticks >= 15 && sc0.labels > 0 && !sc0.clash, `Other games' dates are a years' scale since Lichess opened (${sc0.kind}: ${sc0.ticks} ticks, ${sc0.labels} labels)`);
+  ok(await dateFields.nth(0).getAttribute('placeholder') === 'Jun 2010' && /^\S+ \d{4}$/.test(await dateFields.nth(1).getAttribute('placeholder')), 'the range says its first month (Lichess opened in Jun 2010) and its last, whatever the dates set: ' + await dateFields.nth(0).getAttribute('placeholder') + ' … ' + await dateFields.nth(1).getAttribute('placeholder'));
+  ok(await page.evaluate(() => { const r = document.querySelector('[data-panel-name] [data-range="nameDate"] .rng'); return r.getBoundingClientRect().width >= r.closest('.sy-form').getBoundingClientRect().width - 2; }), 'and it takes the form\'s whole width');
+  ok(await dateFields.nth(0).inputValue() === '2025-01-01' && await dateFields.nth(1).inputValue() === '2025-06-30', 'the dates written out: ' + await dateFields.nth(0).inputValue() + ' to ' + await dateFields.nth(1).inputValue());
 
   // ── the filters the app applies: ratings, the opening ──
   r = await search({ user: 'tactician', rating: [1900, ''] });
@@ -143,7 +189,7 @@ const FINAL = ['done', 'error', 'cancelled'];
   ok(r.n === want && (await page.$$eval('[data-srows] .c-open', (tds) => tds.every((td) => /Caro-Kann/.test(td.textContent)))), `the opening Caro-Kann: ${r.n} of ${want}`);
 
   // ── the position: moves played on the board (by clicking), its name, Take back, Clear, a FEN ──
-  await setForm({ user: 'tactician' });
+  await setForm({ pos: true, user: 'tactician' });
   const sq = async (s) => {
     const b = await page.locator('[data-posboard] .board').boundingBox(), w = b.width / 8;
     return { x: b.x + (s.charCodeAt(0) - 97 + 0.5) * w, y: b.y + (8 - +s[1] + 0.5) * w };
@@ -198,9 +244,9 @@ const FINAL = ['done', 'error', 'cancelled'];
   await page.click('[data-srows] tr:nth-child(2) [data-stick]');
   ok(/2 ticked/.test(await page.textContent('[data-sbar]')) && (await page.textContent('[data-sadd]')).trim() === '+ Add 2 games to the library', 'two ticked: "+ Add 2 games to the library"');
   const ids2 = await page.$$eval('[data-srows] tr', (trs) => trs.slice(0, 2).map((tr) => tr.dataset.id));
-  await page.keyboard.press('a');
+  await page.click('[data-sadd]');
   await until(async () => /added/.test(await toast()), 5000);
-  ok((await toast()) === '2 games added' && /Open library/.test(await page.textContent('.toast .toast-a')), 'a: "2 games added", with Open library');
+  ok((await toast()) === '2 games added' && /Open library/.test(await page.textContent('.toast .toast-a')), 'Add: "2 games added", with Open library');
   ok(await total() === 2 && (await api('/api/games/' + encodeURIComponent(ids2[0]))).status === 200, 'the 2 games are in the library');
   ok((await page.$$('[data-srows] tr.r-in')).length === 2 && !(await page.$('[data-srows] tr.r-in [data-stick]')) && /In library/.test(await page.textContent('[data-srows] tr:nth-child(1)')), 'their rows say In library, with no box');
   // Select all: the rest; None
@@ -212,20 +258,20 @@ const FINAL = ['done', 'error', 'cancelled'];
   r = await search();
   ok((await page.$$('[data-srows] tr.r-in')).length === 2, 'searched again: the 2 are In library');
 
-  // ── the preview: the board, ← →, the moves, Add this game ──
+  // ── the preview: the board, its step buttons, the moves, Add this game ──
   await page.click('[data-srows] tr:nth-child(3) td.c-open');
   await page.waitForSelector('[data-spre] [data-pre-board] .board');
   await page.waitForSelector('[data-spre] .ml-m.cur');
   ok(await page.isVisible('[data-spre]') && /Tactician/.test(await page.textContent('[data-spre] .sy-pre-who')), 'a row clicked: its preview, the players and result');
   const curText = () => page.evaluate(() => document.querySelector('[data-spre] .ml-m.cur')?.textContent || '');
   const last = await curText();
-  await page.keyboard.press('ArrowLeft');
+  await page.click('[data-pre-step="-1"]');
   await page.waitForFunction((last) => document.querySelector('[data-spre] .ml-m.cur')?.textContent !== last, last);
   const back = await curText();
-  ok(last && back && back !== last, `← steps back a move (${last} → ${back})`);
-  await page.keyboard.press('ArrowRight');
+  ok(last && back && back !== last, `the back button steps back a move (${last} → ${back})`);
+  await page.click('[data-pre-step="1"]');
   await page.waitForFunction((last) => document.querySelector('[data-spre] .ml-m.cur')?.textContent === last, last);
-  ok((await curText()) === last, '→ forward again');
+  ok((await curText()) === last, 'forward again');
   await page.click('[data-spre] .ml-m >> nth=0');
   await page.waitForFunction(() => document.querySelector('[data-spre] .ml-m.cur')?.textContent === document.querySelector('[data-spre] .ml-m')?.textContent);
   ok((await curText()) === (await page.textContent('[data-spre] .ml-m >> nth=0')), 'a move clicked in the list: there');
@@ -272,9 +318,9 @@ const FINAL = ['done', 'error', 'cancelled'];
   ok(/Paused the sync of SlowStream/.test(await progress()), 'the search\'s line names it: ' + (await progress()).trim());
   await until(async () => (await rows()) >= 2, 10000);
   await shot('search-running', { fullPage: true });
-  await page.keyboard.press('x');
+  await page.click('[data-sstop]');
   const stopped = await until(async () => { const s = await state(); return s?.state === 'cancelled' ? s : null; }, 10000);
-  ok(!!stopped && /Stopped/.test(await progress()), 'x, Stop: the search stops: ' + (await progress()).trim());
+  ok(!!stopped && /Stopped/.test(await progress()), 'Stop: the search stops: ' + (await progress()).trim());
   ok((await rows()) >= 2 && (await rows()) === stopped.matched, `what it found stays (${await rows()})`);
   const resumed = await until(async () => { const s = (await player())?.sync; return s && !s.paused && ['running', 'done'].includes(s.state) ? s : null; }, 10000);
   ok(!!resumed, 'the sync goes on after the search: ' + resumed?.state);
@@ -329,14 +375,14 @@ const FINAL = ['done', 'error', 'cancelled'];
   const was = (await state())?.id;
   await page.evaluate((fen) => { location.hash = '#/explorer/position/chesscom/' + fen.replace(/ /g, '%20'); }, najdorf);
   await until(async () => /Najdorf/.test(await page.textContent('[data-posname]')), 5000);
-  await until(async () => page.isVisible('[data-ssay]'), 5000);
+  await until(async () => page.isVisible('[data-ssay-pos]'), 5000);
   ok(page.url().endsWith('#/explorer'), 'the address: #/explorer (a reload doesn\'t come back to it)');
-  ok((await page.textContent('[aria-labelledby="sy-l-site"] .dd-v')).trim() === 'Chess.com' && /B90 .*Najdorf/.test(await page.textContent('[data-posname]')) && await page.inputValue(F + 'input[name=fen]') === najdorf,
+  ok((await page.textContent('[aria-labelledby="sy-l-psite"] .dd-v')).trim() === 'Chess.com' && /B90 .*Najdorf/.test(await page.textContent('[data-posname]')) && await page.inputValue(F + 'input[name=fen]') === najdorf,
     'the position on the site given: Chess.com, the Najdorf (' + await page.inputValue(F + 'input[name=fen]') + ')');
-  ok(await page.inputValue(F + 'input[name=opponent]') === '' && await page.inputValue(F + 'input[name=ratingMin]') === '' && !(await page.$('[data-speed][aria-pressed="true"]')) && (await page.textContent('[aria-labelledby="sy-l-rated"] .dd-v')).trim() === 'Rated or casual',
+  ok(await page.inputValue(F + 'input[name=opponent]') === '' && !(await page.$('[data-speed][aria-pressed="true"]')) && !(await page.$('[data-speed-pos][aria-pressed="true"]')) && (await page.textContent('[aria-labelledby="sy-l-rated"] .dd-v')).trim() === 'Rated or casual' && (await page.locator('[data-panel-name] [data-range="nameRating"] .rng-read').textContent()).startsWith('400'),
     'every other filter cleared');
-  ok(await page.evaluate(() => document.activeElement?.name) === 'user' && await page.inputValue(F + 'input[name=user]') === '' && /^Whose games\? Type a Chess\.com username, then Search\.$/.test(await page.textContent('[data-ssay]')) && !(await page.$('[data-ssay].plr-bad')),
-    'no account there: the username field empty and focused, a plain word on whose games: ' + await page.textContent('[data-ssay]'));
+  ok(await page.evaluate(() => document.activeElement?.name) === 'puser' && await page.inputValue(F + 'input[name=puser]') === '' && /^Whose games\? Type a Chess\.com username, then Search\.$/.test(await page.textContent('[data-ssay-pos]')) && !(await page.$('[data-ssay-pos].plr-bad')),
+    'no account there: the username field empty and focused, a plain word on whose games: ' + await page.textContent('[data-ssay-pos]'));
   await wait(500);  // a negative check: nothing may happen in this time
   ok((await state())?.id === was, 'and nothing started');
   await shot('explorer-position-ask');

@@ -8,6 +8,8 @@
 //                                            perfType; slowpoke's first ask: 429. Tactician has 36 made-up games
 //                                            (speeds, ratings, openings, opponents, a month apart from Jan 2023);
 //                                            SlowStream 40, sent one every 300 ms
+//              POST /_fake/lichess/user/game  {name}: one more game for the player (a month after their newest), as a
+//                                            game they just played: the next sync from the cursor brings it (autosync)
 //              GET /oauth                  consent, auto-approved: 302 to redirect_uri with a code (and state), the
 //                                            code remembering the challenge; with ?deny (or /_fake/oauth-deny first)
 //                                            302 with error=access_denied instead
@@ -161,6 +163,15 @@ const LICHESS = {
   },
 };
 
+// liAddGame gives the player one more game, after their newest (the autosync suite: a game played while the app polls).
+function liAddGame(name) {
+  const p = LICHESS[String(name).toLowerCase()];
+  if (!p) return "no such player";
+  const all = madeGames(p.user.username, p.games.length + 1, p.games[0].createdAt);
+  p.games.push(all[all.length - 1]);
+  return "ok";
+}
+
 // ── the opening explorer: the start position, after 1.e4 and after 1.e4 e5 have moves ──
 // A position is its first four FEN fields (the app drops the counters too).
 const pos = (fen) => (fen || "").split(/\s+/).slice(0, 4).join(" ");
@@ -292,8 +303,9 @@ function liSpeed(limit = 0, increment = 0, days = 0) {
   return est < 30 ? "ultraBullet" : est < 180 ? "bullet" : est < 480 ? "blitz" : est < 1500 ? "rapid" : "classical";
 }
 
-// whether the Board API can play a challenge: standard chess, blitz or slower (a challenge is a friend's game).
-const liBoardable = (ch) => (!ch.variant?.key || ch.variant.key === "standard") && ch.speed !== "bullet" && ch.speed !== "ultraBullet";
+// compat.board as Lichess says it: blitz or slower (a challenge is a friend's game). Lichess's Board API plays the
+// variants too, so a Chess960 or Atomic challenge is board-compatible here as there: the app must refuse it itself.
+const liBoardable = (ch) => ch.speed !== "bullet" && ch.speed !== "ultraBullet";
 
 // a new Lichess id: 8 letters and digits
 const liNewID = () => ("c" + (++liChallengeSeq).toString(36)).padEnd(8, "x");
@@ -387,7 +399,7 @@ function liStartGame(fields = {}) {
     moves: [], wtime: clock?.initial || 0, btime: clock?.initial || 0, winc: clock?.increment || 0, binc: clock?.increment || 0,
     status: "started", winner: "", wdraw: false, bdraw: false, wtakeback: false, btakeback: false,
     gone: false, claimWinIn: 0, replies: (fields.replies || []).slice(), replyDelay: fields.replyDelay ?? 300, pgn: fields.pgn || "",
-    streams: new Set(), startedAt: Date.now(),
+    streams: new Set(), startedAt: Date.now(), idleAt: Date.now(), idlePlies: 0, firstMoveMs: fields.firstMoveMs,
   };
   liLive.set(id, g);
   liPlaying.set(id, liEventGame(g));
@@ -407,11 +419,21 @@ function liEventGame(g) {
   };
 }
 
+// the time each side has for its first move, by speed (lila's Game.timeForFirstMove), in ms
+const LI_FIRST_MOVE = { ultraBullet: 15000, bullet: 20000, blitz: 25000, rapid: 30000, classical: 35000 };
+
 // liGameState(g): the state a gameState and a gameFull's state carry.
 function liGameState(g) {
   const st = { moves: g.moves.join(" "), wtime: g.wtime, btime: g.btime, winc: g.winc, binc: g.binc, status: g.status };
   if (g.winner) st.winner = g.winner;
   for (const k of ["wdraw", "bdraw", "wtakeback", "btakeback"]) if (g[k]) st[k] = true;
+  // like Lichess: while a real-time game against a person still has a first move to come (White's, then Black's), the
+  // time idle (since the start, or the last move) and the time each side has for its first move
+  if (g.moves.length !== g.idlePlies) [g.idlePlies, g.idleAt] = [g.moves.length, Date.now()];
+  const first = LI_FIRST_MOVE[g.speed];
+  if (first && g.clock && !g.white.aiLevel && !g.black.aiLevel && g.status === "started" && g.moves.length < 2) {
+    st.expiration = { idleMillis: Date.now() - g.idleAt, millisToMove: (g.firstMoveMs ?? first) };
+  }
   return st;
 }
 
@@ -515,6 +537,7 @@ function liControlState(body) {
     return "ok";
   }
   if ("replyDelay" in fields) g.replyDelay = fields.replyDelay;
+  if ("idleMs" in fields) [g.idlePlies, g.idleAt] = [g.moves.length, Date.now() - fields.idleMs];  // the expiration's idleMillis
   if ("refuseNext" in fields) g.refuseNext = fields.refuseNext;
   if (fields.opponentMove) {
     g.moves.push(fields.opponentMove);
@@ -868,6 +891,12 @@ function start(port = 0) {
     req.on("end", () => {
       const body = Buffer.concat(chunks).toString();
       if (/application\/x-www-form-urlencoded/.test(req.headers["content-type"] || "")) log.form = Object.fromEntries(new URLSearchParams(body));
+      // the autosync suite's control: the player has played one more game
+      if (url.pathname === "/_fake/lichess/user/game" && req.method === "POST") {
+        let fields = {};
+        try { fields = JSON.parse(body || "{}"); } catch { /* none then */ }
+        return res.end(liAddGame(fields.name));
+      }
       // the fair-play suite's control: start and finish a game in progress
       if (url.pathname === "/_fake/lichess/game/start" && req.method === "POST") {
         let fields = {};

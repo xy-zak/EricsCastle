@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -16,10 +17,21 @@ import (
 // Lichess and Chess.com sync (M5): the players' routes, the syncer's clients and the WebSocket's sync message.
 //
 //	server → client  {t:"sync", site, name, state, added, seen, skipped, latest?, month?, months?, waitUntil?, error?,
-//	                  started?, finished?}   (syncer.State) at most syncRate a second per player, the final one always
+//	                  started?, finished?, auto?}   (syncer.State) at most syncRate a second per player, the final one
+//	                  always; auto is set on a sync the poll started (see below), which the page keeps quiet about
+//
+// A player's Auto ("Auto-sync" for Lichess, "Sync when the app starts" for Chess.com) syncs them when the app starts
+// (StartAutoSync) and, for Lichess only, polls them while it runs: every autoEvery (a minute) a tick queues the
+// sync of each Auto Lichess player, unless a Lichess sync is queued, running (a 429's wait included) or held
+// already (syncer.Poll). A Lichess sync from the cursor is one cheap request when nothing is new. Chess.com's public
+// API changes a month's archive now and then and isn't to be asked every minute, so its players aren't polled.
 
 // syncRate is how many sync messages a second a player's sync sends at most.
 const syncRate = 4
+
+// autoEvery is how often the poll looks for new games of the Lichess players with Auto on (Server.autoEvery; the
+// e2e tests shorten it with ERICSCASTLE_AUTOSYNC_EVERY, a Go duration).
+const autoEvery = time.Minute
 
 // Sites are where the clients go: "" for Lichess's and Chess.com's own addresses. The e2e tests point them at a
 // fake (ERICSCASTLE_LICHESS_URL, ERICSCASTLE_CHESSCOM_URL, ERICSCASTLE_EXPLORER_URL).
@@ -136,7 +148,7 @@ func (s *Server) apiPlayers(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiAddPlayer lists a player after asking their site about them (they exist; their spelling and ratings), and
-// starts their first sync. auto (synced when the app starts) is true unless the body says otherwise.
+// starts their first sync. auto (synced when the app starts, a Lichess player's every minute too) is true unless the body says otherwise.
 func (s *Server) apiAddPlayer(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Site string `json:"site"`
@@ -201,7 +213,7 @@ func (s *Server) apiRemovePlayer(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// apiPatchPlayer turns a player's sync when the app starts on or off: {"auto": bool}.
+// apiPatchPlayer turns a player's Auto (sync when the app starts; and every minute, for Lichess's) on or off: {"auto": bool}.
 func (s *Server) apiPatchPlayer(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.pathPlayer(w, r)
 	if !ok {
@@ -223,7 +235,8 @@ func (s *Server) apiPatchPlayer(w http.ResponseWriter, r *http.Request) {
 }
 
 // StartAutoSync queues the sync of every player whose games are synced when the app starts (Auto), in the list's
-// order. The program calls it once the index is loaded and the server is serving.
+// order, and starts the poll of the Lichess ones (pollAuto). The program calls it once the index is loaded and the
+// server is serving; Close stops the poll.
 func (s *Server) StartAutoSync() error {
 	players, err := s.store.Players()
 	if err != nil {
@@ -236,7 +249,41 @@ func (s *Server) StartAutoSync() error {
 			}
 		}
 	}
+	s.pollOnce.Do(func() {
+		s.pollWG.Add(1)
+		go s.pollAuto()
+	})
 	return nil
+}
+
+// pollAuto ticks every autoEvery until Close: each tick asks the syncer to queue the Lichess players with Auto on
+// (quietly: their syncs say Auto). A tick that fails (the store) is skipped.
+func (s *Server) pollAuto() {
+	defer s.pollWG.Done()
+	tk := time.NewTicker(s.autoEvery)
+	defer tk.Stop()
+	for {
+		select {
+		case <-s.pollStop:
+			return
+		case <-tk.C:
+			_, _ = s.sync.Poll(store.Lichess)
+		}
+	}
+}
+
+// stopPoll ends the poll and waits for it. Close calls it first, before the syncer stops taking syncs.
+func (s *Server) stopPoll() {
+	s.pollClose.Do(func() { close(s.pollStop) })
+	s.pollWG.Wait()
+}
+
+// autoInterval is the poll's interval: the ERICSCASTLE_AUTOSYNC_EVERY the e2e tests set, else autoEvery.
+func autoInterval() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv("ERICSCASTLE_AUTOSYNC_EVERY")); err == nil && d > 0 {
+		return d
+	}
+	return autoEvery
 }
 
 func (s *Server) apiSyncPlayer(w http.ResponseWriter, r *http.Request) {

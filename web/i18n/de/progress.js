@@ -473,15 +473,4 @@ export default {
   "progress.cmp.saves": "Rettungen",
   "progress.cmp.short": "Zeitnot",
   "progress.cmp.streak": "Längste Siegesserie",
-
-  "progress.key.account": "Die Partien des nächsten Spielers",
-  "progress.key.speed": "Tempo",
-  "progress.key.side": "Seite",
-  "progress.key.rated": "Gewertet oder ungewertet",
-  "progress.key.rest": "Den Rest analysieren",
-  "progress.key.series": "Nächste Wertung",
-  "progress.key.measure": "Kalender: Partien oder Siege minus Niederlagen",
-  "progress.key.sunSide": "Deine Züge als Weiß oder Schwarz",
-  "progress.key.review": "Jahresrückblick",
-  "progress.key.compare": "Damals und jetzt",
 };

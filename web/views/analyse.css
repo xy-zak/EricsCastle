@@ -1,5 +1,5 @@
 /* Analyse's game analysis (M4, views/analyse.js): the section under the board (its head with the depth and Analyse
-   game, the progress, the eval graph, the summary per side, the export), the better move on a slip, and the top bar's
+   game, the progress, the eval graph, the summary per side, the export), and the top bar's
    [ New analysis ]. The rest of Analyse's layout is in library.css; the graph's own look in analysis/evalgraph.css.
    Every label mark is the shared dot (labels.js labelMark), opened into its square only for the current move. */
 
@@ -12,17 +12,10 @@
 .an-graph .eg { --eg-plot: 10rem; }
 /* not analysed yet: only the chart's place, low, with nothing reserved under it */
 .an-graph .eg-empty { --eg-plot: 4.5rem; }
-.an-graph .eg-empty .eg-grid { grid-template-rows: 0 var(--eg-plot) 0 0 auto; }
+.an-graph .eg-empty .eg-grid { grid-template-rows: 0 var(--eg-plot) 0 0 0 auto; }
 
 /* [ New analysis ]: at the head of the side column, top right, above Moves */
 .an-new-row { display: flex; justify-content: flex-end; margin: 0; }
-
-/* ── the better move, under the move list ── */
-.an-slip { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.5rem 0.75rem 0.375rem; border-left: 0.125rem solid var(--line-2); font-size: 0.9375rem; }
-.an-slip-h { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; margin: 0; }
-.an-slip-h .lab-mark { font-size: 0.8125rem; }
-.an-slip-w { font-weight: 600; }
-.an-slip-line { display: flex; flex-wrap: wrap; gap: 0 0.125rem; margin: 0 0 0 -0.25rem; line-height: 1.5; }
 
 /* ── Game analysis: one section. Its head: the heading, then the depth and the button that uses it; under it what's
    happening, the graph, the summary and the export, close together ── */
@@ -78,8 +71,6 @@
 .an-cnt:hover, .an-cnt:focus-visible { background: var(--fill); --rond: 100; }
 
 @media (max-width: 900px) {
-  /* one column: the better move goes up beside the engine, near the board */
-  [data-slip] { order: -1; }
   .an-graph .eg { --eg-plot: 9.5rem; }
 }
 @media (max-width: 560px) {
@@ -106,6 +97,9 @@
 
 .an-bk-filters { display: flex; flex-direction: column; gap: 0.375rem; }
 .an-bk-frow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; margin: 0; }
+.an-bk-rating { align-items: flex-start; }
+.an-bk-rating > .label { line-height: 1.75rem; }  /* level with the track */
+.an-bk-range { flex: 1 1 14rem; min-width: 0; max-width: 24rem; }  /* a real length: a slider needs 10rem of track, or it gives way to its typed fields */
 .an-bk-chips { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .an-bk-chip { display: inline-flex; align-items: center; gap: 0.3em; padding: 0.0625rem 0.4375rem; border: 0.0625rem solid var(--line-2); background: var(--bg); color: var(--ink-2); cursor: pointer;
   font: inherit; font-size: 0.8125rem; transition: background .2s, color .2s, border-color .2s, --rond .3s var(--ease); }

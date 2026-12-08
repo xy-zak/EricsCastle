@@ -291,7 +291,9 @@ func (c *challenges) added(gen int, ch lichess.Challenge, compat lichess.EventCo
 		c.mu.Unlock()
 		return
 	}
-	e := &challengeEntry{ch: ch, board: compat.Board, since: c.now().UnixMilli(), open: ch.Open}
+	// Lichess marks a variant's challenge board-compatible too (the Board API plays Chess960, Atomic…), but the app
+	// plays standard chess only: such a challenge is accepted on lichess.org.
+	e := &challengeEntry{ch: ch, board: compat.Board && canPlay(ch), since: c.now().UnixMilli(), open: ch.Open}
 	if old := c.set[ch.ID]; old != nil {
 		e.since, e.ours, e.open, e.link = old.since, old.ours, old.open || e.open, old.link
 		if old.ours {

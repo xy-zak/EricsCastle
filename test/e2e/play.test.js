@@ -1,5 +1,5 @@
 // Play / editor / settings browser test. Run by run.js on a server with a fresh data folder; or: node play.test.js <baseURL>
-// ONLY=scholar,resume,draw,resign,flag,autoflip,fen,promo,editor,keys,settings,looks runs a subset (in this order).
+// ONLY=scholar,resume,draw,resign,flag,autoflip,fen,promo,editor,keys,settings,looks,captures runs a subset (in this order).
 const { ok, done, until, launch, watch, api: pageApi } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
@@ -128,9 +128,9 @@ const want = (n) => !ONLY || ONLY.includes(n);
     ok(!/Looking back/i.test(await text('.pl-status')), 'End returns to the game');
     await page.screenshot({ path: OUT + 'result-light.png' });
     // Analyse goes to the game
-    await page.keyboard.press('a');
+    await page.locator('.pl-result [data-act="analyse"]').click();
     await page.waitForFunction(() => location.hash.startsWith('#/analyse/'));
-    ok(page.url().includes('#/analyse/' + encodeURIComponent(row.id)), 'Analyse (a) opens #/analyse/<id>');
+    ok(page.url().includes('#/analyse/' + encodeURIComponent(row.id)), 'Analyse opens #/analyse/<id>');
     await go('#/play');
   }
 
@@ -165,9 +165,9 @@ const want = (n) => !ONLY || ONLY.includes(n);
     const tb = await current();
     ok(tb.moves.length === 2 && tb.takebacks === 1 && tb.clocks.length === 2, 'takeback: one move undone, counted, saved');
     ok(/White to move/i.test(await text('.pl-status')), 'takeback: White to move again');
-    await page.keyboard.press('u');
+    await page.locator('[data-act="takeback"]').click();
     await until(async () => (await current()).moves.length === 1);
-    ok((await current()).moves.length === 1, 'u takes back too');
+    ok((await current()).moves.length === 1, 'a second takeback');
     // look back doesn't change the game; a press on the board returns
     await page.keyboard.press('ArrowLeft');
     await page.waitForFunction(() => /Looking back/i.test(document.querySelector('.pl-status')?.textContent || ''));
@@ -175,6 +175,17 @@ const want = (n) => !ONLY || ONLY.includes(n);
     await board().click({ position: { x: 5, y: 5 } });
     await page.waitForFunction(() => !/Looking back/i.test(document.querySelector('.pl-status')?.textContent || ''));
     ok(!/Looking back/i.test(await text('.pl-status')) && (await board().getAttribute('class')).includes('b-live'), 'a press on the board returns to the game');
+    // a drag focuses the board, which would keep ← → for its own cursor: the view gets them back after the move
+    await drag('e7', 'e5');
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(() => /Looking back/i.test(document.querySelector('.pl-status')?.textContent || ''));
+    ok(/Looking back/i.test(await text('.pl-status')), 'after a move made with the mouse, ← still steps back');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => !/Looking back/i.test(document.querySelector('.pl-status')?.textContent || ''));
+    ok(!/Looking back/i.test(await text('.pl-status')), 'and → forward again');
+    await page.keyboard.press('Home');
+    await page.waitForFunction(() => /start/i.test(document.querySelector('.pl-status')?.textContent || ''));
+    ok(/start/i.test(await text('.pl-status')), 'Home: the start position');
   }
 
   if (want('draw')) {
@@ -191,20 +202,20 @@ const want = (n) => !ONLY || ONLY.includes(n);
   }
 
   if (want('resign')) {
-    console.log('— resign (key r)');
+    console.log('— resign');
     await page.locator('[data-act="setup"]').click().catch(() => {});
     await page.waitForSelector('#pl-white');
     await setup({ white: 'Alice', black: 'Bob', time: 'None' });
     await drag('e2', 'e4');
-    await page.keyboard.press('r');
+    await page.locator('[data-act="resign"]').click();
     await page.waitForSelector('dialog[open]');
-    ok(/Bob resigns with Black/i.test(await text('dialog[open]')), 'r asks: Bob resigns with Black');
+    ok(/Bob resigns with Black/i.test(await text('dialog[open]')), 'Resign asks: Bob resigns with Black');
     await confirm();
     ok(await resultShown(), 'result card');
     ok(/Alice wins/.test(await text('.pl-res-h')) && /resigned/.test(await text('.pl-result')), 'resignation in words');
-    await page.keyboard.press('g');
+    await page.locator('[data-act="setup"]').click();
     await page.waitForSelector('#pl-white');
-    ok(await page.locator('#pl-white').count() === 1, 'g: New game opens the setup');
+    ok(await page.locator('#pl-white').count() === 1, 'New game opens the setup');
   }
 
   if (want('flag')) {
@@ -301,9 +312,9 @@ const want = (n) => !ONLY || ONLY.includes(n);
     const B = '.ed-board .board';
     const fen = () => page.locator('#ed-fen').inputValue();
     ok((await fen()).startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq'), 'starts at the start position');
-    await page.keyboard.press('x');
+    await page.locator('[data-act="clear"]').click();
     await page.waitForFunction(() => document.querySelector('#ed-fen')?.value.startsWith('8/8/8/8/8/8/8/8 w - -'));
-    ok((await fen()).startsWith('8/8/8/8/8/8/8/8 w - -'), 'x clears');
+    ok((await fen()).startsWith('8/8/8/8/8/8/8/8 w - -'), 'Clear empties the board');
     ok(/White has no king/.test(await text('#ed-check')) && await page.locator('[data-act="play"]').isDisabled(), 'illegal: reason shown, Play disabled');
     // click a palette piece, then squares
     await page.locator('.ed-tool[data-tool="wK"]').click();
@@ -326,11 +337,11 @@ const want = (n) => !ONLY || ONLY.includes(n);
     ok(await page.locator('.ed-tool[data-tool="wR"]').getAttribute('aria-pressed') === 'true', 'the rook is still in hand after dragging the king in');
     [x, y] = await sqXY('e4', B); await page.mouse.click(x, y);
     ok(/Black's king is in check, but it's White's move/.test(await text('#ed-check')), 'side not to move in check: ' + (await text('#ed-check')));
-    await page.keyboard.press('w');
+    await pick(page.locator('.dd[aria-labelledby="ed-l-turn"]'), 'Black');
     await page.waitForFunction(() => /legal position, Black to move/.test(document.querySelector('#ed-check')?.textContent || ''));
-    ok(/legal position, Black to move/.test(await text('#ed-check')), 'w: Black to move makes it legal');
+    ok(/legal position, Black to move/.test(await text('#ed-check')), 'Black to move makes it legal');
     // move mode: drag a piece on the board, and one off it
-    await page.keyboard.press('v');
+    await page.locator('.ed-tool[data-tool=""]').click();
     await drag('h4', 'h5', B);
     ok((await fen()).startsWith('4k3/8/8/7R/4R3/8/8/R3K3 b Q -'), 'a piece moved on the board: ' + (await fen()));
     const [hx, hy] = await sqXY('h5', B), br = await board(B).boundingBox();
@@ -340,7 +351,7 @@ const want = (n) => !ONLY || ONLY.includes(n);
     await page.waitForFunction(() => document.querySelector('#ed-fen')?.value.startsWith('4k3/8/8/8/4R3/8/8/R3K3 b Q -'));
     ok((await fen()).startsWith('4k3/8/8/8/4R3/8/8/R3K3 b Q -'), 'dragged off the board: gone: ' + (await fen()));
     // eraser
-    await page.keyboard.press('e');
+    await page.locator('.ed-tool[data-tool="x"]').click();
     [x, y] = await sqXY('e4', B); await page.mouse.click(x, y);
     ok((await fen()).startsWith('4k3/8/8/8/8/8/8/R3K3 b Q -'), 'eraser takes a piece away');
     // a pasted FEN loads
@@ -349,7 +360,7 @@ const want = (n) => !ONLY || ONLY.includes(n);
     await page.locator('.pl-h').click();
     ok(await page.locator('[data-castle="k"]').isChecked() && /legal/.test(await text('#ed-check')), 'pasted FEN loads, castling ticked');
     await page.screenshot({ path: OUT + 'editor-light.png' });
-    await page.keyboard.press('g');
+    await page.locator('[data-act="play"]').click();
     await page.waitForFunction(() => location.hash.startsWith('#/play/fen/'));
     ok(decodeURIComponent(page.url()).includes('#/play/fen/r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1'), 'Play from here → #/play/fen/<FEN>');
     ok(await page.locator('#pl-fen').inputValue() === 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1' && /legal position/.test(await text('#pl-fen-check')), 'setup has the FEN chosen');
@@ -363,51 +374,20 @@ const want = (n) => !ONLY || ONLY.includes(n);
     // Analyse from the editor
     await go('#/editor/' + encodeURIComponent('4k3/8/8/8/8/8/8/4K3 w - - 0 1'));
     ok((await fen()).startsWith('4k3/8/8/8/8/8/8/4K3 w'), '#/editor/<FEN> loads it');
-    await page.keyboard.press('a');
+    await page.locator('[data-act="analyse"]').click();
     await page.waitForFunction(() => location.hash.startsWith('#/analyse/fen/'));
     ok(decodeURIComponent(page.url()).includes('#/analyse/fen/4k3/8/8/8/8/8/8/4K3 w - - 0 1'), 'Analyse → #/analyse/fen/<FEN>');
   }
 
   if (want('keys')) {
-    console.log('— keys for the setup and editor controls; leaving the editor mid-drag');
-    const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-    const menuOpen = () => page.locator('#menu .mi').first().isVisible().catch(() => false);
-    await go('#/play/fen/' + encodeURIComponent(START));
-    await page.keyboard.press('k');
-    await page.waitForFunction(() => [...document.querySelectorAll('#menu .mi')].some((e) => e.offsetParent));
-    ok(await menuOpen() && await page.locator('#menu .mi', { hasText: 'Custom' }).count() === 1, 'setup: k opens the Time menu');
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(() => ![...document.querySelectorAll('#menu .mi')].some((e) => e.offsetParent));
-    ok(!(await menuOpen()), 'Esc closes it');
-    await page.keyboard.press('p');
-    await page.waitForFunction(() => [...document.querySelectorAll('#menu .mi')].some((e) => e.offsetParent));
-    ok(await page.locator('#menu .mi', { hasText: 'Board editor' }).count() === 1, 'setup: p opens the Start menu');
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(() => ![...document.querySelectorAll('#menu .mi')].some((e) => e.offsetParent));
-
-    await go('#/editor/' + encodeURIComponent('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1'));
-    const fen = () => page.locator('#ed-fen').inputValue();
-    await page.keyboard.press('c');
-    ok(await page.evaluate(() => document.activeElement?.dataset?.castle) === 'K', 'editor: c goes to the first castling box');
-    await page.keyboard.press(' ');
-    await page.waitForFunction(() => document.querySelector('#ed-fen')?.value.includes(' w Qkq '));
-    ok((await fen()).includes(' w Qkq '), 'Space unticks it: ' + (await fen()));
-    await page.keyboard.press('s');  // still on the checkbox: the app's keys work there
-    await page.waitForFunction(() => /en passant/.test(document.querySelector('.toast:last-of-type')?.textContent || ''));
-    ok(/en passant/.test(await page.locator('.toast').last().textContent().catch(() => '')), 'editor: s with no en passant square says so');
-    await go('#/editor/' + encodeURIComponent('rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1'));
-    await page.keyboard.press('s');
-    await page.waitForFunction(() => [...document.querySelectorAll('#menu .mi')].some((e) => /d6/.test(e.textContent) && e.offsetParent));
-    ok(await page.locator('#menu .mi', { hasText: 'd6' }).count() === 1, 'editor: s opens the en passant menu');
-    await page.keyboard.press('Escape');
-
+    console.log('— leaving the editor mid-drag');
     await go('#/editor');
     const q = await page.locator('.ed-tool[data-tool="wQ"]').boundingBox();
     await page.mouse.move(q.x + q.width / 2, q.y + q.height / 2);
     await page.mouse.down();
     for (let i = 1; i <= 5; i++) await page.mouse.move(q.x + q.width / 2 + i * 12, q.y + q.height / 2 - i * 8);
     ok(await page.locator('.ed-ghost').count() === 1, 'a palette drag shows the piece under the pointer');
-    await page.keyboard.press('2');  // to the library, mid-drag
+    await page.evaluate(() => { location.hash = '#/library'; });  // to the library, mid-drag
     await page.waitForFunction(() => !document.querySelector('.ed-ghost') && !location.hash.startsWith('#/editor'));
     ok(await page.locator('.ed-ghost').count() === 0 && !page.url().includes('#/editor'), 'leaving the editor mid-drag takes the dragged piece away');
     await page.mouse.up();
@@ -423,9 +403,9 @@ const want = (n) => !ONLY || ONLY.includes(n);
     await page.reload();
     await page.locator('[data-set="coords"]').waitFor();
     ok(!(await page.locator('[data-set="coords"]').isChecked()) && (await api('/api/settings')).body.coords === false, 'coordinates off persists');
-    await page.keyboard.press('l');
+    await page.locator('[data-set="legalDots"]').uncheck();
     await until(async () => (await api('/api/settings')).body.legalDots === false);
-    ok(!(await page.locator('[data-set="legalDots"]').isChecked()) && (await api('/api/settings')).body.legalDots === false, 'l toggles legal dots');
+    ok(!(await page.locator('[data-set="legalDots"]').isChecked()) && (await api('/api/settings')).body.legalDots === false, 'the legal dots box turns them off');
     await go('#/editor');
     ok(await page.locator('.b-coords').first().innerHTML() === '', 'no coordinates on the board');
     await api('/api/settings', { method: 'PATCH', body: { coords: true, legalDots: true } });
@@ -460,6 +440,82 @@ const want = (n) => !ONLY || ONLY.includes(n);
     await resultShown();
     await page.screenshot({ path: OUT + 'm-result.png', fullPage: true });
     ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '390 px result: no horizontal scroll');
+  }
+
+  if (want('captures')) {
+    console.log('— captured pieces and the material lead on the strips');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // what a strip shows: the pieces' type letters are in the sprite refs; the count of drawn pieces, "+n", the sentence
+    const caps = (pos) => page.evaluate((pos) => {
+      const c = document.querySelector(`.pl-strip[data-pos="${pos}"] .pl-caps`);
+      return { shown: !c.hidden, n: c.querySelectorAll('.pc-svg').length, lead: c.querySelector('.pl-lead')?.textContent || '', label: c.getAttribute('aria-label') || '', sprites: [...c.querySelectorAll('use')].map((u) => u.getAttribute('href').split('#')[1]).join(' ') };
+    }, pos);
+    await setup({ white: 'Alice', black: 'Bob', time: 'None' });
+    await drag('e2', 'e4'); await click('d7', 'd5');
+    ok(!(await caps('bottom')).shown && !(await caps('top')).shown, 'no captures: nothing on either strip');
+    const h0 = await page.evaluate(() => document.querySelector('.pl-strip').getBoundingClientRect().height);
+    await drag('e4', 'd5');
+    let b = await caps('bottom'), t = await caps('top');
+    ok(b.shown && b.n === 1 && b.sprites === 'bP' && b.lead === '+1' && !t.shown, "White's pawn capture shows a black pawn and +1 on White's strip (bottom): " + JSON.stringify(b));
+    ok(b.label === 'Captured: 1 pawn · +1', 'the strip says it in words: ' + b.label);
+    ok(Math.abs(h0 - (await page.evaluate(() => document.querySelector('.pl-strip').getBoundingClientRect().height))) < 0.5, "the strip's height doesn't jump");
+    await click('d8', 'd5');
+    b = await caps('bottom'); t = await caps('top');
+    ok(b.n === 1 && t.n === 1 && t.sprites === 'wP' && !b.lead && !t.lead, 'a pawn each: equal material, no +n anywhere: ' + JSON.stringify({ b, t }));
+    ok(t.label === 'Captured: 1 pawn', "without a lead the sentence is just the pieces: " + t.label);
+    await drag('b1', 'c3'); await click('d5', 'g2');
+    b = await caps('bottom'); t = await caps('top');
+    ok(t.n === 2 && t.lead === '+1' && !b.lead && b.n === 1, 'Black takes a second pawn: Black is ahead by 1 (top strip): ' + JSON.stringify({ b, t }));
+    ok(t.label === 'Captured: 2 pawns · +1', 'plural: ' + t.label);
+    await drag('f1', 'g2');
+    b = await caps('bottom'); t = await caps('top');
+    ok(b.n === 2 && b.sprites === 'bP bQ' && b.lead === '+8' && !t.lead, 'a queen for a pawn: pawns first, then the queen, +8: ' + JSON.stringify(b));
+    ok(b.label === 'Captured: 1 pawn, 1 queen · +8', 'two kinds in the sentence: ' + b.label);
+    // looking back shows that ply's state; End the live one
+    await page.locator('.movelist [data-ply="3"]').click();
+    await page.waitForFunction(() => /Looking back/i.test(document.querySelector('.pl-status')?.textContent || ''));
+    b = await caps('bottom'); t = await caps('top');
+    ok(b.n === 1 && b.lead === '+1' && !t.shown, 'looking back at ply 3: the captures and lead of that position: ' + JSON.stringify({ b, t }));
+    await page.locator('.movelist [data-ply="4"]').click();
+    b = await caps('bottom'); t = await caps('top');
+    ok(b.n === 1 && t.n === 1 && !b.lead && !t.lead, 'ply 4: a pawn each, no lead');
+    await page.keyboard.press('End');
+    await page.waitForFunction(() => !/Looking back/i.test(document.querySelector('.pl-status')?.textContent || ''));
+    ok((await caps('bottom')).lead === '+8', 'End: the live state again');
+    // the board flips: the strips swap with their players, the captures stay with them
+    await page.keyboard.press('f');
+    await page.waitForFunction(() => document.querySelector('.pl-strip[data-pos="top"]').dataset.c === 'w');
+    t = await caps('top'); b = await caps('bottom');
+    ok(t.sprites === 'bP bQ' && t.lead === '+8' && b.n === 2 && !b.lead, "flipped: White's captures are on the top strip now: " + JSON.stringify({ t, b }));
+    await page.keyboard.press('f');
+    // a takeback takes the capture back
+    await page.locator('[data-act="takeback"]').click();
+    await until(async () => (await caps('bottom')).n === 1);
+    t = await caps('top'); b = await caps('bottom');
+    ok(t.n === 2 && t.lead === '+1' && b.n === 1 && !b.lead, 'a takeback: the queen is off the strip again, Black ahead by 1: ' + JSON.stringify({ b, t }));
+    await page.reload();
+    await page.locator('.pl-game').waitFor();
+    ok((await caps('top')).lead === '+1' && (await caps('top')).n === 2, 'after a reload the captures are worked out from the saved moves');
+    // a game from a custom start: only the board counts (no captures to list, a queen ahead)
+    await api('/api/play/current', { method: 'DELETE' });
+    await go('#/play');
+    await setup({ white: 'Alice', black: 'Bob', time: 'None', fen: '4k3/8/8/8/8/8/8/Q3K3 w - - 0 1' });
+    b = await caps('bottom'); t = await caps('top');
+    ok(b.shown && b.n === 0 && b.lead === '+9' && !t.shown, 'a start with an extra queen: +9 and no pieces: ' + JSON.stringify(b));
+    ok(b.label === 'Material lead: +9', 'and said in words: ' + b.label);
+    // a promotion counts on the board, and is not a capture: 1.a8=Q Kd7 would be a queen from a pawn
+    await api('/api/play/current', { method: 'DELETE' });
+    await go('#/play');
+    await setup({ white: 'Alice', black: 'Bob', time: 'None', fen: '7k/P7/8/8/8/8/8/K7 w - - 0 1' });
+    ok((await caps('bottom')).lead === '+1' && !(await caps('bottom')).n, 'a pawn ahead: +1');
+    await api('/api/settings', { method: 'PATCH', body: { autoQueen: true } });
+    await page.reload();
+    await page.locator('.pl-game').waitFor();
+    await drag('a7', 'a8');
+    await until(async () => (await caps('bottom')).lead === '+9');
+    b = await caps('bottom');
+    ok(b.n === 0 && b.lead === '+9', 'after promoting to a queen the lead is 9, nothing was captured: ' + JSON.stringify(b));
+    await api('/api/settings', { method: 'PATCH', body: { autoQueen: false } });
   }
 
   ok(errors.length === 0, 'no console errors' + (errors.length ? ':\n  ' + errors.join('\n  ') : ''));

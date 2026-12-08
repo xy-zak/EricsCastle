@@ -1,21 +1,26 @@
 // The live sync (the Explorer's second section, views/sync.js): the Lichess and Chess.com accounts whose games are
 // kept in step with the library. Lichess and Chess.com side by side (stacked when narrow), each account with its
 // title and name (a link to its page there), its main ratings, how many games its syncs added and when it was last
-// synced, "Sync when the app starts", [ Sync ] (or [ Stop ] while one runs) and − to remove it (asking first; its
-// games stay). While a sync runs, a progress line draws in under the account: "1,204 new · up to 4 Mar 2023",
+// synced, its auto box ("Auto-sync" for Lichess, which also looks for new games every minute while the app runs;
+// "Sync when the app starts" for Chess.com, whose API isn't asked that often), [ Sync ] (or [ Stop ] while one runs)
+// and − to remove it (asking first; its games stay). The minute's syncs the server starts itself arrive as
+// {t:"sync", auto:true}: they stay quiet (no progress line or Stop, no "nothing new" toast: only the account's
+// "synced just now" moves, and games they add get the usual toast; a wait after a 429 and an error still show).
+// While a sync runs, a progress line draws in under the account: "1,204 new · up to 4 Mar 2023",
 // Chess.com's "March 2023 · 14 of 40 months", a countdown when a site asked us to slow down (429), or "Paused for a
 // search" while a search of that site holds it. With no accounts yet the section leads with your own usernames, one
-// field per site; + Account opens a small form in place (site, name, It's me, Sync when the app starts), and Sync
-// all syncs everyone in turn.
+// field per site; + Account opens a small form in place (site, name, It's me, the auto box), and Sync all syncs
+// everyone in turn.
 //
 // It follows the server: GET /api/players, then the socket's {t:"sync"} messages (at most 4 a second per account,
 // always with the last one).
 import { S, app } from "../state.js";
-import { api, el, esc, toast, ask, dropdown, withKey, stored } from "../ui.js";
+import { api, el, esc, toast, ask, dropdown, stored } from "../ui.js";
 import { MONTHS_LONG, ago, isoDate, speedName } from "../words.js";
 import { socket } from "../socket.js";
 import { t, th, num } from "../i18n/i18n.js";
 import { SITES, ACTIVE, ENDED, keyOf, mmss } from "../accounts.js";
+import * as lichess from "../lichess.js";
 
 // the ratings a row shows, the first three an account has, in this order (Lichess: ultraBullet…correspondence;
 // Chess.com: bullet, blitz, rapid, daily)
@@ -24,6 +29,10 @@ const SHOWN = 3;
 const SITE_KEY = "ericscastle.addSite";  // the site the form last added from, remembered per browser
 const SEP = t("app.listSep");  // between the parts of a line, as this language writes it
 
+// a string's key for site's accounts: Lichess's auto box says more (its …Lichess twin), for it's checked every minute too
+const forSite = (site, key) => (site === "lichess" ? key + "Lichess" : key);
+// a sync the server started by itself (its minute's check): the page keeps quiet about it, except for a wait
+const quiet = (st) => !!st?.auto && st.state !== "waiting";
 const path = (p) => `/api/players/${encodeURIComponent(p.site)}/${encodeURIComponent(p.name)}`;
 const isMine = (name) => (S.settings.names || []).some((n) => n.toLowerCase() === String(name || "").toLowerCase());
 
@@ -49,10 +58,12 @@ export class Players {
     this.heardOf = new Map();  // site/name → this.heard at its last message
     this.timers = {};
     this.first = false;        // the first-run fields stay while one of them has something to say
+    this.account = null;       // the Lichess sign-in (AccountView), for the note on its account's row
     this.draw();
     this.bind();
     this.listen();
     this.load();
+    this.loadAccount();
     // the times in words stay true while they're on screen; a countdown ticks each second
     this.timers.ago = setInterval(() => { if (document.visibilityState === "visible") this.tick(); }, 30000);
     signal.addEventListener("abort", () => {
@@ -86,6 +97,19 @@ export class Players {
     this.timers.load = setTimeout(() => this.load(), ms);
   }
 
+  // the Lichess sign-in: asked for once, then kept current by the socket (its note on the account's row follows it)
+  async loadAccount() {
+    this.account = await lichess.loadAccount(this.signal);
+    if (!this.signal.aborted) this.drawList();
+  }
+  // under a Lichess account's ratings: "Signed in to Lichess with this account · Settings", or that the sign-in expired
+  accountNote(p) {
+    const a = this.account;
+    if (p.site !== "lichess" || !a?.signedIn) return "";
+    if (String(p.name).toLowerCase() !== String(a.username || "").toLowerCase()) return "";
+    return `<p class="plr-li-note faint">${th(a.invalid ? "sync.pl.signedInExpired" : "sync.pl.signedIn")}</p>`;
+  }
+
   // the socket: each sync's every change. An account we don't know (added in another window): the list again.
   listen() {
     const offs = [
@@ -95,7 +119,11 @@ export class Players {
       }),
       socket.on("open", () => this.later(0)),
     ];
-    this.signal.addEventListener("abort", () => offs.forEach((off) => off()));
+    const offAccount = lichess.onAccount((m) => {
+      this.account = m;
+      if (!this.signal.aborted) this.drawList();
+    });
+    this.signal.addEventListener("abort", () => { offs.forEach((off) => off()); offAccount(); });
   }
   // whether the socket has said something about k since mark (so an answer asked for at mark is older)
   isOld(k, mark) {
@@ -126,7 +154,7 @@ export class Players {
   }
   ended(p, st) {
     this.later();
-    if (st.state === "done") toast(st.added ? t("sync.run.done", { name: p.name, n: st.added, count: num(st.added) }) : t("sync.run.nothing", { name: p.name }));
+    if (st.state === "done" && (st.added || !st.auto)) toast(st.added ? t("sync.run.done", { name: p.name, n: st.added, count: num(st.added) }) : t("sync.run.nothing", { name: p.name }));
   }
 
   // ── drawing ──
@@ -137,7 +165,7 @@ export class Players {
     this.box.innerHTML = `
       <form class="sy-first" data-plr-first hidden autocomplete="off" novalidate>
         <div class="sy-first-row">${field("lichess")}${field("chesscom")}
-          <p class="sy-first-go"><button class="do add" type="submit" data-tip="${esc(withKey(t("sync.first.addTip"), "Enter"))}">${th("sync.first.add")}</button></p></div>
+          <p class="sy-first-go"><button class="do go" type="submit" data-tip="${esc(t("sync.first.addTip"))}">${th("sync.first.add")}</button></p></div>
         <p class="faint sy-first-note">${th("sync.first.note")}</p>
       </form>
       <div class="plr-sites" data-plr-sites hidden>
@@ -149,11 +177,11 @@ export class Players {
           <input class="field" name="name" maxlength="50" spellcheck="false" autocapitalize="off" autocomplete="off"
             aria-label="${esc(t("sync.add.name"))}" placeholder="${esc(t("sync.add.name"))}" data-tip="${esc(t("sync.add.nameTip"))}"></div>
         <p class="plr-checks"><label class="check plr-me" data-tip="${esc(t("sync.add.meTip"))}"><input type="checkbox" name="me"> ${th("sync.add.me")}</label>
-          <label class="check plr-auto" data-tip="${esc(t("sync.add.autoTip"))}"><input type="checkbox" name="auto" checked> ${th("sync.add.auto")}</label></p>
-        <p class="row plr-form-acts"><button class="do add" type="submit" data-tip="${esc(withKey(t("sync.add.addTip"), "Enter"))}">${th("sync.add.add")}</button><button class="bk" type="button" data-plr-cancel data-tip="${esc(withKey(t("app.cancel"), "Escape"))}">${th("app.cancel")}</button></p>
+          <label class="check plr-auto" data-plr-autolabel><input type="checkbox" name="auto" checked> <span></span></label></p>
+        <p class="row plr-form-acts"><button class="do go" type="submit" data-tip="${esc(t("sync.add.addTip"))}">${th("sync.add.add")}</button><button class="bk" type="button" data-plr-cancel data-tip="${esc(t("app.cancel"))}">${th("app.cancel")}</button></p>
         <p class="plr-say" data-plr-say role="status" hidden></p>
       </form>
-      <p class="row plr-acts" data-plr-acts hidden><button class="do add" type="button" data-plr-add data-tip="${esc(withKey(t("sync.pl.addTip"), "+"))}">${th("sync.pl.add")}</button><button class="bk" type="button" data-plr-all data-tip="${esc(withKey(t("sync.pl.syncAllTip"), "u"))}">${th("sync.pl.syncAll")}</button></p>`;
+      <p class="row plr-acts" data-plr-acts hidden><button class="do go" type="button" data-plr-add data-tip="${esc(t("sync.pl.addTip"))}">${th("sync.pl.add")}</button><button class="bk" type="button" data-plr-all data-tip="${esc(t("sync.pl.syncAllTip"))}">${th("sync.pl.syncAll")}</button></p>`;
     const $ = (s) => this.box.querySelector(s);
     this.form = $("[data-plr-form]");
     this.firstForm = $("[data-plr-first]");
@@ -164,6 +192,14 @@ export class Players {
     this.site = dropdown(Object.entries(SITES).map(([value, text]) => ({ value, text })), site, { name: t("sync.add.site"), cls: "plr-site-dd" });
     this.site.dataset.tip = t("sync.add.siteTip");
     $('[data-slot="site"]').replaceWith(this.site);
+    this.autoLabel();
+  }
+
+  // the add form's auto box in words, for the site picked (Lichess: "Auto-sync"; Chess.com: "Sync when the app starts")
+  autoLabel() {
+    const label = this.form.querySelector("[data-plr-autolabel]"), site = this.site.value;
+    label.dataset.tip = t(forSite(site, "sync.add.autoTip"));
+    label.querySelector("span").textContent = t(forSite(site, "sync.add.auto"));
   }
 
   // the two lists from this.list: each account's row (a sync's line stays as it is when it's still the same kind)
@@ -197,7 +233,7 @@ export class Players {
   // an account's row: the name with Sync or Stop and −, the ratings, what its syncs did with "Sync when the app
   // starts", and the sync's line
   fillRow(li, p) {
-    const k = keyOf(p.site, p.name), st = this.syncs.get(k), active = !!st && ACTIVE.has(st.state);
+    const k = keyOf(p.site, p.name), st = this.syncs.get(k), active = !!st && ACTIVE.has(st.state) && !quiet(st);
     const name = `${p.title ? `<span class="plr-title">${esc(p.title)}</span>` : ""}${esc(p.name)}`;
     const link = p.url
       ? `<a class="plr-name" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" data-tip="${esc(t("sync.pl.onSite", { name: p.name, site: SITES[p.site] || p.site }))}">${name}</a>`
@@ -208,9 +244,9 @@ export class Players {
     const rm = `<button class="inl x plr-rm" type="button" data-plr-rm aria-label="${esc(t("sync.pl.removeTip", { name: p.name }))}" data-tip="${esc(t("sync.pl.removeTip", { name: p.name }))}">−</button>`;
     const r = p.ratings || {};
     const rates = SPEEDS.filter((s) => r[s]).slice(0, SHOWN).map((s) => `<span class="plr-r"><span class="faint">${esc(speedName(s))}</span> ${esc(String(r[s]))}</span>`).join("");
-    const auto = `<label class="check plr-auto-row" data-tip="${esc(t("sync.pl.autoTip", { name: p.name }))}"><input type="checkbox" data-plr-auto${p.auto ? " checked" : ""}> ${th("sync.pl.auto")}</label>`;
+    const auto = `<label class="check plr-auto-row" data-tip="${esc(t(forSite(p.site, "sync.pl.autoTip"), { name: p.name }))}"><input type="checkbox" data-plr-auto${p.auto ? " checked" : ""}> ${th(forSite(p.site, "sync.pl.auto"))}</label>`;
     const head = `<div class="plr-headrow"><p class="plr-head">${link}</p><span class="plr-do">${btn}${rm}</span></div>` +
-      (rates ? `<p class="plr-rates num">${rates}</p>` : "") +
+      (rates ? `<p class="plr-rates num">${rates}</p>` : "") + this.accountNote(p) +
       `<div class="plr-foot"><span class="plr-when faint num">${this.whenHTML(p)}</span>${auto}</div>`;
     // the head again only when it changed, so a control under the pointer (or focused) isn't swapped for nothing
     let top = li.querySelector(":scope > .plr-top");
@@ -239,7 +275,7 @@ export class Players {
   // picks its look; the line draws in when it appears or changes kind, and otherwise only its words and fill move.
   fillLine(li, p, st) {
     let line = li.querySelector(":scope > .plr-prog");
-    const kind = !st ? "" : st.state === "error" ? "error" : !ACTIVE.has(st.state) ? "" :
+    const kind = !st ? "" : st.state === "error" ? "error" : !ACTIVE.has(st.state) || quiet(st) ? "" :
       st.state === "queued" ? (st.paused ? "paused" : "queued") : st.state === "waiting" ? "waiting" : p.site === "chesscom" && st.months ? "months" : "stream";
     if (!kind) return line?.remove();
     if (!line || line.dataset.kind !== kind) {
@@ -333,6 +369,7 @@ export class Players {
     this.firstForm.addEventListener("input", (e) => this.sayFirst(e.target.name, ""), { signal });
     this.site.addEventListener("change", () => {
       this.say("");
+      this.autoLabel();
       this.form.elements.me.checked = !this.hasMine(this.site.value);
       stored.setText(SITE_KEY, this.site.value);
     }, { signal });
@@ -361,6 +398,7 @@ export class Players {
     this.nameIn.value = "";
     this.form.elements.me.checked = !this.hasMine(this.site.value);
     this.form.elements.auto.checked = true;
+    this.autoLabel();
     this.form.scrollIntoView({ block: "nearest", behavior: "instant" });
     this.nameIn.focus({ preventScroll: true });
   }
@@ -462,13 +500,13 @@ export class Players {
     if (isMine(name)) return;
     await app.setSettings({ names: [...(S.settings.names || []), name] });
   }
-  // Sync when the app starts: PATCH, the box put back if it's refused
+  // the auto box: PATCH, the box put back if it's refused
   async setAuto(p, on, box) {
     try {
       const v = await api(path(p), { method: "PATCH", body: { auto: on } });
       if (this.signal.aborted) return;
       Object.assign(p, v || { auto: on });
-      toast(t(on ? "sync.pl.autoOn" : "sync.pl.autoOff", { name: p.name }));
+      toast(t(on ? forSite(p.site, "sync.pl.autoOn") : "sync.pl.autoOff", { name: p.name }));
     } catch (err) {
       if (this.signal.aborted) return;
       box.checked = !on;
@@ -505,7 +543,7 @@ export class Players {
   }
   // −: asks first; the games stay
   async remove(p) {
-    if (!(await ask(t("sync.pl.removeTitle", { name: p.name }), t("sync.pl.removeText"), t("sync.pl.remove"), "do del"))) return;
+    if (!(await ask(t("sync.pl.removeTitle", { name: p.name }), t("sync.pl.removeText"), t("sync.pl.remove"), "do stop"))) return;
     try {
       await api(path(p), { method: "DELETE" });
     } catch (err) {

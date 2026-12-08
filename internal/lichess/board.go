@@ -43,20 +43,31 @@ type GameClock struct {
 	Increment int64 `json:"increment"`
 }
 
+// Expiration is how long a game that hasn't properly begun may stay idle: each side has MillisToMove for its first
+// move, or Lichess aborts the game. IdleMillis is how long it has been idle (since the last move, or since the
+// game started) as of the state it came with. Lichess sends it only while the game can expire: a real-time game
+// not against the computer, until both sides have moved (lila's Game.expirable).
+type Expiration struct {
+	IdleMillis   int64 `json:"idleMillis"`
+	MillisToMove int64 `json:"millisToMove"`
+}
+
 // GameState is a game as it stands: every move (UCI, space-separated), both clocks in milliseconds, the status
-// ("started", "mate", "resign", "draw", "aborted"…), the winner, and the draw and takeback offers each side has made.
+// ("started", "mate", "resign", "draw", "aborted"…), the winner, the draw and takeback offers each side has made,
+// and the first-move Expiration (nil when the game can't expire now).
 type GameState struct {
-	Moves     string `json:"moves"`
-	WTime     int64  `json:"wtime"`
-	BTime     int64  `json:"btime"`
-	WInc      int64  `json:"winc"`
-	BInc      int64  `json:"binc"`
-	Status    string `json:"status"`
-	Winner    string `json:"winner"`
-	WDraw     bool   `json:"wdraw"`
-	BDraw     bool   `json:"bdraw"`
-	WTakeback bool   `json:"wtakeback"`
-	BTakeback bool   `json:"btakeback"`
+	Moves      string      `json:"moves"`
+	WTime      int64       `json:"wtime"`
+	BTime      int64       `json:"btime"`
+	WInc       int64       `json:"winc"`
+	BInc       int64       `json:"binc"`
+	Status     string      `json:"status"`
+	Winner     string      `json:"winner"`
+	WDraw      bool        `json:"wdraw"`
+	BDraw      bool        `json:"bdraw"`
+	WTakeback  bool        `json:"wtakeback"`
+	BTakeback  bool        `json:"btakeback"`
+	Expiration *Expiration `json:"expiration"`
 }
 
 // GameFull is the first line of a game stream: the game itself (its variant, speed, players, clock) with its

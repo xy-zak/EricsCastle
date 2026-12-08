@@ -151,7 +151,7 @@ export class EnginePanel {
           b.className = "ep-mv";
           b.dataset.l = i;
           b.dataset.p = k + 1;
-          if (k) b.tabIndex = -1;  // one stop per line; l and the arrows walk the best line from the keyboard
+          if (k) b.tabIndex = -1;  // one stop per line
           box.appendChild(b);
         }
         const key = no + " " + san;

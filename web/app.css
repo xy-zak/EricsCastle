@@ -100,22 +100,12 @@
 .guide-keycols h3 { margin: 0 0 0.25rem; }
 .guide-k { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: baseline; gap: 1rem; padding: 0.375rem 0; border-top: 0.0625rem solid var(--line); }
 .guide-k kbd + kbd { margin-left: 0.25em; }
-.guide-show { margin-top: 1rem; }
-.guide-all { margin-top: 1.5rem; border-top: 0.0625rem solid var(--line-2); }
-.guide-all summary { padding: 0.75rem 0; cursor: pointer; font-weight: 600; }
-.guide-allcols { columns: 3 20rem; column-gap: 3rem; }
-.guide-allcols section { break-inside: avoid; margin-bottom: 1.25rem; }
-.guide-allcols h3 { margin: 0 0 0.25rem; }
-.guide-allcols dt kbd + kbd { margin-left: 0.25em; }
 @media (max-width: 560px) {  /* a phone: each step's number beside it, not above */
   .guide-step { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); column-gap: 0.75rem; }
   .guide-step > :not(.guide-n) { grid-column: 2; }
   .guide-n { grid-row: 1 / span 3; font-size: 2.5rem; }
   .guide-step h3 { margin-top: 0.125rem; }
 }
-.ruled-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); margin: 0; }
-.ruled-dl dt, .ruled-dl dd { margin: 0; padding: 0.4375rem 1rem 0.4375rem 0; border-top: 0.0625rem solid var(--line); }
-.ruled-dl dt { font-weight: 600; }
 
 /* ── settings: a caption, the control, then a note, on hairline rows ── */
 .set-rows { padding-bottom: 1.5rem; }
@@ -149,13 +139,18 @@
 .trash-line:first-child { border-top: 0; }
 .trash-line > span:first-child { min-width: 7rem; }
 .trash-line [data-trash-restore] { margin-left: auto; }
+/* the Lichess account row: the name (or the button) and Sign out, then what signing in brings or how long it lasts */
+.set-li { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
+.set-li-note p + p { margin-top: 0.25rem; }
+.sy-gains { display: flex; flex-wrap: wrap; gap: 0.125rem 0; margin: 0.25rem 0 0; padding: 0; list-style: none; color: var(--ink-2); font-size: 0.875rem; }
+.sy-gains li + li::before { content: "·"; margin: 0 0.6em; color: var(--faint); }
 
 /* ── footer ── */
 .foot { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 3.75rem var(--gutter) var(--gutter); }
 
 @media (max-width: 900px) {
   .set-row { grid-template-columns: 9rem minmax(0, 1fr); }
-  .set-row > p { grid-column: 2; }
+  .set-row > p, .set-row > .set-li-note { grid-column: 2; }
 }
 @media (max-width: 560px) {
   .lib-bar { grid-template-columns: minmax(0, 1fr) auto; }
@@ -164,5 +159,7 @@
   .hero { padding: 7vh var(--gutter) 5vh; }
   .title { white-space: normal; }
   .set-row { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
-  .set-row > p { grid-column: auto; }
+  .set-row > p, .set-row > .set-li-note { grid-column: auto; }
+  .sy-gains { flex-direction: column; }
+  .sy-gains li + li::before { content: none; }
 }

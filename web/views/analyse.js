@@ -7,20 +7,19 @@
 // rating); a move's row plays it, and hovering one draws it as an arrow.
 //
 // Analyse remembers what it shows (the game and its ply, or the free board's moves, and the variation explored):
-// leaving it and coming back to #/analyse (its tab, its key) shows the same again, also after a reload. [ New
-// analysis ] (z), in the top bar's middle, forgets it all: the free board at the start position. Explore other games
-// from this position (w) opens the Explorer's Other games on the board's position.
+// leaving it and coming back to #/analyse (its tab) shows the same again, also after a reload. [ New
+// analysis ], in the top bar's middle, forgets it all: the free board at the start position. Explore other games
+// from this position opens the Explorer's Other games on the board's position.
 //
 // Game analysis (M4, a game only) is one section under the board. Its head has the depth (Quick / Standard /
-// Extensive, q: the analysisPreset setting itself) and [ Analyse game ] (a), which queues the game on the server's
+// Extensive: the analysisPreset setting itself) and [ Analyse game ], which queues the game on the server's
 // analysis queue; its progress comes over the socket, also when another window or the library started it, and a
 // finished analysis is loaded in place (the cursor, the variation and a preview stay). Analysed, every move has its
 // label (the move list's marks and the board's badge), the eval graph shows the game (hovering previews a position, a
 // click jumps), the summary under it sums each side up (accuracy, accuracy per phase, an estimated performance, label
 // counts), and on a slip (an inaccuracy, mistake, miss or blunder) the better move is an arrow in the label's colour,
-// wavy like every engine arrow, with "Best was Nf3 (+1.20)." and its line under the move list (h, or a click,
-// previews it). n / p go to the next and previous slip, v changes the graph's axis, d downloads and c copies the
-// annotated PGN.
+// wavy like every engine arrow (h previews its line). n / p go to the next and previous slip, v changes the graph's
+// axis, d downloads and c copies the annotated PGN.
 //
 // This file is the view: the board and the cursor, the variation, previewing a line, the players' strips, the opening
 // and the Book tab, the game's actions and the keys. The live engine is analyselive.js (LiveEngine), game analysis
@@ -36,7 +35,10 @@ import { Review, reviewHTML } from "./analysereview.js";
 import { START, fullFen, startPly, checkSquare, pinned, checkPosition, replayLine } from "../position.js";
 import { longDate, resultText, tcText, clockText, colourName } from "../words.js";
 import { syncedToast } from "../accounts.js";
+import * as lichess from "../lichess.js";
 import { socket } from "../socket.js";
+import { rangeSlider } from "../range.js";
+import { boardKeysBack } from "./playkit.js";
 import { t, th, has, num } from "../i18n/i18n.js";
 
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
@@ -106,7 +108,7 @@ function open(root, args, reloaded) {
   } else a.loadGame(args[0], reloaded && k?.kind === "game" && k.id === args[0] ? k : null);
 }
 
-// [ New analysis ] (z): everything kept forgotten, the free board at the start position. Picked, so a new history
+// [ New analysis ]: everything kept forgotten, the free board at the start position. Picked, so a new history
 // entry: Back goes to the game left.
 function newAnalysis(root) {
   keep(null);
@@ -116,10 +118,10 @@ function newAnalysis(root) {
 }
 function newButton(root) {
   const b = document.createElement("button");
-  b.className = "do an-new";  // an outlined box: starting afresh is a thing to do, not a quiet aside
+  b.className = "do go an-new";  // an outlined box: starting afresh is a thing to do, not a quiet aside
   b.type = "button";
   b.textContent = t("analyse.new");
-  b.dataset.tip = withKey(t("analyse.newTip"), "z");
+  b.dataset.tip = t("analyse.newTip");
   b.addEventListener("click", () => newAnalysis(root));
   return b;
 }
@@ -138,14 +140,14 @@ class Analysis {
     this.saved = [];      // the game's saved variations (the payload's), as { at, moves: [same shape as main] }
     this.vrFrom = null;   // the saved variation the current one is (its index), or null
     this.vrBase = [];     // its moves when it was taken, as UCI: another line is unsaved
-    this.arrowsOn = true; // the user's right-button arrows shown (x)
+    this.arrowsOn = true; // the user's right-button arrows shown
     this.looks = new Map();  // FEN → the openings lookup (a promise), so stepping back and forth asks once
     // the Book tab: its choices (remembered), the explorer's answers for them, and the Lichess account
     this.bookT = 0;          // the debounce
     this.bookSeq = 0;        // which Book draw is current: a slow answer for an old one is dropped
     this.bookDB = stored.text(BOOK_DB, "masters") === "lichess" ? "lichess" : "masters";
     this.bookSpeeds = storedList(BOOK_SPEEDS, SPEEDS_DEFAULT, SPEEDS);
-    this.bookRatings = storedList(BOOK_RATINGS, RATINGS_DEFAULT.map(String), RATINGS.map(String)).map(Number);
+    this.bookRatings = ratingSpan(storedList(BOOK_RATINGS, RATINGS_DEFAULT.map(String), RATINGS.map(String)).map(Number));
     this.bookMemo = new Map();  // (db, position, filters) → a promise of the explorer's answer
     this.bookLast = null;      // { key, res }: the last answer shown (kept, dimmed, while the next one comes)
     this.sans = new Map();     // (fen, uci) → SAN, for the games lists
@@ -242,7 +244,7 @@ class Analysis {
 
   missing(msg) {
     this.root.innerHTML = `<section class="pad an-wait"><p class="empty-big">${esc(msg)}</p>
-      <p class="row"><a class="bk" href="#/library" data-tip="${esc(withKey(t("app.view.library"), "2"))}">${th("app.view.library")}</a><button class="bk" type="button" data-new data-tip="${esc(withKey(t("analyse.freeTip"), "z"))}">${th("analyse.freeBoard")}</button></p></section>`;
+      <p class="row"><a class="bk" href="#/library" data-tip="${esc(t("app.view.library"))}">${th("app.view.library")}</a><button class="bk" type="button" data-new data-tip="${esc(t("analyse.freeTip"))}">${th("analyse.freeBoard")}</button></p></section>`;
     this.root.querySelector("[data-new]").addEventListener("click", () => newAnalysis(this.root));  // #/analyse would be the place kept
   }
 
@@ -254,15 +256,15 @@ class Analysis {
         <div class="an-left">
           <div class="an-col">
             <div class="an-strip" data-strip="top"></div>
-            <div class="an-bwrap"><div class="an-eval" data-evalbar data-tip="${esc(withKey(t("analyse.evalTip"), "e"))}"></div><div class="an-board" data-board></div></div>
+            <div class="an-bwrap"><div class="an-eval" data-evalbar data-tip="${esc(t("analyse.evalTip"))}"></div><div class="an-board" data-board></div></div>
             <div class="an-strip" data-strip="bottom"></div>
             <p class="row an-ctl">
-              <button class="bk" type="button" data-go="start" data-tip="${esc(withKey(t("analyse.start"), "Home"))}" aria-label="${esc(t("analyse.start"))}">⇤</button>
-              <button class="bk" type="button" data-go="prev" data-tip="${esc(withKey(t("analyse.prev"), "ArrowLeft"))}" aria-label="${esc(t("analyse.prev"))}">←</button>
-              <button class="bk" type="button" data-go="next" data-tip="${esc(withKey(t("analyse.next"), "ArrowRight"))}" aria-label="${esc(t("analyse.next"))}">→</button>
-              <button class="bk" type="button" data-go="end" data-tip="${esc(withKey(t("analyse.end"), "End"))}" aria-label="${esc(t("analyse.end"))}">⇥</button>
+              <button class="bk" type="button" data-go="start" data-tip="${esc(t("analyse.start"))}" aria-label="${esc(t("analyse.start"))}">⇤</button>
+              <button class="bk" type="button" data-go="prev" data-tip="${esc(t("analyse.prev"))}" aria-label="${esc(t("analyse.prev"))}">←</button>
+              <button class="bk" type="button" data-go="next" data-tip="${esc(t("analyse.next"))}" aria-label="${esc(t("analyse.next"))}">→</button>
+              <button class="bk" type="button" data-go="end" data-tip="${esc(t("analyse.end"))}" aria-label="${esc(t("analyse.end"))}">⇥</button>
               <button class="bk" type="button" data-go="flip" data-tip="${esc(withKey(t("analyse.flipTip"), "f"))}">${th("analyse.flip")}</button>
-              <button class="bk" type="button" data-go="arrows" aria-pressed="true" data-tip="${esc(withKey(t("analyse.arrowsTip"), "x"))}">${th("analyse.arrows")}</button>
+              <button class="bk" type="button" data-go="arrows" aria-pressed="true" data-tip="${esc(t("analyse.arrowsTip"))}">${th("analyse.arrows")}</button>
             </p>
           </div>
         </div>
@@ -272,19 +274,18 @@ class Analysis {
           <p class="an-open" data-open aria-live="polite">&nbsp;</p>
           <div class="an-moves" data-moves></div>
           <p class="row an-var-row" data-varrow hidden><span class="faint">${th("analyse.exploring")}</span>
-            <button class="bk" type="button" data-go="back" data-tip="${esc(withKey(t(this.mode === "game" ? "analyse.backToGameTip" : "analyse.backToMainTip"), "Backspace"))}">${th(this.mode === "game" ? "analyse.backToGame" : "analyse.backToMain")}</button></p>
+            <button class="bk" type="button" data-go="back" data-tip="${esc(t(this.mode === "game" ? "analyse.backToGameTip" : "analyse.backToMainTip"))}">${th(this.mode === "game" ? "analyse.backToGame" : "analyse.backToMain")}</button></p>
           <p class="row an-var-row" data-pvrow hidden><span class="faint" data-pvtext></span>
-            <button class="bk" type="button" data-go="pvback" data-tip="${esc(withKey(t("analyse.pvBackTip"), "Escape"))}">${th("analyse.pvBack")}</button></p>
+            <button class="bk" type="button" data-go="pvback" data-tip="${esc(t("analyse.pvBackTip"))}">${th("analyse.pvBack")}</button></p>
           <p class="an-note" data-note hidden></p>
-          ${g ? `<div class="an-slip" data-slip hidden></div>` : ""}
           <div class="an-tools">
             <div class="an-tabs" role="tablist" aria-label="${esc(t("analyse.tabs"))}">
-              <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-engine" id="an-tab-engine" data-tab="engine" data-tip="${esc(withKey(t("analyse.tab.engineTip"), "b"))}">${th("analyse.tab.engine")}</button>
-              <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-book" id="an-tab-book" data-tab="book" data-tip="${esc(withKey(t("analyse.tab.bookTip"), "b"))}">${th("analyse.tab.book")}</button>
+              <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-engine" id="an-tab-engine" data-tab="engine" data-tip="${esc(t("analyse.tab.engineTip"))}">${th("analyse.tab.engine")}</button>
+              <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-book" id="an-tab-book" data-tab="book" data-tip="${esc(t("analyse.tab.bookTip"))}">${th("analyse.tab.book")}</button>
             </div>
           </div>
           <div class="an-engine" id="an-engine" role="tabpanel" aria-labelledby="an-tab-engine" data-engine>
-            <label class="check an-eng-on" data-tip="${esc(withKey(t("analyse.eng.toggle"), "e"))}"><input type="checkbox" data-eng-toggle> <span data-eng-name>Stockfish</span></label>
+            <label class="check an-eng-on" data-tip="${esc(t("analyse.eng.toggle"))}"><input type="checkbox" data-eng-toggle> <span data-eng-name>Stockfish</span></label>
             <div data-ep></div>
           </div>
           <div class="an-book" id="an-book" role="tabpanel" aria-labelledby="an-tab-book" data-book hidden></div>
@@ -354,7 +355,7 @@ class Analysis {
         <h2 class="an-h" id="an-h-info">${th("analyse.about")}</h2>
         <dl class="an-props">${rows.join("")}</dl>
         ${g.comment ? `<p class="an-comment">${esc(g.comment)}</p>` : ""}
-        <p class="row an-end"><button class="bk" type="button" data-go="edit" data-tip="${esc(withKey(t("analyse.editTip"), "o"))}">${th("analyse.edit")}</button><button class="do del" type="button" data-go="delete" data-tip="${esc(withKey(t("analyse.deleteTip"), "Delete"))}">${th("analyse.delete")}</button></p>
+        <p class="row an-end"><button class="bk" type="button" data-go="edit" data-tip="${esc(t("analyse.editTip"))}">${th("analyse.edit")}</button><button class="do stop" type="button" data-go="delete" data-tip="${esc(t("analyse.deleteTip"))}">${th("analyse.delete")}</button></p>
       </section>`;
   }
 
@@ -362,14 +363,14 @@ class Analysis {
     return `
       <section class="an-info">
         <p class="an-hint">${th("analyse.freeHint")}</p>
-        <p class="row"><a class="bk" href="#/library" data-tip="${esc(withKey(t("app.view.library"), "2"))}">${th("app.view.library")}</a>
-          <button class="bk" type="button" data-go="play" data-tip="${esc(withKey(t("analyse.playTip"), "g"))}">${th("analyse.play")}</button>
-          <button class="bk" type="button" data-go="edit" data-tip="${esc(withKey(t("analyse.editTip"), "o"))}">${th("analyse.edit")}</button></p>
+        <p class="row"><a class="bk" href="#/library" data-tip="${esc(t("app.view.library"))}">${th("app.view.library")}</a>
+          <button class="bk" type="button" data-go="play" data-tip="${esc(t("analyse.playTip"))}">${th("analyse.play")}</button>
+          <button class="bk" type="button" data-go="edit" data-tip="${esc(t("analyse.editTip"))}">${th("analyse.edit")}</button></p>
         <p class="row an-out">${this.exploreHTML()}</p>
       </section>`;
   }
   exploreHTML() {
-    return `<button class="bk an-explore" type="button" data-go="explore" data-tip="${esc(withKey(t("analyse.exploreTip"), "w"))}">${th("analyse.explore")}</button>`;
+    return `<button class="bk an-explore" type="button" data-go="explore" data-tip="${esc(t("analyse.exploreTip"))}">${th("analyse.explore")}</button>`;
   }
 
   // ── where the cursor is ──
@@ -396,7 +397,6 @@ class Analysis {
     this.$("[data-varrow]").hidden = !this.vi;
     this.strips();
     this.note();
-    this.review?.renderSlip();
     this.opening();
     this.book();
     this.live.here();
@@ -582,7 +582,7 @@ class Analysis {
   }
   async removeVariation() {
     if (this.mode !== "game" || !this.vr || this.vrFrom == null) return;
-    const yes = await ask(t("analyse.var.removeTitle"), t("analyse.var.removeText"), t("analyse.var.remove"), "do del");
+    const yes = await ask(t("analyse.var.removeTitle"), t("analyse.var.removeText"), t("analyse.var.remove"), "do stop");
     if (!yes || this.dead) return;
     const id = this.game.id, n = this.saved[this.vrFrom].n, at = this.vr.at;
     let g;
@@ -638,7 +638,6 @@ class Analysis {
     this.b.arrows([]);  // the engine's arrows are about the position, not the preview
     this.b.setOptions({ movable: this.pos.turn() === "w" ? "white" : "black" });
     this.live.panel.preview(src === "engine" ? line : null, ply);
-    this.root.querySelectorAll("[data-bp]").forEach((b) => b.classList.toggle("cur", src === "best" && +b.dataset.bp === ply));
     const fen = this.pv.fen.split(" "), first = fen[1] === "b", n = (+fen[5] || 1) + Math.floor((ply - 1 + (first ? 1 : 0)) / 2);
     const white = (ply % 2 === 1) !== first, move = `${n}${white ? "." : "…"} ${m.san}`;
     this.$("[data-pvtext]").textContent = src === "engine" ? t("analyse.previewing", { line: line + 1, move }) : t("analyse.previewingBest", { move });
@@ -658,7 +657,6 @@ class Analysis {
   endPreviewQuietly() {
     this.pv = null;
     this.live.panel.preview(null);
-    this.root.querySelectorAll("[data-bp].cur").forEach((b) => b.classList.remove("cur"));
     this.$("[data-pvrow]").hidden = true;
   }
 
@@ -678,8 +676,8 @@ class Analysis {
     if (this.vr) {
       const actions = [];
       if (this.mode === "game") {
-        if (this.dirty()) actions.push({ kind: "save", label: t("analyse.var.save"), tip: withKey(t("analyse.var.save"), "k") });
-        else if (this.vrFrom != null) actions.push({ kind: "remove", label: t("analyse.var.remove"), tip: withKey(t("analyse.var.remove"), "Shift+K") });
+        if (this.dirty()) actions.push({ kind: "save", label: t("analyse.var.save"), tip: t("analyse.var.save") });
+        else if (this.vrFrom != null) actions.push({ kind: "remove", label: t("analyse.var.remove"), tip: t("analyse.var.remove") });
       }
       list.push({ at: this.vr.at, plies: this.vr.moves, current: true, saved: this.vrFrom != null && !this.dirty(), actions });
     }
@@ -774,6 +772,7 @@ class Analysis {
     if (!box) return;
     const key = this.bookKey(db, want);
     box.innerHTML = this.bookControlsHTML() + this.bookPanelHTML(key);
+    this.mountRatings();
     if (db === "lichess" && !this.signedIn()) return;  // the sign-in line; nothing is asked
     let res, err;
     try { res = await this.fetchExplorer(db, want); } catch (e) { err = e; }
@@ -828,9 +827,25 @@ class Analysis {
     </div>`;
     if (db === "lichess") h += `<div class="an-bk-filters">
       <p class="an-bk-frow"><span class="label faint">${th("analyse.book.speeds")}</span><span class="an-bk-chips">${SPEEDS.map((sp) => chip("data-speed", sp, this.bookSpeeds.includes(sp), this.speedName(sp))).join("")}</span></p>
-      <p class="an-bk-frow"><span class="label faint">${th("analyse.book.ratings")}</span><span class="an-bk-chips">${RATINGS.map((n) => chip("data-rating", String(n), this.bookRatings.includes(n), String(n))).join("")}</span></p>
+      <div class="an-bk-frow an-bk-rating"><span class="label faint">${th("analyse.book.ratings")}</span><span class="an-bk-range" data-bk-range></span></div>
     </div>`;
     return h;
+  }
+  // the rating bands as a range over Lichess's bands, mounted in the controls' place (drawn again with them, so a new
+  // slider each time). Picking asks the explorer once, when the thumb is let go (change, not input).
+  mountRatings() {
+    const host = this.$("[data-bk-range]");
+    if (!host) return;
+    const top = RATINGS[RATINGS.length - 1];
+    const sl = rangeSlider({ kind: "rating", min: RATINGS[0], max: top, stops: RATINGS, openEnds: true, typed: false, lo: Math.min(...this.bookRatings), hi: Math.max(...this.bookRatings),
+      label: t("analyse.book.ratings"), format: (n) => (n === top ? n + "+" : String(n)) });
+    sl.addEventListener("change", () => {
+      const v = sl.value;
+      this.bookRatings = ratingSpan(RATINGS.filter((n) => n >= (v.lo ?? RATINGS[0]) && n <= (v.hi ?? top)));
+      stored.setText(BOOK_RATINGS, this.bookRatings.join(","));
+      this.bookNow();
+    });
+    host.appendChild(sl);
   }
   speedName(sp) {
     const k = "analyse.speed." + sp.toLowerCase();
@@ -841,7 +856,7 @@ class Analysis {
     if (this.bookDB === "lichess" && this.account === null) return `<div class="an-bk-body is-loading" data-bk-body><p class="faint" aria-live="polite">…</p></div>`;
     if (this.bookDB === "lichess" && !this.signedIn()) return `<div class="an-bk-signin">
       <p class="faint">${th("analyse.book.signInLine")}</p>
-      <p class="row"><a class="bk" href="#/explorer">${th("analyse.book.signInGo")}</a></p></div>`;
+      <p class="row"><a class="bk" href="#/settings/lichess">${th("analyse.book.signInGo")}</a></p></div>`;
     if (this.bookLast) return `<div class="an-bk-body${this.bookLast.key === key ? "" : " is-loading"}" data-bk-body>${this.bookBodyHTML(this.bookLast.res)}</div>`;
     return `<div class="an-bk-body is-loading" data-bk-body><p class="faint" aria-live="polite">…</p></div>`;
   }
@@ -912,32 +927,31 @@ class Analysis {
     stored.setText(BOOK_DB, db);
     this.bookNow();
   }
-  toggleFilter(kind, value) {
-    const list = kind === "speed" ? this.bookSpeeds : this.bookRatings;
+  toggleSpeed(value) {
+    const list = this.bookSpeeds;
     const i = list.indexOf(value);
     if (i < 0) list.push(value);
     else if (list.length > 1) list.splice(i, 1);  // at least one stays on
     else return;
-    stored.setText(kind === "speed" ? BOOK_SPEEDS : BOOK_RATINGS, list.join(","));
+    stored.setText(BOOK_SPEEDS, list.join(","));
     this.bookNow();
   }
   // the sign-in, once per view over HTTP, then kept current by the socket
   async loadAccount() {
     if (this.accountLoading) return;
     this.accountLoading = true;
-    try { this.account = (await api("/api/lichess/account")) || { signedIn: false }; }
-    catch { this.account = { signedIn: false }; }
+    this.account = await lichess.loadAccount();
     this.accountLoading = false;
     if (!this.dead && this.tabName === "book") this.book();
   }
   watchAccount() {
     if (this.accountOff) return;
-    this.accountOff = socket.on("account", (m) => {
+    this.accountOff = lichess.onAccount((m) => {
       this.account = m;
       if (!this.dead && this.tabName === "book") this.bookNow();
     });
   }
-  signedIn() { return !!this.account?.signedIn && !this.account?.invalid; }
+  signedIn() { return lichess.signedIn(this.account); }
   // a row hovered or focused: its move as an arrow (the user's own colour, straight), then the cursor's arrows back.
   // A preview or a peek owns the board, so it's left alone.
   explorerArrow(uci) {
@@ -984,7 +998,6 @@ class Analysis {
   useAnalysis(an, stale) {
     this.review.use(an, stale);
     this.renderMoves();
-    this.review.renderSlip();
     if (this.pv || this.peeking) return;  // the cursor's badge and arrows come back when the preview ends
     const lab = this.vi ? null : this.labelAt(this.ply);
     this.b.badge(lab ? this.here.to : null, lab);
@@ -1026,7 +1039,7 @@ class Analysis {
     if (announce && this.review.an) toast(t("analyse.review.ready"));
   }
 
-  // ── Explore other games from this position (w): the Explorer's Other games, searched at once from the cursor's
+  // ── Explore other games from this position: the Explorer's Other games, searched at once from the cursor's
   //    position (in a variation too), on the game's own site; "-" (a game played here or imported, the free board)
   //    lets the Explorer choose ──
   explore() {
@@ -1037,7 +1050,7 @@ class Analysis {
   // ── the star beside Moves: the game a favourite or not (POST /api/games/favourite, one id) ──
   starHTML() {
     const on = !!this.game?.row?.favourite, tip = t(on ? "library.fav.on" : "library.fav.off");
-    return `<button class="lib-star an-star${on ? " on" : ""}" type="button" data-go="star" aria-pressed="${on}" aria-label="${esc(tip)}" data-tip="${esc(withKey(tip, "s"))}">${on ? "★" : "☆"}</button>`;
+    return `<button class="lib-star an-star${on ? " on" : ""}" type="button" data-go="star" aria-pressed="${on}" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${on ? "★" : "☆"}</button>`;
   }
   async star() {
     if (this.mode !== "game" || !this.game.row) return;
@@ -1059,7 +1072,7 @@ class Analysis {
     // a game synced from an account in Live sync stays: the toast says how to let it go (no question first)
     if (g.row?.synced) return this.syncedSay(g.row.account);
     const who = { white: h.White || t("app.white"), black: h.Black || t("app.black"), date: longDate(g.row?.date) };
-    const yes = await ask(t("analyse.deleteTitle"), t(who.date ? "analyse.deleteText" : "analyse.deleteTextNoDate", who), t("analyse.delete"), "do del");
+    const yes = await ask(t("analyse.deleteTitle"), t(who.date ? "analyse.deleteText" : "analyse.deleteTextNoDate", who), t("analyse.delete"), "do stop");
     if (!yes || this.dead || this.game?.id !== g.id) return;
     let res;
     try {
@@ -1118,8 +1131,6 @@ class Analysis {
         if (e.detail) dep.blur();
         return;
       }
-      const bp = e.target.closest("[data-bp]");
-      if (bp) return this.previewBest(+bp.dataset.bp);
       const cnt = e.target.closest("[data-lab]");
       if (cnt) return this.review.jumpLabel(cnt.dataset.lab, cnt.dataset.side);
       const t = e.target.closest("[data-tab]");
@@ -1127,9 +1138,7 @@ class Analysis {
       const db = e.target.closest("[data-db]");
       if (db) return this.switchDB(db.dataset.db);
       const sp = e.target.closest("[data-speed]");
-      if (sp) return this.toggleFilter("speed", sp.dataset.speed);
-      const ra = e.target.closest("[data-rating]");
-      if (ra) return this.toggleFilter("rating", +ra.dataset.rating);
+      if (sp) return this.toggleSpeed(sp.dataset.speed);
       const row = e.target.closest("[data-uci]");
       if (row) { const p = uciParts(row.dataset.uci); return this.played(p.from, p.to, p.promotion); }
     };
@@ -1162,13 +1171,8 @@ class Analysis {
     this.root.addEventListener("pointerout", this.onOut);
     this.root.addEventListener("focusin", this.onFocusIn);
     this.root.addEventListener("focusout", this.onFocusOut);
-    // A click or drag on the board focuses it, and a focused board keeps ← → for its own cursor. After a pointer
-    // move, give the keys back to the view so ← → step again; a board reached with Tab keeps them.
-    this.onUp = () => {
-      clearTimeout(this.upT);
-      this.upT = setTimeout(() => { if (this.boardHost.contains(document.activeElement)) document.activeElement.blur(); });
-    };
-    this.boardHost.addEventListener("pointerup", this.onUp);
+    // a click or drag on the board focuses it, and a focused board keeps ← → for its own cursor: give them back
+    this.boardKeysBack = boardKeysBack(this.boardHost);
     this.onSettings = () => {
       this.b.setOptions({ coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined });
       this.review?.depthHere();  // the depth as saved
@@ -1194,7 +1198,6 @@ class Analysis {
 
   destroy() {
     clearTimeout(this.bookT);
-    clearTimeout(this.upT);
     if (this.accountOff) { this.accountOff(); this.accountOff = null; }
     if (!this.b) { this.dead = true; return; }
     this.live.destroy();  // live.stop, and every socket and status handler off
@@ -1205,7 +1208,7 @@ class Analysis {
     this.root.removeEventListener("pointerout", this.onOut);
     this.root.removeEventListener("focusin", this.onFocusIn);
     this.root.removeEventListener("focusout", this.onFocusOut);
-    this.boardHost.removeEventListener("pointerup", this.onUp);
+    this.boardKeysBack();
     document.removeEventListener("settings", this.onSettings);
     document.removeEventListener("fairplay", this.onFairplay);
     this.b.destroy();
@@ -1228,6 +1231,10 @@ const lineMoves = (fen, ucis) => replayLine(new Chess(fen), ucis);
 const blank = (m) => ({ ...m, clock: null, comment: "", book: false, opening: null });
 // a game payload's saved variations, their plies as the mainline's
 const savedVariations = (g) => (g.variations || []).map((v) => ({ at: v.at, n: v.n, moves: v.plies.map((p) => ({ ...p, from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) })) }));
+
+// the rating bands from the lowest to the highest of a list: the slider picks a run of bands, so a stored list with
+// holes in it reads as the whole span
+const ratingSpan = (list) => RATINGS.filter((n) => n >= Math.min(...list) && n <= Math.max(...list));
 
 // a remembered filter list (the Book tab's speeds, ratings): only the known values, and never empty
 function storedList(key, fallback, all) {
@@ -1279,36 +1286,10 @@ function material(startFen, fen, side) {
 
 // ── the keys (registered once; they act on the analysis on screen) ──
 const on = (fn) => () => view?.b && fn(view);
-const G = t("app.view.analyse");
-key({ keys: ["ArrowLeft"], label: t("analyse.key.prev"), group: G, view: "analyse", run: on((a) => (a.pv ? a.pvStep(-1) : a.prev())) });
-key({ keys: ["ArrowRight"], label: t("analyse.key.next"), group: G, view: "analyse", run: on((a) => (a.pv ? a.pvStep(1) : a.next())) });
-key({ keys: ["ArrowUp", "Home"], label: t("analyse.start"), group: G, view: "analyse", run: on((a) => a.first()) });
-key({ keys: ["ArrowDown", "End"], label: t("analyse.end"), group: G, view: "analyse", run: on((a) => a.last()) });
-key({ keys: ["f"], label: t("analyse.flipTip"), group: G, view: "analyse", run: on((a) => a.flip()) });
-key({ keys: ["x"], label: t("analyse.key.arrows"), group: G, view: "analyse", run: on((a) => a.toggleArrows()) });
-key({ keys: ["e"], label: t("analyse.eng.toggle"), group: G, view: "analyse", run: on((a) => a.live.toggle()) });
-key({ keys: ["l"], label: t("analyse.key.line"), group: G, view: "analyse", when: () => !!view?.live?.panel.line(0) && view.live.at === view.fen, run: on((a) => (a.pv ? a.endPreview() : a.preview(0, 1, a.live.panel.line(0)))) });
-key({ keys: ["Escape"], label: t("analyse.key.pvBack"), group: G, view: "analyse", when: () => !!view?.pv, run: on((a) => a.endPreview()) });
-key({ keys: ["r"], label: t("analyse.key.takeBack"), group: G, view: "analyse", when: () => ["replaced", "error"].includes(view?.live?.state) && view.live.on, run: on((a) => a.live.takeBack()) });
-key({ keys: ["i"], label: t("analyse.eng.install"), group: G, view: "analyse", when: () => ["missing", "installing"].includes(view?.live?.state) && view.live.on, run: on((a) => a.live.install()) });
-key({ keys: ["b"], label: t("analyse.key.tab"), group: G, view: "analyse", run: on((a) => { a.tab(a.tabName === "book" ? "engine" : "book"); a.$(".an-tools").scrollIntoView({ block: "nearest", behavior: motion() === "off" ? "instant" : "smooth" }); }) });
-key({ keys: ["m"], label: t("analyse.key.db"), group: G, view: "analyse", when: () => view?.tabName === "book", run: on((a) => a.switchDB()) });
-key({ keys: ["Backspace"], label: t("analyse.key.back"), group: G, view: "analyse", when: () => !!view?.vi, run: on((a) => a.backToGame()) });
-key({ keys: ["Delete"], label: t("analyse.deleteTip"), group: G, view: "analyse", when: () => view?.mode === "game", run: on((a) => a.remove()) });
-key({ keys: ["o"], label: t("analyse.key.edit"), group: G, view: "analyse", run: on((a) => a.editHere()) });
-key({ keys: ["s"], label: t("analyse.key.fav"), group: G, view: "analyse", when: () => view?.mode === "game", run: on((a) => a.star()) });
-key({ keys: ["k"], label: t("analyse.key.saveVar"), group: G, view: "analyse", when: () => view?.mode === "game" && !!view.vr && view.dirty(), run: on((a) => a.saveVariation()) });
-key({ keys: ["k"], shift: true, label: t("analyse.key.removeVar"), group: G, view: "analyse", when: () => view?.mode === "game" && !!view.vr && view.vrFrom != null && !view.dirty(), run: on((a) => a.removeVariation()) });
-key({ keys: ["z"], label: t("analyse.key.new"), group: G, view: "analyse", run: () => view && newAnalysis(view.root) });
-key({ keys: ["w"], label: t("analyse.key.explore"), group: G, view: "analyse", run: on((a) => a.explore()) });
-// game analysis
-const inGame = () => view?.mode === "game";
-key({ keys: ["a"], label: t("analyse.key.analyse"), group: G, view: "analyse", when: inGame, run: on((a) => a.review.keyAnalyse()) });
-key({ keys: ["q"], label: t("analyse.key.depth"), group: G, view: "analyse", when: inGame, run: on((a) => a.review.nextDepth()) });
-key({ keys: ["n"], label: t("analyse.key.nextSlip"), group: G, view: "analyse", when: inGame, run: on((a) => a.review.nextSlip(1)) });
-key({ keys: ["p"], label: t("analyse.key.prevSlip"), group: G, view: "analyse", when: inGame, run: on((a) => a.review.nextSlip(-1)) });
-key({ keys: ["h"], label: t("analyse.key.bestLine"), group: G, view: "analyse", when: () => !!view?.b && !!view.review?.slipAt(), run: on((a) => (a.pv?.src === "best" ? a.endPreview() : a.previewBest(1))) });
-key({ keys: ["v"], label: t("analyse.key.axis"), group: G, view: "analyse", when: () => !!view?.review, run: on((a) => a.review.toggleAxis()) });
-key({ keys: ["d"], label: t("analyse.key.download"), group: G, view: "analyse", when: inGame, run: on((a) => a.review.download()) });
-key({ keys: ["c"], label: t("analyse.key.copy"), group: G, view: "analyse", when: inGame, run: on((a) => a.review.copy()) });
-key({ keys: ["g"], label: t("analyse.key.play"), group: G, view: "analyse", when: () => view?.mode === "free", run: on((a) => a.playFromHere()) });
+const V = { view: "analyse" };
+key({ ...V, keys: ["ArrowLeft"], run: on((a) => (a.pv ? a.pvStep(-1) : a.prev())) });
+key({ ...V, keys: ["ArrowRight"], run: on((a) => (a.pv ? a.pvStep(1) : a.next())) });
+key({ ...V, keys: ["ArrowUp", "Home"], run: on((a) => a.first()) });
+key({ ...V, keys: ["ArrowDown", "End"], run: on((a) => a.last()) });
+key({ ...V, keys: ["f"], run: on((a) => a.flip()) });
+key({ ...V, keys: ["Escape"], when: () => !!view?.pv, run: on((a) => a.endPreview()) });

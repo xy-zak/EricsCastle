@@ -38,6 +38,11 @@ type Server struct {
 	sync        *syncer.Syncer // Lichess and Chess.com syncs (sync.go)
 	syncSends   *throttle      // the sync messages, at most syncRate a second per player
 	sites       Sites
+	autoEvery   time.Duration // the poll's interval (sync.go); tests shorten it
+	pollStop    chan struct{} // closed by Close: the poll ends
+	pollOnce    sync.Once
+	pollClose   sync.Once
+	pollWG      sync.WaitGroup
 	newLichess  func(onWait func(time.Duration)) syncer.Lichess
 	newChessCom func(onWait func(time.Duration)) syncer.ChessCom
 
@@ -61,7 +66,8 @@ type Server struct {
 // passed to EngineStatus, which tells every open window.
 func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string) *Server {
 	s := &Server{store: st, index: idx, engine: eng, version: version, engineState: eng.Status().State,
-		pending: &pendingAuths{byState: map[string]pendingAuth{}}}
+		pending:   &pendingAuths{byState: map[string]pendingAuth{}},
+		autoEvery: autoInterval(), pollStop: make(chan struct{})}
 	s.hub = newHub(eng, s.words)
 	s.queue = s.newQueue()
 	s.sync = s.newSyncer()
@@ -109,6 +115,7 @@ func (s *Server) EngineStatus(st engine.Status) {
 // analyses. http.Server.Shutdown doesn't know about them (they've left HTTP behind), so the program calls this when
 // it stops, before closing the engine.
 func (s *Server) Close() {
+	s.stopPoll()     // before the syncer, so no tick queues a sync meanwhile
 	s.search.Close() // first: it holds a site, which a sync may be waiting on
 	s.sync.Close()
 	s.queue.Close()

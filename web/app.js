@@ -1,8 +1,8 @@
 // The entry module: loads the info and settings, then runs the views (one at a time, by the address's #/view),
-// the top bar and the app-wide keys. The middle of the top bar (#top-mid) is empty: no view writes it now.
-import { S, app, THEMES, MOTIONS, fairGame, fairTime } from "./state.js";
+// and the top bar. The middle of the top bar (#top-mid) is empty: no view writes it now.
+import { S, app, fairGame, fairTime } from "./state.js";
 import { t } from "./i18n/i18n.js";
-import { api, toast, initTips, initSoon, initKeys, key, showKeys, withKey, motion, esc, el } from "./ui.js";
+import { api, toast, initTips, initSoon, initKeys, motion, esc, el } from "./ui.js";
 import { socket } from "./socket.js";
 import { initChallenges } from "./challenges.js";
 import home from "./views/home.js";
@@ -16,8 +16,7 @@ import settings from "./views/settings.js";
 import editor from "./views/editor.js";
 
 const VIEWS = { home, explorer, library, analyse, play, progress, guide, settings, editor };  // home, editor: no tab (not in ORDER)
-// the tabs' order, and so their keys, 1–7. The app opens on the title page (an empty address is #/home), which the
-// name in the top bar opens, and 0 (home.js)
+// the tabs' order. The app opens on the title page (an empty address is #/home), which the name in the top bar opens
 const ORDER = ["explorer", "library", "analyse", "play", "progress", "guide", "settings"];
 const root = document.documentElement;
 const main = document.getElementById("view");
@@ -48,17 +47,6 @@ app.setSettings = async (patch, { raise = false } = {}) => {
   return S.settings;
 };
 
-// the next value of a setting, round its list: T and M. setSettings returns the settings it has (the old ones on a
-// failed save, after its error toast), so only the new value means it saved.
-app.cycle = (name) => {
-  const list = name === "theme" ? THEMES : MOTIONS;
-  const i = list.findIndex((o) => o.value === S.settings[name]);
-  const next = list[(i + 1) % list.length];
-  app.setSettings({ [name]: next.value }).then((set) => {
-    if (set[name] === next.value) toast(t(name === "theme" ? "app.themeIs" : "app.motionIs", { value: next.text }));
-  });
-};
-
 // A new language reloads the page: every module looks its words up as it loads (i18n.js), and the server writes
 // the language into <html lang> before any of them runs. The address, and so the view, stay as they are.
 app.setLanguage = async (code) => {
@@ -78,6 +66,15 @@ app.revealData = async () => {
 // ── views: #/home, #/explorer, #/library, #/analyse, #/play, #/progress, #/guide, #/settings, each with optional arguments:
 //    #/analyse/<game id> ──
 let cleanup = null, first = true, shown = null;
+// Each history entry gets a number in history.state (__nav) the first time it is shown, and every new entry the app
+// pushes gets one too. So a show that finds one already there is the browser walking its history (back/forward), not a
+// fresh pick: views like the Library then follow the address rather than where they were left.
+let navSeq = 0;
+const tagEntry = () => {
+  if (history.state?.__nav != null) return;
+  history.replaceState({ ...(history.state || {}), __nav: ++navSeq }, "");
+};
+const entryNav = () => history.state?.__nav != null;
 
 // app.go("analyse", id) opens #/analyse/<id>. Arguments are URL-encoded, so any string is safe; = & + , : stay as
 // they are (they are fine in an address and keep a query string like the library's filters readable).
@@ -95,6 +92,7 @@ app.setArgs = (args, { replace = false } = {}) => {
   const h = hashOf(S.view, args);
   if (location.hash === h) return;
   history[replace ? "replaceState" : "pushState"](null, "", h);
+  tagEntry();
   shown = S.view + "/" + args.join("/");
 };
 
@@ -110,8 +108,12 @@ function wanted() {
 function show() {
   // the Explorer was the Sync tab: an old address (a bookmark, the history) goes on to it, in place
   if (/^#\/sync(\/|$)/.test(location.hash)) history.replaceState(null, "", "#/explorer" + location.hash.slice("#/sync".length));
+  // the Lichess sign-in's return moved from the Explorer to Settings: an old address goes on to it, in place
+  if (/^#\/explorer\/signin(\/|$)/.test(location.hash)) history.replaceState(null, "", "#/settings/signin" + location.hash.slice("#/explorer/signin".length));
   const { id, args } = wanted();
   const key = id + "/" + args.join("/");
+  const walking = entryNav();
+  tagEntry();
   if (key === shown) return;
   const same = id === S.view;
   if (cleanup) {
@@ -124,7 +126,7 @@ function show() {
   main.replaceChildren();
   main.className = "view view-" + id;
   try {
-    cleanup = v.render(main, args) || null;
+    cleanup = v.render(main, args, { history: walking }) || null;
   } catch (err) {
     console.error(err);
     shown = null;  // the same address can try again
@@ -177,13 +179,6 @@ function watchServer() {
     toast(t("app.backAgain"), { action: [t("app.reload"), () => location.reload()] });
   });
 }
-
-// ── keys that work anywhere ──
-const ANY = t("app.keys.anywhere");
-ORDER.forEach((id, i) => key({ keys: [String(i + 1)], label: VIEWS[id].title, group: t("app.keys.goTo"), run: () => app.go(id) }));
-key({ keys: ["?"], label: t("app.keys.show"), group: ANY, run: showKeys });
-key({ keys: ["t"], label: t("app.keys.theme"), group: ANY, run: () => app.cycle("theme") });
-key({ keys: ["m"], label: t("app.keys.motion"), group: ANY, run: () => app.cycle("motion") });
 
 // ── the top bar ──
 // The name, the view's middle (#top-mid) and the tabs share one row while they fit. When they don't (seven tabs in a
@@ -410,8 +405,8 @@ async function start() {
     S.seek = m.seek || null;
     document.dispatchEvent(new CustomEvent("challenges", { detail: { seek: m } }));
   });
-  document.querySelectorAll(".tab").forEach((t) => (t.dataset.tip = withKey(VIEWS[t.dataset.view].title, String(ORDER.indexOf(t.dataset.view) + 1))));
-  document.querySelector(".brand").dataset.tip = withKey(t("app.view.home"), "0");
+  document.querySelectorAll(".tab").forEach((t) => (t.dataset.tip = VIEWS[t.dataset.view].title));
+  document.querySelector(".brand").dataset.tip = t("app.view.home");
   document.getElementById("foot-l").textContent = "Eric's Castle " + S.info.version;
   document.getElementById("to-top").addEventListener("click", () => scrollTo({ top: 0, behavior: motion() === "off" ? "instant" : "smooth" }));
   initTips();

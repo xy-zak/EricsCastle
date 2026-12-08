@@ -36,8 +36,8 @@ const BOOK_GAME = `[Event "Test"]
   const control = (path, body) => fetch(FAKE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
   // ── sign in through the fake ──
-  await page.goto(BASE + '#/explorer');
-  await page.waitForSelector('[data-signin] .sy-card');
+  await page.goto(BASE + '#/settings/lichess');
+  await page.waitForSelector('[data-signin] [data-signin-go]');
   await page.click('[data-signin-go]');
   await until(async () => /Signed in to Lichess as Z_sl\./.test(await toast()), 15000);
   ok(/Signed in to Lichess as Z_sl\./.test(await toast()), 'signed in to Lichess through the fake');

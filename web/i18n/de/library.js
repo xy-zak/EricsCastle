@@ -1,5 +1,5 @@
 // Eric's Castle auf Deutsch: die Bibliothek (views/library.js): die Lichess-Spieler, die Tabelle
-// der Partien mit Filtern, Sortierung und Seiten, und ihre Tasten; und das Importieren (views/import.js): PGN oder
+// der Partien mit Filtern, Sortierung und Seiten; und das Importieren (views/import.js): PGN oder
 // FEN einfügen, Dateien lesen und was ein Import gefunden hat. Übersetzt aus en/library.js (docs/TRANSLATING.md).
 export default {
   // ── die Leiste der Partien und die leere Bibliothek ──
@@ -60,8 +60,8 @@ export default {
   "library.sortBy.moves": "Nach Zuganzahl sortieren",
   "library.sortBy.whiteElo": "Nach der Wertung von Weiß sortieren",
   "library.sortBy.blackElo": "Nach der Wertung von Schwarz sortieren",
-  "library.sortTip": "{sort} · {next} · {reverse}",
-  "library.sortTipOn": "{sort}, andersherum · {next} · {reverse}",
+  "library.sortTip": "{sort}",
+  "library.sortTipOn": "{sort}, andersherum",
   "library.speed.ultrabullet": "Ultrabullet",
   "library.speed.bullet": "Bullet",
   "library.speed.blitz": "Blitz",
@@ -111,24 +111,17 @@ export default {
   "library.noMatchText": "Nichts in der Bibliothek passt zu allen Filtern zugleich. Lockere einen, oder lösche alle.",
   "library.clear": "Filter löschen",
   "library.countOf": "{shown} von {all}",
-  "library.more": "Mehr",
-  "library.moreTip": "Die nächsten {page} zeigen",
-  "library.allGames.one": "{count} Partie",
-  "library.allGames.other": "Alle {count} Partien",
+  // der Seitenwechsler: „‹ Zurück 1 2 3 … 12 … 384 Weiter ›“ und „1–100 von 38.201“
+  "library.pages": "Seiten",
+  "library.page.prev": "Vorige Seite",
+  "library.page.next": "Nächste Seite",
+  "library.page.prevShort": "Zurück",
+  "library.page.nextShort": "Weiter",
+  "library.page.go": "Seite {n}",
+  "library.page.range": "{from}–{to} von {total}",
 
-  // ── die Tasten der Bibliothek ──
-  "library.key.next": "Nächste Partie in der Tabelle",
+  // der Name des Suchfelds
   "library.key.search": "Partien durchsuchen",
-  "library.key.searchAny": "Partien durchsuchen (in der Bibliothek)",
-  "library.key.player": "Nach einem Spieler filtern",
-  "library.key.opening": "Nach einer Eröffnung filtern",
-  "library.key.owner": "Alle Partien, deine Partien, andere Partien",
-  "library.key.prev": "Vorige Partie in der Tabelle",
-  "library.key.open": "Die Partie unter dem Cursor öffnen",
-  "library.key.sort": "Nach der nächsten Spalte sortieren",
-  "library.key.reverse": "Die Reihenfolge umkehren",
-  "library.key.more": "Die nächsten {page} Partien zeigen",
-  "library.key.import": "Importieren: PGN oder FEN einfügen, Dateien wählen",
 
   // ── Analyse (M4): die Spalte Genauigkeit, ihre Filter und Sortierung, Alle analysieren und die Zeile der Warteschlange ──
   "library.sortBy.accuracy": "Nach Genauigkeit sortieren",
@@ -170,7 +163,6 @@ export default {
   "library.queue.queued.one": "{count} Partie wartet jetzt auf die Analyse.",
   "library.queue.queued.other": "{count} Partien warten jetzt auf die Analyse.",
   "library.queue.nothing": "Hier gibt es nichts zu analysieren: jede Partie ist analysiert oder wartet schon.",
-  "library.key.analyseAll": "Die angekreuzten Partien analysieren (ist keine angekreuzt, jede Partie der Tabelle), die noch nicht analysiert sind",
 
 
   // ── Importieren (import.js) ──
@@ -244,13 +236,4 @@ export default {
   "library.fav.removed": "Kein Favorit mehr.",
   "library.filter.favourite": "Favoriten",
   "library.favTip": "Nur deine Lieblingspartien",
-  "library.key.tick": "Die Partie unter dem Cursor ankreuzen",
-  "library.key.selectAll": "Jede Partie auswählen, die zu den Filtern passt",
-  "library.key.fav": "Die angekreuzten Partien (oder die unter dem Cursor) zu Favoriten machen, oder nicht mehr",
-  "library.key.delete": "Die angekreuzten Partien löschen (fragt vorher)",
-  "library.key.clearSel": "Keine Partie mehr ankreuzen",
-  "library.key.cancelQueue": "Das Analysieren beenden: die laufende Partie und jede wartende",
-  "library.key.tickPage": "Alle gezeigten Partien ankreuzen",
-  "library.key.unfav": "Die angekreuzten Partien aus den Favoriten nehmen",
-  "library.key.favFilter": "Nur deine Lieblingspartien",
 };

@@ -19,7 +19,8 @@ export function longDate(d) {
 }
 
 // a typed day: 2025 / 2025-03 / 2025-03-14 (dots and slashes too) → "2025-03-14"; a start fills in the first day,
-// an end (end = true) the last. "" stays ""; anything else → null.
+// an end (end = true) the last; a day past the month's end (31 Feb) is its last day. "" stays ""; anything else → null.
+const leap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 export function typedDate(v, end = false) {
   v = String(v || "").trim();
   if (!v) return "";
@@ -27,7 +28,8 @@ export function typedDate(v, end = false) {
   if (!m || (m[2] && (+m[2] < 1 || +m[2] > 12)) || (m[3] && (+m[3] < 1 || +m[3] > 31))) return null;
   const y = m[1];
   const mo = m[2] ? m[2].padStart(2, "0") : end ? "12" : "01";
-  const d = m[3] ? m[3].padStart(2, "0") : end ? String(new Date(+y, +mo, 0).getDate()) : "01";
+  const last = new Date(Date.UTC(2001, +mo, 0)).getUTCDate() + (+mo === 2 && leap(+y) ? 1 : 0);  // (a year that isn't a leap year, then Feb 29 for one that is)
+  const d = m[3] ? String(Math.min(+m[3], last)).padStart(2, "0") : end ? String(last) : "01";
   return `${y}-${mo}-${d}`;
 }
 

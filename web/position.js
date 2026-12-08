@@ -133,13 +133,14 @@ export function checkPosition(raw) {
 }
 
 // Replay UCI moves on a game: the ones that were legal, each with its SAN and the FEN after it. A saved or pasted
-// line can hold a move that no longer is, so a bad move ends the line instead of throwing.
+// line can hold a move that no longer is, so a bad move ends the line instead of throwing. `captured` is the piece
+// type the move took ("p", "n" … or "").
 export function replayLine(chess, ucis) {
   const moves = [];
   for (const u of ucis || []) {
     let m;
     try { m = chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch { break; }
-    moves.push({ san: m.san, uci: u, fen: chess.fen(), from: m.from, to: m.to });
+    moves.push({ san: m.san, uci: u, fen: chess.fen(), from: m.from, to: m.to, captured: m.captured || "" });
   }
   return moves;
 }

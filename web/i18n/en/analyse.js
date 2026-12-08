@@ -1,5 +1,5 @@
 // Eric's Castle in English: Analyse (views/analyse.js): the page, the controls, the game's headers, the Book tab,
-// the live engine's states and the keys; and the analysis widgets: the move list, the engine panel and the move
+// the live engine's states; and the analysis widgets: the move list, the engine panel and the move
 // labels (analysis/*.js).
 //
 // English is the source every other language is translated from (docs/TRANSLATING.md). One entry per line:
@@ -200,24 +200,6 @@ export default {
   "analyse.deleted": "Game deleted. Restore it from Settings → Data → Trash.",
   "analyse.undo": "Undo",
 
-  // ── the keys (as ? lists them) ──
-  "analyse.key.prev": "Previous move (in a previewed line too)",
-  "analyse.key.next": "Next move (in a previewed line too)",
-  "analyse.key.arrows": "Your arrows on or off",
-  "analyse.key.line": "Preview the engine's best line (← → walk it)",
-  "analyse.key.pvBack": "Back from a previewed line",
-  "analyse.key.takeBack": "Take the engine back from another window, or try again",
-  "analyse.key.tab": "Book or Engine: the other tab",
-  "analyse.key.db": "The other database in the Book tab: Masters or Lichess",
-  "analyse.key.back": "Back to the game from a variation",
-  "analyse.key.edit": "Edit this position in the board editor",
-  "analyse.key.fav": "Make this game a favourite, or not",
-  "analyse.key.saveVar": "Save this variation in the game",
-  "analyse.key.removeVar": "Remove this saved variation",
-  "analyse.key.play": "Play from this position (free board)",
-  "analyse.key.new": "New analysis: the free board at the start position",
-  "analyse.key.explore": "Explore other games from this position",
-
   // ── the move labels (analysis/labels.js): the word, and what it means ──
   "analyse.label.brilliant": "Brilliant",
   "analyse.label.great": "Great",
@@ -324,22 +306,7 @@ export default {
 
   // ── a slip (an inaccuracy, mistake, miss or blunder): the better move under the move list ──
   // {move}: the engine's move instead ("Nf3"); {eval}: its score from White's side ("+1.20")
-  "analyse.slip.best": "Best was {move} ({eval}).",
-  "analyse.slip.line": "The better line: click a move to see it on the board",
-  "analyse.slip.noMore": "No more slips after this move.",
-  "analyse.slip.noEarlier": "No slips before this move.",
-  "analyse.slip.noneAtAll": "No slips in this game.",
   "analyse.slip.notYet": "This game hasn't been analysed yet.",
   // {move} is the move with its number: "12. Nf3", "12… Nf6"
   "analyse.previewingBest": "Previewing the better line, after {move}. Move a piece to explore from here.",
-
-  // ── the keys for game analysis ──
-  "analyse.key.analyse": "Analyse the game (again) at the depth chosen, or stop analysing",
-  "analyse.key.depth": "The analysis depth: Quick, Standard or Extensive",
-  "analyse.key.nextSlip": "Next slip: an inaccuracy, mistake, miss or blunder",
-  "analyse.key.prevSlip": "Previous slip",
-  "analyse.key.bestLine": "Preview the better line on a slip (← → walk it)",
-  "analyse.key.axis": "The eval graph: Win % or Eval",
-  "analyse.key.download": "Download the annotated PGN",
-  "analyse.key.copy": "Copy the annotated PGN",
 };

@@ -1,4 +1,4 @@
-// Eric's Castle auf Deutsch: der Rahmen der App (die obere Leiste, die Tasten, Dialoge und Menüs), die
+// Eric's Castle auf Deutsch: der Rahmen der App (die obere Leiste, Dialoge und Menüs), die
 // gemeinsamen Wörter der Ansichten (ihre Namen, die Seiten, Daten), der Installationsdialog der Engine, die
 // Anleitung und die Einstellungen. Übersetzt aus en/app.js (docs/TRANSLATING.md).
 export default {
@@ -64,27 +64,12 @@ export default {
   "app.home.syncTip": "Die Konten, die abgeglichen werden, auf dem Explorer-Tab",
 
   "app.viewFailed": "Diese Seite konnte nicht angezeigt werden: {error}",
-  "app.themeIs": "Farbschema: {value}",
-  "app.motionIs": "Bewegung: {value}",
 
   // ── Tasten ──
-  "app.keys.title": "Tasten",
-  "app.keys.goTo": "Gehe zu",
   "app.keys.anywhere": "Überall",
-  "app.keys.close": "Das Oberste schließen",
-  "app.keys.show": "Tasten zeigen",
-  "app.keys.theme": "Farbschema wechseln: System, hell, dunkel",
-  "app.keys.motion": "Bewegung wechseln: lebhaft, ruhig, aus",
-  "app.key.space": "Leertaste",
   "app.key.escape": "Esc",
-  "app.key.enter": "Enter",
   "app.key.home": "Pos1",
   "app.key.end": "Ende",
-  "app.key.pageUp": "Bild ↑",
-  "app.key.pageDown": "Bild ↓",
-  "app.key.backspace": "Rücktaste",
-  "app.key.delete": "Entf",
-  "app.key.tab": "Tab",
 
   // ── Menüs ──
   "app.menu.search": "Tippen zum Suchen",
@@ -108,6 +93,7 @@ export default {
   "app.months": "Jan. Feb. März Apr. Mai Juni Juli Aug. Sept. Okt. Nov. Dez.",
   "app.monthsLong": "Januar Februar März April Mai Juni Juli August September Oktober November Dezember",
   "app.date.dmy": "{d}. {month} {y}",
+  "app.date.dm": "{d}. {month}",
   "app.date.my": "{month} {y}",
   // wie lange her: „gerade eben“, „vor 5 Min.“, „vor 2 Std.“, „gestern“, „vor 3 Tagen“, dann „am 4. März 2023“
   "app.ago.now": "gerade eben",
@@ -190,7 +176,7 @@ export default {
   "app.guide.import.2": "Oder nutze <b>+ Importieren</b>: PGN oder eine FEN einfügen, oder Dateien wählen.",
   "app.guide.import.3": "Partien, die du schon hast, werden übersprungen. Eine kaputte Partie wird mit ihrer Zeile genannt; die übrigen kommen trotzdem herein.",
   "app.guide.lichess": "Auf Lichess spielen",
-  "app.guide.lichess.1": "Melde dich im Explorer an.",
+  "app.guide.lichess.1": "Melde dich unter Einstellungen → Lichess und Chess.com an.",
   "app.guide.lichess.2": "Wähle unter Spielen Lichess: eine Partie suchen, jemanden herausfordern, eine offene Herausforderung erstellen oder gegen die Lichess-KI spielen.",
   "app.guide.lichess.3": "Bullet wird auf lichess.org gespielt. Jede beendete Partie wird hier gespeichert und analysiert.",
   "app.guide.fair": "Fair Play",
@@ -200,19 +186,12 @@ export default {
   "app.guide.data.2": "Jede Partie ist eine <code>.pgn</code>-Datei in <code>games</code>, die jedes Schachprogramm liest.",
   "app.guide.data.3": "Gelöschte Partien bleiben 30 Tage im Papierkorb. Du stellst sie in den Einstellungen wieder her.",
   "app.guide.keys": "Tasten",
-  "app.guide.keysText": "Jede Aktion hat eine Taste, die in ihrem Tooltip steht. Diese lohnt es sich zu kennen.",
-  "app.guide.k.tabs": "Zu einem Reiter",
-  "app.guide.k.home": "Die Titelseite",
+  "app.guide.keysText": "Fast alles ist eine Schaltfläche oder ein Menü. Diese wenigen Tasten gibt es.",
   "app.guide.k.search": "Partien durchsuchen",
-  "app.guide.k.all": "Alle Tasten der Ansicht, in der du bist",
-  "app.guide.k.close": "Das Oberste schließen",
-  "app.guide.k.theme": "Farbschema wechseln",
-  "app.guide.k.motion": "Bewegung wechseln",
   "app.guide.k.step": "Einen Zug zurück und vor",
   "app.guide.k.flip": "Brett drehen",
-  "app.guide.k.engine": "Engine ein oder aus",
-  "app.guide.k.analyse": "Partie analysieren",
-  "app.guide.allKeys": "Jede Taste, Ansicht für Ansicht",
+  "app.guide.k.ends": "Zum Anfang und zum Ende",
+  "app.guide.k.pv": "Zurück aus einer Engine-Variante",
 
   // ── Einstellungen ──
   "app.set.appearance": "Erscheinungsbild",
@@ -254,7 +233,6 @@ export default {
   "app.set.namesNote": "Die Namen, unter denen du spielst, durch Kommas getrennt: dein Lichess-Name, der Name in den Partien, die du importierst. Eine Partie mit einem davon auf einer Seite gehört in der Bibliothek zu deinen; hier gespielte Partien immer.",
   "app.set.namesPlaceholder": "z. B. ericthered, Eric Bohlmann",
   "app.set.namesTip": "Die Namen, unter denen du spielst",
-  "app.set.key.names": "Deine Namen",
   "app.set.engine": "Engine",
   "app.set.asking": "Die Engine wird gefragt …",
   "app.set.threads": "Threads",
@@ -278,8 +256,12 @@ export default {
   "app.set.stockfishNote": "Stockfish ist freie Software der Stockfish-Entwickler (GNU GPL Version 3), unverändert aus seiner offiziellen Veröffentlichung heruntergeladen.",
   // Lichess und Chess.com: ihre Konten und die Kontakt-E-Mail sind auf dem Explorer-Tab
   "app.set.sites": "Lichess und Chess.com",
+  "app.set.lichess": "Lichess-Konto",
+  "app.set.signOutTitle": "Bei Lichess abmelden?",
+  "app.set.signOutText": "Das Konto bleibt im Live-Sync, und seine Partien bleiben in der Bibliothek. Du kannst dich jederzeit wieder anmelden.",
+  "app.set.signOut": "Abmelden",
   "app.set.sitesHere": "Auf dem Explorer-Tab",
-  "app.set.sitesNote": "Die abgeglichenen Konten, die Suche in den Partien beliebiger Spieler und die Kontakt-E-Mail, die die Anfragen mitnehmen.",
+  "app.set.sitesNote": "Live-Sync, die Suche in den Partien beliebiger Spieler und die Kontakt-E-Mail, die die Anfragen mitnehmen.",
   "app.set.about": "Über",
   "app.set.version": "Version",
   "app.set.appLicence": "Mit Allo (SIL Open Font License), chess.js (BSD 2-Clause), der Eröffnungsliste von Lichess (CC0) und, sobald heruntergeladen, Stockfish (GPL-3).",
@@ -319,7 +301,6 @@ export default {
   "app.set.depth": "Tiefe",
   "app.set.depthNote": "Wie gründlich die Engine jede Stellung ansieht, für Partie analysieren, Alle analysieren und das automatische Analysieren. Je gründlicher, desto genauer und langsamer.",
   "app.set.depthTip": "Wie gründlich Partien analysiert werden",
-  "app.set.key.depth": "Die Analysetiefe wählen",
   "app.preset.quick": "Schnell",
   "app.preset.quickNote": "am schnellsten",
   "app.preset.standard": "Standard",
@@ -328,11 +309,4 @@ export default {
   "app.preset.deepNote": "am langsamsten, am genauesten",
   "app.set.key.data": "Datenordner öffnen",
   "app.set.key.trash": "Den Papierkorb zeigen",
-  "app.set.key.install": "Engine: Stockfish herunterladen (oder noch einmal herunterladen)",
-  "app.set.key.threads": "Engine: Threads wählen",
-  "app.set.key.hash": "Engine: Hash wählen (Speicher)",
-  "app.set.key.own": "Engine: eigene Engine nutzen (Pfad eingeben)",
-  "app.set.key.reset": "Engine: zurück zum heruntergeladenen Stockfish",
-  "app.set.key.licence": "Engine: Lizenz von Stockfish (GPL-3)",
-  "app.set.key.source": "Engine: Quellcode von Stockfish",
 };

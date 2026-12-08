@@ -3,10 +3,12 @@
 // speed, rated, colour and the seek's rating range, then Start and the waiting lines (the seek we hold, the open
 // challenges, the challenges we sent). It remembers its choices with the rest of the setup. playsetup.js mounts it.
 import { S } from "../state.js";
-import { api, esc, el, toast, dropdown, openDropdown, withKey, handoff } from "../ui.js";
+import { api, esc, el, toast, dropdown, handoff } from "../ui.js";
 import { DAYS, routeCheck } from "./lichessrules.js";
 import { colourWord, expectGame, speedWord } from "../challenges.js";
 import { clockText, tcText } from "../words.js";
+import { rangeSlider } from "../range.js";
+import * as lichess from "../lichess.js";
 import { t, th } from "../i18n/i18n.js";
 
 // The account the sheet plays as, asked for once when the sheet opens (the token stays on the server).
@@ -59,14 +61,11 @@ export function lichessRows() {
       <div class="pl-row" data-li="seek challenge open"><span class="label faint">${th("play.lichess.rated")}</span><span class="pl-cell"><label class="check"><input type="checkbox" id="pl-li-rated"> ${th("play.lichess.ratedBox")}</label></span></div>
       <div class="pl-row" data-li="ai"><span class="label faint">${th("play.lichess.rated")}</span><span class="pl-cell faint">${th("play.lichess.aiNeverRated")}</span></div>
       <div class="pl-row"><span class="label faint" id="pl-l-li-colour">${th("play.setup.youPlay")}</span><span class="pl-cell"><span data-li-slot="colour"></span><span class="faint pl-small" data-li="seek">${th("play.lichess.randomBest")}</span></span></div>
-      <div class="pl-row" data-li="seek"><span class="label faint">${th("play.lichess.rating")}</span><span class="pl-cell pl-li-range">
-        <input class="field num" id="pl-li-low" inputmode="numeric" maxlength="4" aria-label="${esc(t("play.lichess.ratingFrom"))}" placeholder="${esc(t("play.lichess.ratingFrom"))}">
-        <span class="faint">–</span>
-        <input class="field num" id="pl-li-high" inputmode="numeric" maxlength="4" aria-label="${esc(t("play.lichess.ratingTo"))}" placeholder="${esc(t("play.lichess.ratingTo"))}"></span></div>
-      <p class="pl-li-signin" hidden>${th("play.lichess.signInLine")} <button class="bk" type="button" data-li-signin>${th("sync.in.button")}</button></p>
+      <div class="pl-row" data-li="seek"><span class="label faint">${th("play.lichess.rating")}</span><span class="pl-cell pl-li-range" data-li-range></span></div>
+      <p class="pl-li-signin" hidden>${th("play.lichess.signInLine")} <button class="do go" type="button" data-li-signin>${th("sync.in.button")}</button></p>
       <div class="pl-row"><span class="label faint">${th("play.lichess.start")}</span><span class="pl-cell">
-        <button class="do" type="button" data-li-start data-tip="${esc(withKey(t("play.lichess.startTip"), "s"))}">${th("play.lichess.seek")}</button>
-        <a class="do" data-li-web data-li-handoff="bullet" target="_blank" rel="noopener noreferrer" hidden>${th("play.lichess.playWeb")}</a>
+        <button class="do go" type="button" data-li-start data-tip="${esc(t("play.lichess.startTip"))}">${th("play.lichess.seek")}</button>
+        <a class="do go" data-li-web data-li-handoff="bullet" target="_blank" rel="noopener noreferrer" hidden>${th("play.lichess.playWeb")}</a>
       </span></div>
       <div class="pl-li-wait" role="status" aria-live="polite"></div>
     </div>`;
@@ -87,27 +86,35 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
   const routeDD = dropdown(ROUTES(), pref.lichessRoute, { name: t("play.lichess.route") });
   routeDD.id = "pl-li-route";
   routeDD.setAttribute("aria-labelledby", "pl-l-li-route");
-  routeDD.dataset.tip = withKey(t("play.lichess.routeTip"), "r");
+  routeDD.dataset.tip = t("play.lichess.routeTip");
   $('[data-li-slot="route"]').replaceChildren(routeDD);
 
   levelDD = dropdown([1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: String(n), text: String(n) })), String(pref.lichessLevel || 3), { name: t("play.lichess.level") });
   levelDD.id = "pl-li-level";
   levelDD.setAttribute("aria-labelledby", "pl-l-li-level");
-  levelDD.dataset.tip = withKey(t("play.lichess.levelTip"), "l");
+  levelDD.dataset.tip = t("play.lichess.levelTip");
   $('[data-li-slot="level"]').replaceChildren(levelDD);
 
   colourDD = dropdown(colours, pref.lichessColour || "random", { name: t("play.setup.youPlay") });
   colourDD.id = "pl-li-colour";
   colourDD.setAttribute("aria-labelledby", "pl-l-li-colour");
-  colourDD.dataset.tip = withKey(t("play.lichess.colourTip"), "y");
+  colourDD.dataset.tip = t("play.lichess.colourTip");
   $('[data-li-slot="colour"]').replaceChildren(colourDD);
 
   $("#pl-li-name").value = pref.lichessName || "";
   $("#pl-li-min").value = pref.lichessMinutes || "10";
   $("#pl-li-inc").value = pref.lichessInc || "5";
   $("#pl-li-rated").checked = !!pref.lichessRated;
-  $("#pl-li-low").value = pref.lichessRangeLow || "";
-  $("#pl-li-high").value = pref.lichessRangeHigh || "";
+
+  // the seek's rating range: the slider, with its typed fields keeping the ids the sheet reads
+  const rating = rangeSlider({
+    kind: "rating", min: 400, max: 3000, step: 50, openEnds: true, typed: true,
+    lo: pref.lichessRangeLow || null, hi: pref.lichessRangeHigh || null, label: t("play.lichess.rating"),
+  });
+  const [lowField, highField] = rating.querySelectorAll(".rng-typed input");
+  lowField.id = "pl-li-low"; highField.id = "pl-li-high";
+  lowField.maxLength = highField.maxLength = 4;
+  $("[data-li-range]").appendChild(rating);
 
   // ── the time: one dropdown, rebuilt when the route changes which choices it can take ──
   const optionTC = (o) => {
@@ -127,10 +134,11 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
   };
   const timeOpts = () => TIMES.map((o) => {
     const check = routeCheck(routeDD.value, optionTC(o));
-    const note = o.value === "7+2" ? `${t("play.setup.rapid")} · ${t("play.lichess.playsLikeBlitz")}`
-      : o.value === "custom" ? t("play.setup.customNote") : speedWord(check.speed);
+    const note = o.value === "custom" ? t("play.setup.customNote") : speedWord(check.speed);
     const opt = { value: o.value, text: o.value === "custom" ? t("play.setup.custom") : o.days ? t("play.lichess.daysOption", { n: o.days }) : o.value, note };
-    if (!check.ok && !check.bullet) { opt.disabled = true; opt.tip = t(check.why); }
+    // one Lichess won't let the app play stays a choice, played on lichess.org: the note says so, the tip says why
+    if (check.web && o.value !== "custom") { opt.note = `${note} · ${t("play.lichess.onWeb")}`; opt.tip = t(check.why); }
+    else if (!check.ok && !check.web) { opt.disabled = true; opt.tip = t(check.why); }
     return opt;
   });
   function buildTime(announce = false) {
@@ -145,7 +153,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     const dd = dropdown(opts, timeValue, { name: t("play.setup.time") });
     dd.id = "pl-li-time";
     dd.setAttribute("aria-labelledby", "pl-l-li-time");
-    dd.dataset.tip = withKey(t("play.setup.timeTip"), "k");
+    dd.dataset.tip = t("play.setup.timeTip");
     dd.addEventListener("change", () => { timeValue = dd.value; showTime(); save(); });
     $('[data-li-slot="time"]').replaceChildren(dd);
     timeDD = dd;
@@ -164,15 +172,15 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     const tc = chosenTC(), check = routeCheck(routeDD.value, tc);
     $("[data-li-custom]").hidden = timeValue !== "custom";
     const what = $("#pl-li-what");
-    what.classList.toggle("bad", !check.ok && !check.bullet);
+    what.classList.toggle("bad", !check.ok && !check.web);
     what.replaceChildren();
-    if (check.bullet) {
-      what.append(t("play.lichess.bulletLine") + " ");
+    if (check.web) {
+      what.append(t(check.why) + " ");
       const a = el("a", "inl add", t("play.lichess.playWeb"));
       a.href = webLink();
       a.target = "_blank";
       a.rel = "noopener noreferrer";
-      a.dataset.liHandoff = "bullet";
+      a.dataset.liHandoff = handoffKind(check);
       what.append(a);
     } else if (!check.ok) {
       what.append(el("span", "pl-glyph", "×"), t(check.why));
@@ -182,6 +190,9 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     updateStart();
   }
 
+  // the handoff's kind: bullet, or a blitz seek sent to the lobby
+  const handoffKind = (check) => (check.speed === "blitz" ? "lobby" : "bullet");
+
   function updateStart() {
     const check = routeCheck(routeDD.value, chosenTC());
     const btn = $("[data-li-start]"), web = $("[data-li-web]");
@@ -189,9 +200,9 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     btn.textContent = route === "seek" ? t("play.lichess.seek")
       : route === "challenge" ? t("play.lichess.sendChallenge")
       : route === "open" ? t("play.lichess.createLink") : t("play.lichess.playAi");
-    btn.hidden = !!check.bullet;
-    web.hidden = !check.bullet;
-    if (check.bullet) web.href = webLink();
+    btn.hidden = !!check.web;
+    web.hidden = !check.web;
+    if (check.web) { web.href = webLink(); web.dataset.liHandoff = handoffKind(check); }
     btn.disabled = !account.signedIn || (route === "seek" && !!S.seek);
   }
 
@@ -209,8 +220,8 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     p.append(...nodes);
     return p;
   }
-  function action(label, act, id, tip = "") {
-    const b = el("button", "bk", label);
+  function action(label, act, id, tip = "", cls = "bk") {
+    const b = el("button", cls, label);
     b.type = "button";
     b.dataset.liAct = act;
     if (id) b.dataset.id = id;
@@ -226,7 +237,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
       const s = S.seek, secs = Math.max(0, Math.floor((Date.now() - (s.since || Date.now())) / 1000));
       rows.push(line(
         t("play.lichess.seeking", { rated: s.rated ? t("analyse.rated") : t("analyse.casual"), time: timeText({ limit: s.limit, inc: s.increment }) }),
-        " · ", el("span", "num", clockText(secs * 1000)), " ", action(t("play.lichess.cancel"), "cancel-seek")));
+        " · ", el("span", "num", clockText(secs * 1000)), " ", action(t("play.lichess.cancel"), "cancel-seek", null, "", "do stop")));
     }
     if (postedSeek) {
       const a = el("a", "inl add", t("play.lichess.openLobby"));
@@ -239,15 +250,15 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
       const secs = Math.max(0, Math.floor((Date.now() - (c.since || Date.now())) / 1000));
       rows.push(line(
         t("play.lichess.challengeTo", { name: c.destUser?.name || "?", rating: c.destUser?.rating ? ` (${c.destUser.rating})` : "", time: timeWords(c), mode: c.rated ? t("analyse.rated") : t("analyse.casual") }),
-        " · ", el("span", "num", clockText(secs * 1000)), " ", action(t("play.lichess.cancel"), "cancel", c.id)));
+        " · ", el("span", "num", clockText(secs * 1000)), " ", action(t("play.lichess.cancel"), "cancel", c.id, "", "do stop")));
     }
     for (const c of openOnes()) {
       const link = el("span", "pl-li-link", c.link || "");
       link.dataset.link = c.id;
       rows.push(line(
         t("play.lichess.openLine", { time: timeWords(c), mode: c.rated ? t("analyse.rated") : t("analyse.casual"), colour: colourWord(c.finalColor || c.color) }),
-        " · ", link, " ", action(t("play.lichess.copy"), "copy", c.id, withKey(t("play.lichess.copy"), "x")), " ",
-        action(t("play.lichess.cancel"), "cancel", c.id)));
+        " · ", link, " ", action(t("play.lichess.copy"), "copy", c.id, t("play.lichess.copy")), " ",
+        action(t("play.lichess.cancel"), "cancel", c.id, "", "do stop")));
     }
     for (const [id, g] of gone) {
       const name = g.challenge.destUser?.name || "?";
@@ -287,7 +298,6 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     toast(t("play.lichess.copyManually"));
   }
   const linkOf = (id) => S.challenges.get(id)?.link || "";
-  const newestOpen = () => openOnes().sort((a, b) => (b.since || 0) - (a.since || 0))[0] || null;
 
   // ── Start ──
   function sayName(text) {
@@ -296,17 +306,19 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     p.textContent = text || "";
     $("#pl-li-name").setAttribute("aria-invalid", String(!!text));
   }
+  // Lichess's seek takes "low-high": an end left open is the slider's own end (400 or 3000), and both empty is no range
   function range() {
     const lo = $("#pl-li-low").value.trim(), hi = $("#pl-li-high").value.trim();
     if (!lo && !hi) return { ok: true, value: "" };
-    if (!/^\d{1,4}$/.test(lo) || !/^\d{1,4}$/.test(hi) || Number(lo) > Number(hi)) return { ok: false };
-    return { ok: true, value: lo + "-" + hi };
+    const low = lo || "400", high = hi || "3000";
+    if (!/^\d{1,4}$/.test(low) || !/^\d{1,4}$/.test(high) || Number(low) > Number(high)) return { ok: false };
+    return { ok: true, value: low + "-" + high };
   }
   async function start() {
     if (starting) return;
     if (!account.signedIn) return toast(t("play.lichess.signInFirst"));
     const route = routeDD.value, tc = chosenTC(), check = routeCheck(route, tc);
-    if (check.bullet) { handoff("bullet"); return window.open(webLink(), "_blank", "noopener,noreferrer"); }
+    if (check.web) { handoff(handoffKind(check)); return window.open(webLink(), "_blank", "noopener,noreferrer"); }
     if (!check.ok) return toast(t(check.why));
     const color = colourDD.value, rated = $("#pl-li-rated").checked;
     let url, body;
@@ -358,15 +370,15 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
   $("#pl-li-rated").addEventListener("change", save);
   $("#pl-li-name").addEventListener("input", () => { sayName(""); save(); });
   for (const id of ["#pl-li-min", "#pl-li-inc"]) $(id).addEventListener("input", () => { showTime(); save(); });
-  for (const id of ["#pl-li-low", "#pl-li-high"]) $(id).addEventListener("input", save);
+  rating.addEventListener("input", save);
+  rating.addEventListener("change", save);
 
   const onClick = async (e) => {
     const sign = e.target.closest("[data-li-signin]");
     if (sign) {
       sign.disabled = true;
       try {
-        const r = await api("/api/lichess/login", { method: "POST", body: {} });
-        location.assign(r.url);
+        await lichess.startSignin();
       } catch (err) {
         sign.disabled = false;
         toast(err.message);
@@ -404,7 +416,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
   if (!loaded) {
     loaded = true;
     (async () => {
-      try { account = (await api("/api/lichess/account")) || account; } catch { /* signed out */ }
+      account = await lichess.loadAccount();
       if (dead) return;
       noteChanged(lichessNote());
       show();
@@ -423,11 +435,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
       lichessRangeLow: $("#pl-li-low").value.trim(), lichessRangeHigh: $("#pl-li-high").value.trim(),
     }),
     start,
-    route: () => routeDD.value,
     colour: () => colourDD.value,
-    pick: (which) => openDropdown({ route: routeDD, level: levelDD, time: timeDD, colour: colourDD }[which]),
-    link: () => newestOpen()?.link || "",
-    copyLink: () => { const c = newestOpen(); if (c) copy(c.link, c.id); },
     destroy() {
       dead = true;
       clearInterval(timer);

@@ -1,5 +1,5 @@
 // Eric's Castle auf Deutsch: die Analyse (views/analyse.js): die Seite, die Bedienung, die Angaben zur Partie, der
-// Tab Buch, die Zustände der Engine und die Tasten; dazu die Bausteine der Analyse: die Zugliste, die Anzeige der
+// Tab Buch, die Zustände der Engine; dazu die Bausteine der Analyse: die Zugliste, die Anzeige der
 // Engine und die Zugbewertungen (analysis/*.js). Übersetzt aus en/analyse.js (docs/TRANSLATING.md).
 export default {
   // ── beim Öffnen ──
@@ -191,24 +191,6 @@ export default {
   "analyse.deleted": "Partie gelöscht. Unter Einstellungen → Daten → Papierkorb wiederherstellen.",
   "analyse.undo": "Rückgängig",
 
-  // ── die Tasten (wie ? sie auflistet) ──
-  "analyse.key.prev": "Vorheriger Zug (auch in einer Vorschau)",
-  "analyse.key.next": "Nächster Zug (auch in einer Vorschau)",
-  "analyse.key.arrows": "Deine Pfeile an oder aus",
-  "analyse.key.line": "Die beste Variante der Engine vorschauen (← → gehen sie ab)",
-  "analyse.key.pvBack": "Zurück aus einer Vorschau",
-  "analyse.key.takeBack": "Die Engine aus einem anderen Fenster zurückholen oder es noch einmal versuchen",
-  "analyse.key.tab": "Buch oder Engine: der andere Tab",
-  "analyse.key.db": "Die andere Datenbank im Buch-Tab: Masters oder Lichess",
-  "analyse.key.back": "Aus einer Variante zurück zur Partie",
-  "analyse.key.edit": "Diese Stellung im Brett-Editor bearbeiten",
-  "analyse.key.fav": "Diese Partie zum Favoriten machen, oder nicht mehr",
-  "analyse.key.saveVar": "Diese Variante in der Partie speichern",
-  "analyse.key.removeVar": "Diese gespeicherte Variante entfernen",
-  "analyse.key.play": "Aus dieser Stellung spielen (freies Brett)",
-  "analyse.key.new": "Neue Analyse: das freie Brett in der Grundstellung",
-  "analyse.key.explore": "Andere Partien mit dieser Stellung erkunden",
-
   // ── die Zugbewertungen (analysis/labels.js): das Wort und was es bedeutet ──
   "analyse.label.brilliant": "Brillant",
   "analyse.label.great": "Stark",
@@ -298,21 +280,6 @@ export default {
   "analyse.depthIs": "Analysetiefe: {preset}",
 
   // ── ein Fehlzug (Ungenauigkeit, Fehler, Verpasst, Patzer): der bessere Zug unter der Zugliste ──
-  "analyse.slip.best": "Am besten war {move} ({eval}).",
-  "analyse.slip.line": "Die bessere Variante: klick einen Zug an, um ihn auf dem Brett zu sehen",
-  "analyse.slip.noMore": "Nach diesem Zug kommen keine Fehlzüge mehr.",
-  "analyse.slip.noEarlier": "Vor diesem Zug gibt es keine Fehlzüge.",
-  "analyse.slip.noneAtAll": "Diese Partie hat keine Fehlzüge.",
   "analyse.slip.notYet": "Diese Partie ist noch nicht analysiert.",
   "analyse.previewingBest": "Vorschau auf die bessere Variante, nach {move}. Zieh eine Figur, um von hier aus zu erkunden.",
-
-  // ── die Tasten der Partieanalyse ──
-  "analyse.key.analyse": "Die Partie (neu) analysieren, in der gewählten Tiefe, oder die Analyse abbrechen",
-  "analyse.key.depth": "Die Analysetiefe: Schnell, Standard oder Gründlich",
-  "analyse.key.nextSlip": "Nächster Fehlzug: Ungenauigkeit, Fehler, Verpasst oder Patzer",
-  "analyse.key.prevSlip": "Voriger Fehlzug",
-  "analyse.key.bestLine": "Bei einem Fehlzug die bessere Variante vorschauen (← → gehen sie ab)",
-  "analyse.key.axis": "Der Bewertungsverlauf: Gewinn % oder Bewertung",
-  "analyse.key.download": "Das kommentierte PGN herunterladen",
-  "analyse.key.copy": "Das kommentierte PGN kopieren",
 };

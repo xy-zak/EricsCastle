@@ -1,45 +1,25 @@
 // Settings: appearance (with the language), the board, the library (your names), analysis (auto-analyse and the
-// depth), the data folder, the engine, a pointer to the Explorer (Lichess and Chess.com: the accounts, the contact
-// email), and about.
+// depth), the data folder, the engine, the Lichess account (sign in or out; #/settings/lichess scrolls to it) with a
+// pointer to the Explorer (Live sync, Other games and the contact email), and about.
 // The engine section follows the engine's status live (onEngine): its state (with the install dialog via
 // ensureEngine, the download's progress, or why it can't start), threads and hash (PATCH /api/settings), the user's
 // own engine (POST / DELETE /api/engine/custom), and Stockfish's licence and source.
 import { S, app, THEMES, MOTIONS, PRESETS, languages } from "../state.js";
-import { api, ask, dropdown, openDropdown, esc, key, toast, withKey } from "../ui.js";
+import { api, ask, dropdown, esc, toast } from "../ui.js";
 import { onEngine, ensureEngine, progressWords, mb } from "../engine.js";
+import { loadAccount, onAccount, signOut, startSignin } from "../lichess.js";
 import { isoDate, longDate, resultText } from "../words.js";
 import { t, th, num } from "../i18n/i18n.js";
 
-let live = null;  // the engine section's actions while Settings is on screen, for its keys
-let langDD = null;  // the language's dropdown while Settings is on screen
-let depthDD = null;  // the analysis depth's dropdown while Settings is on screen
-const SET = { group: t("app.view.settings"), view: "settings" };
-key({ ...SET, keys: ["o"], label: t("app.set.key.data"), run: () => app.revealData() });
-key({ ...SET, keys: ["r"], label: t("app.set.key.trash"), run: () => live?.showTrash() });
-key({ ...SET, keys: ["i"], label: t("app.set.languageKey"), run: () => langDD && openDropdown(langDD) });
-
-// the board's checkboxes: setting name, key, and its words in app.set.<name> (the caption), …Box (what the box
-// says) and …Note (the note under it)
-const BOARD = [["coords", "c"], ["legalDots", "l"], ["autoQueen", "q"]];
-const flipSetting = (name) => app.setSettings({ [name]: !S.settings[name] });
-for (const [name, k] of BOARD) key({ ...SET, keys: [k], label: t(`app.set.${name}Box`), run: () => flipSetting(name) });
-
-key({ ...SET, keys: ["y"], label: t("app.set.key.names"), run: () => { const f = document.getElementById("set-names"); f?.focus(); f?.select(); } });
-key({ ...SET, keys: ["a"], label: t("app.set.autoAnalyseBox"), run: () => flipSetting("autoAnalyse") });
-key({ ...SET, keys: ["p"], label: t("app.set.key.depth"), run: () => depthDD && openDropdown(depthDD) });
-key({ ...SET, keys: ["d"], label: t("app.set.key.install"), when: () => !!live?.canInstall(), run: () => live.install() });
-key({ ...SET, keys: ["n"], label: t("app.set.key.threads"), run: () => live && openDropdown(live.threads) });
-key({ ...SET, keys: ["h"], label: t("app.set.key.hash"), run: () => live && openDropdown(live.hash) });
-key({ ...SET, keys: ["u"], label: t("app.set.key.own"), run: () => live?.focusPath() });
-key({ ...SET, keys: ["x"], label: t("app.set.key.reset"), when: () => !!live?.status?.custom && live.status.state !== "installing", run: () => live.reset() });
-key({ ...SET, keys: ["g"], label: t("app.set.key.licence"), when: () => !!live?.status?.licence, run: () => live.open("licence") });
-key({ ...SET, keys: ["s"], label: t("app.set.key.source"), when: () => !!live?.status?.source, run: () => live.open("source") });
+// the board's checkboxes: setting name, and its words in app.set.<name> (the caption), …Box (what the box says) and
+// …Note (the note under it)
+const BOARD = ["coords", "legalDots", "autoQueen"];
 
 const HASHES = [64, 128, 256, 512, 1024, 2048];
 
 export default {
   title: t("app.view.settings"),
-  render(root) {
+  render(root, args = []) {
     root.innerHTML = `
       <section class="page">
         <p class="label faint">${th("app.view.settings")}</p>
@@ -53,25 +33,25 @@ export default {
       </div>
       <h2 class="bar">${th("app.set.board")}</h2>
       <div class="pad set-rows">
-        ${BOARD.map(([name, k]) => `<div class="set-row"><span class="label faint">${th(`app.set.${name}`)}</span><label class="check" data-tip="${esc(withKey(t(`app.set.${name}Box`), k))}"><input type="checkbox" data-set="${name}"> ${th(`app.set.${name}Box`)}</label><p class="faint">${th(`app.set.${name}Note`)}</p></div>`).join("")}
+        ${BOARD.map((name) => `<div class="set-row"><span class="label faint">${th(`app.set.${name}`)}</span><label class="check" data-tip="${esc(t(`app.set.${name}Box`))}"><input type="checkbox" data-set="${name}"> ${th(`app.set.${name}Box`)}</label><p class="faint">${th(`app.set.${name}Note`)}</p></div>`).join("")}
       </div>
       <h2 class="bar">${th("app.view.library")}</h2>
       <div class="pad set-rows">
         <div class="set-row"><label class="label faint" for="set-names">${th("app.set.names")}</label><input class="field" id="set-names" maxlength="2000" spellcheck="false" autocomplete="off"
-          placeholder="${esc(t("app.set.namesPlaceholder"))}" data-tip="${esc(withKey(t("app.set.namesTip"), "y"))}"><p class="faint">${th("app.set.namesNote")}</p></div>
+          placeholder="${esc(t("app.set.namesPlaceholder"))}" data-tip="${esc(t("app.set.namesTip"))}"><p class="faint">${th("app.set.namesNote")}</p></div>
       </div>
       <h2 class="bar">${th("app.set.analysis")}</h2>
       <div class="pad set-rows">
-        <div class="set-row"><span class="label faint">${th("app.set.autoAnalyse")}</span><label class="check" data-tip="${esc(withKey(t("app.set.autoAnalyseBox"), "a"))}"><input type="checkbox" data-set="autoAnalyse"> ${th("app.set.autoAnalyseBox")}</label><p class="faint">${th("app.set.autoAnalyseNote")}</p></div>
+        <div class="set-row"><span class="label faint">${th("app.set.autoAnalyse")}</span><label class="check" data-tip="${esc(t("app.set.autoAnalyseBox"))}"><input type="checkbox" data-set="autoAnalyse"> ${th("app.set.autoAnalyseBox")}</label><p class="faint">${th("app.set.autoAnalyseNote")}</p></div>
         <div class="set-row"><span class="label faint" id="l-depth">${th("app.set.depth")}</span><span data-slot="depth"></span><p class="faint">${th("app.set.depthNote")}</p></div>
       </div>
       <h2 class="bar">${th("app.set.data")}</h2>
       <div class="pad set-rows">
-        <div class="set-row"><span class="label faint">${th("app.set.dataFolder")}</span><code>${esc(S.info.data)}</code><p><button class="bk" type="button" data-reveal data-tip="${esc(withKey(t("app.set.key.data"), "o"))}">${th("app.set.openFolder")}</button></p></div>
+        <div class="set-row"><span class="label faint">${th("app.set.dataFolder")}</span><code>${esc(S.info.data)}</code><p><button class="bk" type="button" data-reveal data-tip="${esc(t("app.set.key.data"))}">${th("app.set.openFolder")}</button></p></div>
         <div class="set-row set-trash"><span class="label faint">${th("app.set.trash")}</span>
           <span class="set-acts">
-            <button class="bk" type="button" data-trash-show aria-expanded="false" data-tip="${esc(withKey(t("app.set.key.trash"), "r"))}">${th("app.set.trashShow")}</button>
-            <button class="do del" type="button" data-trash-empty>${th("app.set.trashEmptyButton")}</button>
+            <button class="bk" type="button" data-trash-show aria-expanded="false" data-tip="${esc(t("app.set.key.trash"))}">${th("app.set.trashShow")}</button>
+            <button class="do stop" type="button" data-trash-empty>${th("app.set.trashEmptyButton")}</button>
           </span>
           <p class="faint" data-trash-line></p>
           <div class="trash-list" data-trash-list hidden></div>
@@ -84,13 +64,16 @@ export default {
         <div class="set-row"><span class="label faint" id="l-hash">${th("app.set.hash")}</span><span data-slot="hash"></span><p class="faint">${th("app.set.hashNote")}</p></div>
         <div class="set-row"><label class="label faint" for="set-path">${th("app.set.own")}</label>
           <span class="set-path"><input class="field num" id="set-path" spellcheck="false" autocomplete="off" placeholder="${esc(t("app.set.ownPlaceholder"))}" aria-describedby="set-path-check"
-            data-tip="${esc(withKey(t("app.set.ownTip"), "u"))}"><button class="do" type="button" data-eng="use" data-tip="${esc(withKey(t("app.set.useTip"), "Enter"))}">${th("app.set.use")}</button></span>
+            data-tip="${esc(t("app.set.ownTip"))}"><button class="do" type="button" data-eng="use" data-tip="${esc(t("app.set.useTip"))}">${th("app.set.use")}</button></span>
           <div><p class="faint">${th("app.set.ownNote")}</p><p class="set-check" id="set-path-check" role="status" hidden></p></div></div>
         <div class="set-row"><span class="label faint">${th("app.set.licence")}</span><span class="set-eng-links">${th("app.set.stockfishLicence")}</span><p class="faint">${th("app.set.stockfishNote")}</p></div>
       </div>
-      <h2 class="bar">${th("app.set.sites")}</h2>
-      <div class="pad set-rows">
-        <div class="set-row"><span class="label faint">${th("app.set.sites")}</span><span><a class="set-link" href="#/explorer" data-tip="${esc(withKey(t("app.view.explorer"), "1"))}">${th("app.set.sitesHere")}</a></span><p class="faint">${th("app.set.sitesNote")}</p></div>
+      <h2 class="bar" id="set-lichess-h">${th("app.set.sites")}</h2>
+      <div class="pad set-rows set-lichess" id="set-lichess">
+        <div class="set-row"><span class="label faint" id="l-lichess">${th("app.set.lichess")}</span>
+          <span class="set-li" data-signin aria-labelledby="l-lichess"></span>
+          <div class="set-li-note" data-signin-note></div></div>
+        <div class="set-row"><span class="label faint">${th("app.set.sites")}</span><span><a class="set-link" href="#/explorer" data-tip="${esc(t("app.view.explorer"))}">${th("app.set.sitesHere")}</a></span><p class="faint">${th("app.set.sitesNote")}</p></div>
       </div>
       <h2 class="bar">${th("app.set.about")}</h2>
       <div class="pad set-rows">
@@ -106,22 +89,20 @@ export default {
     mot.setAttribute("aria-labelledby", "l-motion");
     lang.setAttribute("aria-labelledby", "l-lang");
     lang.id = "set-lang";
-    lang.dataset.tip = withKey(t("app.set.languageKey"), "i");
+    lang.dataset.tip = t("app.set.languageKey");
     theme.addEventListener("change", () => app.setSettings({ theme: theme.value }));
     mot.addEventListener("change", () => app.setSettings({ motion: mot.value }));
     lang.addEventListener("change", () => app.setLanguage(lang.value).then(sync));  // reloads the page once it's saved
     $('[data-slot="theme"]').replaceWith(theme);
     $('[data-slot="motion"]').replaceWith(mot);
     $('[data-slot="lang"]').replaceWith(lang);
-    langDD = lang;
     // the analysis depth: the preset Analyse game, Analyse all and auto-analyse use
     const depth = dropdown(PRESETS, S.settings.analysisPreset || "standard", { name: t("app.set.depth") });
     depth.setAttribute("aria-labelledby", "l-depth");
     depth.id = "set-depth";
-    depth.dataset.tip = withKey(t("app.set.depthTip"), "p");
+    depth.dataset.tip = t("app.set.depthTip");
     depth.addEventListener("change", () => app.setSettings({ analysisPreset: depth.value }).then(sync));
     $('[data-slot="depth"]').replaceWith(depth);
-    depthDD = depth;
     $("[data-reveal]").addEventListener("click", () => app.revealData());
     // your names: typed with commas between, saved on leaving the field (or Enter); the server tidies them
     const namesEl = $("#set-names");
@@ -138,6 +119,72 @@ export default {
     });
     const boxes = root.querySelectorAll("[data-set]");
     boxes.forEach((b) => b.addEventListener("change", () => app.setSettings({ [b.dataset.set]: b.checked }).then(sync)));
+
+    // ── the Lichess account: the sign-in card as a settings row, kept in step by the socket ──
+    const liAc = new AbortController(), liSignal = liAc.signal;
+    const signinEl = $("[data-signin]"), signinNote = $("[data-signin-note]");
+    let account = { signedIn: false };
+    const drawSignin = (a) => {
+      account = a || { signedIn: false };
+      if (!account.signedIn) {
+        signinEl.innerHTML = `<button class="do go" type="button" data-signin-go data-tip="${esc(t("sync.in.button"))}">${th("sync.in.button")}</button>`;
+        signinNote.innerHTML = `<p class="faint">${th("sync.in.what")}</p><ul class="sy-gains"><li>${th("sync.in.faster")}</li><li>${th("sync.in.explorer")}</li><li>${th("sync.in.play")}</li></ul>`;
+        return;
+      }
+      if (account.invalid) {
+        signinEl.innerHTML = `<button class="do go" type="button" data-signin-go data-tip="${esc(t("sync.in.again"))}">${th("sync.in.again")}</button>`;
+        signinNote.innerHTML = `<p class="faint">${th("sync.in.invalid")}</p>`;
+        return;
+      }
+      signinEl.innerHTML = `<span>${th("sync.in.as")} <a class="plr-name" href="${esc(account.url)}" target="_blank" rel="noopener noreferrer">${account.title ? `<span class="plr-title">${esc(account.title)}</span>` : ""}${esc(account.username)}</a></span>
+        <button class="do stop" type="button" data-signin-out data-tip="${esc(t("sync.in.signOut"))}">${th("sync.in.signOut")}</button>`;
+      signinNote.innerHTML = `${account.expires ? `<p class="faint">${th("sync.in.validUntil", { date: isoDate(account.expires) })}</p>` : ""}<p class="faint">${th("sync.in.note")}</p>`;
+    };
+    signinEl.addEventListener("click", async (e) => {
+      const go = e.target.closest("[data-signin-go]");
+      if (go) {
+        go.disabled = true;
+        try {
+          await startSignin(liSignal);
+        } catch (err) {
+          if (!liSignal.aborted) { go.disabled = false; toast(err.message); }
+        }
+        return;
+      }
+      const out = e.target.closest("[data-signin-out]");
+      if (out) {
+        if (!(await ask(t("app.set.signOutTitle"), t("app.set.signOutText"), t("app.set.signOut"), "do stop"))) return;
+        out.disabled = true;
+        try {
+          await signOut(liSignal);
+          drawSignin(await loadAccount(liSignal));
+        } catch (err) {
+          if (!liSignal.aborted) { out.disabled = false; toast(err.message); }
+        }
+      }
+    }, { signal: liSignal });
+    const offAccount = onAccount((m) => { if (!liSignal.aborted) drawSignin(m); });
+    liSignal.addEventListener("abort", offAccount);
+    const accountP = loadAccount(liSignal);
+    accountP.then((a) => { if (!liSignal.aborted) drawSignin(a); });
+    // #/settings/lichess (or #/settings/signin/<outcome>, the sign-in's return): scroll the section into view after the
+    // view's entrance animation, as the Explorer does for Other games
+    const scrollLichess = () => {
+      const sec = $("#set-lichess-h");
+      const enter = document.getAnimations().filter((a) => a.animationName === "view-in").map((a) => a.finished);
+      Promise.allSettled(enter).then(() => { if (!liSignal.aborted) sec.scrollIntoView({ block: "start", behavior: "instant" }); });
+    };
+    if (args[0] === "signin") {
+      const outcome = args[1];
+      app.setArgs(["lichess"], { replace: true });
+      accountP.then((a) => {
+        if (liSignal.aborted) return;
+        toast(outcome === "ok" ? t("sync.in.ok", { name: a.username || "" })
+          : outcome === "denied" ? t("sync.in.denied")
+          : outcome === "expired" ? t("sync.in.expired") : t("sync.in.failed"));
+      });
+    }
+    if (args[0] === "signin" || args[0] === "lichess") scrollLichess();
 
     let status = null, busy = false, dead = false;  // the engine's last status; a custom path or reset on its way
     // ── the trash: deleted games, kept 30 days, restored here or emptied for good ──
@@ -177,7 +224,7 @@ export default {
     });
     trashEmpty.addEventListener("click", async () => {
       if (!trashItems.length) return;
-      if (!(await ask(t("app.set.trashEmptyTitle"), t("app.set.trashEmptyText"), t("app.set.trashEmptyButton"), "do del"))) return;
+      if (!(await ask(t("app.set.trashEmptyTitle"), t("app.set.trashEmptyText"), t("app.set.trashEmptyButton"), "do stop"))) return;
       try {
         await api("/api/trash", { method: "DELETE" });
       } catch (err) {
@@ -208,8 +255,8 @@ export default {
     const hash = dropdown(hashOpts, S.settings.engineHash ?? 256, { name: t("app.set.hash") });
     threads.setAttribute("aria-labelledby", "l-threads");
     hash.setAttribute("aria-labelledby", "l-hash");
-    threads.dataset.tip = withKey(t("app.set.threadsTip"), "n");
-    hash.dataset.tip = withKey(t("app.set.hashTip"), "h");
+    threads.dataset.tip = t("app.set.threadsTip");
+    hash.dataset.tip = t("app.set.hashTip");
     threads.id = "set-threads";
     hash.id = "set-hash";
     threads.addEventListener("change", () => app.setSettings({ engineThreads: threads.value }).then(sync));
@@ -230,7 +277,7 @@ export default {
     }
     fillChoices(0);
 
-    // a setting changed elsewhere (T, M or a key), or refused by the server: show it as it is
+    // a setting changed elsewhere, or refused by the server: show it as it is
     const sync = () => {
       theme.value = S.settings.theme;
       if (document.activeElement !== namesEl) namesEl.value = namesText();
@@ -245,15 +292,14 @@ export default {
 
     // ── the engine's state, drawn from its status on every change ──
     const stateEl = $(".set-eng-state"), noteEl = $(".set-eng-note"), pathEl = $("#set-path"), check = $("#set-path-check");
-    function link(text, href, k) {
+    function link(text, href) {
       const a = document.createElement("a");
       a.className = "inl set-link";
       a.textContent = text;
       a.href = href;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
-      a.dataset.tip = withKey(text, k);
-      return a;
+            return a;
     }
     function action(text, act, tip) {
       const b = document.createElement("button");
@@ -283,7 +329,7 @@ export default {
         stateEl.append(code);
         noteEl.append(para("faint", t(st.custom ? "app.set.yourEngine" : "app.set.downloaded")));
         if (st.error) noteEl.append(para("set-bad", st.error));
-        if (!st.custom && st.supported) noteEl.append(actionRow(t("app.set.redownload"), "install", withKey(t("app.set.redownloadTip"), "d")));
+        if (!st.custom && st.supported) noteEl.append(actionRow(t("app.set.redownload"), "install", t("app.set.redownloadTip")));
       } else if (st.state === "installing") {
         const p = st.progress, frac = p && p.stage === "download" && p.total > 0 ? Math.min(1, p.done / p.total) : p && p.stage !== "download" ? 1 : 0;
         const bar = document.createElement("div"), fill = document.createElement("i");
@@ -298,18 +344,18 @@ export default {
       } else if (st.state === "broken") {
         stateEl.append(para(null, t("app.set.broken")));
         noteEl.append(para("set-bad", st.error || t("app.set.brokenNote")));
-        if (st.supported && !st.custom) noteEl.append(actionRow(t("app.engine.download"), "install", withKey(t("app.set.downloadTip"), "d")));
+        if (st.supported && !st.custom) noteEl.append(actionRow(t("app.engine.download"), "install", t("app.set.downloadTip")));
         if (st.custom) noteEl.append(para("faint", t("app.set.brokenOwn")));
       } else {
         stateEl.append(para("faint", t("app.set.missing")));
         noteEl.append(para("faint", !st.supported ? t("app.set.noDownload")
           : st.asset ? t("app.set.missingNoteSize", { version, mb: mb(st.asset.size) }) : t("app.set.missingNote", { version })));
         if (st.error) noteEl.append(para("set-bad", st.error));
-        if (st.supported) noteEl.append(actionRow(t("app.engine.download"), "install", withKey(t("app.set.downloadTip"), "d")));
+        if (st.supported) noteEl.append(actionRow(t("app.engine.download"), "install", t("app.set.downloadTip")));
       }
       // your own engine: Reset when it's in use; neither Use nor Reset while an install owns the engine folder
       const reset = $('[data-eng="reset"]');
-      if (st.custom && !reset) $(".set-path").append(action(t("app.set.reset"), "reset", withKey(t("app.set.resetTip"), "x")));
+      if (st.custom && !reset) $(".set-path").append(action(t("app.set.reset"), "reset", t("app.set.resetTip")));
       if (!st.custom && reset) reset.remove();
       const installing = st.state === "installing";
       $('[data-eng="use"]').disabled = installing;
@@ -319,8 +365,8 @@ export default {
       // licence and source
       const links = $(".set-eng-links");
       links.replaceChildren();
-      if (st.licence) links.append(link(t("app.set.licenceLink"), st.licence, "g"));
-      if (st.source) links.append(link(t("app.set.sourceLink"), st.source, "s"));
+      if (st.licence) links.append(link(t("app.set.licenceLink"), st.licence));
+      if (st.source) links.append(link(t("app.set.sourceLink"), st.source));
       $(".set-threads-note").textContent = st.cores ? t("app.set.threadsNoteCores", { n: st.cores }) : t("app.set.threadsNote");
       fillChoices(st.cores);
     }
@@ -389,22 +435,11 @@ export default {
     const onPathKey = (e) => { if (e.key === "Enter") { e.preventDefault(); useCustom(); } };
     pathEl.addEventListener("keydown", onPathKey);
     const off = onEngine(draw);
-    live = {
-      threads, hash,
-      get status() { return status; },
-      canInstall: () => !!status && status.state !== "installing" && status.supported && !status.custom,
-      install, reset,
-      showTrash: () => { if (trashList.hidden) trashShow.click(); else trashShow.focus(); },
-      focusPath: () => { pathEl.scrollIntoView({ block: "nearest", behavior: "instant" }); pathEl.focus(); pathEl.select(); },
-      open: (which) => status?.[which] && window.open(status[which], "_blank", "noopener,noreferrer"),
-    };
 
     return () => {
       dead = true;
-      live = null;
-      langDD = null;
-      depthDD = null;
       off();
+      liAc.abort();
       root.removeEventListener("click", onClick);
       document.removeEventListener("settings", sync);
     };

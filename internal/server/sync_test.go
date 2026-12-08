@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -332,5 +333,155 @@ func TestCloseSavesCursor(t *testing.T) {
 	}
 	if st, _ := s.sync.State(store.Lichess, "Z_sl"); st.State != syncer.StateCancelled {
 		t.Errorf("state: %+v", st)
+	}
+}
+
+// pollTestServer is a server with Z_sl (Lichess, Auto on) and a fake Lichess, polling every 30 ms.
+func pollTestServer(t *testing.T) (*Server, *fakeLichess) {
+	t.Helper()
+	s := newTestServer(t)
+	s.autoEvery = 30 * time.Millisecond
+	f := withLichess(s, &fakeLichess{games: fakeGames(2)})
+	if err := s.store.AddPlayer(store.Player{Site: store.Lichess, Name: "Z_sl", Auto: true}); err != nil {
+		t.Fatal(err)
+	}
+	return s, f
+}
+
+// allStacks is every goroutine's stack, whole.
+func allStacks() string {
+	for size := 1 << 20; ; size *= 2 {
+		buf := make([]byte, size)
+		if n := runtime.Stack(buf, true); n < size {
+			return string(buf[:n])
+		}
+	}
+}
+
+func (f *fakeLichess) streams() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.opts)
+}
+
+// waitFor polls cond for up to 5 s.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); !cond(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+// With Auto on, the app syncs a Lichess player at its start and then on every tick, quietly (auto: true on the
+// state); a game that turns up meanwhile is added and said so; Chess.com's players aren't polled; Auto off, or the
+// server closing, stops the ticks.
+func TestAutoSyncPolls(t *testing.T) {
+	s, f := pollTestServer(t)
+	c, _ := dialWS(t, s)
+	read(t, c, "hello")
+	if err := s.StartAutoSync(); err != nil {
+		t.Fatal(err)
+	}
+	if m := readSync(t, c, "done"); m["added"] != 2.0 || m["auto"] != nil {
+		t.Fatalf("the start's sync is not quiet: %v", m)
+	}
+
+	// the ticks: more streams, each marked auto, nothing added
+	waitFor(t, "two polls", func() bool { return f.streams() >= 3 })
+	f.mu.Lock()
+	f.games = append(f.games, fakeGames(3)[2])
+	f.mu.Unlock()
+	var m map[string]any
+	for m = readSync(t, c, "done"); m["added"] != 1.0; m = readSync(t, c, "done") {
+		if m["auto"] != true || m["added"] != 0.0 {
+			t.Fatalf("a poll: %v", m)
+		}
+	}
+	if m["auto"] != true || m["name"] != "Z_sl" {
+		t.Errorf("the poll that found a game: %v", m)
+	}
+	if p, _ := s.store.Player(store.Lichess, "z_sl"); p.Games != 3 {
+		t.Errorf("player: %+v", p)
+	}
+	if w := do(s, "GET", "/api/players", "", nil); !strings.Contains(w.Body.String(), `"auto":true`) {
+		t.Errorf("players: %s", w.Body)
+	}
+
+	// Chess.com isn't polled
+	s.store.AddPlayer(store.Player{Site: store.ChessCom, Name: "eric", Auto: true})
+	n := f.streams()
+	waitFor(t, "more polls", func() bool { return f.streams() >= n+3 })
+	if _, ok := s.sync.State(store.ChessCom, "eric"); ok {
+		t.Error("a Chess.com player was polled")
+	}
+
+	// Auto off: no more streams once the one running has ended
+	w := do(s, "PATCH", "/api/players/lichess/Z_sl", `{"auto":false}`, jsonHdr)
+	if w.Code != http.StatusOK {
+		t.Fatalf("patch: %d %s", w.Code, w.Body)
+	}
+	waitFor(t, "the poll to settle", func() bool {
+		st, _ := s.sync.State(store.Lichess, "Z_sl")
+		return st.Final()
+	})
+	n = f.streams()
+	time.Sleep(150 * time.Millisecond)
+	if f.streams() != n {
+		t.Errorf("streams after Auto off: %d, was %d", f.streams(), n)
+	}
+
+	// and on again, from the next tick
+	do(s, "PATCH", "/api/players/lichess/Z_sl", `{"auto":true}`, jsonHdr)
+	waitFor(t, "a poll after Auto on", func() bool { return f.streams() > n })
+}
+
+// Close ends the poll: no tick after it, and its goroutine is gone.
+func TestAutoSyncStopsOnClose(t *testing.T) {
+	s, f := pollTestServer(t)
+	if err := s.StartAutoSync(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "polls", func() bool { return f.streams() >= 3 })
+	done := make(chan struct{})
+	go func() { s.stopPoll(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the poll didn't stop")
+	}
+	s.sync.Close() // (as Close does next) the syncs in flight end
+	n := f.streams()
+	time.Sleep(150 * time.Millisecond)
+	if f.streams() != n {
+		t.Errorf("streams after the poll stopped: %d, was %d", f.streams(), n)
+	}
+	if n := strings.Count(allStacks(), "(*Server).pollAuto"); n != 0 {
+		t.Errorf("%d pollAuto goroutines still there", n)
+	}
+}
+
+// The tick doesn't start before StartAutoSync, and a second StartAutoSync doesn't start a second ticker.
+func TestAutoSyncTicksOnce(t *testing.T) {
+	s, f := pollTestServer(t)
+	time.Sleep(100 * time.Millisecond)
+	if f.streams() != 0 {
+		t.Fatalf("a poll before StartAutoSync: %d", f.streams())
+	}
+	for range 2 {
+		if err := s.StartAutoSync(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// (the other tests' servers are closed, so theirs are gone: Close waits for the poll; a goroutine only just
+	// started may not show yet)
+	got := 0
+	for end := time.Now().Add(2 * time.Second); got == 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		got = strings.Count(allStacks(), "(*Server).pollAuto")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if got = strings.Count(allStacks(), "(*Server).pollAuto"); got != 1 {
+		t.Errorf("%d pollAuto goroutines", got)
 	}
 }

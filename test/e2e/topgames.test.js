@@ -30,7 +30,7 @@ const FINAL = ['done', 'error', 'cancelled'];
   // Search, then wait for the search to end and its rows to be in
   async function search() {
     const before = (await state())?.id || 0;
-    await page.click('[data-sgo]');
+    await page.click('[data-sgo-pos]');
     const st = await until(async () => { const s = await state(); return s && s.id > before && FINAL.includes(s.state) ? s : null; }, 30000);
     await until(async () => (await rows()) === (st?.matched || 0), 5000);
     await frames(page);
@@ -45,9 +45,9 @@ const FINAL = ['done', 'error', 'cancelled'];
   const bookHref = await page.getAttribute('.an-bk-games a.an-bk-game', 'href');
   ok(/^#\/explorer\/top\/masters\//.test(bookHref), 'a masters top game links to Other games: ' + bookHref);
   await page.click('.an-bk-games a.an-bk-game');
-  await page.waitForSelector('[data-mode-top]:not([hidden])');
-  ok(await page.getAttribute('[data-mode-btn="top"]', 'aria-pressed') === 'true', 'Other games opened in top mode');
-  ok(await page.getAttribute('[data-db="masters"]', 'aria-pressed') === 'true', 'with the masters database');
+  await page.waitForSelector('[data-panel-position]:not([hidden])');
+  ok(await page.getAttribute('[data-tab-btn="position"]', 'aria-selected') === 'true', 'Other games opened on the position tab');
+  ok(await page.getAttribute('[data-src="masters"]', 'aria-pressed') === 'true', 'with the masters source');
   ok(page.url().endsWith('#/explorer'), 'the address is #/explorer at once: ' + page.url());
   await page.waitForSelector('[data-spre] [data-pre-body] .movelist');
   ok(/Carlsen/.test(await text('.sy-pre-who')), 'the game is previewed: ' + (await text('.sy-pre-who')).trim());
@@ -65,8 +65,8 @@ const FINAL = ['done', 'error', 'cancelled'];
   // ── the form directly: masters, the position after 1.e4, with results ──
   await page.goto(BASE + '#/explorer');
   await page.waitForSelector('[data-sform]');
-  await page.click('[data-mode-btn="top"]');
-  await page.click('[data-db="masters"]');
+  await page.click('[data-tab-btn="position"]');
+  await page.click('[data-src="masters"]');
   await page.fill('[data-sform] input[name=fen]', E4_FEN);
   await page.dispatchEvent('[data-sform] input[name=fen]', 'change');
   await until(async () => /King's Pawn/.test(await text('[data-posname]')), 5000);
@@ -75,19 +75,24 @@ const FINAL = ['done', 'error', 'cancelled'];
   ok((await text('[data-srows]')).includes('Firouzja'), 'the explorer\'s game is in the table');
 
   // ── Lichess signed out: the sign-in line, Search off ──
-  await page.click('[data-db="lichess"]');
+  await page.click('[data-src="lichess"]');
   await until(async () => page.isVisible('[data-top-signin]'), 5000);
   ok(/Sign in to Lichess/.test(await text('[data-top-signin]')), 'Lichess signed out: the sign-in line');
-  ok(await page.isDisabled('[data-sgo]'), 'and Search is off');
+  ok(await page.isDisabled('[data-sgo-pos]'), 'and Search is off');
 
-  // ── sign in through the fake, then Lichess top games: Top and Recent, and no slow hint ──
+  // ── sign in through the fake (in Settings), then back for Lichess top games: Top and Recent, and no slow hint ──
+  await page.click('[data-top-signin] a[href="#/settings/lichess"]');
+  await page.waitForSelector('[data-signin-go]');
   await page.click('[data-signin-go]');
   await until(async () => /Signed in to Lichess as Z_sl\./.test(await toast()), 15000);
-  await until(async () => page.url().endsWith('#/explorer'), 5000);
+  await until(async () => page.url().endsWith('#/settings/lichess'), 5000);
+  await page.goto(BASE + '#/explorer');
   await page.waitForSelector('[data-sform]');
+  await page.click('[data-tab-btn="position"]');
+  await page.click('[data-src="lichess"]');
   await until(async () => page.isVisible('[data-top-signin]') === false, 5000);
-  ok(await page.isDisabled('[data-sgo]') === false, 'signed in: Search is on');
-  ok(await page.isHidden('[data-slow]'), 'the slow hint is gone when signed in');
+  ok(await page.isDisabled('[data-sgo-pos]') === false, 'signed in: Search is on');
+  ok(await page.isHidden('[data-slow-pos]'), 'the slow hint is gone when signed in');
   const li = await search();
   ok(li.matched > 0 && (await rows()) > 0, 'Lichess top games found: ' + li.matched);
   const lists = await page.$$eval('[data-srows] .sy-list', (els) => els.map((e) => e.textContent.trim()));

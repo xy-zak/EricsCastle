@@ -1,4 +1,4 @@
-// Eric's Castle in English: the app's frame (the top bar, the keys, dialogs and menus), the words views
+// Eric's Castle in English: the app's frame (the top bar, dialogs and menus), the words views
 // share (the views' names, sides, dates), the engine's install dialog, Guide and Settings.
 //
 // English is the source every other language is translated from (docs/TRANSLATING.md). One entry per line:
@@ -43,7 +43,7 @@ export default {
   "app.cancel": "Cancel",
   "app.close": "Close",
 
-  // the views, as the tabs, the keys and the window's title name them
+  // the views, as the tabs and the window's title name them
   "app.view.home": "Home",
   "app.view.explorer": "Explorer",
   "app.view.library": "Library",
@@ -70,28 +70,13 @@ export default {
 
   // a setting and its value: the toast after T and M
   "app.viewFailed": "This page couldn't be shown: {error}",
-  "app.themeIs": "Theme: {value}",
-  "app.motionIs": "Motion: {value}",
 
   // ── keys ──
-  "app.keys.title": "Keys",
-  "app.keys.goTo": "Go to",
   "app.keys.anywhere": "Anywhere",
-  "app.keys.close": "Close the top-most thing",
-  "app.keys.show": "Show the keys",
-  "app.keys.theme": "Switch theme: system, light, dark",
-  "app.keys.motion": "Switch motion: expressive, calm, off",
-  // the keys' names, as tooltips and the keys list show them
-  "app.key.space": "Space",
+  // the keys' names, as the Guide and the tooltips show them
   "app.key.escape": "Esc",
-  "app.key.enter": "Enter",
   "app.key.home": "Home",
   "app.key.end": "End",
-  "app.key.pageUp": "Page Up",
-  "app.key.pageDown": "Page Down",
-  "app.key.backspace": "Backspace",
-  "app.key.delete": "Delete",
-  "app.key.tab": "Tab",
 
   // ── menus ──
   "app.menu.search": "Type to search",
@@ -115,6 +100,7 @@ export default {
   "app.months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
   "app.monthsLong": "January February March April May June July August September October November December",
   "app.date.dmy": "{d} {month} {y}",
+  "app.date.dm": "{d} {month}",
   "app.date.my": "{month} {y}",
   // how long ago (words.js ago): "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago", then "on 4 Mar 2023"
   "app.ago.now": "just now",
@@ -197,7 +183,7 @@ export default {
   "app.guide.import.2": "Or use <b>+ Import</b>: paste PGN or a FEN, or choose files.",
   "app.guide.import.3": "Games you already have are skipped. A broken game is listed with its line; the rest still come in.",
   "app.guide.lichess": "Playing on Lichess",
-  "app.guide.lichess.1": "Sign in on the Explorer.",
+  "app.guide.lichess.1": "Sign in under Settings → Lichess and Chess.com.",
   "app.guide.lichess.2": "In Play, choose Lichess: seek a game, challenge a player, make an open challenge, or play the Lichess AI.",
   "app.guide.lichess.3": "Bullet is played on lichess.org. Every finished game is saved here and analysed.",
   "app.guide.fair": "Fair play",
@@ -207,19 +193,12 @@ export default {
   "app.guide.data.2": "Each game is a <code>.pgn</code> file in <code>games</code>, readable by any chess program.",
   "app.guide.data.3": "Deleted games stay in the trash for 30 days. Restore them from Settings.",
   "app.guide.keys": "Keys",
-  "app.guide.keysText": "Every action has a key, named in its tooltip. These are the ones worth knowing.",
-  "app.guide.k.tabs": "Go to a tab",
-  "app.guide.k.home": "The title page",
+  "app.guide.keysText": "Almost everything is a button or a menu. These few keys are all there is.",
   "app.guide.k.search": "Search the games",
-  "app.guide.k.all": "Every key for the view you're in",
-  "app.guide.k.close": "Close the top-most thing",
-  "app.guide.k.theme": "Switch theme",
-  "app.guide.k.motion": "Switch motion",
   "app.guide.k.step": "Back and forward a move",
   "app.guide.k.flip": "Flip the board",
-  "app.guide.k.engine": "The engine on or off",
-  "app.guide.k.analyse": "Analyse the game",
-  "app.guide.allKeys": "Every key, view by view",
+  "app.guide.k.ends": "To the start, and to the end",
+  "app.guide.k.pv": "Back from a previewed engine line",
 
   // ── Settings ──
   "app.set.appearance": "Appearance",
@@ -261,7 +240,6 @@ export default {
   "app.set.namesNote": "The names you play under, with commas between: your Lichess username, the name on the games you import. A game with one of them on either side is one of yours in the library; games played here always are.",
   "app.set.namesPlaceholder": "e.g. ericthered, Eric Bohlmann",
   "app.set.namesTip": "The names you play under",
-  "app.set.key.names": "Your names",
   "app.set.engine": "Engine",
   "app.set.asking": "Asking the engine…",
   "app.set.threads": "Threads",
@@ -283,10 +261,14 @@ export default {
   "app.set.licence": "Licence",
   "app.set.stockfishLicence": "Stockfish: GPL-3",
   "app.set.stockfishNote": "Stockfish is free software by the Stockfish developers (GNU GPL version 3), downloaded unchanged from its official release.",
-  // Lichess and Chess.com: their accounts and the contact email are on the Explorer tab
+  // Lichess and Chess.com: the sign-in here, the accounts, the search and the contact email on the Explorer tab
   "app.set.sites": "Lichess and Chess.com",
+  "app.set.lichess": "Lichess account",
+  "app.set.signOutTitle": "Sign out of Lichess?",
+  "app.set.signOutText": "The account stays in Live sync, and its games stay in the library. You can sign in again any time.",
+  "app.set.signOut": "Sign out",
   "app.set.sitesHere": "On the Explorer tab",
-  "app.set.sitesNote": "The accounts kept in step, the search of anyone's games, and the contact email the requests carry.",
+  "app.set.sitesNote": "Live sync, the search of anyone's games, and the contact email the requests carry.",
   "app.set.about": "About",
   "app.set.version": "Version",
   "app.set.appLicence": "With Allo (SIL Open Font License), chess.js (BSD 2-Clause), the Lichess openings list (CC0) and, once downloaded, Stockfish (GPL-3).",
@@ -320,7 +302,6 @@ export default {
   "app.set.againText": "It downloads {version} again and checks it. The engine you have keeps working until the new one is ready.",
   "app.set.againTextSize": "It downloads {version} again (about {mb} MB) and checks it. The engine you have keeps working until the new one is ready.",
   "app.set.againButton": "Download",
-  // Settings' keys
   // Settings → Analysis: auto-analyse and the depth (state.js PRESETS)
   "app.set.analysis": "Analysis",
   "app.set.autoAnalyse": "Auto-analyse",
@@ -329,7 +310,6 @@ export default {
   "app.set.depth": "Depth",
   "app.set.depthNote": "How hard the engine looks at each position, for Analyse game, Analyse all and auto-analyse. The more extensive, the more exact, and the slower.",
   "app.set.depthTip": "How deeply games are analysed",
-  "app.set.key.depth": "Pick the analysis depth",
   "app.preset.quick": "Quick",
   "app.preset.quickNote": "fastest",
   "app.preset.standard": "Standard",
@@ -338,11 +318,4 @@ export default {
   "app.preset.deepNote": "slowest, most exact",
   "app.set.key.data": "Open the data folder",
   "app.set.key.trash": "Show the trash",
-  "app.set.key.install": "Engine: download Stockfish (or download it again)",
-  "app.set.key.threads": "Engine: pick the threads",
-  "app.set.key.hash": "Engine: pick the hash (memory)",
-  "app.set.key.own": "Engine: use my own engine (type its path)",
-  "app.set.key.reset": "Engine: back to the downloaded Stockfish",
-  "app.set.key.licence": "Engine: Stockfish's licence (GPL-3)",
-  "app.set.key.source": "Engine: Stockfish's source code",
 };

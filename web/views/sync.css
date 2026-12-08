@@ -1,19 +1,10 @@
-/* The Sync tab (web/views/sync.js, players.js, search.js): Lichess sign-in, the live sync of your accounts, and Other
-   games (the search). Settings' rows (.set-row), the library's filters (.lib-f) and its score boxes (.sc) are reused
-   as they are; shared components are in theme.css. */
+/* The Sync tab (web/views/sync.js, players.js, search.js): the live sync of your accounts, and Other games (the
+   search). Settings' rows (.set-row), the library's filters (.lib-f) and its score boxes (.sc) are reused as they
+   are; shared components are in theme.css. The Lichess sign-in lives in Settings now. */
 
 .sy-note { margin-bottom: 1.25rem; }
 
-/* ── 1. Lichess sign-in: a quiet card on the warm paper, what it will bring on the left, the button on the right ── */
-.sy-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 2.5rem; padding: 1rem 1.25rem; background: var(--fill); }
-.sy-card-what { margin: 0 0 0.25rem; color: var(--ink-2); font-size: 0.875rem; }
-.sy-gains { display: flex; flex-wrap: wrap; gap: 0.125rem 0; margin: 0; padding: 0; list-style: none; font-size: 1.0625rem; letter-spacing: -.01em; }
-.sy-gains li + li::before { content: "·"; margin: 0 0.6em; color: var(--faint); }
-.sy-card-go { display: grid; justify-items: end; gap: 0.25rem; }
-.sy-card-go p { margin: 0; font-size: 0.8125rem; }
-.sy-signin { padding-bottom: 1.75rem; }
-
-/* ── 2. the live sync: Lichess and Chess.com side by side (one under the other when narrow). A row: the title and
+/* ── 1. the live sync: Lichess and Chess.com side by side (one under the other when narrow). A row: the title and
    name with [ Sync ] and − at its end, the main ratings, then what its syncs did and "Sync when the app starts";
    while a sync runs, its progress line draws in under it (Analyse's hairline, .an-pbar). ── */
 .plr-sites { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem 3rem; margin-bottom: 1rem; }
@@ -29,6 +20,8 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
 .plr-title { margin-right: 0.3em; color: var(--ink-2); font-size: 0.75rem; font-weight: 650; letter-spacing: .03em; }
 .plr-rates { display: flex; flex-wrap: wrap; gap: 0 0.875rem; margin: 0.0625rem 0 0; font-size: 0.875rem; }
 .plr-r .faint { font-size: 0.75rem; }
+.plr-li-note { margin: 0.125rem 0 0; font-size: 0.8125rem; }
+.plr-li-note a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 0.2em; }
 .plr-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; margin-top: 0.25rem; }
 .plr-when { min-width: 0; font-size: 0.8125rem; }
 .plr-auto-row { font-size: 0.8125rem; color: var(--ink-2); }
@@ -76,17 +69,30 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
 /* at least a screen under its bar: the last section, so a jump to Other games (Analyse's Explore other games) puts
    its heading at the top even before any results are drawn */
 .sy-find { padding-bottom: 2.5rem; min-height: calc(100svh - var(--top-h, 3.5rem) - var(--bar-h)); }
-.sy-form { display: grid; max-width: 66rem; grid-template-columns: minmax(0, 1fr) 15.5rem; align-items: start; gap: 1.5rem 3.5rem; }
-.sy-fields { display: grid; gap: 1.125rem; min-width: 0; }
-.sy-mode-fields { display: grid; gap: 1.125rem; min-width: 0; }
-.sy-modes { margin-bottom: 0.25rem; justify-self: start; }
+.sy-form { display: grid; gap: 1.5rem; max-width: 72rem; }
+.sy-tabs { margin: 0; }
+.sy-panel { display: grid; gap: 1.125rem; min-width: 0; }
 .sy-f .an-bk-dbs { justify-self: start; }
+/* the position tab: the board on the left (the section's gutter, the tab's first row), the source and its filters,
+   the position and Search on the right; stacked, the board above the controls */
+.sy-pos-grid { display: grid; grid-template-columns: minmax(0, 28rem) minmax(0, 1fr); align-items: start; gap: 1.5rem 3.5rem; }
+.sy-pos-board-col { min-width: 0; }
+.sy-pos-ctl { display: grid; align-content: start; gap: 0.75rem; min-width: 0; }
+.sy-src-filters { display: grid; gap: 1rem; min-width: 0; }
+.sy-src { flex-wrap: wrap; }
 .sy-list { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: .02em; }
 .sy-row { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem 1.75rem; }
 .sy-f .dd, .sy-f .field { font-size: 0.9375rem; }
 .sy-f-user .lib-in { width: 13rem; }
 .sy-f-opening .lib-in { width: 16rem; }
-.sy-f-range .lib-dates .field { width: 4.25rem; }
+/* a range field: the ratings' as wide as 30rem allows, and in a row it claims ~22rem of it rather than shrinking to
+   its typed fields (range.js would then show only those) */
+.sy-f-range { max-width: 30rem; }
+.sy-row > .sy-f-range { flex: 1 1 22rem; }
+.sy-f-range .rng { width: 100%; }
+.sy-pos-ctl .sy-f-range { max-width: none; }
+/* the dates': the whole width of the form, or of the half-screen column it sits in */
+.sy-f-drange { max-width: none; }
 /* the speeds: chips that ink in when pressed, with Allo's ✓ (a state is never colour alone) */
 .sy-chips { display: flex; flex-wrap: wrap; gap: 0.375rem; }
 .sy-chip { display: inline-flex; align-items: center; gap: 0.3em; padding: 0.1875rem 0.625rem; border: 0.0625rem solid var(--line-2); background: var(--bg); color: var(--ink-2); cursor: pointer;
@@ -95,11 +101,9 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
 .sy-chip[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--bg); --rond: 100; }
 .sy-chip[aria-pressed="true"]::before { content: "\2713"; font-size: 0.75em; }
 .sy-go { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1.25rem; margin: 0.25rem 0 0; }
-.sy-go .do { padding: 0.25rem 1rem; font-size: 0.875rem; }
 .sy-slow { font-size: 0.8125rem; max-width: 52ch; }
 .sy-say { font-size: 0.875rem; }
-/* the position: a small board, its opening's name, the FEN, Take back and Clear */
-.sy-pos { display: grid; gap: 0.4375rem; min-width: 0; }
+/* the position: the board, its opening's name, the FEN, Take back and Clear */
 .sy-pos-board { width: 100%; }
 .sy-pos-name { min-height: 1.4em; margin: 0.125rem 0 0; font-size: 0.875rem; line-height: 1.35; }
 .sy-pos-fen { font-size: 0.75rem; border-bottom-color: var(--faint); }
@@ -129,10 +133,12 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
 .sy-table .c-date { white-space: nowrap; }
 .sy-table tr.r-in td:not(.c-pick) { color: var(--ink-2); }
 .sy-in { padding: 0 0.3em; border: 0.0625rem solid var(--line-2); color: var(--faint); font-size: 0.6875rem; text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
-.sy-table .c-elo { width: 1%; white-space: nowrap; color: var(--ink-2); }
-.sy-table .c-score { white-space: nowrap; text-align: center; }
+.sy-table .c-score { white-space: nowrap; text-align: center; padding: 0 0.4rem; }
 .sy-table .c-speed, .sy-table .c-moves { white-space: nowrap; }
-.sy-table .c-player { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sy-table .c-player { width: 12rem; max-width: 12rem; overflow: hidden; }
+.sy-table .c-w { text-align: right; padding-right: 0.4rem; }
+.sy-table .c-b { padding-left: 0.4rem; }
+.sy-table th.c-w { text-align: right; }
 /* the preview: the players and the result, the board, ← →, the moves, Add this game */
 .sy-pre { position: sticky; top: calc(var(--top-h, 3.5rem) + 0.75rem); display: grid; gap: 0.5rem; min-width: 0; padding-top: 0.625rem; border-top: 0.0625rem solid var(--ink);
   animation: plr-in .35s var(--spring) both; }
@@ -149,23 +155,15 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
 .sy-pre-acts { gap: 0.5rem 1.25rem; margin-top: 0.25rem; }
 
 @media (max-width: 900px) {
-  .sy-form { grid-template-columns: minmax(0, 1fr) 13rem; gap: 1.5rem 2rem; }
+  .sy-pos-grid { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+  .sy-pos-board-col { max-width: 30rem; }
   .sy-res.has-pre { grid-template-columns: minmax(0, 1fr); }
   .sy-pre { position: static; max-width: 26rem; }
   .sy-table .c-moves { display: none; }
 }
 @media (max-width: 560px) {
-  .sy-card { padding: 0.875rem 1rem; }
-  .sy-card-go { justify-items: start; }
-  .sy-gains { flex-direction: column; font-size: 1rem; }
-  .sy-gains li + li::before { content: none; }
   .sy-first-row { grid-template-columns: minmax(0, 1fr); }
-  .sy-form { grid-template-columns: minmax(0, 1fr); }
-  /* too narrow for the two side by side: stacked, the full width, divided across rather than down */
-  .sy-modes { display: grid; justify-self: stretch; }
-  .sy-modes .an-bk-db { text-align: left; white-space: normal; }
-  .sy-modes .an-bk-db + .an-bk-db { border-left: 0; border-top: 0.0625rem solid var(--line-2); }
-  .sy-pos { max-width: 17rem; }
+  .sy-pos-board-col { max-width: none; }
   .sy-row { gap: 0.875rem 1.25rem; }
   .sy-f-user, .sy-f-opening, .sy-f-date, .sy-row > .lib-f:has(.lib-in) { flex: 1 1 100%; }
   .sy-f-user .lib-in, .sy-f-opening .lib-in, .sy-row .lib-in { width: 100%; }
@@ -175,7 +173,7 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
   .sy-table { min-width: 0; }
   .sy-table, .sy-table tbody { display: block; }
   .sy-table thead { display: none; }
-  .sy-table tbody tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "pick res white welo" "pick res black belo" "pick open open open" "pick date speed speed";
+  .sy-table tbody tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "pick res white white" "pick res black black" "pick open open open" "pick date speed speed";
     gap: 0 0.625rem; padding: 0.5rem 0.5rem 0.625rem; border-top: 0.0625rem solid var(--line); }
   .sy-table td { padding: 0; border: 0; font-size: 0.9375rem; }
   .sy-table td.c-pick { grid-area: pick; padding: 0.25rem 0 0; width: auto; }
@@ -183,11 +181,9 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
   .sy-table td.c-pick .sy-in { display: inline-block; width: 0.8125rem; padding: 0; border: 0; font-size: 0; text-align: center; }
   .sy-table td.c-pick .sy-in::before { content: "\2713"; color: var(--faint); font-size: 0.875rem; }
   .sy-table td.c-date { grid-area: date; margin-top: 0.125rem; font-size: 0.8125rem; color: var(--faint); }
-  .sy-table td.c-w { grid-area: white; max-width: none; }
-  .sy-table td.c-b { grid-area: black; max-width: none; }
-  .sy-table td.c-elo { width: auto; }
-  .sy-table td.c-welo { grid-area: welo; justify-self: end; font-size: 0.875rem; }
-  .sy-table td.c-belo { grid-area: belo; justify-self: end; font-size: 0.875rem; }
+  .sy-table td.c-w { grid-area: white; max-width: none; text-align: left; padding: 0; }
+  .sy-table td.c-b { grid-area: black; max-width: none; padding: 0; }
+  .sy-table td.c-w .pn-cell, .sy-table td.c-b .pn-cell { justify-content: flex-start; }
   .sy-table td.c-score { grid-area: res; display: flex; flex-direction: column; justify-content: space-around; }
   .sy-table td.c-score .sc + .sc { margin-left: 0; }
   .sy-table td.c-open { grid-area: open; margin-top: 0.25rem; color: var(--ink-2); font-size: 0.875rem; }
