@@ -750,3 +750,16 @@ func TestTreeRAVMatchesParseVariations(t *testing.T) {
 		}
 	}
 }
+
+func TestValidPath(t *testing.T) {
+	for _, p := range []string{"", "0", "1", "24", "11.v1.4", "v1", "v1.2", "3.v2.v1.10", "0.v1"} {
+		if !ValidPath(p) {
+			t.Errorf("ValidPath(%q) = false", p)
+		}
+	}
+	for _, p := range []string{".", "1.", ".1", "1..2", "v", "v0", "v-1", "-1", "+1", "e4", "1.v", "1 ", " 1", "1234567", "v1234567", "V1"} {
+		if ValidPath(p) {
+			t.Errorf("ValidPath(%q) = true", p)
+		}
+	}
+}

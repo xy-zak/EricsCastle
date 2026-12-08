@@ -423,6 +423,24 @@ func (t *Tree) At(path string) (*Node, bool) {
 	return cur, true
 }
 
+// ValidPath reports whether path is well formed: the empty path, or dot-separated tokens that are each a number or
+// "v" and a number from 1. It says nothing of whether the path leads to a node (At does that, with a tree).
+func ValidPath(path string) bool {
+	if path == "" {
+		return true
+	}
+	for _, tok := range strings.Split(path, ".") {
+		if tok != "" && tok[0] == 'v' {
+			if i, ok := stepCount(tok[1:]); !ok || i < 1 {
+				return false
+			}
+		} else if _, ok := stepCount(tok); !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // stepCount reads a token's digits, refusing anything else (a sign, a blank).
 func stepCount(s string) (int, bool) {
 	if s == "" || len(s) > 6 {

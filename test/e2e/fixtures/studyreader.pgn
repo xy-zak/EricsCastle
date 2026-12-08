@@ -1,0 +1,67 @@
+[Event "Reader test: The Italian"]
+[StudyName "Reader test"]
+[ChapterName "The Italian"]
+[Orientation "white"]
+[ECO "C50"]
+[Opening "Italian Game"]
+[Result "*"]
+
+{ A note before the first move: the centre first, then the pieces. [%csl Ge4,Rd5][%cal Gg1f3,Ye2e4] } 1. e4 { The king's pawn. [%cal Gd2d4] } 1... e5 2. Nf3 { Develops with a threat. [%csl Yf3][%cal Bf1c4] } 2... Nc6 ( 2... Nf6 { The Petroff. } 3. Nxe5 ) 3. Bc4 { The Italian bishop. } 3... Bc5 4. c3 *
+
+[Event "Reader test: Queen's Gambit, Black's view"]
+[StudyName "Reader test"]
+[ChapterName "Queen's Gambit, Black's view"]
+[Orientation "black"]
+[Result "*"]
+
+1. d4 d5 2. c4 e6 3. Nc3 Nf6 *
+
+[Event "Reader test: Queen ending"]
+[StudyName "Reader test"]
+[ChapterName "Queen ending"]
+[Orientation "white"]
+[SetUp "1"]
+[FEN "8/8/8/4k3/8/8/2Q5/4K3 w - - 0 1"]
+[Result "*"]
+
+{ A queen and a king against a king: a win. } 1. Qc6 { Cuts the king off. } 1... Kf5 2. Qd5+ Kf6 *
+
+[Event "Reader test: Stalemate"]
+[StudyName "Reader test"]
+[ChapterName "Stalemate"]
+[Orientation "black"]
+[SetUp "1"]
+[FEN "7k/5Q2/8/8/8/8/8/K7 b - - 0 1"]
+[Result "*"]
+
+{ Black to move has no move and is not in check: a draw. }
+
+[Event "Reader test: Two knights"]
+[StudyName "Reader test"]
+[ChapterName "Two knights"]
+[Orientation "white"]
+[SetUp "1"]
+[FEN "8/8/8/4k3/8/8/1NN5/K7 w - - 0 1"]
+[Result "*"]
+
+{ Two knights cannot force mate against a lone king. } 1. Nd3+ Kd5 *
+
+[Event "Reader test: Fifty moves"]
+[StudyName "Reader test"]
+[ChapterName "Fifty moves"]
+[Orientation "white"]
+[SetUp "1"]
+[FEN "8/8/8/4k3/8/8/2Q5/4K3 w - - 90 1"]
+[Result "*"]
+
+{ The same position with the halfmove clock at 90: the 50-move rule gets in the way. }
+
+[Event "Reader test: Castling"]
+[StudyName "Reader test"]
+[ChapterName "Castling"]
+[Orientation "white"]
+[SetUp "1"]
+[FEN "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1"]
+[Result "*"]
+
+{ Both rooks and the king are home: castling is still possible, so the tablebase has nothing to say. }

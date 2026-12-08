@@ -251,6 +251,8 @@ export default {
   "server.study.noChapters": "There is no game in that text to make chapters of.",
   "server.study.noLichessStudy": "Lichess has no such study, or it isn't public: only public studies can be added.",
   "server.study.noneRead": "None of the games in that text could be read: {why}.",
+  "server.study.placeChapter": "That study has no chapter {n}.",
+  "server.study.placePath": "\"{path}\" isn't a place in a chapter.",
   "server.study.untitled": "Imported study",
   "server.sync.busy": "{site} is refusing requests for now (too many): try again later.",
   "server.sync.closed": "{site} has closed the account of {name}.",

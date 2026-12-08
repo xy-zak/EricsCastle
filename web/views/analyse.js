@@ -31,7 +31,7 @@ import { Chess } from "../vendor/chess.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { label as labelOf } from "../analysis/labels.js";
-import { LiveEngine } from "./analyselive.js";
+import { LiveEngine } from "../liveengine.js";
 import { Review, reviewHTML } from "./analysereview.js";
 import { START, fullFen, startPly, checkSquare, pinned, checkPosition, replayLine } from "../position.js";
 import { longDate, resultText, tcText, clockText, colourName } from "../words.js";

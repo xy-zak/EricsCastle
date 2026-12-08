@@ -36,6 +36,7 @@ type Store interface {
 	DeleteStudy(id string) (string, error)
 	RestoreStudy(key string) (string, error)
 	StudySide(id string) (json.RawMessage, error)
+	UpdateStudySide(id string, fn func(side map[string]json.RawMessage) error) error
 }
 
 // Info is a study as the shelf lists it: its id and metadata. Local is true for a study on this computer (the
@@ -43,15 +44,21 @@ type Store interface {
 type Info struct {
 	ID string `json:"id"`
 	store.StudyMeta
-	Local bool `json:"local"`
+	Local bool   `json:"local"`
+	Place *Place `json:"place"` // where the reader stood last (SetPlace), null when it never has
+	Read  int    `json:"read"`  // how many chapters have been read
 }
 
 // Detail is a study with its chapters. Its chapters list replaces the chapter count the metadata has.
 type Detail struct {
 	ID string `json:"id"`
 	store.StudyMeta
-	Local    bool          `json:"local"`
-	Chapters []ChapterInfo `json:"chapters"`
+	Local bool   `json:"local"`
+	Place *Place `json:"place"`
+	Read  int    `json:"read"`
+	// ReadChapters are the numbers of the chapters read, sorted: the page marks them (Read is their count)
+	ReadChapters []int         `json:"readChapters"`
+	Chapters     []ChapterInfo `json:"chapters"`
 }
 
 // Hit is a study's chapter that reaches a position.
@@ -94,6 +101,8 @@ type entry struct {
 	meta     store.StudyMeta
 	chapters []ChapterInfo
 	hay      string // title, author and chapter names, folded, for List's Q
+	place    *Place // from the side file: where the reader stands
+	done     []int  // from the side file: the numbers of the chapters read, sorted
 
 	stat    fileStat // the study's file as it was read: what the cache is checked against
 	hasStat bool     // stat is set, and the study is in the cache file
@@ -141,6 +150,7 @@ func (s *Shelf) load() error {
 		}
 		e := s.insert(id, meta, p, st)
 		e.hasStat = p != nil && haveStat
+		s.readSide(e)
 	}
 	s.loaded = true
 	// written once, when anything differs: a study parsed, or one in the file that isn't on the shelf any more
@@ -202,7 +212,9 @@ func haystack(meta store.StudyMeta, chapters []ChapterInfo) string {
 	return fold(strings.Join(parts, "\n"))
 }
 
-func info(e *entry) Info { return Info{ID: e.id, StudyMeta: e.meta, Local: true} }
+func info(e *entry) Info {
+	return Info{ID: e.id, StudyMeta: e.meta, Local: true, Place: e.place, Read: len(e.done)}
+}
 
 // List is the studies that pass f, sorted by title.
 func (s *Shelf) List(f Filter) ([]Info, error) {
@@ -247,7 +259,7 @@ func (s *Shelf) Get(id string) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
-	return Detail{ID: id, StudyMeta: e.meta, Local: true, Chapters: slices.Clone(e.chapters)}, nil
+	return Detail{ID: id, StudyMeta: e.meta, Local: true, Place: e.place, Read: len(e.done), ReadChapters: append([]int{}, e.done...), Chapters: slices.Clone(e.chapters)}, nil
 }
 
 // find is study id, or the sentence saying why there is none. The caller holds a lock.
@@ -383,6 +395,7 @@ func (s *Shelf) Restore(key string) (Info, error) {
 	}
 	e := s.insert(id, meta, p, st)
 	e.hasStat = p != nil && haveStat
+	s.readSide(e)
 	s.writeCache()
 	return info(e), nil
 }

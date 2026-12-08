@@ -1,7 +1,7 @@
 // A study's page (#/study/<id>): its details (title, author, language, topics, source, licence and the link to
-// lichess.org), the chapters as a list, and Edit, Download PGN and Delete. The reader of a chapter comes later
-// (#/study/<id>/<chapter>); the rows are made so that their names become links to it. renderStudy draws the page into
-// the view and returns its cleanup.
+// lichess.org), the chapters as a list (each name a link to the reader, #/study/<id>/<chapter>, the ones read marked),
+// and Continue reading (or Start reading), Edit, Download PGN and Delete. renderStudy draws the page into the view and
+// returns its cleanup.
 import { app } from "../state.js";
 import { api, el, button } from "../ui.js";
 import { movesOf } from "../words.js";
@@ -61,6 +61,8 @@ class Page {
     head.append(this.back(), h1);
     if (s.author) head.appendChild(el("p", "lede", t("study.page.by", { author: s.author })));
     const act = el("p", "row st-act");
+    const go = this.readButton();
+    if (go) act.appendChild(go);
     const edit = button(t("study.page.edit"), () => this.edit(), "do");
     edit.dataset.edit = "";
     const dl = el("a", "bk", t("study.page.download"));
@@ -83,6 +85,19 @@ class Page {
     this.head = head;
     this.h1 = h1;
     this.editBtn = edit;
+  }
+
+  // Continue reading: the chapter and move where the reader stopped; Start reading when it never has (or the chapter is
+  // gone). A link, so it can be opened in a new tab; none for a study with no chapters.
+  readButton() {
+    const s = this.s, p = s.place;
+    if (!s.chapters.length) return null;
+    const at = p && s.chapters.some((c) => c.number === p.chapter) ? p : null;
+    const a = el("a", "do go", t(at ? "study.page.continue" : "study.page.start"));
+    a.href = `#/study/${encodeURIComponent(s.id)}/${at ? at.chapter + (at.path ? "/" + at.path : "") : s.chapters[0].number}`;
+    a.dataset.read = at ? "continue" : "start";
+    if (at) a.dataset.tip = t("study.page.continueTip", { n: at.chapter });
+    return a;
   }
 
   // the details, as a list of terms; a row with nothing to say is left out
@@ -175,8 +190,8 @@ class Page {
     this.editBtn.focus();
   }
 
-  // ── the chapters: number, name, which side the board is seen from, the position it starts from, the mainline's
-  //    length in moves, the opening. A chapter's name will become a link to the reader at #/study/<id>/<n>. ──
+  // ── the chapters: number (with a quiet tick when it has been read), name (a link to the reader at #/study/<id>/<n>),
+  //    which side the board is seen from, the position it starts from, the mainline's length in moves, the opening ──
   chapters() {
     const s = this.s;
     if (!s.chapters.length) return el("p", "pad faint", t("study.page.noChapters"));
@@ -188,15 +203,30 @@ class Page {
     }
     table.appendChild(el("thead")).appendChild(head);
     const tb = table.appendChild(el("tbody"));
+    const read = new Set(s.readChapters || []);
     for (const c of s.chapters) {
       const tr = el("tr");
       tr.dataset.chapter = c.number;
       const fresh = !c.start || c.start.startsWith(START);  // the game's own start, not a set position
       const black = (c.start || "").split(" ")[1] === "b";
       const open = [c.eco, c.opening].filter((x) => x && x !== "?").join(" · ");
-      const cell = (cls, text) => tr.appendChild(el("td", cls, text));
-      cell("num", String(c.number));
-      cell("c-name", chapterName(c));
+      const cell = (cls, what) => {
+        const td = tr.appendChild(el("td", cls));
+        td.append(what);
+        return td;
+      };
+      const n = cell("num", String(c.number));
+      if (read.has(c.number)) {
+        tr.classList.add("read");
+        const mark = el("span", "st-read", "✓");
+        mark.setAttribute("role", "img");
+        mark.setAttribute("aria-label", t("study.ch.read"));
+        mark.dataset.tip = t("study.ch.read");
+        n.appendChild(mark);
+      }
+      const name = el("a", "st-title", chapterName(c));
+      name.href = `#/study/${encodeURIComponent(s.id)}/${c.number}`;
+      cell("c-name", name);
       cell("c-seen", t(c.orientation === "black" ? "study.ch.sideBlack" : "study.ch.sideWhite"));
       cell("c-pos", fresh ? t("study.ch.start") : t(black ? "study.ch.black" : "study.ch.white"));
       cell("num c-moves", c.plies ? num(movesOf(c.plies)) : "—");

@@ -1,0 +1,669 @@
+// The Study reader (#/study/<id>/<chapter>[/<path>]): one chapter of a study, move by move. It is study.js's own helper.
+// Like Analyse, the board (with the eval bar, when the engine is on) is on the left and a side column on the right: the
+// header (back to the study, the chapter's name, Chapter n of m, previous and next, a picker), the chapter's tree of moves
+// (analysis/movetree.js: comments, variations, glyphs) in a box of its own, and under it two tools in tabs, Engine
+// (liveengine.js, off until switched on, remembered under its own key) and Tablebase.
+//
+// Where the reader stands is a path (the Go tree's, movetree.js's helpers): the board shows that node's position with its
+// move marked and its shapes drawn (green, red, yellow and blue arrows and squares), the address follows it (a reload
+// comes back to the same move), and the study keeps it (PUT /api/studies/<id>/place, debounced, and when leaving) so the
+// study's page can Continue reading. A chapter counts as read once the reader has moved in it.
+//
+// A move made on the board goes to the child of the current node that it is, if there is one (a side line too);
+// otherwise it starts an explored line: a short strip under the tree, not saved, that Back to the study (or Esc) leaves
+// for the node it started from. The engine and the tablebase follow the board, the explored line's positions included.
+// The tablebase is asked (≤ 7 pieces, no castling) only when its tab is shown and the position has stood still for a
+// moment; answers are kept per position while the reader is open.
+//
+// The fair-play lock: while a Lichess game is in progress the reader shows the lock's sentence instead of the chapter,
+// with a link to the game; when it lifts the chapter loads again where it was.
+//
+// The keys are Analyse's small set, for this view only: ← →, Home End, f, and Esc to leave an explored line.
+import { S, app, fairLocked, fairSentence, fairGame } from "../state.js";
+import { api, el, esc, dropdown, key, withKey, stored } from "../ui.js";
+import { Chess } from "../vendor/chess.js";
+import { Board } from "../board/board.js";
+import { MoveTree, at, prevPath, nextPath, childrenAt } from "../analysis/movetree.js";
+import { numbered } from "../analysis/enginepanel.js";
+import { LiveEngine } from "../liveengine.js";
+import { checkSquare, pinned, replayLine } from "../position.js";
+import { t, th, has, num } from "../i18n/i18n.js";
+import { boardKeysBack } from "./playkit.js";
+import { studyTitle, chapterName } from "./studykit.js";
+
+const TAB = "ericscastle.study.tab";            // the tool on show, remembered by this browser
+const ENGINE_ON = "ericscastle.study.engine";   // the engine on or off, remembered apart from Analyse's
+const PLACE_AFTER = 1500;                       // ms the reader stands still before its place is saved
+const TB_AFTER = 300;                           // ms a position stays put before the tablebase is asked about it
+const MAX_PIECES = 7;
+// Lichess's shape colours as the board names its own (board.css: .c-<name>); red is the board's "del" red, and yellow
+// its one yellow (the pin's)
+const SHAPE = { green: "green", red: "del", yellow: "yellow", blue: "blue" };
+
+const enc = encodeURIComponent;
+
+let view = null;  // the reader on screen, for the keys (registered once, at the end)
+
+// renderReader(root, id, chapter, path): draws the reader into the view and returns its cleanup. chapter is a number;
+// path is the address's, "" for the chapter's start.
+export function renderReader(root, id, chapter, path = "") {
+  const r = new Reader(root, id, chapter, path);
+  view = r;
+  return () => {
+    r.destroy();
+    if (view === r) view = null;
+  };
+}
+
+class Reader {
+  constructor(root, id, n, path) {
+    this.root = root;
+    this.id = id;
+    this.n = n;
+    this.want = path;     // the path the address named; one that isn't in the chapter is the start
+    this.dead = false;
+    this.ac = new AbortController();
+    this.seq = 0;
+    this.mode = "";       // "" loading | "ready" | "lock" | "error"
+    this.study = null;    // GET /api/studies/<id>
+    this.ch = null;       // the chapter (GET …/chapters/<n>)
+    this.path = "";       // the node on show ("" the start)
+    this.explore = null;  // an explored line: { from: the node it left, moves: [{ san, uci, fen, from, to }], i: moves shown }
+    this.resume = null;   // what the reader was showing when the lock came, for when it lifts
+    this.dirty = false;   // the place has changed since it was last saved
+    this.placeT = 0;
+    this.tbT = 0;
+    this.tbSeq = 0;
+    this.tbMemo = new Map();  // FEN → the tablebase's answer, for this view's life
+    this.onFair = () => this.fairChanged();
+    document.addEventListener("fairplay", this.onFair);
+    this.onHide = () => this.leaving();
+    addEventListener("pagehide", this.onHide);
+    root.replaceChildren(el("p", "pad faint rd-wait", t("study.rd.loading")));
+    this.load();
+  }
+
+  // ── arriving ──
+  async load() {
+    const n = ++this.seq;
+    this.mode = "";
+    if (fairLocked()) return this.lock(fairSentence());
+    const base = "/api/studies/" + enc(this.id), signal = this.ac.signal;
+    let study, ch;
+    try {
+      study = await api(base, { signal });
+    } catch (err) {
+      if (signal.aborted || n !== this.seq) return;
+      return this.fail(err.status === 404 ? t("study.page.missing") : err.message, "shelf");
+    }
+    try {
+      ch = await api(`${base}/chapters/${this.n}`, { signal });
+    } catch (err) {
+      if (signal.aborted || n !== this.seq) return;
+      if (err.status === 403) return this.lock(err.message);  // the lock, before this window knew of it
+      return this.fail(err.status === 404 ? t("study.rd.noChapter", { n: this.n }) : err.message, "study");
+    }
+    if (signal.aborted || n !== this.seq) return;
+    if (fairLocked()) return this.lock(fairSentence());  // a game began while the chapter was on its way
+    study.chapters = Array.isArray(study.chapters) ? study.chapters : [];
+    this.study = study;
+    this.ch = ch;
+    const r = this.resume;
+    this.resume = null;
+    const p = r ? r.path : this.want;
+    this.path = at(ch, p) === undefined ? "" : p;
+    this.explore = r?.explore && at(ch, r.explore.from) !== undefined ? r.explore : null;
+    this.build();
+  }
+
+  // a message with a way out: back to the study's page, or to the shelf
+  fail(text, where) {
+    this.teardown();
+    this.mode = "error";
+    const box = el("section", "page rd-msg");
+    const back = el("a", "bk", t(where === "shelf" ? "study.page.back" : "study.rd.toStudy"));
+    back.href = where === "shelf" ? "#/study" : "#/study/" + enc(this.id);
+    back.dataset.back = "";
+    const row = el("p", "row");
+    row.appendChild(back);
+    box.append(el("p", "empty-big", text), row);
+    this.root.replaceChildren(box);
+  }
+
+  // the lock: the sentence and, when the game is known, a link to it; the chapter is not drawn at all
+  lock(text) {
+    if (this.mode === "ready") this.teardown();
+    this.mode = "lock";
+    const box = el("section", "page rd-msg rd-lock");
+    box.dataset.lock = "";
+    const back = el("a", "bk", t("study.rd.toStudy"));
+    back.href = "#/study/" + enc(this.id);
+    back.dataset.back = "";
+    const row = el("p", "row");
+    row.appendChild(back);
+    const g = fairGame();
+    if (g?.url) {
+      const a = el("a", "bk", t("app.fair.open"));
+      a.href = g.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.dataset.game = "";
+      row.appendChild(a);
+    }
+    box.append(el("p", "empty-big", text || fairSentence()), row);
+    this.root.replaceChildren(box);
+  }
+  fairChanged() {
+    if (this.dead) return;
+    if (fairLocked()) this.lock(fairSentence());
+    else if (this.mode === "lock") this.load();
+  }
+
+  $(sel) { return this.root.querySelector(sel); }
+
+  // ── the page ──
+  build() {
+    const s = this.study, ch = this.ch, id = this.id, count = s.chapters.length;
+    const orientation = ch.orientation === "black" ? "black" : "white";
+    document.title = `${chapterName({ number: ch.number, name: ch.name })} · ${studyTitle(s)} · Eric's Castle`;
+    this.root.innerHTML = `
+      <section class="rd">
+        <div class="rd-left">
+          <div class="rd-col">
+            <div class="rd-bwrap"><div class="rd-eval" data-evalbar hidden data-tip="${esc(t("study.rd.evalTip"))}"></div><div class="rd-board" data-board></div></div>
+            <p class="row rd-ctl">
+              <button class="bk" type="button" data-go="first" data-tip="${esc(withKey(t("study.rd.first"), "Home"))}" aria-label="${esc(t("study.rd.first"))}">⇤</button>
+              <button class="bk" type="button" data-go="prev" data-tip="${esc(withKey(t("study.rd.prev"), "ArrowLeft"))}" aria-label="${esc(t("study.rd.prev"))}">←</button>
+              <button class="bk" type="button" data-go="next" data-tip="${esc(withKey(t("study.rd.next"), "ArrowRight"))}" aria-label="${esc(t("study.rd.next"))}">→</button>
+              <button class="bk" type="button" data-go="last" data-tip="${esc(withKey(t("study.rd.last"), "End"))}" aria-label="${esc(t("study.rd.last"))}">⇥</button>
+              <button class="bk" type="button" data-go="flip" data-tip="${esc(withKey(t("study.rd.flipTip"), "f"))}">${th("study.rd.flip")}</button>
+              <button class="bk" type="button" data-go="analyse" data-tip="${esc(t("study.rd.analyseTip"))}">${th("study.rd.analyse")}</button>
+            </p>
+          </div>
+        </div>
+        <div class="rd-side">
+          <header class="rd-head">
+            <p class="rd-crumb"><a class="rd-back" href="#/study/${enc(id)}" data-back data-tip="${esc(t("study.rd.toStudy"))}"><span aria-hidden="true">← </span>${esc(studyTitle(s))}</a></p>
+            <h1 class="rd-h" data-title>${esc(chapterName({ number: ch.number, name: ch.name }))}</h1>
+            <div class="rd-nav">
+              <span class="rd-of faint" data-of>${th("study.rd.of", { n: ch.number, m: count })}</span>
+              <button class="bk" type="button" data-go="prevch" data-tip="${esc(t("study.rd.prevCh"))}" ${ch.number > 1 ? "" : "disabled"}>${th("study.rd.prevChShort")}</button>
+              <button class="bk" type="button" data-go="nextch" data-tip="${esc(t("study.rd.nextCh"))}" ${ch.number < count ? "" : "disabled"}>${th("study.rd.nextChShort")}</button>
+              <span data-pick></span>
+            </div>
+          </header>
+          <div class="rd-tree" data-tree></div>
+          <p class="rd-line" data-line hidden></p>
+          <div class="rd-tools">
+            <div class="rd-tabs" role="tablist" aria-label="${esc(t("study.rd.tools"))}">
+              <button class="rd-tab" type="button" role="tab" aria-selected="false" aria-controls="rd-engine" id="rd-tab-engine" data-tab="engine" data-tip="${esc(t("study.rd.tab.engineTip"))}">${th("study.rd.tab.engine")}</button>
+              <button class="rd-tab" type="button" role="tab" aria-selected="false" aria-controls="rd-tb" id="rd-tab-tablebase" data-tab="tablebase" data-tip="${esc(t("study.rd.tab.tablebaseTip"))}">${th("study.rd.tab.tablebase")}</button>
+            </div>
+          </div>
+          <div class="rd-engine" id="rd-engine" role="tabpanel" aria-labelledby="rd-tab-engine" data-engine>
+            <label class="check rd-eng-on" data-tip="${esc(t("analyse.eng.toggle"))}"><input type="checkbox" data-eng-toggle> <span data-eng-name>Stockfish</span></label>
+            <div data-ep></div>
+          </div>
+          <div class="rd-tb" id="rd-tb" role="tabpanel" aria-labelledby="rd-tab-tablebase" data-tb hidden></div>
+        </div>
+      </section>`;
+    this.mode = "ready";
+    // the chapter picker
+    const opts = s.chapters.map((c) => ({ value: String(c.number), text: `${c.number}. ${chapterName(c)}` }));
+    const pick = dropdown(opts, String(ch.number), { name: t("study.rd.pick"), cls: "rd-pick" });
+    pick.dataset.pick = "";
+    pick.addEventListener("change", () => app.go("study", id, pick.value));
+    this.$("[data-pick]").replaceWith(pick);
+
+    this.boardHost = this.$("[data-board]");
+    this.b = new Board(this.boardHost, {
+      orientation,
+      coords: S.settings?.coords ?? true,
+      legalDots: S.settings?.legalDots ?? true,
+      interactive: true,
+      movable: null,
+      dests: (sq) => (this.pos ? this.pos.moves({ square: sq, verbose: true }).map((m) => m.to) : []),
+      pinned: (sq) => !!this.pos && pinned(this.pos, sq),
+      onMove: (from, to, promotion) => this.played(from, to, promotion),
+      promote: S.settings?.autoQueen ? () => "q" : undefined,
+    });
+    this.b.root.dataset.orientation = orientation;  // the board names its side only once flipped; the page (and its tests) want it from the start
+    this.mountTree();
+    this.live = new LiveEngine(
+      { bar: this.$("[data-evalbar]"), panel: this.$("[data-ep]"), toggle: this.$("[data-eng-toggle]"), name: this.$("[data-eng-name]") },
+      { fen: () => this.fen, previewing: () => false, endPreview: () => {}, arrows: (o) => this.drawArrows(o), showTab: () => this.tab("engine") },
+      { orientation, key: ENGINE_ON, onPreview: (i, ply, line) => this.preview(line, ply) });
+    // the eval bar is there while the engine is on
+    const bar = this.$("[data-evalbar]"), box = this.$("[data-eng-toggle]");
+    bar.hidden = !this.live.on;
+    this.onToggle = () => { bar.hidden = !box.checked; };
+    box.addEventListener("change", this.onToggle);
+    this.bind();
+    this.tab(stored.text(TAB, "engine"), false);
+    this.live.begin();
+    this.draw(false);
+  }
+
+  // the tree of moves; a chapter with no moves has its note and a line saying so instead
+  mountTree() {
+    const host = this.$("[data-tree]"), ch = this.ch;
+    this.tree = null;
+    if (ch.moves?.length) {
+      this.tree = new MoveTree(host, { onPick: (path) => this.goto(path) });
+      this.tree.set(ch);
+      return;
+    }
+    const bare = el("div", "movetree rd-bare");
+    for (const para of String(ch.comment || "").split(/\n\s*\n/)) {
+      if (para.trim()) bare.appendChild(el("p", "mt-c mt-intro", para.trim().replace(/\s*\n\s*/g, " ")));
+    }
+    bare.appendChild(el("p", "faint rd-nomoves", t("study.rd.noMoves")));
+    host.appendChild(bare);
+  }
+
+  // ── where the reader stands ──
+  get node() { return at(this.ch, this.explore ? this.explore.from : this.path); }
+  fenAt(path) {
+    const n = at(this.ch, path);
+    return n ? n.fen : this.ch.start;
+  }
+  // the position on the board: the explored line's, else the node's
+  get fen() {
+    const e = this.explore;
+    return e && e.i > 0 ? e.moves[e.i - 1].fen : this.fenAt(e ? e.from : this.path);
+  }
+
+  // draw(): the board and everything around it, for where the reader stands
+  draw(animate = true) {
+    if (this.dead || !this.b) return;
+    const fen = this.fen, e = this.explore;
+    try {
+      this.pos = new Chess(fen);
+    } catch {
+      this.pos = null;  // a position chess.js won't take: shown, but nothing can be played from it
+    }
+    let last = null;
+    if (e && e.i > 0) last = [e.moves[e.i - 1].from, e.moves[e.i - 1].to];
+    else if (this.node) last = [this.node.uci.slice(0, 2), this.node.uci.slice(2, 4)];
+    this.b.set(fen, { lastMove: last, check: this.pos ? checkSquare(this.pos) : null, animate });
+    this.b.setOptions({ movable: this.pos ? (this.pos.turn() === "w" ? "white" : "black") : null });
+    this.drawArrows();
+    this.tree?.current(e ? e.from : this.path);
+    this.strip();
+    this.buttons();
+    this.address();
+    this.live.here();
+    this.tbShow();
+  }
+
+  // the node's shapes as marks and arrows (the explored line's moves have none), then the engine's arrows
+  shapes() {
+    const e = this.explore;
+    if (e && e.i > 0) return [];
+    const n = this.node;
+    return (n ? n.shapes : this.ch.shapes) || [];
+  }
+  drawArrows({ engine = true } = {}) {
+    if (!this.b) return;
+    const sh = this.shapes();
+    const list = sh.filter((s) => s.to).map((s) => ({ from: s.from, to: s.to, colour: SHAPE[s.colour] || "green" }));
+    if (engine && this.live) list.push(...this.live.arrows(this.fen));
+    this.b.arrows(list);
+    this.b.marks(sh.filter((s) => !s.to).map((s) => ({ square: s.from, colour: SHAPE[s.colour] || "green" })));
+  }
+
+  // the address follows the node (not the explored line): a reload comes back to the same move
+  address() {
+    if (this.dead) return;
+    const args = [this.id, String(this.n)];
+    if (this.path) args.push(this.path);
+    app.setArgs(args, { replace: true });
+  }
+
+  buttons() {
+    const e = this.explore, c = this.ch;
+    const set = (go, off) => { const b = this.$(`[data-go="${go}"]`); if (b) b.disabled = off; };
+    const atStart = e ? e.i === 0 : !this.path;
+    const atEnd = e ? e.i === e.moves.length : nextPath(c, this.path) == null;
+    set("first", atStart);
+    set("prev", atStart);
+    set("next", atEnd);
+    set("last", atEnd);
+  }
+
+  // ── stepping ──
+  goto(path) {
+    if (this.dead || at(this.ch, path) === undefined) return;
+    this.explore = null;
+    const moved = path !== this.path;
+    this.path = path;
+    if (moved) this.moved();
+    this.draw();
+  }
+  prev() {
+    const e = this.explore;
+    if (e) {
+      if (e.i > 0) { e.i--; this.draw(); }
+      return;
+    }
+    const p = prevPath(this.ch, this.path);
+    if (p != null) this.goto(p);
+  }
+  next() {
+    const e = this.explore;
+    if (e) {
+      if (e.i < e.moves.length) { e.i++; this.draw(); }
+      return;
+    }
+    const p = nextPath(this.ch, this.path);
+    if (p != null) this.goto(p);
+  }
+  // the start of the chapter, or of the explored line
+  first() {
+    const e = this.explore;
+    if (e) {
+      if (e.i > 0) { e.i = 0; this.draw(); }
+      return;
+    }
+    if (this.path) this.goto("");
+  }
+  // the end of the line the reader is in: its last move
+  last() {
+    const e = this.explore;
+    if (e) {
+      if (e.i < e.moves.length) { e.i = e.moves.length; this.draw(); }
+      return;
+    }
+    let p = this.path;
+    for (let q = nextPath(this.ch, p); q != null; q = nextPath(this.ch, p)) p = q;
+    if (p !== this.path) this.goto(p);
+  }
+  flip() {
+    this.b.flip();
+    this.live.bar.orient(this.b.orientation);
+  }
+  analyse() {
+    app.go("analyse", "fen", this.fen);
+  }
+  backToStudy() {
+    const e = this.explore;
+    if (!e) return;
+    this.explore = null;
+    this.draw();
+  }
+
+  // ── playing moves: a child of the node (a side line too) is a step in the study; any other move is an explored line ──
+  played(from, to, promotion) {
+    if (!this.pos) return false;
+    let mv;
+    try {
+      mv = this.pos.move({ from, to, promotion });
+    } catch {
+      return false;  // not legal: the board puts the piece back
+    }
+    this.add({ san: mv.san, uci: from + to + (mv.promotion || ""), fen: this.pos.fen(), from, to });
+    this.draw();
+  }
+  // add(m): the move is a child of the node on show (then the study steps there), else it goes on the explored line
+  add(m) {
+    const e = this.explore;
+    if (!e || e.i === 0) {
+      const from = e ? e.from : this.path, kid = childrenAt(this.ch, from)?.find((c) => c.node.uci === m.uci);
+      if (kid) {
+        this.explore = null;
+        if (kid.path !== this.path) { this.path = kid.path; this.moved(); }
+        return;
+      }
+    }
+    const x = this.explore || (this.explore = { from: this.path, moves: [], i: 0 });
+    if (x.moves[x.i]?.uci === m.uci) x.i++;
+    else {
+      x.moves = [...x.moves.slice(0, x.i), m];
+      x.i = x.moves.length;
+    }
+  }
+  // playUcis(list): moves from the position on show, as far as they are legal, drawn once (a tablebase move, an engine
+  // line up to the move clicked)
+  playUcis(ucis) {
+    if (!this.pos) return;
+    const moves = replayLine(new Chess(this.fen), ucis);
+    if (!moves.length) return;
+    for (const m of moves) this.add(m);
+    this.draw();
+  }
+  // a move of one of the engine's lines: the line up to it, from the position the lines are about
+  preview(line, ply) {
+    if (!this.live || this.live.at !== this.fen) return;
+    this.playUcis(line.uci.slice(0, ply));
+  }
+
+  // ── the explored line's strip: "Your line: 12. Nf3 Nc6 …" and Back to the study ──
+  strip() {
+    const box = this.$("[data-line]"), e = this.explore;
+    box.hidden = !e;
+    if (!e) {
+      box.replaceChildren();
+      return;
+    }
+    const sans = e.moves.map((m) => m.san), parts = numbered(this.fenAt(e.from), sans);
+    const kids = [el("span", "rd-line-l", t("study.rd.line"))];
+    const mv = el("span", "rd-line-mv");
+    parts.forEach((p, k) => {
+      if (p.no) mv.append(el("span", "rd-ln", p.no), " ");
+      const b = el("button", "rd-lm" + (k + 1 === e.i ? " cur" : ""), p.san);
+      b.type = "button";
+      b.dataset.ei = String(k + 1);
+      if (k + 1 === e.i) b.setAttribute("aria-current", "true");
+      mv.append(b, " ");
+    });
+    if (!parts.length) mv.append(el("span", "faint", t("study.rd.lineEmpty")));
+    kids.push(mv);
+    const back = el("button", "bk", t("study.rd.backToStudy"));
+    back.type = "button";
+    back.dataset.go = "back";
+    back.dataset.tip = withKey(t("study.rd.backToStudyTip"), "Escape");
+    kids.push(back);
+    box.replaceChildren(...kids);
+  }
+
+  // ── the place: saved when the reader has moved and stood still for a moment, and when it leaves ──
+  moved() {
+    this.dirty = true;
+    clearTimeout(this.placeT);
+    this.placeT = setTimeout(() => this.savePlace(), PLACE_AFTER);
+  }
+  savePlace() {
+    clearTimeout(this.placeT);
+    if (!this.dirty || !this.ch) return;
+    this.dirty = false;
+    // not tied to the view's abort: leaving is exactly when this is sent
+    api(`/api/studies/${enc(this.id)}/place`, { method: "PUT", body: { chapter: this.n, path: this.path } }).catch(() => {});
+  }
+  // the page is closing or reloading: a request that survives it
+  leaving() {
+    clearTimeout(this.placeT);
+    if (!this.dirty || !this.ch) return;
+    this.dirty = false;
+    try {
+      fetch(`/api/studies/${enc(this.id)}/place`, { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chapter: this.n, path: this.path }) }).catch(() => {});
+    } catch { /* the place is as it was last saved */ }
+  }
+
+  // ── the tools: Engine | Tablebase (remembered) ──
+  tab(name, save = true) {
+    if (name !== "tablebase") name = "engine";
+    for (const b of this.root.querySelectorAll("[data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
+    this.$("[data-engine]").hidden = name !== "engine";
+    this.$("[data-tb]").hidden = name !== "tablebase";
+    this.tabName = name;
+    if (save) stored.setText(TAB, name);
+    if (name === "tablebase") this.tbShow();
+    else clearTimeout(this.tbT);
+  }
+
+  // ── the tablebase: only while its tab is shown; the position has to stand still for TB_AFTER ms before it is asked ──
+  // why there is nothing to ask: more than 7 pieces, or castling still possible
+  tbWhy(fen) {
+    let n = 0;
+    for (const c of fen.split(" ")[0]) if (/[a-z]/i.test(c)) n++;
+    if (n > MAX_PIECES) return "pieces";
+    const p = this.pos;
+    if (p && ["w", "b"].some((c) => { const r = p.getCastlingRights(c); return r.k || r.q; })) return "castling";
+    return "";
+  }
+  tbShow() {
+    clearTimeout(this.tbT);
+    if (this.dead || this.mode !== "ready" || this.tabName !== "tablebase") return;
+    const box = this.$("[data-tb]"), fen = this.fen;
+    const why = this.tbWhy(fen);
+    if (why) {
+      box.classList.remove("is-loading");
+      box.replaceChildren(el("p", "rd-tb-say faint", t("study.tb." + why)));
+      return;
+    }
+    const hit = this.tbMemo.get(fen);
+    if (hit) return this.tbDraw(hit);
+    // the last answer stays, faint, while the next is on its way
+    box.classList.add("is-loading");
+    if (!box.children.length || box.querySelector(".rd-tb-say")) box.replaceChildren(el("p", "rd-tb-say faint", t("study.tb.loading")));
+    this.tbT = setTimeout(() => this.tbAsk(fen), TB_AFTER);
+  }
+  async tbAsk(fen) {
+    if (this.dead || fen !== this.fen || this.tabName !== "tablebase") return;
+    let res;
+    try {
+      res = await api("/api/tablebase?fen=" + enc(fen), { signal: this.ac.signal });
+    } catch (err) {
+      if (this.ac.signal.aborted || this.dead || fen !== this.fen || this.tabName !== "tablebase") return;
+      return this.tbFail(err);
+    }
+    this.tbMemo.set(fen, res);
+    if (this.dead || this.mode !== "ready" || fen !== this.fen || this.tabName !== "tablebase") return;
+    this.tbDraw(res);
+  }
+  tbFail(err) {
+    const box = this.$("[data-tb]");
+    box.classList.remove("is-loading");
+    const say = (text, retry) => {
+      const kids = [el("p", "rd-tb-say", text)];
+      if (retry) {
+        const b = el("button", "bk", t("study.tb.retry"));
+        b.type = "button";
+        b.dataset.retry = "";
+        b.addEventListener("click", () => this.tbShow());
+        const row = el("p", "row");
+        row.appendChild(b);
+        kids.push(row);
+      }
+      box.replaceChildren(...kids);
+    };
+    if (err.status === 429 || err.status === 503) say(t("study.tb.busy"), true);
+    else if (err.status === 502) say(t("study.tb.unreachable"), true);
+    else if (err.status === 403) say(err.message || fairSentence());
+    else say(err.message);
+  }
+  tbDraw(res) {
+    const box = this.$("[data-tb]");
+    box.classList.remove("is-loading");
+    const white = this.fen.split(" ")[1] !== "b";
+    const camel = (c) => String(c || "").replace(/-(\w)/g, (_, x) => x.toUpperCase());  // "cursed-win" → cursedWin, the catalog's key
+    const word = (c) => (has("study.tb.cat." + camel(c)) ? t("study.tb.cat." + camel(c)) : c || "");
+    // the distances, as the side that moves has them: how far to the next capture or pawn move (DTZ) and to mate (DTM)
+    const dist = (r) => ["dtz", "dtm"].filter((k) => r[k] != null)
+      .map((k) => `<span class="rd-tb-d" data-tip="${esc(t("study.tb." + k + "Tip"))}">${esc(t("study.tb." + k, { n: num(Math.abs(r[k])) }))}</span>`).join(" ");
+    let h;
+    if (res.checkmate) h = `<p class="rd-tb-head" data-tb-result="checkmate">${th("study.tb.checkmate")}</p>`;
+    else if (res.stalemate) h = `<p class="rd-tb-head" data-tb-result="stalemate">${th("study.tb.stalemate")}</p>`;
+    else if (res.insufficient) h = `<p class="rd-tb-head" data-tb-result="draw">${th("study.tb.insufficient")}</p>`;
+    else {
+      const tip = has("study.tb.tip." + camel(res.category)) ? `<p class="rd-tb-tip faint">${th("study.tb.tip." + camel(res.category))}</p>` : "";
+      h = `<p class="rd-tb-head" data-tb-result="${esc(res.category)}">${th("study.tb.head", { side: t(white ? "study.tb.white" : "study.tb.black"), result: word(res.category) })} ${dist(res)}</p>${tip}`;
+    }
+    const moves = Array.isArray(res.moves) ? res.moves : [];
+    let list = "";
+    if (moves.length) {
+      list = `<ol class="rd-tb-moves" aria-label="${esc(t("study.tb.moves"))}">${moves.map((m) =>
+        `<li><button class="rd-tbm" type="button" data-uci="${esc(m.uci)}" data-tip="${esc(t("study.tb.play", { move: m.san }))}"><span class="rd-tbm-san">${esc(m.san)}</span> <span class="rd-tbm-res">${esc(word(m.category))}</span> <span class="rd-tbm-dist">${dist(m)}</span></button></li>`).join("")}</ol>`;
+    } else if (!res.checkmate && !res.stalemate && !res.insufficient) list = `<p class="faint rd-tb-say">${th("study.tb.noMoves")}</p>`;
+    box.innerHTML = h + list;
+  }
+
+  // ── events ──
+  bind() {
+    this.onClick = (e) => {
+      const go = e.target.closest("[data-go]")?.dataset.go;
+      const acts = {
+        first: () => this.first(), prev: () => this.prev(), next: () => this.next(), last: () => this.last(), flip: () => this.flip(),
+        analyse: () => this.analyse(), back: () => this.backToStudy(),
+        prevch: () => this.chapter(this.n - 1), nextch: () => this.chapter(this.n + 1),
+      };
+      if (go && acts[go]) return acts[go]();
+      const tab = e.target.closest("[data-tab]");
+      if (tab) return this.tab(tab.dataset.tab);
+      const ei = e.target.closest("[data-ei]");
+      if (ei && this.explore) {
+        this.explore.i = +ei.dataset.ei;
+        return this.draw();
+      }
+      const row = e.target.closest("[data-uci]");
+      if (row) this.playUcis([row.dataset.uci]);
+    };
+    this.root.addEventListener("click", this.onClick);
+    // a click or drag on the board focuses it, and a focused board keeps ← → for its own cursor: give them back
+    this.boardKeysBack = boardKeysBack(this.boardHost);
+    this.onSettings = () => this.b.setOptions({ coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined });
+    document.addEventListener("settings", this.onSettings);
+  }
+  chapter(n) {
+    if (n >= 1 && n <= this.study.chapters.length) app.go("study", this.id, String(n));
+  }
+
+  // taking the board, the tree and the engine down (the lock, an error, leaving); the page's own events stay for load()
+  teardown() {
+    if (this.mode === "ready") {
+      // where the reader was, for when the lock lifts
+      this.resume = { path: this.path, explore: this.explore };
+      this.savePlace();
+    }
+    clearTimeout(this.tbT);
+    this.tbSeq++;
+    if (this.live) {
+      this.$("[data-eng-toggle]")?.removeEventListener("change", this.onToggle);
+      this.live.destroy();  // live.stop, and every socket and status handler off
+      this.live = null;
+    }
+    if (this.onClick) this.root.removeEventListener("click", this.onClick);
+    this.onClick = null;
+    this.boardKeysBack?.();
+    this.boardKeysBack = null;
+    if (this.onSettings) document.removeEventListener("settings", this.onSettings);
+    this.onSettings = null;
+    this.tree?.destroy();
+    this.tree = null;
+    this.b?.destroy();
+    this.b = null;
+    this.pos = null;
+  }
+
+  destroy() {
+    if (this.dead) return;
+    this.savePlace();
+    this.dead = true;
+    this.seq++;
+    this.ac.abort();
+    this.teardown();
+    document.removeEventListener("fairplay", this.onFair);
+    removeEventListener("pagehide", this.onHide);
+  }
+}
+
+// ── the keys (registered once; they act on the reader on screen): Analyse's small set ──
+const on = (fn) => () => view?.b && fn(view);
+const here = () => !!view?.b;
+const V = { view: "study", when: here };
+key({ ...V, keys: ["ArrowLeft"], run: on((r) => r.prev()) });
+key({ ...V, keys: ["ArrowRight"], run: on((r) => r.next()) });
+key({ ...V, keys: ["Home"], run: on((r) => r.first()) });
+key({ ...V, keys: ["End"], run: on((r) => r.last()) });
+key({ ...V, keys: ["f"], run: on((r) => r.flip()) });
+key({ view: "study", keys: ["Escape"], when: () => !!view?.b && !!view.explore, run: on((r) => r.backToStudy()) });

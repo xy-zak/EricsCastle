@@ -251,6 +251,8 @@ export default {
   "server.study.noChapters": "In diesem Text steht keine Partie, aus der sich Kapitel machen ließen.",
   "server.study.noLichessStudy": "Lichess hat keine solche Studie, oder sie ist nicht öffentlich: Nur öffentliche Studien lassen sich hinzufügen.",
   "server.study.noneRead": "Keine der Partien in diesem Text ließ sich lesen: {why}.",
+  "server.study.placeChapter": "Diese Studie hat kein Kapitel {n}.",
+  "server.study.placePath": "„{path}“ ist keine Stelle in einem Kapitel.",
   "server.study.untitled": "Importierte Studie",
   "server.sync.busy": "{site} nimmt gerade keine Anfragen mehr an (zu viele): Versuch es später noch einmal.",
   "server.sync.closed": "{site} hat das Konto von {name} geschlossen.",

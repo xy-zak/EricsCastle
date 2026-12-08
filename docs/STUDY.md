@@ -108,11 +108,15 @@ The store's `studies.json`, `studies/`, trash. `internal/study`: the shelf in me
 ### 3. The Study tab and its shelf
 The tab between Analyse and Play (`ORDER`; the number keys are gone from the app, so there is nothing to renumber and no keys to add, here or in the Guide), `#/study` and a simple page per study, `#/study/<id>` (the details, the chapters as a list, Edit, Download PGN, Delete), ahead of the reader that replaces it in step 4. The shelf: a table of studies (title, author, language, topics, chapters, source, last read), search, filters for language, topic and source, Import (choose files, drop, or paste; title, language, topics) and Add from Lichess (a link), delete with undo. English and German words. The e2e suite `study.test.js`, with a fake Lichess study export in `fakesites.js`.
 
-### 4. The reader
+### 4. The reader *(done; see AS-BUILT, "Steps 4 and 5, the reader")*
 `MoveTree` (shared, in `web/analysis/`), and the reader: the chapters in a side list (read ones marked), the board with the chapter's orientation and each node's arrows and marks, the notes in reading order under the board or beside it, NAG glyphs, ← → through the line, ↑ ↓ between variations, Home/End, the place kept per study. "Analyse this position" opens Analyse's free board with the line (`#/analyse/line/<FEN>/<uci,…>`, a small addition to Analyse's routes). The opening's name per position, from the openings list.
 
-### 5. Engine and tablebase in the reader
+*What changed:* the chapters are not a side list: the reader has Previous, Next and a picker, and the study's page lists them (read ones ticked, and Continue reading). ↑ ↓ are not bound, as the brief for the reader said to add no keys beyond Analyse's small set (← → Home End f, and Esc to leave an explored line). "Analyse this position" opens the address Analyse already has, `#/analyse/fen/<FEN>`, so Analyse got no `#/analyse/line/…` route. A move made on the board that the chapter doesn't have starts an explored line (a strip under the tree, not saved). The opening's name per position is not shown yet.
+
+### 5. Engine and tablebase in the reader *(done: the server half, then the browser half in the reader)*
 The live engine moved to `web/liveengine.js` (Analyse keeps working exactly as before); in the reader it is off until switched on. `internal/tablebase` and `/api/tablebase`; a tablebase line for 7 pieces or fewer (win, draw or loss, and the best moves with their distance). The fair-play lock over the tab and its routes.
+
+*What changed:* the reader's engine is off the first time and remembered under its own key (`ericscastle.study.engine`), so `LiveEngine` takes the key as an option; a locked reader shows the lock's sentence and a link to the game in place of the chapter, and loads it again when the lock lifts.
 
 ### 6. Eric's notes
 A note on any position in any chapter, saved as he types (as the contact field is); shown with the study's own notes and marked as his; merged into the export; kept across a refresh.

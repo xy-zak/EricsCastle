@@ -177,6 +177,7 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("DELETE /api/studies/{id}", s.apiStudyDelete)
 	m.HandleFunc("GET /api/studies/{id}/chapters/{n}", s.unlessLocked(s.apiStudyChapter))
 	m.HandleFunc("GET /api/studies/{id}/pgn", s.unlessLocked(s.apiStudyPGN))
+	m.HandleFunc("PUT /api/studies/{id}/place", s.apiStudyPlace)
 
 	m.HandleFunc("GET /api/stats/progress", s.apiProgress)
 	m.HandleFunc("GET /api/openings", s.apiOpenings)

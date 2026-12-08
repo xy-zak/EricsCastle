@@ -21,6 +21,11 @@ const KEYS_ANALYSE = [
   [["ArrowLeft", "ArrowRight"], "app.guide.k.step"], [["Home", "End"], "app.guide.k.ends"], [["f"], "app.guide.k.flip"], [["Escape"], "app.guide.k.pv"],
 ];
 
+// the Study reader's: Analyse's small set, and Esc to leave an explored line for the study
+const KEYS_STUDY = [
+  [["ArrowLeft", "ArrowRight"], "app.guide.k.step"], [["Home", "End"], "app.guide.k.ends"], [["f"], "app.guide.k.flip"], [["Escape"], "study.guide.k.back"],
+];
+
 // a link to a view: its name
 const go = (v) => `<a class="guide-go" href="#/${v}">${th("app.view." + v)} <span aria-hidden="true">→</span></a>`;
 
@@ -115,6 +120,7 @@ export default {
           <div><h3 class="label faint">${th("app.keys.anywhere")}</h3>${keyRows(KEYS_ANYWHERE)}</div>
           <div><h3 class="label faint">${th("app.view.play")}</h3>${keyRows(KEYS_PLAY)}</div>
           <div><h3 class="label faint">${th("app.view.analyse")}</h3>${keyRows(KEYS_ANALYSE)}</div>
+          <div><h3 class="label faint">${th("app.view.study")}</h3>${keyRows(KEYS_STUDY)}</div>
         </div>
       </div>`;
     root.querySelector("[data-reveal]").addEventListener("click", () => app.revealData());

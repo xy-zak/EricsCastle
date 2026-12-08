@@ -224,7 +224,7 @@ func TestFairPlayLocksTheStudyAidsNotTheShelf(t *testing.T) {
 		t.Errorf("explorer: %s", w.Body)
 	}
 
-	// the shelf: list, get, import, add from Lichess, patch, delete, restore
+	// the shelf: list, get, import, add from Lichess, patch, place, delete, restore
 	if w := do(s, "GET", "/api/studies", "", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), id) {
 		t.Errorf("list: %d %s", w.Code, w.Body)
 	}
@@ -239,6 +239,9 @@ func TestFairPlayLocksTheStudyAidsNotTheShelf(t *testing.T) {
 	}
 	if w := do(s, "PATCH", "/api/studies/"+id, `{"title":"Renamed"}`, jsonHdr); w.Code != http.StatusOK {
 		t.Errorf("patch: %d %s", w.Code, w.Body)
+	}
+	if w := do(s, "PUT", "/api/studies/"+id+"/place", `{"chapter":1,"path":"1"}`, jsonHdr); w.Code != http.StatusNoContent {
+		t.Errorf("place: %d %s", w.Code, w.Body) // where the reader stands is not an aid
 	}
 	w := do(s, "DELETE", "/api/studies/"+id, "", jsonHdr)
 	if w.Code != http.StatusOK {

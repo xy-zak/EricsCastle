@@ -1,6 +1,7 @@
-// A fake Lichess, Chess.com and Lichess explorer for the sync, sign-in, search and book suites: run.js starts it and
-// points the app at it (ERICSCASTLE_LICHESS_URL = <url>lichess, ERICSCASTLE_CHESSCOM_URL = <url>chesscom/pub,
-// ERICSCASTLE_EXPLORER_URL = <url>explorer), so no test ever asks the real sites. The answers are shaped like the
+// A fake Lichess, Chess.com, Lichess explorer and endgame tablebase for the sync, sign-in, search, book and study suites:
+// run.js starts it and points the app at it (ERICSCASTLE_LICHESS_URL = <url>lichess, ERICSCASTLE_CHESSCOM_URL =
+// <url>chesscom/pub, ERICSCASTLE_EXPLORER_URL = <url>explorer, ERICSCASTLE_TABLEBASE_URL = <url>tablebase), so no test
+// ever asks the real sites. The answers are shaped like the
 // real ones, made from the clients' own test data (internal/lichess/testdata, internal/chesscom/testdata).
 //
 //   Lichess    GET /api/user/{name}          DrNykterstein, Z_sl, Tactician, SlowStream, slowpoke, Rival; anyone else 404.
@@ -49,6 +50,13 @@
 //              GET /explorer/lichess?fen=  any other position has none. Lichess's numbers are three times the
 //                                            masters' and it has recent games; without the bearer token it is 401
 //              GET /explorer/masters/pgn/{id}  a real, legal PGN for each of the top games' ids (a place as Site)
+//   Tablebase  GET /tablebase/standard?fen=  a few endgames written for the tests, from the tablebase's own point of
+//                                            view (the top level is the side to move's, each move's category, dtz and
+//                                            dtm are the opponent's, the server flips them): KQ against K, White to
+//                                            move (a win; the same with the halfmove clock at 90 is a cursed win; after
+//                                            1.Qc6 it is Black to move, a loss), two knights against a king (a draw) and
+//                                            a stalemate. Any other position: "unknown", no moves. The halfmove clock
+//                                            is part of the key, as the 50-move rule makes it matter
 //   Lichess    POST /api/games/export/_ids  the top and recent games' records by id, and finished live games', in a
 //                                            shuffled order (NDJSON)
 //   Chess.com  GET /pub/player/{name}        erik; anyone else 404 (as do its stats and archives)
@@ -56,6 +64,8 @@
 //   control    GET /_fake/log                every request so far: { site, path, query, ua, status, form? } (form:
 //                                            the parsed body of a POST)
 //              GET /_fake/oauth-deny        the next consent is denied
+//              POST /_fake/tablebase/fail   {status, count}: the next `count` tablebase requests (default 1) answer `status`
+//                                            (429 busy, 500 broken); {status: 0} stops it
 //              POST /_fake/lichess/game/start   a game in progress: its fields (gameId, compat, clock, color,
 //                                            opponent, replies…), sent on the event stream as gameStart
 //              POST /_fake/lichess/game/finish  {gameId}: it ends, sent as gameFinish
@@ -299,6 +309,49 @@ function explorer(req, res, url, log) {
   };
   if (db === "lichess") out.recentGames = found.recent;
   return json(res, 200, out, log);
+}
+
+// ── the endgame tablebase: a few positions, written for the tests (nothing of the real tablebase) ──
+// The real answer's shape. The top level is the side to move's view; each move's category, dtz and dtm are those of the
+// side to move AFTER the move, the opponent's (the server turns them round).
+const tbMove = (uci, san, category, dtz, dtm, extra = {}) => ({
+  uci, san, zeroing: false, checkmate: false, stalemate: false, variant_win: false, variant_loss: false, insufficient_material: false,
+  dtz, precise_dtz: dtz, dtm, category, ...extra,
+});
+const tbAnswer = (category, dtz, dtm, moves, extra = {}) => ({
+  checkmate: false, stalemate: false, variant_win: false, variant_loss: false, insufficient_material: false,
+  dtz, precise_dtz: dtz, dtm, category, moves, ...extra,
+});
+const KQK = "8/8/8/4k3/8/8/2Q5/4K3 w - -";
+const TABLEBASE = {
+  // KQ against K, White to move: a win in 13 (dtz) and 23 (dtm) half-moves. Qc6 and Qb3 keep it (the opponent is lost:
+  // "loss" with a negative distance), Qe4+ hangs the queen to the king (a draw)
+  [KQK + " 0"]: tbAnswer("win", 13, 23, [
+    tbMove("c2c6", "Qc6", "loss", -12, -22), tbMove("c2b3", "Qb3", "loss", -14, -24), tbMove("c2e4", "Qe4+", "draw", 0, null, { zeroing: true }),
+  ]),
+  // the same with the halfmove clock at 90: the 50-move rule makes it a cursed win, its moves blessed losses
+  [KQK + " 90"]: tbAnswer("cursed-win", 13, 23, [
+    tbMove("c2c6", "Qc6", "blessed-loss", -12, -22), tbMove("c2b3", "Qb3", "blessed-loss", -14, -24), tbMove("c2e4", "Qe4+", "draw", 0, null, { zeroing: true }),
+  ]),
+  // after 1.Qc6 (a quiet move: the clock is 1): Black to move and lost; both king moves leave White winning
+  "8/8/2Q5/4k3/8/8/8/4K3 b - - 1": tbAnswer("loss", -12, -22, [tbMove("e5f5", "Kf5", "win", 11, 21), tbMove("e5d4", "Kd4", "win", 11, 21)]),
+  // two knights against a king: a draw whatever is played
+  "8/8/8/4k3/8/8/1NN5/K7 w - - 0": tbAnswer("draw", 0, null, [
+    tbMove("b2d3", "Nd3+", "draw", 0, null), tbMove("b2a4", "Na4", "draw", 0, null), tbMove("c2e3", "Ne3", "draw", 0, null), tbMove("a1b1", "Kb1", "draw", 0, null),
+  ]),
+  // Black to move with no move and no check: stalemate
+  "7k/5Q2/8/8/8/8/8/K7 b - - 0": tbAnswer("draw", 0, 0, [], { stalemate: true }),
+};
+let tbFail = { status: 0, count: 0 };  // POST /_fake/tablebase/fail
+
+function tablebase(req, res, url, log) {
+  if (url.pathname !== "/standard") return json(res, 404, { error: "Not found" }, log);
+  if (tbFail.status && tbFail.count > 0) {
+    tbFail.count--;
+    return json(res, tbFail.status, { error: "The tablebase says no." }, log);
+  }
+  const key = (url.searchParams.get("fen") || "").split(/\s+/).slice(0, 5).join(" ");
+  return json(res, 200, TABLEBASE[key] || tbAnswer("unknown", null, null, []), log);
 }
 
 // ── Lichess sign-in (OAuth PKCE) ──
@@ -920,6 +973,7 @@ function json(res, status, body, log) {
 // liReset(): a new fake Lichess for each group (run.js starts one per group in the same process): no game left in
 // progress by the group before, which would hold the next one's fair-play lock, and no seek or challenge either.
 function liReset() {
+  tbFail = { status: 0, count: 0 };
   liCodes.clear();
   liSeq = 0;
   liDeny = false;
@@ -944,14 +998,15 @@ function start(port = 0) {
       const all = [...liChallenges.values()];
       return res.end(JSON.stringify({ seek: liSeek ? liSeek.form : null, in: all.filter((c) => c.direction === "in"), out: all.filter((c) => c.direction !== "in") }));
     }
-    const site = url.pathname.startsWith("/lichess/") ? "lichess" : url.pathname.startsWith("/chesscom/") ? "chesscom" : url.pathname.startsWith("/explorer/") ? "explorer" : "";
-    const log = { site, path: url.pathname.replace(/^\/(lichess|chesscom|explorer)/, ""), query: Object.fromEntries(url.searchParams), ua: req.headers["user-agent"] || "", status: 0 };
+    const site = url.pathname.startsWith("/lichess/") ? "lichess" : url.pathname.startsWith("/chesscom/") ? "chesscom" : url.pathname.startsWith("/explorer/") ? "explorer" : url.pathname.startsWith("/tablebase/") ? "tablebase" : "";
+    const log = { site, path: url.pathname.replace(/^\/(lichess|chesscom|explorer|tablebase)/, ""), query: Object.fromEntries(url.searchParams), ua: req.headers["user-agent"] || "", status: 0 };
     requests.push(log);
     url.pathname = log.path;
     if (req.method === "GET") {
       if (site === "lichess") return lichess(req, res, url, log);
       if (site === "chesscom") return chesscom(req, res, url, log);
       if (site === "explorer") return explorer(req, res, url, log);
+      if (site === "tablebase") return tablebase(req, res, url, log);
       return json(res, 404, { error: "Not found" }, log);
     }
     // a body (the token exchange): read it, then answer
@@ -960,6 +1015,13 @@ function start(port = 0) {
     req.on("end", () => {
       const body = Buffer.concat(chunks).toString();
       if (/application\/x-www-form-urlencoded/.test(req.headers["content-type"] || "")) log.form = Object.fromEntries(new URLSearchParams(body));
+      // the study reader's control: the next tablebase requests fail
+      if (url.pathname === "/_fake/tablebase/fail" && req.method === "POST") {
+        let fields = {};
+        try { fields = JSON.parse(body || "{}"); } catch { /* none then */ }
+        tbFail = { status: +fields.status || 0, count: fields.count ?? 1 };
+        return res.end("ok");
+      }
       // the autosync suite's control: the player has played one more game
       if (url.pathname === "/_fake/lichess/user/game" && req.method === "POST") {
         let fields = {};

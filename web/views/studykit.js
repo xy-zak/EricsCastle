@@ -1,5 +1,5 @@
-// What the Study tab's pieces share (study.js's own helper, imported by studyshelf.js, studyimport.js and studypage.js
-// only): a study's words (topics, source, a language's name), the language picker and the topic boxes the Import
+// What the Study tab's pieces share (study.js's own helper, imported by studyshelf.js, studyimport.js, studypage.js and
+// studyreader.js only): a study's words (topics, source, a language's name), the language picker and the topic boxes the Import
 // dialog and the study page both have, and deleting a study with Undo.
 import { api, el, ask, dropdown, toast } from "../ui.js";
 import { isoDate } from "../words.js";

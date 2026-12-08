@@ -223,7 +223,7 @@ class Shelf {
     const table = el("table", "st-table");
     const cols = [
       ["c-title", t("study.col.title")], ["c-author", t("study.col.author")], ["c-lang", t("study.col.language")], ["c-topics", t("study.col.topics")],
-      ["c-ch num", t("study.col.chapters")], ["c-src", t("study.col.source")], ["c-added", t("study.col.added")],
+      ["c-ch num", t("study.col.chapters")], ["c-src", t("study.col.source")], ["c-added", t("study.col.added")], ["c-read", t("study.col.lastRead")],
     ];
     const head = el("tr");
     for (const [cls, label] of cols) head.appendChild(Object.assign(el("th", cls, label), { scope: "col" }));
@@ -252,6 +252,7 @@ class Shelf {
     cell("c-ch num", num(s.chapters ?? 0)).dataset.l = t("study.col.chapters");  // (the phone's card says what the number is)
     cell("c-src", sourceCell(s));
     cell("c-added nw", s.added ? isoDate(s.added) || "—" : "—");
+    cell("c-read nw", s.place?.at ? isoDate(s.place.at) || "—" : "—");  // where the reader last stood
     const del = button(t("study.delete"), async () => {
       if (await deleteStudy(s)) this.fresh();
     }, "do stop st-del");

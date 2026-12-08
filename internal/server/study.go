@@ -28,12 +28,14 @@ import (
 //	DELETE /api/studies/{id}                          {key}: the trash key, for restore
 //	POST   /api/studies/restore                       {key} → the study
 //	GET    /api/studies/{id}/pgn                      the file, as a download
+//	PUT    /api/studies/{id}/place                    {chapter, path}: where the reader stands → 204
 //	GET    /api/studies/at?fen=                       {studies: [{id, title, chapter, name, path}]}
 
 var (
 	errWantStudyImport = errExpected.With("example", `{"pgn": "<one or more games>", "title": "My study", "language": "en", "topics": ["opening"]}`)
 	errWantStudyLink   = errExpected.With("example", `{"url": "https://lichess.org/study/ABCDEFGH"}`)
 	errWantStudyPatch  = errExpected.With("example", `{"title": "My study", "language": "de", "topics": ["endgame"]}`)
+	errWantStudyPlace  = errExpected.With("example", `{"chapter": 3, "path": "12.v1.4"}`)
 	errWantStudyKey    = errExpected.With("example", `{"key": "<the key a delete gave>"}`)
 	errStudyLink       = msg.New("server.study.link", "That isn't a link to a Lichess study: give an address like https://lichess.org/study/ABCDEFGH, or the study's 8 letters and digits.").With()
 	errNoLichessStudy  = msg.New("server.study.noLichessStudy", "Lichess has no such study, or it isn't public: only public studies can be added.").With()
@@ -205,6 +207,23 @@ func (s *Server) apiStudyRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, got)
+}
+
+// apiStudyPlace keeps where the reader stands (study.Shelf.SetPlace). It is not an aid, so the fair-play lock leaves it open.
+func (s *Server) apiStudyPlace(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Chapter int    `json:"chapter"`
+		Path    string `json:"path"`
+	}
+	if err := decodeBody(w, r, &body); err != nil {
+		s.bodyError(w, err, errWantStudyPlace)
+		return
+	}
+	if _, err := s.shelf.SetPlace(r.PathValue("id"), body.Chapter, body.Path); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) apiStudyPGN(w http.ResponseWriter, r *http.Request) {
