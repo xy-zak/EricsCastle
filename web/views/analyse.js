@@ -33,6 +33,7 @@ import { MoveList } from "../analysis/movelist.js";
 import { label as labelOf } from "../analysis/labels.js";
 import { LiveEngine } from "../liveengine.js";
 import { Review, reviewHTML } from "./analysereview.js";
+import { BookStudy } from "./analysestudy.js";
 import { START, fullFen, startPly, checkSquare, pinned, checkPosition, replayLine } from "../position.js";
 import { longDate, resultText, tcText, clockText, colourName } from "../words.js";
 import { syncedToast } from "../accounts.js";
@@ -150,6 +151,7 @@ class Analysis {
     this.bookSpeeds = storedList(BOOK_SPEEDS, SPEEDS_DEFAULT, SPEEDS);
     this.bookRatings = ratingSpan(storedList(BOOK_RATINGS, RATINGS_DEFAULT.map(String), RATINGS.map(String)).map(Number));
     this.bookMemo = new Map();  // (db, position, filters) → a promise of the explorer's answer
+    this.bookStudy = new BookStudy(() => !this.dead);  // the Book tab's studies and Wikibooks page (analysestudy.js)
     this.bookLast = null;      // { key, res }: the last answer shown (kept, dimmed, while the next one comes)
     this.sans = new Map();     // (fen, uci) → SAN, for the games lists
     this.account = null;      // the Lichess account view (GET /api/lichess/account), once per view
@@ -774,6 +776,7 @@ class Analysis {
     const key = this.bookKey(db, want);
     box.innerHTML = this.bookControlsHTML() + this.bookPanelHTML(key);
     this.mountRatings();
+    this.bookStudy.show(this.$("[data-book-study]"), want, () => seq === this.bookSeq && want === this.fen && this.tabName === "book");
     if (db === "lichess" && !this.signedIn()) return;  // the sign-in line; nothing is asked
     let res, err;
     try { res = await this.fetchExplorer(db, want); } catch (e) { err = e; }
@@ -822,6 +825,7 @@ class Analysis {
     const db = this.bookDB;
     const chip = (attr, value, on, label) => `<button class="an-bk-chip" type="button" ${attr}="${esc(value)}" aria-pressed="${on}">${esc(label)}</button>`;
     let h = `<div class="an-bk-open" data-book-open aria-live="polite"></div>
+      <div class="an-bk-study" data-book-study></div>
       <div class="an-bk-dbs" role="group" aria-label="${esc(t("analyse.book.database"))}">
       <button class="an-bk-db" type="button" data-db="masters" aria-pressed="${db === "masters"}">${th("analyse.book.masters")}</button>
       <button class="an-bk-db" type="button" data-db="lichess" aria-pressed="${db === "lichess"}">${th("analyse.book.lichess")}</button>

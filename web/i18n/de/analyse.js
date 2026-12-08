@@ -89,6 +89,17 @@ export default {
   "analyse.book.recent": "Neueste Partien",
   "analyse.book.openTip": "In Andere Partien öffnen",
   "analyse.book.bar": "Weiß {white}%, Remis {draws}%, Schwarz {black}%",
+  // ── die Studien und die Wikibooks-Seite zur Stellung im Reiter Buch ──
+  "analyse.book.studies": "Deine Studien",
+  // {n}: die Nummer des Kapitels, wenn es keinen Namen hat
+  "analyse.book.studyChapter": "Kapitel {n}",
+  // {n}: wie viele Zeilen noch verborgen sind
+  "analyse.book.studyMore": "+ {n} weitere",
+  "analyse.book.wiki": "Wikibooks",
+  "analyse.book.wikiRead": "Auf Wikibooks lesen",
+  "analyse.book.wikiStudy": "In Studien lesen",
+  "analyse.book.wikiBusy": "Die Seite wird von Wikibooks geholt …",
+  "analyse.book.studyFailed": "Deine Studien und Wikibooks sind gerade nicht erreichbar.",
 
   // ── der Tab Engine: die Zustände der Engine ──
   "analyse.eng.toggle": "Die Engine an oder aus",

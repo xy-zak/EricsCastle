@@ -94,6 +94,17 @@ export default {
   "analyse.book.recent": "Recent games",
   "analyse.book.openTip": "Open in Other games",
   "analyse.book.bar": "White {white}%, draws {draws}%, Black {black}%",
+  // ── the Book tab's studies and Wikibooks page for the position ──
+  "analyse.book.studies": "Your studies",
+  // {n}: the chapter's number, for a chapter with no name
+  "analyse.book.studyChapter": "Chapter {n}",
+  // {n}: how many rows are hidden
+  "analyse.book.studyMore": "+ {n} more",
+  "analyse.book.wiki": "Wikibooks",
+  "analyse.book.wikiRead": "Read on Wikibooks",
+  "analyse.book.wikiStudy": "Read in Study",
+  "analyse.book.wikiBusy": "Fetching the page from Wikibooks…",
+  "analyse.book.studyFailed": "Your studies and Wikibooks can't be reached right now.",
 
   // ── the Engine tab: the live engine's states ──
   "analyse.eng.toggle": "The engine on or off",

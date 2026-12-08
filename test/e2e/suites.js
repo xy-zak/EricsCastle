@@ -94,7 +94,7 @@ const SUITES = {
     paths: ["web/views/sync.css", "internal/search/", "internal/lichess/", "internal/chesscom/", "internal/syncer/", "internal/server/search.go", "internal/server/sync.go", "internal/index/"],
   },
   book: {
-    web: ["web/views/analyse.js", "web/views/sync.js", "web/lichess.js"],
+    web: ["web/views/analyse.js", "web/views/analysestudy.js", "web/views/sync.js", "web/lichess.js"],
     paths: ["internal/explorer/", "internal/lichess/", "internal/server/explorer.go", "internal/server/auth.go", "internal/store/auth.go", "internal/openings/"],
   },
   topgames: {
@@ -140,6 +140,11 @@ const SUITES = {
   studynotes: {
     web: ["web/views/studyreader.js", "web/views/study.js", "web/analysis/movetree.js"],
     paths: ["web/analysis/movetree.css", "web/views/study.css", "internal/study/", "internal/pgn/", "internal/server/study.go", "internal/store/studies.go", "internal/engine/", "test/e2e/fixtures/studynotes.pgn"],
+  },
+  // Analyse's Book tab lists the studies and the Wikibooks page for the position
+  analysestudy: {
+    web: ["web/views/analyse.js", "web/views/analysestudy.js"],
+    paths: ["web/views/analyse.css", "internal/study/", "internal/pgn/", "internal/wikibooks/", "internal/server/wikibooks.go", "internal/server/study.go", "internal/store/studies.go", "internal/explorer/", "internal/lichess/", "internal/server/explorer.go", "internal/server/auth.go", "internal/store/auth.go", "test/e2e/fakesites.js"],
   },
   studywiki: {
     web: ["web/views/studyreader.js", "web/views/studywiki.js", "web/views/studyimport.js", "web/views/studyshelf.js", "web/views/study.js", "web/analysis/movetree.js", "web/liveengine.js"],
