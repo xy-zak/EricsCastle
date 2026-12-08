@@ -94,8 +94,8 @@ const FEN = {
   const links = await page.$$eval('.an-bkw a', (a) => a.map((x) => [x.textContent, x.getAttribute('href'), x.target, x.rel]));
   ok(att === 'Text from Chess Opening Theory/1. e4/1...e5/2. Nf3/2...Nc6/3. Bb5 on Wikibooks, by Wikibooks contributors, CC BY-SA 4.0.', 'the attribution and licence: ' + att);
   const pageURL = FAKE + 'wikibooks/wiki/Chess_Opening_Theory/1._e4/1...e5/2._Nf3/2...Nc6/3._Bb5';
-  ok(links.length === 3 && links[0][0] === 'Read on Wikibooks' && links[0][1] === pageURL && links.every((l) => l[2] === '_blank' && /noopener/.test(l[3])) && links[2][1] === 'https://creativecommons.org/licenses/by-sa/4.0/',
-    '"Read on Wikibooks" and the attribution\'s links open in a new tab, noopener: ' + JSON.stringify(links));
+  ok(links.length === 3 && links[0][0] === 'Read on Wikibooks' && links[0][1] === pageURL && links.every((l) => l[2] === '_blank' && /noopener noreferrer/.test(l[3])) && links[2][1] === 'https://creativecommons.org/licenses/by-sa/4.0/',
+    '"Read on Wikibooks" and the attribution\'s links open in a new tab, noopener noreferrer: ' + JSON.stringify(links));
   ok(await page.locator('.an-bkw .an-bkw-go').textContent() === 'Read in Study', '"Read in Study" is there');
   // the order: the opening's name, then the studies, then the Wikibooks block, then the database buttons
   const order = await page.evaluate(() => ['[data-book-open]', '.an-bks', '.an-bkw', '.an-bk-dbs'].map((s) => document.querySelector(s).getBoundingClientRect().top));

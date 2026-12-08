@@ -44,7 +44,7 @@ import { numbered } from "../analysis/enginepanel.js";
 import { LiveEngine } from "../liveengine.js";
 import { checkSquare, pinned, replayLine } from "../position.js";
 import { t, th, has, num } from "../i18n/i18n.js";
-import { boardKeysBack } from "./playkit.js";
+import { boardKeysBack } from "../board/keysback.js";
 import { studyTitle, chapterName } from "./studykit.js";
 import { wikiPane } from "./studywiki.js";
 
@@ -170,7 +170,8 @@ class Reader {
     this.n = n;
     this.want = path;     // the path the address named; one that isn't in the chapter is the start
     this.dead = false;
-    this.ac = new AbortController();
+    this.ac = new AbortController();  // the view's life: its requests, and the page's events below
+    this.bac = null;                  // the board's life (built in ready, taken down in teardown): the listeners on it
     this.seq = 0;
     this.mode = "";       // "" loading | "ready" | "lock" | "error"
     this.study = null;    // GET /api/studies/<id>
@@ -181,7 +182,6 @@ class Reader {
     this.dirty = false;   // the place has changed since it was last saved
     this.placeT = 0;
     this.tbT = 0;
-    this.tbSeq = 0;
     this.tbMemo = new Map();  // FEN → the tablebase's answer, for this view's life
     this.wbT = 0;
     this.wbMemo = new Map();  // the position's key → Wikibooks' answer, for this view's life
@@ -189,10 +189,8 @@ class Reader {
     this.nk = new Map();      // path → the "<key>|<uci>" of the node's note ("" the start's)
     this.base = new Map();    // "<key>|<uci>" → the note as the server has it, for the chapter on show
     this.nb = null;           // the note box's state: { id, what, text, open, dirty, timer, failed }
-    this.onFair = () => this.fairChanged();
-    document.addEventListener("fairplay", this.onFair);
-    this.onHide = () => this.leaving();
-    addEventListener("pagehide", this.onHide);
+    document.addEventListener("fairplay", () => this.fairChanged(), { signal: this.ac.signal });
+    addEventListener("pagehide", () => this.leaving(), { signal: this.ac.signal });
     root.replaceChildren(el("p", "pad faint rd-wait", t("study.rd.loading")));
     this.load();
   }
@@ -355,8 +353,8 @@ class Reader {
     // the eval bar is there while the engine is on
     const bar = this.$("[data-evalbar]"), box = this.$("[data-eng-toggle]");
     bar.hidden = !this.live.on;
-    this.onToggle = () => { bar.hidden = !box.checked; };
-    box.addEventListener("change", this.onToggle);
+    this.bac = new AbortController();
+    box.addEventListener("change", () => { bar.hidden = !box.checked; }, { signal: this.bac.signal });
     this.bind();
     this.tab(stored.text(TAB, "engine"), false);
     this.live.begin();
@@ -934,7 +932,7 @@ class Reader {
 
   // ── events ──
   bind() {
-    this.onClick = (e) => {
+    const onClick = (e) => {
       const go = e.target.closest("[data-go]")?.dataset.go;
       const acts = {
         first: () => this.first(), prev: () => this.prev(), next: () => this.next(), last: () => this.last(), flip: () => this.flip(),
@@ -955,16 +953,14 @@ class Reader {
       const row = e.target.closest("[data-uci]");
       if (row) this.playUcis([row.dataset.uci]);
     };
-    this.root.addEventListener("click", this.onClick);
+    const signal = this.bac.signal;
+    this.root.addEventListener("click", onClick, { signal });
     // the note box: typing is saved after a pause; Esc gives the focus back
-    this.onInput = (e) => { if (e.target.matches?.("[data-note-text]")) this.noteTyped(e.target.value); };
-    this.onNoteKey = (e) => { if (e.key === "Escape" && e.target.matches?.("[data-note-text]")) e.target.blur(); };
-    this.root.addEventListener("input", this.onInput);
-    this.root.addEventListener("keydown", this.onNoteKey);
+    this.root.addEventListener("input", (e) => { if (e.target.matches?.("[data-note-text]")) this.noteTyped(e.target.value); }, { signal });
+    this.root.addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.matches?.("[data-note-text]")) e.target.blur(); }, { signal });
     // a click or drag on the board focuses it, and a focused board keeps ← → for its own cursor: give them back
     this.boardKeysBack = boardKeysBack(this.boardHost);
-    this.onSettings = () => this.b.setOptions({ coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined });
-    document.addEventListener("settings", this.onSettings);
+    document.addEventListener("settings", () => this.b.setOptions({ coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined }), { signal });
   }
   chapter(n) {
     if (n >= 1 && n <= this.study.chapters.length) app.go("study", this.id, String(n));
@@ -983,21 +979,14 @@ class Reader {
     }
     clearTimeout(this.tbT);
     clearTimeout(this.wbT);
-    this.tbSeq++;
+    this.bac?.abort();  // every listener the board's build put on the page
+    this.bac = null;
     if (this.live) {
-      this.$("[data-eng-toggle]")?.removeEventListener("change", this.onToggle);
       this.live.destroy();  // live.stop, and every socket and status handler off
       this.live = null;
     }
-    if (this.onClick) this.root.removeEventListener("click", this.onClick);
-    this.onClick = null;
-    if (this.onInput) this.root.removeEventListener("input", this.onInput);
-    if (this.onNoteKey) this.root.removeEventListener("keydown", this.onNoteKey);
-    this.onInput = this.onNoteKey = null;
     this.boardKeysBack?.();
     this.boardKeysBack = null;
-    if (this.onSettings) document.removeEventListener("settings", this.onSettings);
-    this.onSettings = null;
     this.tree?.destroy();
     this.tree = null;
     this.b?.destroy();
@@ -1010,10 +999,8 @@ class Reader {
     this.savePlace();
     this.dead = true;
     this.seq++;
-    this.ac.abort();
+    this.ac.abort();  // its requests, and the fairplay and pagehide listeners
     this.teardown();
-    document.removeEventListener("fairplay", this.onFair);
-    removeEventListener("pagehide", this.onHide);
   }
 }
 

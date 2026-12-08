@@ -41,8 +41,8 @@ export class BookStudy {
   wikiPage(fen) {
     const key = keyOf(fen);
     if (!this.wiki.has(key)) {
-      // no page is an answer ({page: null}, or a 404): nothing to show, and nothing to ask again
-      const p = api("/api/wikibooks?fen=" + enc(key)).then((r) => r.page || null, (err) => { if (err.status === 404) return null; throw err; });
+      // no page is an answer ({page: null}): nothing to show, and nothing to ask again
+      const p = api("/api/wikibooks?fen=" + enc(key)).then((r) => r.page || null);
       p.catch(() => this.wiki.delete(key));
       this.wiki.set(key, p);
     }
@@ -87,7 +87,6 @@ export class BookStudy {
         more.remove();
         ul.children[start]?.querySelector("a")?.focus();
       }, "an-bks-more");
-      more.setAttribute("aria-expanded", "false");
       box.appendChild(more);
     }
   }
@@ -105,7 +104,7 @@ export class BookStudy {
     const read = el("a", "an-bkw-read st-ext", t("analyse.book.wikiRead"));
     read.href = page.url;
     read.target = "_blank";
-    read.rel = "noopener";
+    read.rel = "noopener noreferrer";
     const say = el("p", "an-bkw-say faint");
     say.setAttribute("role", "status");
     const go = button(t("analyse.book.wikiStudy"), () => this.readInStudy(page, fen, go, say), "an-bkw-go bk");
@@ -123,7 +122,7 @@ export class BookStudy {
       const x = el("a", "st-ext", text);
       x.href = href;
       x.target = "_blank";
-      x.rel = "noopener";
+      x.rel = "noopener noreferrer";
       return x.outerHTML;
     };
     p.innerHTML = th("study.wb.attr", { page: { html: a(page.url, page.title) }, authors: t("study.wb.authors"), licence: { html: a(page.licenceUrl, page.licence) } });

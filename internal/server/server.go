@@ -176,8 +176,8 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("GET /api/studies/at", s.unlessLocked(s.apiStudiesAt))
 	m.HandleFunc("POST /api/studies/import", s.apiStudyImport)
 	m.HandleFunc("POST /api/studies/lichess", s.apiStudyLichess)
-	m.HandleFunc("POST /api/studies/wikibooks", s.apiStudyWikibooks)
-	m.HandleFunc("GET /api/studies/wikibooks/preview", s.apiWikibooksPreview)
+	m.HandleFunc("POST /api/studies/wikibooks", s.unlessLocked(s.apiStudyWikibooks))          // looks the position up by its moves
+	m.HandleFunc("GET /api/studies/wikibooks/preview", s.unlessLocked(s.apiWikibooksPreview)) // says whether a position is theory
 	m.HandleFunc("POST /api/studies/restore", s.apiStudyRestore)
 	m.HandleFunc("POST /api/studies/{head}/{tail}", s.apiStudyPost2) // /catalogue/{entry} or /{id}/refresh (studylichess.go)
 	m.HandleFunc("GET /api/studies/lichess/by/{user}", s.apiStudiesByUser)

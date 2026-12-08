@@ -120,7 +120,7 @@ func (s *Shelf) SetNote(id string, chapter int, key, uci, text string) (Note, er
 	s.mu.RLock()
 	e, err := s.find(id)
 	if err == nil && (chapter < 1 || chapter > len(e.chapters)) {
-		err = errPlaceChapter.Wrap(store.ErrInvalid, "n", chapter)
+		err = errNoChapter.Wrap(store.ErrInvalid, "n", chapter)
 	}
 	s.mu.RUnlock()
 	if err != nil {
@@ -192,31 +192,39 @@ func (s *Shelf) PGN(id string) ([]byte, error) {
 	if len(notes) == 0 {
 		return text, nil
 	}
+	// each chapter's game, as the shelf read them (a game that isn't read as a tree has no chapter)
+	chapterOf := map[int]int{}
+	if err := s.load(); err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	if e, ok := s.byID[id]; ok {
+		for _, c := range e.chapters {
+			chapterOf[c.game] = c.Number
+		}
+	}
+	s.mu.RUnlock()
 	norm := pgn.Normalised(string(text))
-	games, _ := pgn.Parse(norm)
+	games, _ := pgn.ParseHeaders(norm) // split only: just the chapters with notes are read in full
 	var b strings.Builder
 	at := 0 // how much of norm is written
-	n := 0  // the chapter: the games that read as a tree, counted as the shelf numbers them (Shelf.Chapter)
-	for _, g := range games {
-		if _, err := pgn.TreeOf(g); err != nil {
+	for _, h := range games {
+		n := chapterOf[h.Number]
+		if n == 0 || !hasNotes(notes, n) {
 			continue
 		}
-		n++
-		if !hasNotes(notes, n) {
-			continue
-		}
-		from := strings.Index(norm[at:], g.Raw)
+		from := strings.Index(norm[at:], h.Raw)
 		if from < 0 {
 			continue // not expected: a game's text is a piece of the file
 		}
 		from += at
-		trees, _ := pgn.ParseTree(g.Raw)
+		trees, _ := pgn.ParseTree(h.Raw)
 		if len(trees) == 0 {
 			continue
 		}
 		b.WriteString(norm[at:from])
 		b.WriteString(strings.TrimRight(trees[0].PGN(exportNotes(notes, n, trees[0].Start)), "\n"))
-		at = from + len(g.Raw)
+		at = from + len(h.Raw)
 	}
 	b.WriteString(norm[at:])
 	return []byte(b.String()), nil

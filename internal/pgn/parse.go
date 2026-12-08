@@ -21,6 +21,28 @@ func Parse(text string) ([]*Game, []*Error) { return collect(text, true) }
 // The games are numbered as Parse numbers them.
 func Each(text string, fn func(*Game)) []*Error { return parse(text, true, fn) }
 
+// GameAt is the game of text that Parse numbers n, read in full: the games before it are only split, not
+// replayed, so the last game of a long file costs one game. Its Number and Line are the file's, so a tree built
+// from it (TreeOf) counts its warnings' lines in the file. nil when text has no game n, or it can't be read.
+func GameAt(text string, n int) *Game {
+	var at *Game
+	parse(text, false, func(g *Game) {
+		if at == nil && g.Number == n {
+			at = g
+		}
+	})
+	if at == nil {
+		return nil
+	}
+	games, _ := Parse(at.Raw)
+	if len(games) == 0 {
+		return nil
+	}
+	g := games[0]
+	g.Number, g.Line = at.Number, at.Line
+	return g
+}
+
 // ParseHeaders is a fast Parse for indexing: tags, result, comments, clocks
 // and the mainline's moves as written, without checking that they are
 // legal. Ply.SAN is the text as written; UCI, FEN and Key are empty.

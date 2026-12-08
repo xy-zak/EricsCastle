@@ -19,7 +19,7 @@ const cacheName = "studies" // cache/studies.json
 
 // cacheVersion is bumped when anything the file holds changes its meaning: ChapterInfo's fields, hashKey, or which
 // positions a chapter reaches. A file of another version is thrown away.
-const cacheVersion = 2 // 2: chapter names no longer keep a bare "<study>:" event
+const cacheVersion = 3 // 2: chapter names no longer keep a bare "<study>:" event; 3: each chapter's game
 
 // fileStat is a study's file as the cache knows it: its size and its modification time (Unix nanoseconds).
 type fileStat struct {
@@ -43,10 +43,12 @@ type cacheStudy struct {
 	Paths    []string        `json:"paths"`       // the first node there, as pgn.Tree.At reads it
 }
 
-// cachedChapter is a ChapterInfo with the chapter's own Lichess id, which ChapterInfo keeps to itself.
+// cachedChapter is a ChapterInfo with the chapter's own Lichess id and its game's place in the file, which
+// ChapterInfo keeps to itself.
 type cachedChapter struct {
 	ChapterInfo
-	Ref string `json:"ref,omitempty"`
+	Ref  string `json:"ref,omitempty"`
+	Game int    `json:"game"`
 }
 
 // hashKey is the 64-bit FNV-1a hash of a position key: the same in every process, so the index can be saved. (It
@@ -89,7 +91,7 @@ func (c *cacheStudy) parsed(now fileStat) *parsed {
 			return nil
 		}
 		p.chapters[i] = ch.ChapterInfo
-		p.chapters[i].ref = ch.Ref
+		p.chapters[i].ref, p.chapters[i].game = ch.Ref, ch.Game
 	}
 	for i, h := range c.Hashes {
 		if n := int(c.Hits[i]); n < 1 || n > len(c.Chapters) {
@@ -112,7 +114,7 @@ func (s *Shelf) writeCache() {
 		}
 		cs := &cacheStudy{fileStat: e.stat, Chapters: make([]cachedChapter, len(e.chapters))}
 		for i, ch := range e.chapters {
-			cs.Chapters[i] = cachedChapter{ChapterInfo: ch, Ref: ch.ref}
+			cs.Chapters[i] = cachedChapter{ChapterInfo: ch, Ref: ch.ref, Game: ch.game}
 		}
 		cf.Studies[id], by[e] = cs, cs
 	}

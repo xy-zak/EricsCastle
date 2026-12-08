@@ -21,7 +21,8 @@ type ChapterInfo struct {
 	ECO         string `json:"eco"`         // "" when unknown
 	Opening     string `json:"opening"`     // "" when unknown
 
-	ref string // the chapter's own Lichess id, from its ChapterURL tag
+	ref  string // the chapter's own Lichess id, from its ChapterURL tag
+	game int    // its game's place in the file, from 1 (pgn.Game.Number): a game that isn't read as a tree has no chapter
 }
 
 // Problem is a game that couldn't be read, or a warning about one that could, said in the user's language: the
@@ -86,7 +87,7 @@ func (s *Shelf) read(text string) *parsed {
 // summarise is chapter number n's summary, and adds the positions its tree reaches to p's hits.
 func (s *Shelf) summarise(n int, t *pgn.Tree, p *parsed) ChapterInfo {
 	info := ChapterInfo{
-		Number: n, Name: chapterName(t, usable(t.Tags.Get("StudyName"))), Orientation: "white", Start: t.Start,
+		Number: n, game: t.Number, Name: chapterName(t, usable(t.Tags.Get("StudyName"))), Orientation: "white", Start: t.Start,
 		ECO: usable(t.Tags.Get("ECO")), Opening: usable(t.Tags.Get("Opening")),
 	}
 	if strings.EqualFold(strings.TrimSpace(t.Tags.Get("Orientation")), "black") {

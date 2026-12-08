@@ -289,8 +289,9 @@ func TestWikibooksAddWhenTheSiteIsDown(t *testing.T) {
 	}
 }
 
-// While a Lichess game is in progress the Wikibooks pane's route is refused as the tablebase is; the shelf's
-// routes, a library, stay open.
+// While a Lichess game is in progress the Wikibooks pane's route is refused as the tablebase is, and so are the
+// preview and making a study of an opening: each looks a position up by the moves typed, so each would say whether
+// they are theory.
 func TestWikibooksLock(t *testing.T) {
 	s := newTestServer(t)
 	f := &fakeWikibooks{}
@@ -309,11 +310,14 @@ func TestWikibooksLock(t *testing.T) {
 	if f.count() != requests {
 		t.Error("the site was asked while locked")
 	}
-	if w := do(s, "GET", "/api/studies/wikibooks/preview?moves=e4", "", nil); w.Code != http.StatusOK {
+	if w := do(s, "GET", "/api/studies/wikibooks/preview?moves=e4", "", nil); w.Code != http.StatusForbidden || errorOf(t, w.Body) != want {
 		t.Errorf("preview: %d %s", w.Code, w.Body)
 	}
-	if w := do(s, "POST", "/api/studies/wikibooks", `{"moves":"1. e4","depth":0}`, jsonHdr); w.Code != http.StatusOK {
+	if w := do(s, "POST", "/api/studies/wikibooks", `{"moves":"1. e4","depth":0}`, jsonHdr); w.Code != http.StatusForbidden || errorOf(t, w.Body) != want {
 		t.Errorf("add: %d %s", w.Code, w.Body)
+	}
+	if f.count() != requests {
+		t.Error("the site was asked while locked")
 	}
 	lockWith(t, s)
 	if w := wikiGet(s, wikiRuyFEN); w.Code != http.StatusOK {

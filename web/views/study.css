@@ -127,7 +127,7 @@
 .st-src-changed { font-weight: 650; }  /* "changed on Lichess": bold as well as anything else, never colour alone */
 .st-src-n.st-bad { margin: 0; }
 
-@media (max-width: 700px) {
+@media (max-width: 900px) {  /* the table needs 44rem: below the wide breakpoint, cards */
   .st-fields { grid-template-columns: minmax(0, 1fr); }
   /* narrow: each study is a small card (title and Delete, then language, chapters and source); author, topics and the
      date stay on the study's page */

@@ -290,7 +290,7 @@ class Shelf {
     const open = el("a", "st-ext st-cat-open", t("study.cat.view"));
     open.href = lichessURL(e);
     open.target = "_blank";
-    open.rel = "noopener";
+    open.rel = "noopener noreferrer";
     open.dataset.tip = t("study.openOnLichess");
     const top = el("span", "st-cat-t");
     top.append(title, " ", note);

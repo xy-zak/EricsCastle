@@ -30,7 +30,7 @@ const GROUPS = [["board"], ["graph"], ["play"], ["library", "tour"], ["lang"], [
 // groups that need a real engine: their server gets the dev Stockfish as its engine (1 thread, 32 MB) before they run
 const NEEDS_ENGINE = new Set(["engine", "bot", "accuracy", "analysis", "fairplay", "studyreader", "studynotes", "studywiki"]);
 // groups that sync: their server asks a fake Lichess and Chess.com (fakesites.js), whose address the suite gets too
-const NEEDS_SITES = new Set(["sync", "autosync", "signin", "fairplay", "livegame", "livestart", "search", "book", "topgames", "study", "studyfind", "studyreader", "studynotes", "studywiki", "analysestudy"]);
+const NEEDS_SITES = new Set(suiteMap.SITES);
 const STOCKFISH = process.env.ERICSCASTLE_STOCKFISH || path.join(os.homedir(), ".cache/ericscastle-dev/stockfish/stockfish-linux-arm64-universal");
 const PORT = 8700; // each group gets its own port (8700 + its index), so a server slow to exit can't collide with the next
 

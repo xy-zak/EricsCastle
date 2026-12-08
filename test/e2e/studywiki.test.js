@@ -37,7 +37,7 @@ const PGN = `[Event "Wiki test: Open game"]
   const { browser, page } = await launch();
   // refusals asked for below: Wikibooks busy (429), broken (502) and locked (403), a wrong move (400), the chapter's lock (403)
   const expected = (status, url) => /\/api\/wikibooks\?/.test(url) && [429, 502, 403].includes(status)
-    || /\/api\/studies\/wikibooks\/preview/.test(url) && [400, 404].includes(status)
+    || /\/api\/studies\/wikibooks\/preview/.test(url) && [400, 404, 403].includes(status)
     || /\/api\/studies\/[^/]+\/chapters\//.test(url) && status === 403;
   const errors = watch(page, {
     expected,
@@ -98,7 +98,7 @@ const PGN = `[Event "Wiki test: Open game"]
   const attr = await page.textContent('[data-wb-attr]');
   const links = await page.$$eval('[data-wb-attr] a', (a) => a.map((x) => [x.textContent, x.getAttribute('href'), x.target, x.rel]));
   ok(attr.trim() === 'Text from Chess Opening Theory/1. e4 on Wikibooks, by Wikibooks contributors, CC BY-SA 4.0.', 'the attribution: ' + attr.trim());
-  ok(links.length === 2 && links[0][1] === FAKE + 'wikibooks/wiki/Chess_Opening_Theory/1._e4' && links[1][0] === 'CC BY-SA 4.0' && links[1][1] === 'https://creativecommons.org/licenses/by-sa/4.0/' && links.every((l) => l[2] === '_blank' && /noopener/.test(l[3])), 'it links to the page and the licence, in a new tab: ' + JSON.stringify(links));
+  ok(links.length === 2 && links[0][1] === FAKE + 'wikibooks/wiki/Chess_Opening_Theory/1._e4' && links[1][0] === 'CC BY-SA 4.0' && links[1][1] === 'https://creativecommons.org/licenses/by-sa/4.0/' && links.every((l) => l[2] === '_blank' && /noopener noreferrer/.test(l[3])), 'it links to the page and the licence, in a new tab: ' + JSON.stringify(links));
   await shot('wikibooks-pane');
   const reqs = await pages();
   ok(reqs.length === 1 && reqs[0].query.page === 'Chess Opening Theory/1. e4' && /^EricsCastle\/\S+ \(\+https:\/\/github\.com\/xy-zak\/EricsCastle/.test(reqs[0].ua) && reqs[0].query.maxlag === '5' && reqs[0].query.format === 'json', 'one request, as the app, with maxlag: ' + JSON.stringify(reqs[0]));
@@ -270,7 +270,9 @@ const PGN = `[Event "Wiki test: Open game"]
   const refused = await api('/api/wikibooks?fen=' + encodeURIComponent(fen));
   const refusedNew = await api('/api/wikibooks?fen=' + encodeURIComponent('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1'));
   ok(refused.status === 403 && refusedNew.status === 403 && /Lichess game against Rival is in progress/.test(refused.body.error) && (await pages()).length === asked2, 'the server refuses it while the game lasts, cached or not, and does not ask the wiki');
-  ok((await api('/api/studies/wikibooks/preview?moves=e4')).status === 200 && (await api('/api/studies')).status === 200, 'the shelf\'s routes stay open: the preview and the shelf');
+  // the preview looks a position up by its moves, so it is an aid too; the shelf stays open
+  const lockedPreview = await api('/api/studies/wikibooks/preview?moves=e4');
+  ok(lockedPreview.status === 403 && /Lichess game against Rival is in progress/.test(lockedPreview.body.error) && (await api('/api/studies')).status === 200, 'the preview is refused as well; the shelf stays open');
   await control('_fake/lichess/game/finish', { gameId: 'qf9BRm9Q' });
   await page.waitForSelector('.rd .board', { timeout: 15000 });
   await still(page);

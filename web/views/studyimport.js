@@ -294,7 +294,7 @@ function studyItem(s, changed, say) {
   const name = el("a", "st-ext st-by-n", s.name || s.study);
   name.href = "https://lichess.org/study/" + s.study;
   name.target = "_blank";
-  name.rel = "noopener";
+  name.rel = "noopener noreferrer";
   const meta = el("span", "st-by-m faint", [s.updatedAt ? t("study.by.updated", { date: isoDate(new Date(s.updatedAt).toISOString()) }) : "", ...(s.topics || [])].filter(Boolean).join(" · "));
   const act = el("span", "st-by-a");
   const have = (id) => {

@@ -49,7 +49,7 @@ export function sourceCell(s) {
     const a = el("a", "st-ext", sourceName(kind));
     a.href = url;
     a.target = "_blank";
-    a.rel = "noopener";
+    a.rel = "noopener noreferrer";
     a.dataset.tip = t("study.openOnLichess");
     return a;
   }

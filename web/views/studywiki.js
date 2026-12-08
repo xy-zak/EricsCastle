@@ -18,7 +18,7 @@ const link = (href, cls, text) => {
   const a = el("a", cls, text);
   a.href = href;
   a.target = "_blank";
-  a.rel = "noopener";
+  a.rel = "noopener noreferrer";
   return a;
 };
 const closeOf = (node) => node.closest("dialog")?.close();

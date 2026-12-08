@@ -129,7 +129,7 @@ class Page {
       const a = el("a", "st-ext", url.replace(/^https?:\/\//, ""));
       a.href = url;
       a.target = "_blank";
-      a.rel = "noopener";
+      a.rel = "noopener noreferrer";
       row(t("study.page.lichess"), a);
     }
     if (s.licence) row(t("study.page.licence"), s.licence);

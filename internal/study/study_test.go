@@ -80,7 +80,7 @@ func TestImportStudyFile(t *testing.T) {
 	} {
 		got := d.Chapters[i]
 		got.ref = ""
-		if got != want {
+		if want.game = i + 1; got != want { // each chapter's own game, in file order
 			t.Errorf("chapter %d = %+v, want %+v", i+1, got, want)
 		}
 	}
@@ -730,5 +730,32 @@ func TestShelfConcurrent(t *testing.T) {
 	wg.Wait()
 	if list, _ := s.List(Filter{}); len(list) != 8 {
 		t.Errorf("%d studies", len(list))
+	}
+}
+
+// A game that can't be read has no chapter: the chapters after it open their own games, and a note on one is
+// exported into its own game.
+func TestChapterAfterAnUnreadableGame(t *testing.T) {
+	s, _ := newShelf(t)
+	text := game("1. e4 e5 *", "Event", "one") + game("1. e4 Qxh7 *", "Event", "two") + game("1. d4 d5 2. c4 *", "Event", "three", "ChapterName", "Third")
+	res := mustImport(t, s, ImportRequest{PGN: text})
+	if res.Study.Chapters != 2 {
+		t.Fatalf("chapters = %d, want 2 (game 2 can't be read)", res.Study.Chapters)
+	}
+	c, err := s.Chapter(res.Study.ID, 2, nil)
+	if err != nil || c.Name != "Third" || len(c.Moves) == 0 || c.Moves[0].SAN != "d4" {
+		t.Fatalf("chapter 2 = %+v, %v; want game three", c, err)
+	}
+	d5 := c.Moves[0].Children[0]
+	if _, err := s.SetNote(res.Study.ID, 2, d5.Key, "c2c4", "The Queen's Gambit."); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.PGN(res.Study.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	three := string(out)[strings.Index(string(out), `[Event "three"]`):]
+	if !strings.Contains(three, "The Queen's Gambit.") || strings.Count(string(out), "The Queen's Gambit.") != 1 {
+		t.Errorf("the note isn't in game three alone:\n%s", out)
 	}
 }

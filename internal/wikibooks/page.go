@@ -43,12 +43,7 @@ type Row struct {
 }
 
 // ECOCode is the first ECO code in the page's ECO text ("B00–B99, C00–99" → "B00"), or "".
-func (p *Page) ECOCode() string {
-	if m := reECO.FindString(p.ECO); m != "" {
-		return m
-	}
-	return ""
-}
+func (p *Page) ECOCode() string { return reECO.FindString(p.ECO) }
 
 var reECO = regexp.MustCompile(`[A-E]\d\d`)
 

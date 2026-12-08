@@ -178,7 +178,8 @@ const BOOK_GAME = `[Event "Test"]
 
   // finishing it saves it: a toast with Open to its analysis
   await control('_fake/lichess/game/finish', { gameId: 'webBul01', status: 'resign', winner: 'white' });
-  const inLibrary = await until(async () => (await pageApi(pageD, '/api/games/li-webBul01')).status === 200, 20000);
+  // asked from node, not the page: each try before the game is saved is a 404, which the page's watcher would count
+  const inLibrary = await until(async () => (await request(BASE, 'api/games/li-webBul01')).status === 200, 20000);
   ok(inLibrary, 'the finished website game is in the library');
   await until(async () => /saved/.test(await toast(pageD)), 20000);
   const savedToast = await toast(pageD);

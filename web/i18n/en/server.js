@@ -256,7 +256,6 @@ export default {
   "server.study.noteKey": "\"{key}\" isn't a position.",
   "server.study.noteLong": "A note can have at most {max} characters.",
   "server.study.noteMove": "\"{uci}\" isn't a move.",
-  "server.study.placeChapter": "That study has no chapter {n}.",
   "server.study.placePath": "\"{path}\" isn't a place in a chapter.",
   "server.study.untitled": "Imported study",
   "server.sync.busy": "{site} is refusing requests for now (too many): try again later.",

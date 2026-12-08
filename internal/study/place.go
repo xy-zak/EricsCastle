@@ -26,8 +26,7 @@ type Place struct {
 const maxPath = 4096
 
 var (
-	errPlaceChapter = msg.New("server.study.placeChapter", "That study has no chapter {n}.")
-	errPlacePath    = msg.New("server.study.placePath", "\"{path}\" isn't a place in a chapter.")
+	errPlacePath = msg.New("server.study.placePath", "\"{path}\" isn't a place in a chapter.")
 )
 
 // readSide takes the place and the read count of e from its side file. A side that can't be read, or has neither,
@@ -65,7 +64,7 @@ func (s *Shelf) SetPlace(id string, chapter int, path string) (Info, error) {
 		return Info{}, err
 	}
 	if chapter < 1 || chapter > len(e.chapters) {
-		return Info{}, errPlaceChapter.Wrap(store.ErrInvalid, "n", chapter)
+		return Info{}, errNoChapter.Wrap(store.ErrInvalid, "n", chapter)
 	}
 	if !pgn.ValidPath(path) || len(path) > maxPath {
 		return Info{}, errPlacePath.Wrap(store.ErrInvalid, "path", path)

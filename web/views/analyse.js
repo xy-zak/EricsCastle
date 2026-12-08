@@ -44,7 +44,7 @@ import { syncedToast } from "../accounts.js";
 import * as lichess from "../lichess.js";
 import { socket } from "../socket.js";
 import { rangeSlider } from "../range.js";
-import { boardKeysBack } from "./playkit.js";
+import { boardKeysBack } from "../board/keysback.js";
 import { t, th, has, num } from "../i18n/i18n.js";
 
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };

@@ -27,11 +27,14 @@ const SHARED = [
   "test/e2e/lib.js", "test/e2e/run.js", "test/e2e/suites.js", "test/e2e/package.json", "test/e2e/package-lock.json",
 ];
 const SMOKE = ["lang", "sync", "signin", "book", "study", "movetree"];
+// the suites whose server asks the fake sites (fakesites.js: Lichess, Chess.com, the explorer, the tablebase, Wikibooks);
+// run.js starts the fakes for these, and a change to the fakes selects them all
+const SITES = ["sync", "autosync", "signin", "fairplay", "livegame", "livestart", "search", "book", "topgames", "study", "studyfind", "studyreader", "studynotes", "studywiki", "analysestudy"];
 
 // Rules that aren't one suite's own: a path and the suites it selects.
 const EXTRA = [
-  // the fake sites answer for every suite that syncs; these are the ones that lean on each kind of answer
-  { paths: ["test/e2e/fakesites.js"], suites: ["sync", "signin", "livegame", "book", "search", "study", "studyfind"], why: "the fake sites (its Lichess, explorer, live games and studies)" },
+  // the fake sites: every suite that asks them
+  { paths: ["test/e2e/fakesites.js"], suites: SITES, why: "the fake sites (Lichess, Chess.com, the explorer, the tablebase, Wikibooks)" },
   // every string and every view
   { paths: ["web/i18n/", "web/i18n.go", "web/views/"], suites: ["lang"], why: "lang opens every view in German" },
   // the fakes are made from the clients' own test data
@@ -217,4 +220,4 @@ function select(files) {
   return { picks, unmapped, ignored };
 }
 
-module.exports = { SHARED, SMOKE, SUITES, EXTRA, select, resolveWeb };
+module.exports = { SHARED, SMOKE, SITES, SUITES, EXTRA, select, resolveWeb };

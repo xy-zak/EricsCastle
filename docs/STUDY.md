@@ -94,7 +94,7 @@ web/i18n/{en,de}/study.js   every word the tab shows
 | GET | `/api/tablebase?fen=` | the tablebase's answer (≤ 7 pieces), cached |
 | GET | `/api/wikibooks?fen=` | the Wikibooks page for this position, as plain paragraphs and its responses |
 
-**Fair play.** Studies are reference material. While a Lichess game is in progress the Study tab shows the lock as Analyse does, and the server refuses these routes, with the same status (403) and sentence as the explorer: `GET /api/studies/{id}/chapters/{n}`, `GET /api/studies/at`, `GET /api/studies/{id}/pgn` and `GET /api/tablebase`, and later `GET /api/wikibooks` (rule 69's lock, extended). The shelf itself stays open: list, get, import, add from Lichess, patch, delete and restore are a library, not an aid. *Built in step 5's server half.*
+**Fair play.** Studies are reference material. While a Lichess game is in progress the Study tab shows the lock as Analyse does, and the server refuses these routes, with the same status (403) and sentence as the explorer: `GET /api/studies/{id}/chapters/{n}`, `GET /api/studies/at`, `GET /api/studies/{id}/pgn` and `GET /api/tablebase`, and later `GET /api/wikibooks`, `GET /api/studies/wikibooks/preview` and `POST /api/studies/wikibooks` (rule 69's lock, extended; the last two since the quality review, as each looks a position up by its moves). The shelf itself stays open: list, get, import, add from Lichess, patch, delete and restore are a library, not an aid. *Built in step 5's server half.*
 
 ## Steps
 

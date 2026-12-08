@@ -380,9 +380,6 @@ func TestRefreshErrors(t *testing.T) {
 	if src, err := s.SourceOf(id); err != nil || src.Study != "ABCDEFGH" {
 		t.Errorf("SourceOf = %+v, %v", src, err)
 	}
-	if !s.HasLichess("ABCDEFGH") || s.HasLichess("ZZZZZZZZ") {
-		t.Error("HasLichess")
-	}
 }
 
 func TestChanged(t *testing.T) {

@@ -51,12 +51,12 @@ func chapterView(info ChapterInfo, t *pgn.Tree, g *pgn.Game, side json.RawMessag
 	for _, tag := range t.Tags {
 		v.Tags = append(v.Tags, TagView{tag.Name, tag.Value})
 	}
-	for _, w := range t.Warnings { // the tree was read from this game's text alone: its lines count from the game's first
+	for _, w := range t.Warnings { // the tree was built from the game as the file has it (pgn.GameAt): lines in the file
 		why := w.Err
 		if why == nil {
 			why = errPlain(w.Message)
 		}
-		v.Warnings = append(v.Warnings, Problem{Game: g.Number, Line: g.Line + w.Line - 1, Error: msg.Say(why, words)})
+		v.Warnings = append(v.Warnings, Problem{Game: g.Number, Line: w.Line, Error: msg.Say(why, words)})
 	}
 	return v
 }

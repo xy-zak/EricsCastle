@@ -37,6 +37,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -64,6 +65,9 @@ const MaxPieces = 7
 
 // timeout is how long one request may take.
 const timeout = 15 * time.Second
+
+// maxBody bounds an answer: a position's is a few KB, one move per legal move
+const maxBody = 1 << 20
 
 // Client asks the tablebase. Base "" is the real site (tests and the e2e fake set it); UserAgent is required; there
 // is no token.
@@ -187,7 +191,7 @@ func (c *Client) Get(ctx context.Context, fen string) (Result, error) {
 		return Result{}, fmt.Errorf("tablebase: %s", res.Status)
 	}
 	var raw rawResult
-	if err := json.NewDecoder(res.Body).Decode(&raw); err != nil {
+	if err := json.NewDecoder(io.LimitReader(res.Body, maxBody)).Decode(&raw); err != nil {
 		return Result{}, fmt.Errorf("tablebase: %w", err)
 	}
 	if raw.Category == "" {

@@ -434,18 +434,10 @@ func importID(text string) string {
 	return "st-im-" + hex.EncodeToString(sum[:])[:12]
 }
 
-// plain is text without a byte-order mark, its line endings LF and a final one.
-func plain(text string) string {
-	text = strings.ReplaceAll(text, "\ufeff", "")
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.ReplaceAll(text, "\r", "\n")
-	return text
-}
-
 // Import makes a study of a PGN: each game it can read is a chapter. The same text again is the study it already
 // is (Result.Existing). A text with no readable game is an error. Problems are said in words.
 func (s *Shelf) Import(req ImportRequest, words msg.Words) (Result, error) {
-	text := plain(req.PGN)
+	text := pgn.Normalised(req.PGN)
 	p := s.read(text)
 	if err := noChapters(p); err != nil {
 		return Result{}, err
@@ -459,7 +451,7 @@ func (s *Shelf) Import(req ImportRequest, words msg.Words) (Result, error) {
 // AddLichess makes a study of a Lichess study's PGN, as GET /api/study/{id}.pgn gave it with the time it said the
 // study last changed. The same study again is the one already here.
 func (s *Shelf) AddLichess(study, text string, modified time.Time, words msg.Words) (Result, error) {
-	text = plain(text)
+	text = pgn.Normalised(text)
 	p := s.read(text)
 	if err := noChapters(p); err != nil {
 		return Result{}, err
@@ -541,26 +533,15 @@ func (s *Shelf) Chapter(id string, n int, words msg.Words) (ChapterView, error) 
 	if err != nil {
 		return ChapterView{}, err
 	}
-	// chapter n is the n-th game that reads as a tree, as read numbered them (pgn.ParseTree leaves out a game whose
-	// tree can't be built), so a game left out never shifts the later chapters onto the wrong games
-	games, _ := pgn.Parse(string(text))
-	var g *pgn.Game
-	for i, seen := 0, 0; i < len(games) && g == nil; i++ {
-		if _, err := pgn.TreeOf(games[i]); err == nil {
-			if seen++; seen == n {
-				g = games[i]
-			}
-		}
-	}
-	var tree *pgn.Tree
-	if g != nil {
-		// read again from the game's own text: chapterView counts its warnings' lines from the game's first line
-		if trees, _ := pgn.ParseTree(g.Raw); len(trees) > 0 {
-			tree = trees[0]
-		}
-	}
-	if tree == nil {
+	// the chapter's game by its place in the file (a game that isn't read as a tree has no chapter, so the numbers
+	// can differ); only that game's tree is built
+	g := pgn.GameAt(string(text), info.game)
+	if g == nil {
 		return ChapterView{}, errNoChapter.Wrap(store.ErrNotFound, "n", n) // the file changed since it was read
+	}
+	tree, err := pgn.TreeOf(g)
+	if err != nil {
+		return ChapterView{}, errNoChapter.Wrap(store.ErrNotFound, "n", n)
 	}
 	side, err := s.st.StudySide(id)
 	if err != nil {

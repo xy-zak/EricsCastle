@@ -256,7 +256,6 @@ export default {
   "server.study.noteKey": "„{key}“ ist keine Stellung.",
   "server.study.noteLong": "Eine Notiz kann höchstens {max} Zeichen haben.",
   "server.study.noteMove": "„{uci}“ ist kein Zug.",
-  "server.study.placeChapter": "Diese Studie hat kein Kapitel {n}.",
   "server.study.placePath": "„{path}“ ist keine Stelle in einem Kapitel.",
   "server.study.untitled": "Importierte Studie",
   "server.sync.busy": "{site} nimmt gerade keine Anfragen mehr an (zu viele): Versuch es später noch einmal.",

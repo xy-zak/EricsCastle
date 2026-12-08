@@ -2,6 +2,7 @@ package study
 
 import (
 	"ericscastle/internal/msg"
+	"ericscastle/internal/pgn"
 	"ericscastle/internal/store"
 )
 
@@ -19,7 +20,7 @@ type WikibooksStudy struct {
 // address as its source. The same opening again is the one already here (Result.Existing): its chapters were chosen
 // when it was made, and Delete and add it again to choose differently.
 func (s *Shelf) AddWikibooks(w WikibooksStudy, words msg.Words) (Result, error) {
-	text := plain(w.PGN)
+	text := pgn.Normalised(w.PGN)
 	p := s.read(text)
 	if err := noChapters(p); err != nil {
 		return Result{}, err

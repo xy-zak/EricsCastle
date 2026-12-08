@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"ericscastle/internal/msg"
+	"ericscastle/internal/pgn"
 	"ericscastle/internal/store"
 )
 
@@ -54,17 +55,11 @@ func Changed(src store.StudySource, remote time.Time) *bool {
 	return &changed
 }
 
-// HasLichess says whether the Lichess study is on the shelf, however it got there.
-func (s *Shelf) HasLichess(study string) bool {
-	_, err := s.st.Study(lichessID(study))
-	return err == nil
-}
-
 // AddCatalogue makes a study of a catalogue entry's Lichess study, as AddLichess does, but with the entry's title,
 // author, language and topics, its ECO codes joined to the chapters', and source.kind "catalogue". The same study
 // again is the one already here.
 func (s *Shelf) AddCatalogue(e Entry, text string, modified time.Time, words msg.Words) (Result, error) {
-	text = plain(text)
+	text = pgn.Normalised(text)
 	p := s.read(text)
 	if err := noChapters(p); err != nil {
 		return Result{}, err
@@ -106,7 +101,7 @@ func (s *Shelf) Refresh(id, text string, modified time.Time, words msg.Words) (i
 	if !FromLichess(e.meta) {
 		return Info{}, false, errNotFromLichess.Wrap(store.ErrInvalid, "id", id)
 	}
-	text = plain(text)
+	text = pgn.Normalised(text)
 	text = strings.TrimRight(text, "\n") + "\n"
 	old, err := s.st.ReadStudyPGN(id)
 	if err != nil {

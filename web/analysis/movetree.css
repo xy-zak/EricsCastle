@@ -41,7 +41,7 @@
 .mt-var .mt-m.cur { color: var(--bg); }
 .mt-v { color: var(--faint); }
 .mt-ic { font-style: italic; }
-@media (max-width: 40rem) { .mt-var { margin-left: 0.25rem; padding-left: 0.625rem; } }
+@media (max-width: 560px) { .mt-var { margin-left: 0.25rem; padding-left: 0.625rem; } }
 
 /* a note that is the reader's own (set with the notes option): a block of its own, a left border and a tint, headed by its
    label; the border's colour is the "adds something" green. Inline, inside parentheses, the label leads the italic text. */

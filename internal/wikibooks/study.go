@@ -77,7 +77,10 @@ func (b *Builder) Study(ctx context.Context, title string, depth, max int) (*Res
 	if max <= 0 || max > MaxChapters {
 		max = MaxChapters
 	}
-	depth = max0(min(depth, MaxDepth))
+	depth = min(depth, MaxDepth)
+	if depth < 0 {
+		depth = 0
+	}
 	titles := append([]string{title}, idx.Under(title, depth)...)
 	res := &Result{}
 	if len(titles) > max {
@@ -127,13 +130,6 @@ func (b *Builder) Study(ctx context.Context, title string, depth, max int) (*Res
 	return res, nil
 }
 
-func max0(n int) int {
-	if n < 0 {
-		return 0
-	}
-	return n
-}
-
 func nameOfMoves(sans []string) string {
 	if len(sans) == 0 {
 		return "Starting position"
@@ -181,7 +177,7 @@ func chapter(p *Page, title, studyName, orientation string) (string, error) {
 	}
 	*offers = nextMoves(p, pos, len(sans))
 
-	name := firstNonEmpty(p.Name, "")
+	name := p.Name
 	chapterName := nameOfMoves(played)
 	if name != "" && len(played) > 0 {
 		chapterName += " · " + name
