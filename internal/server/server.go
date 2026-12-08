@@ -17,6 +17,7 @@ import (
 	"ericscastle/internal/store"
 	"ericscastle/internal/study"
 	"ericscastle/internal/syncer"
+	"ericscastle/internal/tablebase"
 	"ericscastle/web"
 )
 
@@ -64,6 +65,8 @@ type Server struct {
 	cards *cardCache // what the player cards were told, for a while (playercard.go)
 
 	shelf *study.Shelf // the Study tab's shelf, loaded on its first use (study.go)
+
+	tablebase *tablebase.Cache // the endgame tablebase's answers, in memory and on disk for good (tablebase.go)
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
@@ -83,6 +86,7 @@ func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string)
 	s.cards = newCardCache()
 	s.shelf = study.New(st)
 	s.explorer = explorer.NewCache(st)
+	s.tablebase = tablebase.NewCache(st)
 	go func() { _, _ = st.PruneExplorerCache(explorer.MaxAge) }() // old answers are misses anyway; the folder would grow for ever
 	idx.OnAdded(s.autoAnalyseFound)                               // games the watcher finds
 	s.handler = s.guard(s.routes())
@@ -164,20 +168,21 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("DELETE /api/analysis/queue", s.apiCancelQueue)
 
 	m.HandleFunc("GET /api/studies", s.apiStudies)
-	m.HandleFunc("GET /api/studies/at", s.apiStudiesAt)
+	m.HandleFunc("GET /api/studies/at", s.unlessLocked(s.apiStudiesAt))
 	m.HandleFunc("POST /api/studies/import", s.apiStudyImport)
 	m.HandleFunc("POST /api/studies/lichess", s.apiStudyLichess)
 	m.HandleFunc("POST /api/studies/restore", s.apiStudyRestore)
 	m.HandleFunc("GET /api/studies/{id}", s.apiStudy)
 	m.HandleFunc("PATCH /api/studies/{id}", s.apiStudyPatch)
 	m.HandleFunc("DELETE /api/studies/{id}", s.apiStudyDelete)
-	m.HandleFunc("GET /api/studies/{id}/chapters/{n}", s.apiStudyChapter)
-	m.HandleFunc("GET /api/studies/{id}/pgn", s.apiStudyPGN)
+	m.HandleFunc("GET /api/studies/{id}/chapters/{n}", s.unlessLocked(s.apiStudyChapter))
+	m.HandleFunc("GET /api/studies/{id}/pgn", s.unlessLocked(s.apiStudyPGN))
 
 	m.HandleFunc("GET /api/stats/progress", s.apiProgress)
 	m.HandleFunc("GET /api/openings", s.apiOpenings)
 	m.HandleFunc("GET /api/openings/suggest", s.apiOpeningsSuggest)
 	m.HandleFunc("GET /api/explorer", s.apiExplorer)
+	m.HandleFunc("GET /api/tablebase", s.unlessLocked(s.apiTablebase))
 	m.HandleFunc("GET /api/fairplay", s.apiFairplay)
 	m.HandleFunc("POST /api/lichess/handoff", s.apiLichessHandoff)
 	m.HandleFunc("DELETE /api/lichess/handoff", s.apiLichessHandoffOff)

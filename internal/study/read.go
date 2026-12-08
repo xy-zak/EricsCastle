@@ -1,7 +1,6 @@
 package study
 
 import (
-	"hash/maphash"
 	"regexp"
 	"slices"
 	"strings"
@@ -65,6 +64,7 @@ var (
 // read parses text: every game that can be read is a chapter, in file order, and its positions are hashed into
 // hits. No tree is kept; Chapter builds the one it needs again.
 func (s *Shelf) read(text string) *parsed {
+	s.parses.Add(1)
 	trees, errs := pgn.ParseTree(text)
 	p := &parsed{problems: errs, chapters: make([]ChapterInfo, 0, len(trees))}
 	for i, t := range trees {
@@ -100,7 +100,7 @@ func (s *Shelf) summarise(n int, t *pgn.Tree, p *parsed) ChapterInfo {
 	}
 	seen := map[uint64]bool{}
 	add := func(key, path string) {
-		h := maphash.String(s.seed, key)
+		h := hashKey(key)
 		if !seen[h] {
 			seen[h] = true
 			p.hits = append(p.hits, rawHit{key: h, chapter: uint32(n), path: path})

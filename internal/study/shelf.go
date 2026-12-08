@@ -12,10 +12,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"hash/maphash"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ericscastle/internal/msg"
@@ -28,6 +28,9 @@ type Store interface {
 	Studies() (map[string]store.StudyMeta, error)
 	Study(id string) (store.StudyMeta, error)
 	ReadStudyPGN(id string) ([]byte, error)
+	StudyFileStat(id string) (int64, time.Time, error)
+	ReadCache(name string, v any) (bool, error)
+	WriteCache(name string, v any) error
 	AddStudy(id string, meta store.StudyMeta, pgn []byte) error
 	UpdateStudyMeta(id string, fn func(*store.StudyMeta)) (store.StudyMeta, error)
 	DeleteStudy(id string) (string, error)
@@ -69,13 +72,16 @@ type Filter struct {
 	Source   string // a source kind: import, lichess…
 }
 
-// Shelf is the studies in memory.
+// Shelf is the studies in memory. Loading it reads cache/studies.json (cache.go) so that only a study whose file has
+// changed is parsed.
 type Shelf struct {
 	// Now is the clock; tests set it.
 	Now func() time.Time
 
-	st   Store
-	seed maphash.Seed
+	st Store
+
+	// parses counts the texts read with pgn.ParseTree (a test hook: a shelf started from the cache parses none)
+	parses atomic.Int64
 
 	mu     sync.RWMutex
 	loaded bool
@@ -88,11 +94,14 @@ type entry struct {
 	meta     store.StudyMeta
 	chapters []ChapterInfo
 	hay      string // title, author and chapter names, folded, for List's Q
+
+	stat    fileStat // the study's file as it was read: what the cache is checked against
+	hasStat bool     // stat is set, and the study is in the cache file
 }
 
 // New is a shelf over st.
 func New(st Store) *Shelf {
-	return &Shelf{Now: time.Now, st: st, seed: maphash.MakeSeed(), byID: map[string]*entry{}, index: map[uint64][]hit{}}
+	return &Shelf{Now: time.Now, st: st, byID: map[string]*entry{}, index: map[uint64][]hit{}}
 }
 
 // load reads every study into memory, once; a failure is tried again by the next call.
@@ -112,22 +121,51 @@ func (s *Shelf) load() error {
 	if err != nil {
 		return err
 	}
+	cached := s.readCache()
+	changed := false
 	for id, meta := range all {
+		// the file is stat-ed before it is read: if it changes in between, the cache holds the old time with the new
+		// content, which the next load finds out and parses again (the other order would trust stale content for ever)
+		st, haveStat := s.statOf(id)
 		var p *parsed
-		if text, err := s.st.ReadStudyPGN(id); err == nil {
-			p = s.read(string(text))
+		if haveStat {
+			if cs := cached.Studies[id]; cs != nil {
+				p = cs.parsed(st)
+			}
 		}
-		s.insert(id, meta, p)
+		if p == nil {
+			if text, err := s.st.ReadStudyPGN(id); err == nil {
+				p = s.read(string(text))
+				changed = true
+			}
+		}
+		e := s.insert(id, meta, p, st)
+		e.hasStat = p != nil && haveStat
 	}
 	s.loaded = true
+	// written once, when anything differs: a study parsed, or one in the file that isn't on the shelf any more
+	if changed || s.persisted() != len(cached.Studies) {
+		s.writeCache()
+	}
 	return nil
 }
 
-// insert puts a study (read as p, nil when its file couldn't be read) into memory, replacing any of that id. The
-// caller holds the write lock.
-func (s *Shelf) insert(id string, meta store.StudyMeta, p *parsed) *entry {
+// persisted is how many studies the cache file should hold.
+func (s *Shelf) persisted() int {
+	n := 0
+	for _, e := range s.byID {
+		if e.hasStat {
+			n++
+		}
+	}
+	return n
+}
+
+// insert puts a study (read as p, nil when its file couldn't be read; st is the file's stat from before it was read)
+// into memory, replacing any of that id. The caller holds the write lock.
+func (s *Shelf) insert(id string, meta store.StudyMeta, p *parsed, st fileStat) *entry {
 	s.remove(id)
-	e := &entry{id: id, meta: meta}
+	e := &entry{id: id, meta: meta, stat: st}
 	if p != nil {
 		e.chapters = p.chapters
 		for _, h := range p.hits {
@@ -251,7 +289,7 @@ func (s *Shelf) At(key string) ([]Hit, error) {
 	if err := s.load(); err != nil {
 		return nil, err
 	}
-	h := maphash.String(s.seed, key)
+	h := hashKey(key)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := []Hit{}
@@ -318,6 +356,7 @@ func (s *Shelf) Delete(id string) (string, error) {
 		return "", err
 	}
 	s.remove(id)
+	s.writeCache()
 	return key, nil
 }
 
@@ -337,11 +376,15 @@ func (s *Shelf) Restore(key string) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
+	st, haveStat := s.statOf(id)
 	var p *parsed
 	if text, err := s.st.ReadStudyPGN(id); err == nil {
 		p = s.read(string(text))
 	}
-	return info(s.insert(id, meta, p)), nil
+	e := s.insert(id, meta, p, st)
+	e.hasStat = p != nil && haveStat
+	s.writeCache()
+	return info(e), nil
 }
 
 // PGN is a study's file as it was imported or fetched.
@@ -447,8 +490,10 @@ func (s *Shelf) add(id string, meta store.StudyMeta, p *parsed, text string, wor
 		return Result{}, err
 	default:
 		res.Study = Info{ID: id, StudyMeta: meta, Local: true}
-		if s.loaded {
-			s.insert(id, meta, p)
+		if s.loaded { // an unloaded shelf finds the study, and parses it, when it loads
+			st, haveStat := s.statOf(id)
+			s.insert(id, meta, p, st).hasStat = haveStat
+			s.writeCache()
 		}
 	}
 	return res, nil

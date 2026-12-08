@@ -344,7 +344,7 @@ func TestStudyImportErrors(t *testing.T) {
 
 func TestStudyImportInGerman(t *testing.T) {
 	s := german(t, newTestServer(t))
-	if w := do(s, "GET", "/api/studies/st-im-000000000000", "", nil); errorOf(t, w.Body) != "Eine Studie st-im-000000000000 gibt es nicht auf dem Study-Tab." {
+	if w := do(s, "GET", "/api/studies/st-im-000000000000", "", nil); errorOf(t, w.Body) != "Die Studie st-im-000000000000 ist nicht unter deinen Studien." {
 		t.Errorf("not found: %s", w.Body)
 	}
 	w := do(s, "POST", "/api/studies/import", `{"pgn":"  "}`, jsonHdr)

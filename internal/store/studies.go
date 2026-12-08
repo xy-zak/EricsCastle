@@ -201,6 +201,23 @@ func (s *Store) ReadStudyPGN(id string) ([]byte, error) {
 	return b, err
 }
 
+// StudyFileStat is the size and modification time of a study's .pgn: what the shelf's cache (cache/studies.json) is
+// checked against, as the library index is checked against its games' files. It wraps ErrNotFound when the study
+// has no file.
+func (s *Store) StudyFileStat(id string) (size int64, modified time.Time, err error) {
+	if err := checkStudyID(id); err != nil {
+		return 0, time.Time{}, err
+	}
+	fi, err := os.Stat(s.studyPath(id, ".pgn"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, time.Time{}, notFoundStudy(id)
+	}
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	return fi.Size(), fi.ModTime(), nil
+}
+
 // StudySide is Eric's side file of a study (studies/<id>.json) as the JSON it holds, or nil when there is none.
 func (s *Store) StudySide(id string) (json.RawMessage, error) {
 	if err := checkStudyID(id); err != nil {
