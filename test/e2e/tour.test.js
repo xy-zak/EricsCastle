@@ -1,5 +1,5 @@
 // The tour: screenshots of the main views in light and dark, and checks of fixes made in review. Run by run.js on the
-// server the library suite just filled (it opens li-abcdEFGH); or: node tour.test.js <baseURL>
+// server the library suite just filled (it opens li-Qw3rTy12); or: node tour.test.js <baseURL>
 const { ok, done, until, launch, watch, api: pageApi, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
@@ -51,7 +51,7 @@ const OUT = __dirname + '/shots/';  // gitignored
   await api('/api/settings', { method: 'PATCH', body: { motion: 'expressive' } });
 
   // ── Analyse: a Lichess game with clocks, a variation, the user's arrows ──
-  await page.goto(BASE + '#/analyse/li-abcdEFGH');
+  await page.goto(BASE + '#/analyse/li-Qw3rTy12');
   await page.reload();
   await page.waitForSelector('.movelist .ml-m');
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
@@ -72,7 +72,7 @@ const OUT = __dirname + '/shots/';  // gitignored
   ok(await arrows() === 1, 'pressed again it shows them');
   // a variation from ply 4: play a different move for White
   const fenNow = await page.evaluate(() => document.querySelector('.board .pc') && 1);
-  const g = (await api('/api/games/li-abcdEFGH')).body;
+  const g = (await api('/api/games/li-Qw3rTy12')).body;
   const next = g.plies[4].uci;
   const { Chess } = await page.evaluate(() => ({}));
   // pick any legal white move that isn't the game's: try a few
@@ -105,7 +105,7 @@ const OUT = __dirname + '/shots/';  // gitignored
     }
   };
   // Analyse (variation is lost on reload: show the game at a ply)
-  await page.goto(BASE + '#/analyse/li-abcdEFGH');
+  await page.goto(BASE + '#/analyse/li-Qw3rTy12');
   await shoot('analyse', '.an-board .board');
   // put the analyse view mid-game with a variation for the dark shot again (no reload)
   for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
@@ -132,7 +132,7 @@ const OUT = __dirname + '/shots/';  // gitignored
   await page.goto(BASE + '#/settings');
   await shoot('settings', '.view-settings');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(BASE + '#/analyse/li-abcdEFGH');
+  await page.goto(BASE + '#/analyse/li-Qw3rTy12');
   await page.waitForSelector('.an-board .board');
   await settled();
   await snap(page, OUT + 'analyse-390-dark.png', { fullPage: true });

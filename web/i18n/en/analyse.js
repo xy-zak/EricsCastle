@@ -41,6 +41,7 @@ export default {
   "analyse.exploring": "Exploring a variation.",
   "analyse.var.save": "Save variation",
   "analyse.var.remove": "Remove",
+  "analyse.var.removeTip": "Remove this variation from the game",
   "analyse.var.saved": "Variation saved",
   "analyse.var.removed": "Variation removed",
   "analyse.var.removeTitle": "Remove the variation?",

@@ -74,6 +74,19 @@ type game struct {
 	// The game's analysis (analysis/<id>.json) when it is of this mainline; stale when there is one of another.
 	Analysis      *analysis.Analysis `json:"analysis"`
 	AnalysisStale bool               `json:"analysisStale"`
+	// The game as a tree of moves (variations to any depth, comments, glyphs), only for an imported or local game with
+	// something the move list can't show (pgn.Game.Annotated); omitted for a plain game, one with only saved variations,
+	// and a game synced from Lichess or Chess.com (whose comments are the site's own analysis, said under the move list
+	// as before). A top-level
+	// variation's first node carries its n (the node's rav), so Remove can name it.
+	Tree *gameTree `json:"tree,omitempty"`
+}
+
+// gameTree is the part of a pgn.Tree the payload sends: the chapter route's shape (study.ChapterView's comment and
+// moves), which web/analysis/movetree.js reads.
+type gameTree struct {
+	Comment string      `json:"comment"` // before the first move, paragraphs kept
+	Moves   []*pgn.Node `json:"moves"`   // the alternatives for the first move; [0] is the mainline
 }
 
 type ply struct {
@@ -170,6 +183,11 @@ func (s *Server) gamePayload(id string, g *pgn.Game, row index.Row) game {
 		out.Variations = append(out.Variations, vp)
 	}
 	out.Analysis, out.AnalysisStale = s.gameAnalysis(id, g)
+	if row.Source != "lichess" && row.Source != "chesscom" && g.Annotated() {
+		if t, err := pgn.TreeOf(g); err == nil {
+			out.Tree = &gameTree{Comment: t.Comment, Moves: t.Moves}
+		}
+	}
 	return out
 }
 

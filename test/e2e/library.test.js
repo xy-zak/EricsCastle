@@ -618,11 +618,14 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.waitForFunction(() => /Annotated by hand/.test(document.querySelector('.an-info')?.textContent || ''));
   ok(/Annotated by hand/.test(await page.textContent('.an-info')), 'annotated: the pre-game comment');
   for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
-  await page.waitForFunction(() => document.querySelector('[data-note]')?.textContent === 'The Najdorf.');
-  ok((await page.textContent('[data-note]')) === 'The Najdorf.' && await page.isVisible('[data-note]'), 'annotated: the comment of the current ply under the move list');
+  // this game has comments, glyphs and a variation inside a variation, so Analyse shows its tree (the analysetree suite
+  // checks that); the comment is in the tree and the box under the move list stays empty
+  await page.waitForSelector('.an-moves .movetree .mt-m.cur');
+  ok(await page.evaluate(() => document.querySelector('.an-moves .mt-m.cur')?.firstChild?.textContent) === 'a6' && (await page.textContent('.an-moves')).includes('The Najdorf.'), 'annotated: the comment of the current ply is in the tree, at its move');
+  ok(!(await page.isVisible('[data-note]')), 'annotated: the box under the move list is empty (the tree prints the comments)');
   await page.keyboard.press('ArrowRight');
   await anSettled();
-  ok(!(await page.isVisible('[data-note]')), 'annotated: a ply without a comment shows none');
+  ok(await page.evaluate(() => document.querySelector('.an-moves .mt-m.cur')?.firstChild?.textContent) === 'Be3', 'annotated: → goes on in the tree');
   const xss = await page.evaluate(() => fetch('/api/library?q=Mallory').then((r) => r.json()).then((j) => j.rows[0].id));
   await page.goto(BASE + '#/analyse/' + xss);
   await page.waitForFunction(() => /javascript:alert/.test(document.querySelector('.an-info')?.textContent || ''));
@@ -635,7 +638,7 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.goto(BASE + '#/analyse/' + fenGame);
   await page.waitForSelector('.an-moves');
   ok(await matches(FG.start) === 'same', 'black-first FEN game: its start position');
-  ok(/^40\.…e1=Q/.test((await page.textContent('.an-moves')).replace(/\s+/g, '')), 'black-first: "40. … e1=Q" in the move list');
+  ok(/^40\.?…e1=Q/.test((await page.textContent('.an-moves')).replace(/\s+/g, '')), 'black-first: "40. … e1=Q" in the move list');
   await page.keyboard.press('End');
   await settle();
   ok(await matches(FG.plies[FG.plies.length - 1].fen) === 'same', 'black-first: End matches the last position');

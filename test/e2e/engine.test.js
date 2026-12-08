@@ -30,7 +30,10 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   // auto-analyse off: a game analysed in the background would add its labels and the better move's arrow mid-suite
   await call('PATCH', 'api/settings', { engineThreads: 1, engineHash: 32, motion: 'expressive', theme: 'system', autoAnalyse: false });
   await call('POST', 'api/engine/custom', { path: STOCKFISH });
-  const imp = await call('POST', 'api/games/import', { pgn: fs.readFileSync(__dirname + '/fixtures/lichess-one.pgn', 'utf8') });
+  // Lichess's own analysis (the "Inaccuracy. Na5 was best." comments and ?! marks) would make Analyse show the game as a tree
+  // (analysetree suite); this suite is about the move list, so it takes the game without them
+  const plain = fs.readFileSync(__dirname + '/fixtures/lichess-one.pgn', 'utf8').replace(/\{ \([^}]*\}\s*/g, '').replace(/(\w)(\?\?|\?!)/g, '$1');
+  const imp = await call('POST', 'api/games/import', { pgn: plain });
   const GAME = [...imp.added, ...imp.duplicates].find((id) => id === 'li-abcdEFGH');
   ok(!!GAME, 'the fixture game is in the library');
   const plies = (await call('GET', 'api/games/' + GAME)).plies;

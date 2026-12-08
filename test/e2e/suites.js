@@ -146,6 +146,11 @@ const SUITES = {
     web: ["web/views/analyse.js", "web/views/analysestudy.js"],
     paths: ["web/views/analyse.css", "internal/study/", "internal/pgn/", "internal/wikibooks/", "internal/server/wikibooks.go", "internal/server/study.go", "internal/store/studies.go", "internal/explorer/", "internal/lichess/", "internal/server/explorer.go", "internal/server/auth.go", "internal/store/auth.go", "test/e2e/fakesites.js"],
   },
+  // Analyse's move panel for a game with its own variations and comments (the game payload's tree, drawn with MoveTree)
+  analysetree: {
+    web: ["web/views/analyse.js", "web/views/analysetree.js", "web/analysis/movetree.js"],
+    paths: ["web/analysis/movetree.css", "web/views/library.css", "web/views/analyse.css", "internal/pgn/", "internal/server/games.go", "internal/server/variations.go", "internal/index/", "test/e2e/fixtures/analysetree.pgn"],
+  },
   studywiki: {
     web: ["web/views/studyreader.js", "web/views/studywiki.js", "web/views/studyimport.js", "web/views/studyshelf.js", "web/views/study.js", "web/analysis/movetree.js", "web/liveengine.js"],
     paths: ["web/analysis/movetree.css", "web/views/study.css", "internal/wikibooks/", "internal/study/", "internal/pgn/", "internal/server/wikibooks.go", "internal/server/study.go", "internal/store/studies.go", "internal/engine/", "test/e2e/fakesites.js"],

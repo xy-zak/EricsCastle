@@ -2,10 +2,12 @@
 // annotation glyph. Its sibling is movelist.js (a game's mainline and one level of variations, for Analyse and Play);
 // this one takes a whole tree, from internal/pgn/tree.go (the chapter route's JSON).
 //
-//   const mt = new MoveTree(el, { onPick: (path, node) => …, intro: true, notes: { label, for: (path) => text } });
+//   const mt = new MoveTree(el, { onPick: (path, node) => …, intro: true, notes: { label, for: (path) => text },
+//                                  ravAction: { label, tip, show?: (rav) => bool, onAction: (rav) => … }, mark: (path, node) => html });
 //   mt.set(chapter)       chapter: {comment, moves, …} (GET /api/studies/{id}/chapters/{n}); builds the DOM once.
 //                         The cursor is back at the start: call current() after it.
-//   mt.current(path)      ink that move ("" or a path that isn't there: nothing inked), keep it in view; no rebuild
+//   mt.current(path)      ink that move ("" or a path that isn't there: nothing inked), keep it in view; no rebuild.
+//                         A third argument true leaves the scroll alone when nothing is inked (Analyse, off the tree)
 //   mt.refresh()          build the text again (a note changed) with the cursor and the scroll where they were
 //   mt.destroy()
 //
@@ -26,6 +28,12 @@
 // Glyphs. A move glyph ($1 ! · $2 ? · $3 !! · $4 ?? · $5 !? · $6 ?!) goes straight after the move, in the colour of
 // the move labels (labels.js); a position glyph (below) after it, each with a tip in words. Every other NAG is left
 // out: an unexplained "$7" says nothing to a reader. Shapes, clocks and evals are not shown.
+//
+// Two hooks for Analyse, which shows a game's own tree (views/analysetree.js); the reader leaves both out. ravAction puts
+// a small button at the end of each top-level variation of a game (a block whose first node has rav > 0, the number it
+// has among the game's RAVs: Variation.N in internal/pgn), calling onAction(rav); show(rav) may say no for one that
+// can't be acted on. mark(path, node) gives markup put after a move's glyphs inside its button (the analysis's label dots
+// on the mainline); mt.refresh() draws it again.
 //
 // Every move is a <button data-path="…"> in the text; the buttons are not tab stops except the current one (or the
 // first), since a chapter can have hundreds: the reader moves through them with prevPath / nextPath.
@@ -229,7 +237,7 @@ const para = (text, cls = "mt-c") => paragraphs(text).map((p) => `<p class="${cl
 // The output: a flow of moves is one <p>, closed whenever a block (a comment, a variation) follows. inline > 0 inside
 // parentheses, where nothing may close the flow.
 class Out {
-  constructor(notes) { this.h = ""; this.flow = false; this.inline = 0; this.notes = notes; }
+  constructor(notes, hooks) { this.h = ""; this.flow = false; this.inline = 0; this.notes = notes; this.hooks = hooks || {}; }
   open() {
     if (!this.flow && !this.inline) { this.h += `<p class="mt-flow">`; this.flow = true; }
   }
@@ -260,9 +268,9 @@ class Out {
   }
   move(n, path, numbered) {
     const num = numbered ? `<span class="mt-n">${n.n}${n.black ? "…" : "."}</span> ` : "";
-    const g = glyphs(n.nags);
+    const g = glyphs(n.nags), mark = this.hooks.mark?.(path, n) || "";
     // a number and its move stay together on a line
-    this.put(`<span class="mt-w">${num}<button class="mt-m" type="button" tabindex="-1" data-path="${path}" aria-label="${esc(`${n.n}${n.black ? "…" : "."} ${n.san}${g.say}`)}">${esc(n.san)}${g.html}</button></span>`);
+    this.put(`<span class="mt-w">${num}<button class="mt-m" type="button" tabindex="-1" data-path="${path}" aria-label="${esc(`${n.n}${n.black ? "…" : "."} ${n.san}${g.say}`)}">${esc(n.san)}${g.html}${mark}</button></span>`);
   }
 }
 
@@ -294,6 +302,10 @@ function variation(w, sibs, prefix, run, depth, j) {
     w.h += `<div class="mt-var" role="group" aria-label="${esc(t("analyse.variation"))}">`;
     line(w, sibs, prefix, run, depth, j);
     w.close();
+    const act = w.hooks.ravAction, rav = sibs[j].rav;
+    if (act && rav > 0 && (!act.show || act.show(rav))) {
+      w.h += `<p class="mt-vact"><button class="bk mt-vbtn" type="button" data-rav="${rav}" data-tip="${esc(act.tip || act.label)}">${esc(act.label)}</button></p>`;
+    }
     w.h += `</div>`;
     return;
   }
@@ -307,8 +319,8 @@ function variation(w, sibs, prefix, run, depth, j) {
 }
 
 // the whole chapter's markup
-function build(chapter, intro, notes) {
-  const w = new Out(notes);
+function build(chapter, intro, notes, hooks) {
+  const w = new Out(notes, hooks);
   if (intro && chapter.comment) w.h += `<div class="mt-intro">${para(chapter.comment)}</div>`;
   const hadIntro = w.h !== "";
   const hadNote = intro && w.note("");  // the start's note follows the opening comment
@@ -322,10 +334,12 @@ function build(chapter, intro, notes) {
 const FADE = 2.5;  // rem: the depth of the fade at an edge with more beyond it (movetree.css)
 
 export class MoveTree {
-  constructor(el, { onPick, intro = true, notes = null } = {}) {
+  constructor(el, { onPick, intro = true, notes = null, ravAction = null, mark = null } = {}) {
     this.onPick = onPick;
     this.intro = intro;
     this.notes = notes;
+    this.ravAction = ravAction;
+    this.mark = mark;
     this.chapter = null;
     this.els = new Map();  // path → its button
     this.cur = "";
@@ -335,6 +349,8 @@ export class MoveTree {
     el.appendChild(this.root);
     // one delegated listener for every move
     this.click = (e) => {
+      const act = e.target.closest("[data-rav]");
+      if (act && this.root.contains(act)) return this.ravAction?.onAction?.(+act.dataset.rav);
       const b = e.target.closest("[data-path]");
       if (!b || !this.root.contains(b)) return;
       this.onPick?.(b.dataset.path, at(this.chapter, b.dataset.path));
@@ -369,14 +385,14 @@ export class MoveTree {
   }
 
   draw() {
-    this.root.innerHTML = build(this.chapter, this.intro, this.notes);
+    this.root.innerHTML = build(this.chapter, this.intro, this.notes, { ravAction: this.ravAction, mark: this.mark });
     this.els = new Map();
     for (const b of this.root.querySelectorAll("[data-path]")) this.els.set(b.dataset.path, b);
     this.curEl = null;
     this.els.values().next().value?.setAttribute("tabindex", "0");
   }
 
-  current(path = "", instant = false) {
+  current(path = "", instant = false, keepScroll = false) {
     this.cur = path || "";
     const b = this.els.get(this.cur) || null;
     if (b !== this.curEl) {
@@ -395,7 +411,7 @@ export class MoveTree {
     }
     const behavior = instant || motion() === "off" ? "instant" : "smooth";
     if (!b) {
-      this.root.scrollTo({ top: 0, behavior });
+      if (!keepScroll) this.root.scrollTo({ top: 0, behavior });
       return;
     }
     // keep it in view inside the tree only (scrollIntoView would scroll the page too), and out from under the fade

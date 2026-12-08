@@ -36,6 +36,7 @@ export default {
   "analyse.exploring": "Du erkundest eine Variante.",
   "analyse.var.save": "Variante speichern",
   "analyse.var.remove": "Entfernen",
+  "analyse.var.removeTip": "Diese Variante aus der Partie entfernen",
   "analyse.var.saved": "Variante gespeichert",
   "analyse.var.removed": "Variante entfernt",
   "analyse.var.removeTitle": "Die Variante entfernen?",

@@ -34,6 +34,7 @@ import { label as labelOf } from "../analysis/labels.js";
 import { LiveEngine } from "../liveengine.js";
 import { Review, reviewHTML } from "./analysereview.js";
 import { BookStudy } from "./analysestudy.js";
+import { TreeMoves } from "./analysetree.js";
 import { START, fullFen, startPly, checkSquare, pinned, checkPosition, replayLine } from "../position.js";
 import { longDate, resultText, tcText, clockText, colourName } from "../words.js";
 import { syncedToast } from "../accounts.js";
@@ -317,6 +318,7 @@ class Analysis {
       onPickVariation: (v, i) => this.pickVariation(v, i),
       onVariationAction: (v, kind) => (kind === "save" ? this.saveVariation() : kind === "remove" ? this.removeVariation() : null),
     });
+    this.tm = new TreeMoves(this);  // a game with its own variations and comments: its tree in place of the move list (analysetree.js)
     this.live = new LiveEngine(
       { bar: this.$("[data-evalbar]"), panel: this.$("[data-ep]"), toggle: this.$("[data-eng-toggle]"), name: this.$("[data-eng-name]") },
       { fen: () => this.fen, previewing: () => !!this.pv, endPreview: () => this.endPreview(), arrows: (o) => this.arrowsHere(o), showTab: () => this.tab("engine") },
@@ -396,6 +398,7 @@ class Analysis {
     this.boardHere(animate);
     this.b.setOptions({ movable: this.pos.turn() === "w" ? "white" : "black" });
     this.ml.current(this.vi ? this.vr.at : this.ply, this.vi);
+    this.tm.cursor();
     this.review?.cursor();
     this.$("[data-varrow]").hidden = !this.vi;
     this.strips();
@@ -583,11 +586,13 @@ class Analysis {
     this.applyGame(g);
     toast(t("analyse.var.saved"));
   }
-  async removeVariation() {
-    if (this.mode !== "game" || !this.vr || this.vrFrom == null) return;
+  // removeVariation(i): the i-th saved variation (the current one by default) out of the PGN; leave: the cursor goes
+  // back to the game (when it is in that variation, as it is by default)
+  async removeVariation(i = this.vrFrom, leave = i === this.vrFrom) {
+    if (this.mode !== "game" || i == null || !this.saved[i]) return;
     const yes = await ask(t("analyse.var.removeTitle"), t("analyse.var.removeText"), t("analyse.var.remove"), "do stop");
     if (!yes || this.dead) return;
-    const id = this.game.id, n = this.saved[this.vrFrom].n, at = this.vr.at;
+    const id = this.game.id, n = this.saved[i].n, at = this.saved[i].at;
     let g;
     try {
       g = await api(`/api/games/${encodeURIComponent(id)}/variations/${n}`, { method: "DELETE" });
@@ -595,11 +600,13 @@ class Analysis {
       return toast(err.message);
     }
     if (this.dead || this.game?.id !== id) return;
-    this.vr = null;
-    this.vi = 0;
-    this.vrFrom = null;
-    this.vrBase = [];
-    this.ply = Math.min(at, this.main.length);
+    if (leave) {
+      this.vr = null;
+      this.vi = 0;
+      this.vrFrom = null;
+      this.vrBase = [];
+      this.ply = Math.min(at, this.main.length);
+    }
     this.applyGame(g);
     this.draw(false);
     toast(t("analyse.var.removed"));
@@ -612,6 +619,7 @@ class Analysis {
     this.followSaved();
     this.renderMoves();
     this.ml.current(this.vi ? this.vr.at : this.ply, this.vi, true);
+    this.tm.cursor();
     this.save();
   }
 
@@ -668,6 +676,7 @@ class Analysis {
     this.ml.set(this.main.map((p, i) => ({ san: p.san, label: this.labelAt(i + 1) })), this.startPly);
     this.varRows = this.variationRows();
     this.ml.variations(this.varRows);
+    this.tm.sync();
   }
   // variationRows(): the saved variations, and the current one (with Save or Remove) in place of the saved one it is
   variationRows() {
@@ -722,7 +731,7 @@ class Analysis {
 
   // the comment on the move just played (game mode), under the move list
   note() {
-    const n = this.$("[data-note]"), text = this.vi ? "" : this.here?.comment || "";
+    const n = this.$("[data-note]"), text = this.vi || this.tm.on ? "" : this.here?.comment || "";  // the tree prints the comments
     n.hidden = !text;
     n.textContent = text;
   }
@@ -1218,6 +1227,7 @@ class Analysis {
     document.removeEventListener("fairplay", this.onFairplay);
     this.b.destroy();
     this.ml.destroy();
+    this.tm.off();
     this.review?.destroy();  // the analysis and queue handlers, the graph
   }
 }

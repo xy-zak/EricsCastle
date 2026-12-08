@@ -26,7 +26,7 @@ const fakeSites = require("./fakesites.js");
 const suiteMap = require("./suites.js");
 
 const ROOT = path.resolve(__dirname, "../..");
-const GROUPS = [["board"], ["graph"], ["play"], ["library", "tour"], ["lang"], ["sync"], ["autosync"], ["signin"], ["fairplay"], ["livegame"], ["livestart"], ["search"], ["book"], ["topgames"], ["engine"], ["bot"], ["accuracy"], ["analysis"], ["progress"], ["study"], ["studyfind"], ["movetree"], ["studyreader"], ["studynotes"], ["studywiki"], ["analysestudy"]];
+const GROUPS = [["board"], ["graph"], ["play"], ["library", "tour"], ["lang"], ["sync"], ["autosync"], ["signin"], ["fairplay"], ["livegame"], ["livestart"], ["search"], ["book"], ["topgames"], ["engine"], ["bot"], ["accuracy"], ["analysis"], ["progress"], ["study"], ["studyfind"], ["movetree"], ["studyreader"], ["studynotes"], ["studywiki"], ["analysestudy"], ["analysetree"]];
 // groups that need a real engine: their server gets the dev Stockfish as its engine (1 thread, 32 MB) before they run
 const NEEDS_ENGINE = new Set(["engine", "bot", "accuracy", "analysis", "fairplay", "studyreader", "studynotes", "studywiki"]);
 // groups that sync: their server asks a fake Lichess and Chess.com (fakesites.js), whose address the suite gets too
@@ -160,7 +160,7 @@ async function useEngine(url) {
 // The limits are about three times what the suite takes on the Pi when it is the only thing running (see "Test runs" in
 // docs/AS-BUILT.md for the measurements); the rest get the default. E2E_SUITE_TIMEOUT_MS overrides every limit.
 const TIMEOUT_DEFAULT_S = 300;
-const TIMEOUT_S = { board: 150, graph: 60, play: 380, library: 220, tour: 90, lang: 130, sync: 90, autosync: 60, signin: 60, fairplay: 60, livegame: 190, livestart: 60, search: 90, book: 60, topgames: 60, engine: 160, bot: 190, accuracy: 220, analysis: 230, progress: 70, study: 100, studyfind: 60, movetree: 60, studyreader: 190, studynotes: 90, studywiki: 120, analysestudy: 100 };
+const TIMEOUT_S = { board: 150, graph: 60, play: 380, library: 220, tour: 90, lang: 130, sync: 90, autosync: 60, signin: 60, fairplay: 60, livegame: 190, livestart: 60, search: 90, book: 60, topgames: 60, engine: 160, bot: 190, accuracy: 220, analysis: 230, progress: 70, study: 100, studyfind: 60, movetree: 60, studyreader: 190, studynotes: 90, studywiki: 120, analysestudy: 100, analysetree: 100 };
 const timeoutMs = (suite) => Number(process.env.E2E_SUITE_TIMEOUT_MS) || (TIMEOUT_S[suite] || TIMEOUT_DEFAULT_S) * 1000;
 
 // what is running now, so that an interrupt (or `timeout` killing this run) stops it and cleans up instead of leaving
