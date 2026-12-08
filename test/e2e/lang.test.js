@@ -24,7 +24,7 @@ const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 's
     await page.goto(BASE + '#/play');
     await page.reload();
     await page.waitForSelector('.pl-game');
-    await page.keyboard.press('r');
+    await page.click('[data-act="resign"]');
     await page.waitForSelector('dialog[open]');
     const q = await page.textContent('dialog[open]');
     ok(q.includes(asked), `resigning asks: ${asked}`);
@@ -54,7 +54,7 @@ const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 's
   await page.goto(BASE + '#/settings');
   await page.waitForSelector('#set-lang');
   ok((await page.textContent('#set-lang')).includes('English'), 'Settings: the language dropdown shows English');
-  await page.keyboard.press('i');
+  await page.click('#set-lang');
   await page.waitForSelector('#menu .mi');
   const reloaded = page.waitForEvent('load');
   await page.locator('#menu .mi', { hasText: 'Deutsch' }).click();
@@ -79,16 +79,12 @@ const VIEWS = ['explorer', 'library', 'analyse', 'play', 'progress', 'guide', 's
   }
   await api('/api/settings', { method: 'PATCH', body: { theme: 'system' } });
 
-  // the keys list
-  await page.goto(BASE + '#/library');
+  // the Guide's few keys
+  await page.goto(BASE + '#/guide');
   await page.reload();
-  await page.waitForSelector('.view-library');
-  await page.keyboard.press('?');
-  await page.waitForSelector('dialog.keys');
-  ok((await page.textContent('dialog.keys h2')) === 'Tasten' && (await page.textContent('dialog.keys')).includes('Überall'), 'the keys list in German');
+  await page.waitForSelector('.view-guide');
+  ok((await page.textContent('.guide-keys')).includes('Überall') && (await page.textContent('.guide-keys')).includes('Partien durchsuchen'), 'the Guide\'s keys in German');
   await page.screenshot({ path: `${OUT}lang-de-keys.png` });
-  await page.keyboard.press('Escape');
-  await page.waitForSelector('dialog.keys', { state: 'detached' });
 
   // a date in German, in Home's summary (drawn once the library has answered)
   await page.goto(BASE + '#/home');

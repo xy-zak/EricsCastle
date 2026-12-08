@@ -472,15 +472,4 @@ export default {
   "progress.cmp.saves": "Saves",
   "progress.cmp.short": "Short of time",
   "progress.cmp.streak": "Longest win streak",
-
-  "progress.key.account": "Next player's games",
-  "progress.key.speed": "Speed",
-  "progress.key.side": "Side",
-  "progress.key.rated": "Rated or casual",
-  "progress.key.rest": "Analyse the rest",
-  "progress.key.series": "Next rating",
-  "progress.key.measure": "Calendar: games or wins less losses",
-  "progress.key.sunSide": "Your moves as White or Black",
-  "progress.key.review": "Year in review",
-  "progress.key.compare": "Then and now",
 };

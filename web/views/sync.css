@@ -85,12 +85,14 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
 .sy-f .dd, .sy-f .field { font-size: 0.9375rem; }
 .sy-f-user .lib-in { width: 13rem; }
 .sy-f-opening .lib-in { width: 16rem; }
-/* a range field: as wide as 30rem allows, and in a row it claims ~22rem of it rather than shrinking to its typed
-   fields (range.js would then show only those) */
+/* a range field: the ratings' as wide as 30rem allows, and in a row it claims ~22rem of it rather than shrinking to
+   its typed fields (range.js would then show only those) */
 .sy-f-range { max-width: 30rem; }
 .sy-row > .sy-f-range { flex: 1 1 22rem; }
 .sy-f-range .rng { width: 100%; }
 .sy-pos-ctl .sy-f-range { max-width: none; }
+/* the dates': the whole width of the form, or of the half-screen column it sits in */
+.sy-f-drange { max-width: none; }
 /* the speeds: chips that ink in when pressed, with Allo's ✓ (a state is never colour alone) */
 .sy-chips { display: flex; flex-wrap: wrap; gap: 0.375rem; }
 .sy-chip { display: inline-flex; align-items: center; gap: 0.3em; padding: 0.1875rem 0.625rem; border: 0.0625rem solid var(--line-2); background: var(--bg); color: var(--ink-2); cursor: pointer;

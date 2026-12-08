@@ -1,13 +1,12 @@
 // Home: the title page, a view of its own (#/home, and an empty address: the app opens on it). The title rests heavy
 // and round with a white king and rook apart over it; each time the page is shown, and each time the name in the top
-// bar (or its key, 0) is pressed while it's shown, the castling plays: the title thins in a wave from left to right as
+// bar is pressed while it's shown, the castling plays: the title thins in a wave from left to right as
 // the pieces castle over it (castle.js), and the top bar's name gains weight. Pressed again once it has played, it
 // uncastles quickly and plays again. With motion off it's just there, castled.
 //
 // Under the title: what the app is, and the library in a line ("4,212 games · newest from 28 Nov 2026 · 3 accounts ·
 // last sync 2 h ago"), the accounts' part a link to the Explorer; it follows the syncs as they end.
-import { app } from "../state.js";
-import { api, esc, motion, key, withKey } from "../ui.js";
+import { api, esc, motion } from "../ui.js";
 import { longDate, ago } from "../words.js";
 import { socket } from "../socket.js";
 import { ENDED } from "../accounts.js";
@@ -29,7 +28,6 @@ document.addEventListener("click", (e) => {
   e.preventDefault();
   home.play();
 });
-key({ keys: ["0"], label: t("app.view.home"), group: t("app.keys.goTo"), run: () => (home ? home.play() : app.go("home")) });
 
 export default {
   title: t("app.view.home"),
@@ -104,7 +102,7 @@ function summary(p, signal) {
     if (accounts) {
       const k = accounts.length, last = accounts.map((a) => a.synced).filter(Boolean).sort().pop();
       const words = !k ? t("app.home.noAccounts") : [t("app.home.accountCount", { n: k, count: num(k) }), last ? t("app.home.lastSync", { when: ago(last) }) : ""].filter(Boolean).join(SEP);
-      parts.push(`<a class="home-sync" href="#/explorer" data-tip="${esc(withKey(t("app.home.syncTip"), "1"))}">${esc(words)}</a>`);
+      parts.push(`<a class="home-sync" href="#/explorer" data-tip="${esc(t("app.home.syncTip"))}">${esc(words)}</a>`);
     }
     const html = parts.join(SEP);
     if (p.dataset.html !== html) {

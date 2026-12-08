@@ -3,7 +3,7 @@
 // speed, rated, colour and the seek's rating range, then Start and the waiting lines (the seek we hold, the open
 // challenges, the challenges we sent). It remembers its choices with the rest of the setup. playsetup.js mounts it.
 import { S } from "../state.js";
-import { api, esc, el, toast, dropdown, openDropdown, withKey, handoff } from "../ui.js";
+import { api, esc, el, toast, dropdown, handoff } from "../ui.js";
 import { DAYS, routeCheck } from "./lichessrules.js";
 import { colourWord, expectGame, speedWord } from "../challenges.js";
 import { clockText, tcText } from "../words.js";
@@ -64,7 +64,7 @@ export function lichessRows() {
       <div class="pl-row" data-li="seek"><span class="label faint">${th("play.lichess.rating")}</span><span class="pl-cell pl-li-range" data-li-range></span></div>
       <p class="pl-li-signin" hidden>${th("play.lichess.signInLine")} <button class="do go" type="button" data-li-signin>${th("sync.in.button")}</button></p>
       <div class="pl-row"><span class="label faint">${th("play.lichess.start")}</span><span class="pl-cell">
-        <button class="do go" type="button" data-li-start data-tip="${esc(withKey(t("play.lichess.startTip"), "s"))}">${th("play.lichess.seek")}</button>
+        <button class="do go" type="button" data-li-start data-tip="${esc(t("play.lichess.startTip"))}">${th("play.lichess.seek")}</button>
         <a class="do go" data-li-web data-li-handoff="bullet" target="_blank" rel="noopener noreferrer" hidden>${th("play.lichess.playWeb")}</a>
       </span></div>
       <div class="pl-li-wait" role="status" aria-live="polite"></div>
@@ -86,19 +86,19 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
   const routeDD = dropdown(ROUTES(), pref.lichessRoute, { name: t("play.lichess.route") });
   routeDD.id = "pl-li-route";
   routeDD.setAttribute("aria-labelledby", "pl-l-li-route");
-  routeDD.dataset.tip = withKey(t("play.lichess.routeTip"), "r");
+  routeDD.dataset.tip = t("play.lichess.routeTip");
   $('[data-li-slot="route"]').replaceChildren(routeDD);
 
   levelDD = dropdown([1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: String(n), text: String(n) })), String(pref.lichessLevel || 3), { name: t("play.lichess.level") });
   levelDD.id = "pl-li-level";
   levelDD.setAttribute("aria-labelledby", "pl-l-li-level");
-  levelDD.dataset.tip = withKey(t("play.lichess.levelTip"), "l");
+  levelDD.dataset.tip = t("play.lichess.levelTip");
   $('[data-li-slot="level"]').replaceChildren(levelDD);
 
   colourDD = dropdown(colours, pref.lichessColour || "random", { name: t("play.setup.youPlay") });
   colourDD.id = "pl-li-colour";
   colourDD.setAttribute("aria-labelledby", "pl-l-li-colour");
-  colourDD.dataset.tip = withKey(t("play.lichess.colourTip"), "y");
+  colourDD.dataset.tip = t("play.lichess.colourTip");
   $('[data-li-slot="colour"]').replaceChildren(colourDD);
 
   $("#pl-li-name").value = pref.lichessName || "";
@@ -153,7 +153,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     const dd = dropdown(opts, timeValue, { name: t("play.setup.time") });
     dd.id = "pl-li-time";
     dd.setAttribute("aria-labelledby", "pl-l-li-time");
-    dd.dataset.tip = withKey(t("play.setup.timeTip"), "k");
+    dd.dataset.tip = t("play.setup.timeTip");
     dd.addEventListener("change", () => { timeValue = dd.value; showTime(); save(); });
     $('[data-li-slot="time"]').replaceChildren(dd);
     timeDD = dd;
@@ -257,7 +257,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
       link.dataset.link = c.id;
       rows.push(line(
         t("play.lichess.openLine", { time: timeWords(c), mode: c.rated ? t("analyse.rated") : t("analyse.casual"), colour: colourWord(c.finalColor || c.color) }),
-        " · ", link, " ", action(t("play.lichess.copy"), "copy", c.id, withKey(t("play.lichess.copy"), "x")), " ",
+        " · ", link, " ", action(t("play.lichess.copy"), "copy", c.id, t("play.lichess.copy")), " ",
         action(t("play.lichess.cancel"), "cancel", c.id, "", "do stop")));
     }
     for (const [id, g] of gone) {
@@ -298,7 +298,6 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     toast(t("play.lichess.copyManually"));
   }
   const linkOf = (id) => S.challenges.get(id)?.link || "";
-  const newestOpen = () => openOnes().sort((a, b) => (b.since || 0) - (a.since || 0))[0] || null;
 
   // ── Start ──
   function sayName(text) {
@@ -436,11 +435,7 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
       lichessRangeLow: $("#pl-li-low").value.trim(), lichessRangeHigh: $("#pl-li-high").value.trim(),
     }),
     start,
-    route: () => routeDD.value,
     colour: () => colourDD.value,
-    pick: (which) => openDropdown({ route: routeDD, level: levelDD, time: timeDD, colour: colourDD }[which]),
-    link: () => newestOpen()?.link || "",
-    copyLink: () => { const c = newestOpen(); if (c) copy(c.link, c.id); },
     destroy() {
       dead = true;
       clearInterval(timer);

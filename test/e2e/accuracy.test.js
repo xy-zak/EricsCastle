@@ -1,6 +1,6 @@
 // Library analysis browser test (M4): the Accuracy column, the Analysed and Label filters with their facets, the
 // accuracy sort, Analyse all and the queue's line (live from the socket), Cancel, the install dialog on a 409, the
-// accuracy chart's absence (Progress has it now), the Settings' Analysis section, the keys list, and console errors.
+// accuracy chart's absence (Progress has it now), the Settings' Analysis section, and console errors.
 //
 // It needs a real engine: run.js gives its server the dev Stockfish (1 thread, 32 MB), and the suite does the same
 // itself when run directly (node accuracy.test.js <baseURL>). Most games get their analysis written straight into the
@@ -135,10 +135,10 @@ function analysisFor(game, s) {
   ok(page.url().includes('analysed=no') && await page.locator('.lib-table tbody tr').count() === 5, 'Analysed: Not analysed → the 5 without, in the address');
   ok((await page.locator('[data-filter="analysed"]').getAttribute('class')).includes('on'), 'Analysed: in use, it is bold');
   // the facet ignores its own filter, so with the filter set the counts come from the table
-  ok((await page.getAttribute('[data-analyse-all]', 'data-tip')) === 'Analyse the 5 games here that aren\'t analysed yet · A' &&
+  ok((await page.getAttribute('[data-analyse-all]', 'data-tip')) === 'Analyse the 5 games here that aren\'t analysed yet' &&
     /0 of 5 games here analysed/.test(await page.textContent('[data-queue]')), 'Analysed: Not analysed → Analyse all and the line count the 5: ' + await page.textContent('[data-queue]'));
   await pick('analysed', /^Analysed/);
-  ok(page.url().includes('analysed=yes') && (await page.getAttribute('[data-analyse-all]', 'data-tip')) === 'Every game here is analysed · A' &&
+  ok(page.url().includes('analysed=yes') && (await page.getAttribute('[data-analyse-all]', 'data-tip')) === 'Every game here is analysed' &&
     /9 of 9 games here analysed/.test(await page.textContent('[data-queue]')), 'Analysed: Analysed → nothing to analyse, 9 of 9: ' + await page.getAttribute('[data-analyse-all]', 'data-tip') + ' / ' + await page.textContent('[data-queue]'));
   await pick('analysed', 'Any');
   // Label: on your side in your games, on either side in the others'
@@ -155,7 +155,7 @@ function analysisFor(game, s) {
   await until(async () => await page.locator('.lib-table tbody tr').count() === yourBlunders);
   ok(await page.locator('.lib-table tbody tr').count() === yourBlunders && (await page.locator('[data-filter="label"]').textContent()).includes('Blunder'), 'Label: kept across a reload');
   await shot('acc-filtered');
-  await page.keyboard.press('c');
+  await page.click('button.inl[data-clear]');
   await until(async () => !page.url().includes('label=') && await page.locator('.lib-table tbody tr').count() === 14);
   ok(!page.url().includes('label=') && await page.locator('.lib-table tbody tr').count() === 14, 'Clear filters: the Label filter goes too');
 
@@ -188,11 +188,11 @@ function analysisFor(game, s) {
   // ── Analyse all: the filter's unanalysed games; the queue's line live; the rows fill in ──
   await page.goto(BASE + '#/library/player=Quick1');
   await page.waitForSelector('.lib-table tbody tr');
-  await until(async () => (await page.getAttribute('[data-analyse-all]', 'data-tip')) === 'Analyse the 2 games here that aren\'t analysed yet · A');
-  ok((await page.getAttribute('[data-analyse-all]', 'data-tip')) === 'Analyse the 2 games here that aren\'t analysed yet · A', 'Analyse all: its tooltip says how many, and its key');
-  await page.keyboard.press('a');
+  await until(async () => (await page.getAttribute('[data-analyse-all]', 'data-tip')) === 'Analyse the 2 games here that aren\'t analysed yet');
+  ok((await page.getAttribute('[data-analyse-all]', 'data-tip')) === 'Analyse the 2 games here that aren\'t analysed yet', 'Analyse all: its tooltip says how many');
+  await page.click('[data-analyse-all]');
   await until(async () => (await toast()) === '2 games queued for analysis.');
-  ok((await toast()) === '2 games queued for analysis.', 'Analyse all (a): "2 games queued for analysis." (got "' + await toast() + '")');
+  ok((await toast()) === '2 games queued for analysis.', 'Analyse all: "2 games queued for analysis." (got "' + await toast() + '")');
   let sawRun = false, sawCell = false, line = '';
   await until(async () => {
     line = await page.textContent('[data-queue]');
@@ -223,10 +223,9 @@ function analysisFor(game, s) {
   const queuedLine = await page.textContent('[data-queue]');
   ok(running && /2 more queued/.test(queuedLine), 'queue line: the running game and "2 more queued": ' + queuedLine);
   ok(await page.locator('.acc-q').count() >= 1, 'column: queued games say so');
-  ok((await page.getAttribute('[data-cancel-queue]', 'data-tip')).endsWith('· Q'), 'Cancel: its tooltip names its key');
-  await page.keyboard.press('q');
+  await page.click('[data-cancel-queue]');
   await until(async () => (await toast()) === 'Analysis cancelled.');
-  ok((await toast()) === 'Analysis cancelled.', 'Cancel (q): "Analysis cancelled."');
+  ok((await toast()) === 'Analysis cancelled.', 'Cancel: "Analysis cancelled."');
   const q = (await api('/api/analysis/queue')).body;
   ok(!q.running && !q.queued.length, 'Cancel: the queue is empty');
   await until(async () => /games here analysed/.test(await page.textContent('[data-queue]')) && await page.locator('.acc-q, .acc-run').count() === 0);
@@ -240,14 +239,6 @@ function analysisFor(game, s) {
   await page.keyboard.press('Escape');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
   await api('/api/engine/custom', { method: 'POST', body: { path: STOCKFISH } });
-
-  // ── the keys list ──
-  await page.keyboard.press('?');
-  await page.waitForSelector('dialog.keys');
-  const keys = await page.textContent('dialog.keys');
-  ok(/Analyse the ticked games, or with none ticked every game in the table/.test(keys) && /Stop analysing/.test(keys) && !/phase lines/.test(keys), 'keys list: Analyse selected or all (A), Cancel (X), and no phase lines (the chart is gone)');
-  await page.keyboard.press('Escape');
-  await page.waitForSelector('dialog[open]', { state: 'detached' });
 
   // ── Settings: Analysis ──
   await page.goto(BASE + '#/settings');
@@ -264,18 +255,18 @@ function analysisFor(game, s) {
   await until(async () => (await api('/api/settings')).body.analysisPreset === 'deep');
   await still(page);
   ok((await api('/api/settings')).body.analysisPreset === 'deep', 'Settings: Extensive is saved (deep)');
-  await page.keyboard.press('p');
+  await page.click('#set-depth');
   await page.waitForSelector('#menu .mi', { state: 'visible' });
   await still(page);
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
   await until(async () => (await api('/api/settings')).body.analysisPreset === 'standard');
-  ok((await api('/api/settings')).body.analysisPreset === 'standard', 'Settings: p opens the depth, the arrows pick Standard');
+  ok((await api('/api/settings')).body.analysisPreset === 'standard', 'Settings: the depth menu, the arrows pick Standard');
   await page.waitForSelector('#menu .mi', { state: 'hidden' }).catch(() => {});
   await still(page);
-  await page.keyboard.press('a');
+  await page.click('[data-set="autoAnalyse"]');
   await until(async () => (await api('/api/settings')).body.autoAnalyse === true && await page.isChecked('[data-set="autoAnalyse"]'));
-  ok((await api('/api/settings')).body.autoAnalyse === true && await page.isChecked('[data-set="autoAnalyse"]'), 'Settings: a turns auto-analyse on');
+  ok((await api('/api/settings')).body.autoAnalyse === true && await page.isChecked('[data-set="autoAnalyse"]'), 'Settings: the box turns auto-analyse on');
   await page.click('[data-set="autoAnalyse"]');
   await until(async () => (await api('/api/settings')).body.autoAnalyse === false && !(await page.isChecked('[data-set="autoAnalyse"]')));
   ok((await api('/api/settings')).body.autoAnalyse === false, 'Settings: the box turns it off again');
@@ -303,20 +294,7 @@ function analysisFor(game, s) {
     ok(await rowsNow() === 14 && !(await p.isVisible('[data-empty]')) && (await p.isVisible('[data-lib]')),
       'again(): an analysis done during the first load doesn\'t drop it (14 rows, the table, no empty state)');
     await p.unroute(isSummary);
-    // 2. the rows come back in another order: the cursor stays on its game
-    for (const k of ['j', 'j', 'j']) await p.keyboard.press(k);
-    await p.waitForSelector('.lib-table tbody tr.cur');
-    const curId = await p.getAttribute('.lib-table tbody tr.cur', 'data-id');
-    const isFirst = (u) => u.pathname === '/api/library' && u.searchParams.get('offset') === '0';
-    await p.route(isFirst, async (r) => { const res = await r.fetch(); const j = await res.json(); j.rows.reverse(); await r.fulfill({ response: res, json: j }); });
-    const refetched = p.waitForResponse(isFirst).catch(() => {});
-    done();
-    await refetched;
-    await still(p);
-    ok(curId && await p.getAttribute('.lib-table tbody tr.cur', 'data-id') === curId && await p.getAttribute('.lib-table tbody tr.cur', 'data-i') !== '2',
-      'again(): the cursor stays on its game when the rows move');
-    await p.unroute(isFirst);
-    // 3. again() asks only for the page shown: 100 rows at the page's offset (page 2: offset 100)
+    // 2. again() asks only for the page shown: 100 rows at the page's offset (page 2: offset 100)
     const real = (await api('/api/library?limit=100')).body.rows;
     const asked = [];
     const isPage = (u) => u.pathname === '/api/library' && u.searchParams.has('offset');

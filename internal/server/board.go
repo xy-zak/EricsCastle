@@ -27,6 +27,14 @@ import (
 //	                 {t:"lgame.gone", id}              when a game is dropped
 //	                 {t:"lgame.saved", gameId, id?|error?}   a finished game saved (or not)
 //
+// The first-move countdown: a real-time game against a person can't be left unstarted. Each side has a short time
+// for its first move (Lichess's timeForFirstMove: 15 s UltraBullet, 20 Bullet, 25 Blitz, 30 Rapid, 35 Classical,
+// Chess960 half as long again), White from the start, Black from White's move, or the game is aborted. Lichess says
+// how long is left in the state's "expiration"; boardView.FirstMove passes that on (ms left as of the state, and the
+// whole time), and only until both have moved. Should Lichess send none for such a game, the same time is taken from
+// the speed table, counted from when the app saw the last move; that is an approximation (a stream that begins in the
+// middle of the wait counts from then), so it is used only as a fallback.
+//
 // A game's stream is the truth (moves, clocks, offers, status); the app never applies a move itself. At most
 // maxStreams games are streamed at once, real-time ones before correspondence. A broken stream reconnects with a
 // growing back-off; a game that leaves the event stream keeps its stream for a grace, so its last state can come.
@@ -60,8 +68,17 @@ type boardPlayer struct {
 	AI          int    `json:"ai"`
 }
 
+// firstMoveView is the wait for a game's first moves: Total is the time the side to move has for its move, and Left
+// how much of it remained when the state in the view arrived (the view's Age ms ago; never negative). Whose move it
+// is follows from the number of moves.
+type firstMoveView struct {
+	Left  int64 `json:"left"`
+	Total int64 `json:"total"`
+}
+
 // boardView is a live game as the API and the WebSocket give it: the game, its players, its state as Lichess last
-// sent it (age: ms since), its offers and the stream's and the saving's state. Times are milliseconds.
+// sent it (age: ms since), its offers, the first-move countdown while there is one (FirstMove) and the stream's and
+// the saving's state. Times are milliseconds.
 type boardView struct {
 	ID            string             `json:"id"`
 	FullID        string             `json:"fullId"`
@@ -88,6 +105,7 @@ type boardView struct {
 	TakebackOffer string             `json:"takebackOffer"`
 	OpponentGone  bool               `json:"opponentGone"`
 	ClaimWinIn    int                `json:"claimWinIn"`
+	FirstMove     *firstMoveView     `json:"firstMove,omitempty"`
 	Stream        string             `json:"stream"`
 	Saved         string             `json:"saved"`
 	SaveError     string             `json:"saveError"`
@@ -108,6 +126,8 @@ type board struct {
 	state     lichess.GameState
 	haveState bool
 	at        time.Time // when the newest gameFull or gameState arrived
+	plies     int       // the moves of the newest state
+	movedAt   time.Time // when the app first saw plies as they are: the fallback's start of the first-move wait
 
 	gone       bool
 	claimWinIn int
@@ -417,6 +437,11 @@ func (b *boards) event(id string, e lichess.GameEvent) {
 			g.claimWinIn = e.Gone.ClaimWinInSeconds
 		}
 	}
+	if e.Type != "opponentGone" {
+		if n := len(strings.Fields(g.state.Moves)); g.movedAt.IsZero() || n != g.plies {
+			g.plies, g.movedAt = n, now
+		}
+	}
 	if !g.over && overStatus(g.status()) {
 		g.over, g.finishedAt = true, now
 		finished = true
@@ -585,7 +610,53 @@ func (g *board) view(now time.Time) boardView {
 	if !g.at.IsZero() {
 		v.Age = now.Sub(g.at).Milliseconds()
 	}
+	v.FirstMove = g.firstMove(v)
 	return v
+}
+
+// timeForFirstMove is how long each side has for its first move, per speed (Lichess's Game.timeForFirstMove, the
+// non-tournament values), in ms; 0 for a speed that has none (correspondence, or an unknown one).
+func timeForFirstMove(speed, variant string) int64 {
+	var s int64
+	switch speed {
+	case "ultraBullet":
+		s = 15
+	case "bullet":
+		s = 20
+	case "blitz":
+		s = 25
+	case "rapid":
+		s = 30
+	case "classical":
+		s = 35
+	default:
+		return 0
+	}
+	if variant == "chess960" {
+		s = s * 3 / 2
+	}
+	return s * 1000
+}
+
+// firstMove is the first-move countdown of v (g as the browser sees it), or nil when there is none: the game is
+// over, both sides have moved, or it can't expire (correspondence, or against the computer). Lichess's own
+// expiration is used when the state has it; otherwise, for a real-time game against a person whose clock is known,
+// the speed's time less what had passed between the app seeing the last move and the newest state.
+func (g *board) firstMove(v boardView) *firstMoveView {
+	if !g.haveState || (v.Status != "started" && v.Status != "created") || len(strings.Fields(v.Moves)) >= 2 {
+		return nil
+	}
+	if e := g.state.Expiration; e != nil && e.MillisToMove > 0 {
+		return &firstMoveView{Left: max(e.MillisToMove-e.IdleMillis, 0), Total: e.MillisToMove}
+	}
+	if v.Clock == nil || v.DaysPerTurn != 0 || v.White.AI > 0 || v.Black.AI > 0 || g.movedAt.IsZero() {
+		return nil
+	}
+	total := timeForFirstMove(v.Speed, v.Variant)
+	if total == 0 {
+		return nil
+	}
+	return &firstMoveView{Left: max(total-g.at.Sub(g.movedAt).Milliseconds(), 0), Total: total}
 }
 
 // playerOf is a Lichess game player as the view has it (the computer has a level, not a name).

@@ -97,6 +97,7 @@ type State struct {
 	Months    [2]int    `json:"months,omitzero"` // Chess.com: the months fetched so far, of how many
 	WaitUntil time.Time `json:"waitUntil,omitzero"`
 	Paused    bool      `json:"paused,omitempty"` // queued again after a search of its site paused it (Hold)
+	Auto      bool      `json:"auto,omitempty"`   // started by Poll, not asked for: the page keeps quiet unless it brings games or fails
 	Err       error     `json:"-"`
 	Started   time.Time `json:"started,omitzero"`
 	Finished  time.Time `json:"finished,omitzero"`
@@ -188,6 +189,10 @@ func (m *Syncer) Start(site, name string) (State, error) {
 	// (one running but cancelled is on its way out: a new one queues behind it; one being paused comes back)
 	if r := m.running; r != nil && r.key == k && (r.ctx.Err() == nil || r.paused) || slices.ContainsFunc(m.queue, func(j *job) bool { return j.key == k }) {
 		if st := m.states[k]; st != nil {
+			if st.Auto { // someone asked for it now: it's theirs, with its progress shown
+				st.Auto = false
+				m.emit(st)
+			}
 			return *st, nil
 		}
 		// A job without its state (shouldn't happen): keep the one-job invariant rather than panic.
@@ -201,6 +206,36 @@ func (m *Syncer) Start(site, name string) (State, error) {
 	m.emit(st)
 	m.kick()
 	return *st, nil
+}
+
+// Poll queues a sync of every listed player of site whose Auto is on, marked as one nobody asked for (State.Auto), for
+// the server's ticker: one tick a minute while the app runs. It queues none when a sync of site is queued, running
+// (a wait after a 429 is part of running) or held by a search or a look-up, so polls never stack and a site is never
+// asked by two syncs at once; the next tick tries again. It returns how many it queued.
+func (m *Syncer) Poll(site string) (int, error) {
+	players, err := m.opt.Store.Players()
+	if err != nil {
+		return 0, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.held[site] > 0 || m.running != nil && m.running.site == site || slices.ContainsFunc(m.queue, func(j *job) bool { return j.site == site }) {
+		return 0, nil
+	}
+	n := 0
+	for _, p := range players {
+		if p.Site != site || !p.Auto {
+			continue
+		}
+		k := key(p.Site, p.Name)
+		m.queue = append(m.queue, newJob(k, p.Site))
+		st := &State{Site: p.Site, Name: p.Name, State: StateQueued, Auto: true}
+		m.states[k] = st
+		m.emit(st)
+		n++
+	}
+	m.kick()
+	return n, nil
 }
 
 // kick starts the worker, with m.mu held, if it isn't running and there's a sync it may run.

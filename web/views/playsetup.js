@@ -1,8 +1,8 @@
 // Play's setup sheet: the opponent (a friend on this screen, or the bot at a chosen strength), the players, the time,
 // the start position and the options, with a preview board. It remembers the last choices. Start saves the new game
-// on the server (ctx.begin) and the game screen takes over (play.js). Its keys are registered in play.js.
+// on the server (ctx.begin) and the game screen takes over (play.js).
 import { S, app, fairLocked, fairSentence, fairGame, fairTime } from "../state.js";
-import { esc, el, toast, ask, dropdown, openDropdown, withKey, stored } from "../ui.js";
+import { esc, el, toast, ask, dropdown, stored } from "../ui.js";
 import { Board } from "../board/board.js";
 import { ensureEngine } from "../engine.js";
 import { START, checkPosition, legalWords, nothingToPlay } from "../position.js";
@@ -94,7 +94,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
       <aside class="pl-side">
         <p class="label faint">${th("app.view.play")}</p>
         <h1 class="pl-h">${th("play.setup.title")}</h1>
-        ${current ? `<p class="pl-note">${th("play.setup.inProgress", { white: current.white, black: current.black, n: current.moves.length })} <button class="do go" type="button" data-act="resume" data-tip="${esc(withKey(t("play.setup.resumeTip"), "c"))}">${th("play.setup.resume")}</button></p>` : ""}
+        ${current ? `<p class="pl-note">${th("play.setup.inProgress", { white: current.white, black: current.black, n: current.moves.length })} <button class="do go" type="button" data-act="resume" data-tip="${esc(t("play.setup.resumeTip"))}">${th("play.setup.resume")}</button></p>` : ""}
         <p class="pl-fair-line" id="pl-fair" hidden></p>
         <div class="pl-form">
           <div class="pl-row"><span class="label faint" id="pl-l-opp">${th("play.setup.opponent")}</span><span class="pl-cell"><span data-slot="opp"></span></span></div>
@@ -103,7 +103,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
           <div class="pl-row" data-for="bot"><label class="label faint" for="pl-elo">${th("play.setup.strength")}</label>
             <div class="pl-elo">
               <p class="pl-elo-v"><output class="num" for="pl-elo" id="pl-elo-n"></output><span class="pl-elo-w"></span></p>
-              <div class="pl-range"><input type="range" id="pl-elo" min="${botInfo().minElo}" max="${botInfo().maxElo}" step="${STEP}" value="${pref.elo}" data-tip="${esc(withKey(t("play.setup.eloTip"), "e"))}"><span class="pl-ticks" aria-hidden="true">${ticks}</span></div>
+              <div class="pl-range"><input type="range" id="pl-elo" min="${botInfo().minElo}" max="${botInfo().maxElo}" step="${STEP}" value="${pref.elo}" data-tip="${esc(t("play.setup.eloTip"))}"><span class="pl-ticks" aria-hidden="true">${ticks}</span></div>
               <p class="pl-stops" role="group" aria-label="${esc(t("play.setup.stops"))}">${stops}</p>
             </div></div>
           <div class="pl-row" data-for="bot"><span class="label faint" id="pl-l-colour">${th("play.setup.youPlay")}</span><span class="pl-cell"><span data-slot="colour"></span></span></div>
@@ -116,27 +116,27 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
           <div class="pl-row" data-for-not="lichess"><span class="label faint" id="pl-l-start">${th("play.setup.start")}</span><span class="pl-cell"><span data-slot="start"></span></span></div>
           <div class="pl-row pl-row-wide pl-fen-row" data-for-not="lichess" hidden><label class="label faint" for="pl-fen">FEN</label><input class="field num" id="pl-fen" spellcheck="false" autocomplete="off" aria-describedby="pl-fen-check" placeholder="${esc(t("play.setup.fenPlaceholder"))}"></div>
           <div class="pl-row" data-for-not="lichess"><span class="label faint">${th("play.setup.options")}</span><span class="pl-opts">
-            <label class="check" data-tip="${esc(withKey(t("play.setup.takebacksTip"), "u"))}"><input type="checkbox" id="pl-takebacks"${pref.takebacks ? " checked" : ""}> ${th("play.setup.takebacks")}</label>
-            <label class="check" data-for="bot" data-tip="${esc(withKey(t("play.setup.hintsTip"), "h"))}"><input type="checkbox" id="pl-hints"${pref.hints ? " checked" : ""}> ${th("play.setup.hints")}</label>
-            <label class="check" data-for="friend" data-tip="${esc(withKey(t("play.setup.autoFlipTip"), "f"))}"><input type="checkbox" id="pl-autoflip"${pref.autoFlip ? " checked" : ""}> ${th("play.setup.autoFlip")}</label></span></div>
+            <label class="check" data-tip="${esc(t("play.setup.takebacksTip"))}"><input type="checkbox" id="pl-takebacks"${pref.takebacks ? " checked" : ""}> ${th("play.setup.takebacks")}</label>
+            <label class="check" data-for="bot" data-tip="${esc(t("play.setup.hintsTip"))}"><input type="checkbox" id="pl-hints"${pref.hints ? " checked" : ""}> ${th("play.setup.hints")}</label>
+            <label class="check" data-for="friend" data-tip="${esc(t("play.setup.autoFlipTip"))}"><input type="checkbox" id="pl-autoflip"${pref.autoFlip ? " checked" : ""}> ${th("play.setup.autoFlip")}</label></span></div>
         </div>
         <p class="pl-check-line" id="pl-fen-check" role="status" hidden></p>
-        <p class="row" data-for-not="lichess"><button class="do go" type="button" data-act="start" data-tip="${esc(withKey(t("play.setup.goTip"), "s"))}">${th("play.setup.go")}</button>
+        <p class="row" data-for-not="lichess"><button class="do go" type="button" data-act="start" data-tip="${esc(t("play.setup.goTip"))}">${th("play.setup.go")}</button>
           <span class="faint pl-small" id="pl-clocks">${th("play.setup.clocks", { colour: colourName("w") })}</span></p>
       </aside>
     </section>`;
 
   const $ = (s) => root.querySelector(s);
-  const mk = (opts, value, name, label, tip, k) => {
+  const mk = (opts, value, name, label, tip) => {
     const dd = dropdown(opts, value, { name });
     dd.setAttribute("aria-labelledby", label);
-    dd.dataset.tip = withKey(tip, k);
+    dd.dataset.tip = tip;
     return dd;
   };
-  const oppDD = mk(OPPONENTS, pref.opponent, t("play.setup.opponent"), "pl-l-opp", t("play.setup.opponentTip"), "o");
-  const colourDD = mk(COLOURS, pref.colour, t("play.setup.youPlay"), "pl-l-colour", t("play.setup.colourTip"), "y");
-  const timeDD = mk(TIMES, pref.time, t("play.setup.time"), "pl-l-time", t("play.setup.timeTip"), "k");
-  const startDD = mk(STARTS, fen ? "fen" : "standard", t("play.setup.start"), "pl-l-start", t("play.setup.startTip"), "p");
+  const oppDD = mk(OPPONENTS, pref.opponent, t("play.setup.opponent"), "pl-l-opp", t("play.setup.opponentTip"));
+  const colourDD = mk(COLOURS, pref.colour, t("play.setup.youPlay"), "pl-l-colour", t("play.setup.colourTip"));
+  const timeDD = mk(TIMES, pref.time, t("play.setup.time"), "pl-l-time", t("play.setup.timeTip"));
+  const startDD = mk(STARTS, fen ? "fen" : "standard", t("play.setup.start"), "pl-l-start", t("play.setup.startTip"));
   oppDD.id = "pl-opp"; colourDD.id = "pl-colour"; timeDD.id = "pl-time"; startDD.id = "pl-start";
   $('[data-slot="opp"]').replaceWith(oppDD);
   $('[data-slot="colour"]').replaceWith(colourDD);
@@ -201,14 +201,6 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
     showElo();
     saveSetup(prefs());
   }
-  // [ and ]: the next named stop down or up from where the slider is
-  function stepStop(d) {
-    const v = Number(eloEl.value);
-    const list = STOPS().map(([e]) => e);
-    const to = d > 0 ? list.find((e) => e > v) ?? botInfo().maxElo : [...list].reverse().find((e) => e < v) ?? botInfo().minElo;
-    setElo(to);
-  }
-
   function prefs() {
     return {
       opponent: oppDD.value, white: $("#pl-white").value.trim(), black: $("#pl-black").value.trim(), you: $("#pl-you").value.trim(),
@@ -257,7 +249,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
   }
   // the opponent's tip says why the bot can't be chosen while a Lichess game is in progress
   function fairTip() {
-    oppDD.dataset.tip = fairLocked() ? fairSentence() : withKey(t("play.setup.opponentTip"), "o");
+    oppDD.dataset.tip = fairLocked() ? fairSentence() : t("play.setup.opponentTip");
   }
 
   let starting = false;
@@ -352,28 +344,8 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
   drawFairLine();
   const onFairplay = () => { if (!dead) { fairTip(); drawFairLine(); } };
   document.addEventListener("fairplay", onFairplay);
-  // a box's key: tick or untick it, as a click would (so the change is remembered)
-  const toggle = (id) => {
-    const box = $(id);
-    if (!box.closest("[hidden]")) box.click();
-  };
   return {
-    screen: "setup", root, start,
-    bot: () => oppDD.value === "bot",
-    lichess: () => oppDD.value === "lichess",
-    lichessAi: () => oppDD.value === "lichess" && li.route() === "ai",
-    link: () => li.link(),
-    copyLink: () => li.copyLink(),
-    pick: (which) => {
-      // the Lichess rows have their own dropdowns for the things the friend/bot rows hide
-      if (which === "route" || which === "level") return li.pick(which);
-      if ((which === "time" || which === "colour") && oppDD.value === "lichess") return li.pick(which);
-      return openDropdown({ time: timeDD, start: startDD, opponent: oppDD, colour: colourDD }[which]);
-    },
-    focusElo: () => eloEl.focus(),
-    stepStop,
-    toggle,
-    resume: current && (() => ctx.resume(current)),
+    screen: "setup", root,
     destroy() {
       dead = true;
       li.destroy();

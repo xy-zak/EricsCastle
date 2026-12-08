@@ -17,7 +17,7 @@
 // the game beside the table (below it when narrow): a board stepping through the moves (← →), its move list, the
 // players and result, and + Add this game.
 import { S, app } from "../state.js";
-import { api, el, esc, toast, dropdown, combobox, withKey, stored } from "../ui.js";
+import { api, el, esc, toast, dropdown, combobox, stored } from "../ui.js";
 import { MONTHS, longDate, movesOf, resultText, scoreBox, shortDate, speedName, tcText } from "../words.js";
 import { rangeSlider, nowMonth } from "../range.js";
 import { socket } from "../socket.js";
@@ -44,7 +44,6 @@ const LAUNCH = { lichess: 2010 * 12 + 5, chesscom: 2007 * 12 };
 const SOURCES = ["masters", "lichess", "player"];
 const SPEEDS_DEFAULT = ["bullet", "blitz", "rapid", "classical"];
 const RATINGS_DEFAULT = [1600, 1800, 2000, 2200, 2500];
-const RUNNING = new Set(["running", "waiting"]);
 const FINAL = new Set(["done", "error", "cancelled"]);
 const FETCH_MS = 500;   // while a search runs, its results are fetched at most this often
 const SUGGEST = 20;     // openings suggested as you type
@@ -125,14 +124,14 @@ export class Search {
   draw() {
     const fld = (name, label, ph, tip, cls = "") => `<label class="lib-f sy-f ${cls}"><span class="label faint lib-f-l">${th(label)}</span>
       <input class="field lib-in" name="${name}" type="search" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="${esc(t(ph))}" data-tip="${esc(t(tip))}"></label>`;
-    const rangeHost = (name, label, tip) => `<div class="lib-f sy-f sy-f-range" data-tip="${esc(t(tip))}"><span class="label faint lib-f-l">${th(label)}</span><span data-range="${name}"></span></div>`;
+    const rangeHost = (name, label, tip, cls = "") => `<div class="lib-f sy-f sy-f-range ${cls}" data-tip="${esc(t(tip))}"><span class="label faint lib-f-l">${th(label)}</span><span data-range="${name}"></span></div>`;
     const pos = this.p.tab === "position";
     this.box.innerHTML = `
       <p class="lede sy-note">${th("sync.find.note")}</p>
       <form class="sy-form" data-sform autocomplete="off" novalidate>
         <div class="sy-tabs an-tabs" role="tablist" aria-label="${esc(t("sync.find.tabs"))}">
-          <button class="an-tab" type="button" role="tab" id="sy-tab-name" aria-controls="sy-panel-name" data-tab-btn="name" aria-selected="${!pos}" data-tip="${esc(withKey(t("sync.find.tabName"), "Shift+N"))}">${th("sync.find.tabName")}</button>
-          <button class="an-tab" type="button" role="tab" id="sy-tab-position" aria-controls="sy-panel-position" data-tab-btn="position" aria-selected="${pos}" data-tip="${esc(withKey(t("sync.find.tabPosition"), "Shift+P"))}">${th("sync.find.tabPosition")}</button>
+          <button class="an-tab" type="button" role="tab" id="sy-tab-name" aria-controls="sy-panel-name" data-tab-btn="name" aria-selected="${!pos}" data-tip="${esc(t("sync.find.tabName"))}">${th("sync.find.tabName")}</button>
+          <button class="an-tab" type="button" role="tab" id="sy-tab-position" aria-controls="sy-panel-position" data-tab-btn="position" aria-selected="${pos}" data-tip="${esc(t("sync.find.tabPosition"))}">${th("sync.find.tabPosition")}</button>
         </div>
 
         <div class="sy-panel sy-panel-name" id="sy-panel-name" role="tabpanel" aria-labelledby="sy-tab-name" data-panel-name ${pos ? "hidden" : ""}>
@@ -140,9 +139,9 @@ export class Search {
             <div class="lib-f sy-f"><span class="label faint lib-f-l" id="sy-l-site">${th("sync.find.site")}</span><span data-slot="site"></span></div>
             ${fld("user", "sync.find.user", "sync.find.userPlaceholder", "sync.find.userTip", "sy-f-user")}
           </div>
-          ${rangeHost("nameDate", "sync.find.dates", "sync.find.fromTip")}
+          ${rangeHost("nameDate", "sync.find.dates", "sync.find.fromTip", "sy-f-drange")}
           <div class="lib-f sy-f sy-f-speeds"><span class="label faint lib-f-l" id="sy-l-speeds">${th("sync.find.speeds")}</span>
-            <span class="sy-chips" role="group" aria-labelledby="sy-l-speeds" data-tip="${esc(withKey(t("sync.find.speedsTip"), "f"))}" data-chips></span></div>
+            <span class="sy-chips" role="group" aria-labelledby="sy-l-speeds" data-tip="${esc(t("sync.find.speedsTip"))}" data-chips></span></div>
           <div class="sy-row">
             <div class="lib-f sy-f"><span class="label faint lib-f-l" id="sy-l-rated">${th("sync.find.rated")}</span><span data-slot="rated"></span></div>
             ${fld("opponent", "sync.find.opponent", "sync.find.opponentPlaceholder", "sync.find.opponentTip")}
@@ -152,7 +151,7 @@ export class Search {
             ${rangeHost("nameRating", "sync.find.rating", "sync.find.ratingTip")}
             ${rangeHost("nameOppRating", "sync.find.oppRating", "sync.find.oppRatingTip")}
           </div>
-          <p class="sy-go"><button class="do go" type="submit" data-sgo data-tip="${esc(withKey(t("sync.find.goTip"), "Enter"))}">${th("sync.find.go")}</button>
+          <p class="sy-go"><button class="do go" type="submit" data-sgo data-tip="${esc(t("sync.find.goTip"))}">${th("sync.find.go")}</button>
             <span class="faint sy-slow" data-slow></span></p>
           <p class="plr-bad sy-say" data-ssay role="alert" hidden></p>
         </div>
@@ -181,16 +180,16 @@ export class Search {
                   <label class="lib-f sy-f sy-f-user"><span class="label faint lib-f-l">${th("sync.find.user")}</span>
                     <input class="field lib-in" name="puser" type="search" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="${esc(t("sync.find.userPlaceholder"))}" data-tip="${esc(t("sync.find.userTip"))}"></label>
                 </div>
-                ${rangeHost("posDate", "sync.find.dates", "sync.find.fromTip")}
+                ${rangeHost("posDate", "sync.find.dates", "sync.find.fromTip", "sy-f-drange")}
                 <div class="lib-f sy-f sy-f-speeds"><span class="label faint lib-f-l" id="sy-l-pspeeds">${th("sync.find.speeds")}</span>
                   <span class="sy-chips" role="group" aria-labelledby="sy-l-pspeeds" data-chips-pos></span></div>
               </div>
               <p class="sy-pos-name" data-posname aria-live="polite"></p>
               <input class="field num sy-pos-fen" name="fen" spellcheck="false" autocomplete="off" placeholder="${esc(t("sync.pos.fenPlaceholder"))}" aria-label="${esc(t("sync.pos.fen"))}" data-tip="${esc(t("sync.pos.fenTip"))}">
               <p class="plr-bad sy-pos-bad" data-posbad role="alert" hidden></p>
-              <p class="row sy-pos-acts"><button class="bk" type="button" data-posback data-tip="${esc(withKey(t("sync.pos.backTip"), "Backspace"))}">${th("sync.pos.back")}</button><button class="bk" type="button" data-posclear data-tip="${esc(withKey(t("sync.pos.clearTip"), "Delete"))}">${th("sync.pos.clear")}</button></p>
+              <p class="row sy-pos-acts"><button class="bk" type="button" data-posback data-tip="${esc(t("sync.pos.backTip"))}">${th("sync.pos.back")}</button><button class="bk" type="button" data-posclear data-tip="${esc(t("sync.pos.clearTip"))}">${th("sync.pos.clear")}</button></p>
               <p class="faint sy-pos-note">${th("sync.pos.note")}</p>
-              <p class="sy-go"><button class="do go" type="submit" data-sgo-pos data-tip="${esc(withKey(t("sync.find.goTip"), "Enter"))}">${th("sync.find.go")}</button>
+              <p class="sy-go"><button class="do go" type="submit" data-sgo-pos data-tip="${esc(t("sync.find.goTip"))}">${th("sync.find.go")}</button>
                 <span class="faint sy-slow" data-slow-pos></span></p>
               <p class="plr-bad sy-say" data-ssay-pos role="alert" hidden></p>
             </div>
@@ -556,15 +555,6 @@ export class Search {
     u.focus();
     u.select();
   }
-  focusSpeeds() {
-    const c = this.$(`[data-speed${this.p.tab === "position" ? "-pos" : ""}]`);
-    c?.scrollIntoView({ block: "center", behavior: "instant" });
-    c?.focus();
-  }
-  // the preview's game, added (the key for its + Add this game)
-  addPreview() {
-    if (this.pre && !this.results.find((r) => r.id === this.pre.id)?.inLibrary) this.add([this.pre.id]);
-  }
   async suggest(q) {
     const res = await api(`/api/openings/suggest?q=${encodeURIComponent(q)}&limit=${SUGGEST}`);
     return (res?.openings || []).map((o) => ({ value: o.name, text: o.name, note: o.eco }));
@@ -700,9 +690,6 @@ export class Search {
       toast(err.message);
     }
   }
-  running() {
-    return !!this.state && RUNNING.has(this.state.state);
-  }
 
   // ── following the search ──
   listen() {
@@ -805,7 +792,7 @@ export class Search {
       box.className = "sy-prog sy-" + kind;
       box.innerHTML = kind === "error" ? `<p class="plr-bad" role="alert" data-sprog-t></p>`
         : kind === "end" ? `<p class="sy-prog-t num" role="status" data-sprog-t></p>`
-        : `<div class="sy-prog-row"><p class="sy-prog-t num" data-sprog-t></p><button class="bk" type="button" data-sstop data-tip="${esc(withKey(t("sync.prog.stopTip"), "x"))}">${th("sync.prog.stop")}</button></div>` +
+        : `<div class="sy-prog-row"><p class="sy-prog-t num" data-sprog-t></p><button class="bk" type="button" data-sstop data-tip="${esc(t("sync.prog.stopTip"))}">${th("sync.prog.stop")}</button></div>` +
           `<div class="an-pbar" role="progressbar" aria-label="${esc(t("sync.prog.label", { name: st.params?.user || "" }))}" aria-valuemin="0" aria-valuemax="100"><i></i></div>`;
     }
     const text = box.querySelector("[data-sprog-t]"), bar = box.querySelector(".an-pbar"), fill = bar?.querySelector("i");
@@ -894,10 +881,10 @@ export class Search {
     const shape = `${n} ${open}`;
     if (bar.dataset.shape === shape) return;
     bar.dataset.shape = shape;
-    bar.innerHTML = `<span class="sy-res-sel"><button class="inl" type="button" data-sall ${open ? "" : "disabled"} data-tip="${esc(withKey(t("sync.res.allTip"), "*"))}">${th("sync.res.all")}</button>` +
-      `<button class="inl" type="button" data-snone ${n ? "" : "disabled"} data-tip="${esc(withKey(t("sync.res.noneTip"), "n"))}">${th("sync.res.none")}</button>` +
+    bar.innerHTML = `<span class="sy-res-sel"><button class="inl" type="button" data-sall ${open ? "" : "disabled"} data-tip="${esc(t("sync.res.allTip"))}">${th("sync.res.all")}</button>` +
+      `<button class="inl" type="button" data-snone ${n ? "" : "disabled"} data-tip="${esc(t("sync.res.noneTip"))}">${th("sync.res.none")}</button>` +
       `<span class="faint num">${th("sync.res.ticked", { n, count: num(n) })}</span></span>` +
-      `<button class="do go" type="button" data-sadd ${n ? "" : "disabled"} data-tip="${esc(withKey(t("sync.res.addTip"), "a"))}">${n ? th("sync.res.add", { n, count: num(n) }) : th("sync.res.addNone")}</button>`;
+      `<button class="do go" type="button" data-sadd ${n ? "" : "disabled"} data-tip="${esc(t("sync.res.addTip"))}">${n ? th("sync.res.add", { n, count: num(n) }) : th("sync.res.addNone")}</button>`;
   }
   tickAll(on) {
     this.ticked = new Set(on ? this.results.filter((r) => !r.inLibrary).map((r) => r.id) : []);
@@ -963,8 +950,8 @@ export class Search {
     const side = (name, elo) => `<span class="sy-pre-pl"><span class="pn">${esc(name || "?")}</span>${elo ? ` <span class="faint num">${elo}</span>` : ""}</span>`;
     const act = r.inLibrary
       ? `<span class="faint">${th("sync.pre.inLibrary")}</span><a class="bk" href="#/analyse/${encodeURIComponent(pr.id)}" data-tip="${esc(t("sync.pre.openTip"))}">${th("sync.pre.open")}</a>`
-      : `<button class="do go" type="button" data-pre-add data-tip="${esc(withKey(t("sync.pre.addOneTip"), "p"))}">${th("sync.pre.addOne")}</button>`;
-    const head = `<div class="sy-pre-head"><h3 class="label" id="sy-pre-h">${th("sync.pre.h")}</h3><button class="bk" type="button" data-pre-close data-tip="${esc(withKey(t("sync.pre.closeTip"), "Escape"))}">${th("sync.pre.close")}</button></div>
+      : `<button class="do go" type="button" data-pre-add data-tip="${esc(t("sync.pre.addOneTip"))}">${th("sync.pre.addOne")}</button>`;
+    const head = `<div class="sy-pre-head"><h3 class="label" id="sy-pre-h">${th("sync.pre.h")}</h3><button class="bk" type="button" data-pre-close data-tip="${esc(t("sync.pre.closeTip"))}">${th("sync.pre.close")}</button></div>
       <p class="sy-pre-who">${side(r.white, r.whiteElo)}<span class="num sy-pre-res">${esc(resultText(r.result))}</span>${side(r.black, r.blackElo)}</p>
       <p class="faint sy-pre-meta">${esc([longDate(r.date), r.opening].filter(Boolean).join(" · "))}</p>`;
     if (aside.dataset.id !== pr.id || !aside.querySelector("[data-pre-body]")) {
@@ -979,8 +966,8 @@ export class Search {
     const body = aside.querySelector("[data-pre-body]");
     if (!this.preBoard) {
       body.innerHTML = `<div class="sy-pre-board" data-pre-board></div>
-        <p class="row sy-pre-ctl"><button class="bk" type="button" data-pre-step="-1" aria-label="${esc(t("sync.pre.prev"))}" data-tip="${esc(withKey(t("sync.pre.prev"), "ArrowLeft"))}">←</button>
-          <button class="bk" type="button" data-pre-step="1" aria-label="${esc(t("sync.pre.next"))}" data-tip="${esc(withKey(t("sync.pre.next"), "ArrowRight"))}">→</button></p>
+        <p class="row sy-pre-ctl"><button class="bk" type="button" data-pre-step="-1" aria-label="${esc(t("sync.pre.prev"))}" data-tip="${esc(t("sync.pre.prev"))}">←</button>
+          <button class="bk" type="button" data-pre-step="1" aria-label="${esc(t("sync.pre.next"))}" data-tip="${esc(t("sync.pre.next"))}">→</button></p>
         <div class="sy-pre-moves" data-pre-moves></div>
         <p class="row sy-pre-acts" data-pre-acts></p>`;
       this.preBoard = new Board(body.querySelector("[data-pre-board]"), { coords: S.settings?.coords ?? true, interactive: false, userArrows: false });

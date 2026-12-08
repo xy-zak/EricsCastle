@@ -56,18 +56,20 @@ const OUT = __dirname + '/shots/';  // gitignored
   await page.waitForSelector('.movelist .ml-m');
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
   await settled();
-  // right-drag an arrow, then x hides only the user's arrows
+  // right-drag an arrow, then the Arrows button hides only the user's arrows
   const a = await center('g1'), b2 = await center('f3');
   await page.mouse.move(a.x, a.y); await page.mouse.down({ button: 'right' }); await page.mouse.move(b2.x, b2.y, { steps: 4 }); await page.mouse.up({ button: 'right' });
   const arrows = () => page.evaluate(() => document.querySelectorAll('.b-arrows .ar:not(.ar-preview):not(.ar-out)').length);
   await page.waitForFunction(() => document.querySelectorAll('.b-arrows .ar:not(.ar-preview):not(.ar-out)').length === 1);
   ok(await arrows() === 1, 'right-drag draws a user arrow');
-  await page.keyboard.press('x');
+  await page.click('[data-go="arrows"]');
+  await page.evaluate(() => scrollTo(0, 0));
   await page.waitForFunction(() => document.querySelectorAll('.b-arrows .ar:not(.ar-preview):not(.ar-out)').length === 0 && document.querySelector('[data-go="arrows"]')?.getAttribute('aria-pressed') === 'false');
-  ok(await arrows() === 0 && await page.getAttribute('[data-go="arrows"]', 'aria-pressed') === 'false', 'x hides the user arrows (aria-pressed false)');
-  await page.keyboard.press('x');
+  ok(await arrows() === 0 && await page.getAttribute('[data-go="arrows"]', 'aria-pressed') === 'false', 'the Arrows button hides the user arrows (aria-pressed false)');
+  await page.click('[data-go="arrows"]');
+  await page.evaluate(() => scrollTo(0, 0));
   await page.waitForFunction(() => document.querySelectorAll('.b-arrows .ar:not(.ar-preview):not(.ar-out)').length === 1);
-  ok(await arrows() === 1, 'x again shows them');
+  ok(await arrows() === 1, 'pressed again it shows them');
   // a variation from ply 4: play a different move for White
   const fenNow = await page.evaluate(() => document.querySelector('.board .pc') && 1);
   const g = (await api('/api/games/li-abcdEFGH')).body;

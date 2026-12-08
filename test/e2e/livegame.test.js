@@ -5,7 +5,7 @@
 // saved). The UI section starts another: the toast and the top bar, #/play opening it, names and clocks, our move and
 // the reply, the clocks ticking, a refused move, a premove, the opponent's draw and takeback offers, our own offer,
 // opponentGone and Claim victory, a phone screenshot, then resign and Analyse.
-const { ok, done, until, launch, watch, api: pageApi, request, wait, shot: snap } = require('./lib.js');
+const { ok, done, until, launch, watch, api: pageApi, request, wait, shot: snap, still } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const FAKE = process.argv[3];
 const OUT = __dirname + '/shots/';
@@ -124,10 +124,67 @@ const PGN = `[Event "Live game"]
   ok((await clock('bottom')) === '5:00' && (await clock('top')) === '5:00', 'both clocks show 5:00');
   ok(/Play it here/.test(await page.locator('.top-fair-card').innerText()), 'the top-bar card still has "Play it here"');
 
+  // ── the first move's countdown (Lichess's expiration: 30 s each in a rapid game): White's wait, then Black's ──
+  const fm = (pos) => page.locator(`.pl-strip[data-pos="${pos}"].fm .pl-fm:not([hidden]) .pl-fm-n`);
+  const secs = async (pos) => { const m = /^(\d+) s$/.exec(await fm(pos).first().innerText().catch(() => '')); return m ? +m[1] : -1; };
+  ok(await until(async () => (await secs('bottom')) > 0, 5000), 'a countdown shows in our strip before the first move');
+  const s0 = await secs('bottom');
+  ok(s0 >= 20 && s0 <= 30, `it counts from the rapid time for a first move, 30 s (${s0} s)`);
+  ok(await page.locator('.pl-strip[data-pos="top"].fm').count() === 0 && await fm('top').count() === 0, "the opponent's strip has none yet");
+  ok(/^You have \d+ s to make your first move$/.test(await text('.pl-fm-line')), 'the line says so: ' + (await text('.pl-fm-line')));
+  ok(/You have \d+ seconds? to make your first move/.test(await text('.pl-fm-say')), 'and a screen reader is told once: ' + (await text('.pl-fm-say')));
+  ok((await page.locator('.pl-fm-line').getAttribute('role')) === 'timer' && (await page.locator('.pl-fm-line').getAttribute('aria-live')) === 'off', 'the ticking line is a timer, not a live region');
+  const said = await text('.pl-fm-say');
+  await wait(2100);
+  const s1 = await secs('bottom');
+  ok(s1 < s0 && s0 - s1 <= 4, `it counts down (${s0} s → ${s1} s)`);
+  ok((await text('.pl-fm-say')) === said, 'the screen-reader line stays as it was');
+  ok((await page.locator('.pl-strip[data-pos="bottom"]').evaluate((e) => getComputedStyle(e).getPropertyValue('--fm'))).trim() !== '', "the strip's bar has its length");
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && await page.locator('.pl-fm-line').evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight), 'the line fits in the window');
+  const chipBorder = () => page.locator('.pl-strip[data-pos="bottom"] .pl-fm').evaluate((e) => getComputedStyle(e).borderTopColor);
+  const calm = await chipBorder();
+  const noToasts = await page.addStyleTag({ content: '.toast, .toasts { visibility: hidden !important; }' });  // they'd cover the strip in the shots
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await still(page);
+    await snap(page, OUT + `livegame-firstmove-${scheme}.png`);
+  }
+  // the last 10 s: red, with the chip and the bar; and when the time is out, Lichess's abort is announced
+  await control('_fake/lichess/game/state', { gameId: UI_GAME, idleMs: 22000 });
+  ok(await until(async () => /^You have [5-8] s to make/.test(await text('.pl-fm-line')), 4000), 'at 22 s idle, about 8 s are left: ' + (await text('.pl-fm-line')));
+  ok(await page.locator('.pl-strip[data-pos="bottom"].fm-low').count() === 1 && await page.locator('.pl-fm-line.fm-low').count() === 1, 'the last 10 s are marked');
+  ok((await chipBorder()) !== calm, `the chip changes colour (${calm} → ${await chipBorder()})`);
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await still(page);
+    await snap(page, OUT + `livegame-firstmove-low-${scheme}.png`);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await control('_fake/lichess/game/state', { gameId: UI_GAME, idleMs: 40000 });
+  ok(await until(async () => (await text('.pl-fm-line')) === 'Lichess will abort the game', 4000), 'out of time: Lichess will abort the game');
+  ok(/Lichess will abort the game/.test(await text('.pl-fm-say')), 'and it is announced once');
+  ok((await secs('bottom')) === 0, 'the chip says 0 s');
+  await control('_fake/lichess/game/state', { gameId: UI_GAME, idleMs: 0 });
+  ok(await until(async () => (await secs('bottom')) >= 28, 4000), 'a fresh state with less idle time brings the time back');
+  await noToasts.evaluate((e) => e.remove());
+  await page.setViewportSize({ width: 390, height: 844 });
+  await still(page);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '390 px with the countdown: no horizontal scroll');
+  ok(await page.locator('.pl-strip[data-pos="bottom"] .pl-fm').evaluate((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), 'the chip fits on the phone');
+  await snap(page, OUT + 'livegame-firstmove-390.png');
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await still(page);
+
   // ── our move shows at once; the reply arrives on the board and in the move list ──
   await clickSq('e2', 'e4');
   ok(await pliesAre(1, 1500), 'our move shows at once');
+  ok(await until(async () => (await secs('top')) > 0 && await page.locator('.pl-strip[data-pos="bottom"].fm').count() === 0, 1000),
+    'the countdown moves to the opponent: Black has a first move to make');
+  ok(/^Rival has \d+ s to make their first move$/.test(await text('.pl-fm-line')), 'the line names them: ' + (await text('.pl-fm-line')));
+  ok((await secs('top')) >= 26, `Black's wait starts afresh (${await secs('top')} s)`);
   ok(await pliesAre(2), "the fake's reply arrives in the move list");
+  ok(await until(async () => await page.locator('.pl-strip.fm').count() === 0 && await page.locator('.pl-fm-line:not([hidden])').count() === 0, 3000),
+    'both have moved: the countdown is gone');
   ok(/e4/.test(await text('.movelist')) && /e5/.test(await text('.movelist')), 'both moves are in the list');
 
   // ── the clocks: after two plies our clock runs ──
@@ -249,6 +306,11 @@ const PGN = `[Event "Live game"]
   await control('_fake/lichess/game/state', { gameId: CAP_GAME, opponentMove: 'd5g2' });
   ok(await capsAre('top', 2, '+1'), 'a second capture from the stream: 2 pawns, +1: ' + JSON.stringify(await caps('top')));
   ok((await caps('top')).label === 'Captured: 2 pawns · +1', 'in words: ' + (await caps('top')).label);
+  // our moves were made with the mouse, which focuses the board; it gives ← → back to the game's own keys
+  await page.keyboard.press('ArrowLeft');
+  ok(await page.waitForFunction(() => /Looking back/i.test(document.querySelector('.pl-status')?.textContent || ''), null, { timeout: 5000 }).then(() => true, () => false), 'after a move with the mouse, ← steps back in a live game');
+  await page.keyboard.press('ArrowRight');
+  ok(await page.waitForFunction(() => !/Looking back/i.test(document.querySelector('.pl-status')?.textContent || ''), null, { timeout: 5000 }).then(() => true, () => false), 'and → forward to the live position');
   await page.locator('.movelist [data-ply="3"]').click();
   ok(await capsAre('bottom', 1, '+1', 3000) && !(await caps('top')).shown, 'looking back at ply 3: the state then');
   await page.keyboard.press('End');

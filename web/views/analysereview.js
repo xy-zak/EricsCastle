@@ -9,7 +9,7 @@
 // reload(announce) the game when a job ends (the view owns the moves, the cursor and the variation), and for its
 // exploreHTML() button, which sits with the export.
 import { S, app, PRESETS as PRESET_LIST } from "../state.js";
-import { api, esc, toast, withKey, stored } from "../ui.js";
+import { api, esc, toast, stored } from "../ui.js";
 import { pieceSVG } from "../board/board.js";
 import { EvalGraph } from "../analysis/evalgraph.js";
 import { LABELS, labelMark } from "../analysis/labels.js";
@@ -19,7 +19,7 @@ import { ensureEngine } from "../engine.js";
 import { longDate, colourName } from "../words.js";
 import { t, th, num } from "../i18n/i18n.js";
 
-const SLIPS = ["inaccuracy", "mistake", "miss", "blunder"];  // what n / p visit, and what gets the better move
+const SLIPS = ["inaccuracy", "mistake", "miss", "blunder"];  // what gets the better move
 const PRESETS = PRESET_LIST.map((p) => p.value);  // the depth switch, in order (deep is said "Extensive")
 
 // the eval graph's axis, remembered by this browser
@@ -43,7 +43,7 @@ function depth() {
 export function reviewHTML() {
   const cur = depth();
   const seg = (p) => `<button class="an-dep" type="button" role="radio" aria-checked="${p === cur}" data-preset="${p}" ` +
-    `data-tip="${esc(withKey(t("analyse.depthTip", { preset: presetWord(p), note: presetNote(p) }), "q"))}">${esc(presetWord(p))}</button>`;
+    `data-tip="${esc(t("analyse.depthTip", { preset: presetWord(p), note: presetNote(p) }))}">${esc(presetWord(p))}</button>`;
   return `
     <section class="an-sec an-review" data-review aria-labelledby="an-h-review">
       <div class="an-r-head">
@@ -244,14 +244,14 @@ export class Review {
     this.render();
   }
 
-  // ── the section's changing parts: the button in its head (a): Analyse game, Analyse again (at the depth beside
+  // ── the section's changing parts: the button in its head: Analyse game, Analyse again (at the depth beside
   //    it), Stop while queued or running, Try again after an error; under the head what's happening; the summary; who
   //    analysed it; the export ──
   render() {
     const $ = this.host.$;
     if (!$("[data-review]")) return;
     const j = this.job, a = this.an, busy = j && j.state !== "error";
-    const go = (cls, act, word, tip) => `<button class="${cls}" type="button" data-go="${act}" data-tip="${esc(withKey(t(tip), "a"))}">${th(word)}</button>`;
+    const go = (cls, act, word, tip) => `<button class="${cls}" type="button" data-go="${act}" data-tip="${esc(t(tip))}">${th(word)}</button>`;
     $("[data-r-go]").innerHTML = busy ? go("bk", "stop", "analyse.review.stop", "analyse.review.stopTip")
       : j ? go("do go", "analyse", "analyse.review.tryAgain", "analyse.review.tryAgainTip")
       : a ? go("do go", "analyse", "analyse.review.again", "analyse.review.againTip")
@@ -269,8 +269,8 @@ export class Review {
     by.textContent = a ? this.byText() : "";
     by.hidden = !a;
     $("[data-r-out]").innerHTML = (a
-      ? `<button class="bk" type="button" data-go="download" data-tip="${esc(withKey(t("analyse.review.downloadTip"), "d"))}">${th("analyse.review.download")}</button>` +
-        `<button class="bk" type="button" data-go="copy" data-tip="${esc(withKey(t("analyse.review.copyTip"), "c"))}">${th("analyse.review.copy")}</button>`
+      ? `<button class="bk" type="button" data-go="download" data-tip="${esc(t("analyse.review.downloadTip"))}">${th("analyse.review.download")}</button>` +
+        `<button class="bk" type="button" data-go="copy" data-tip="${esc(t("analyse.review.copyTip"))}">${th("analyse.review.copy")}</button>`
       : "") + this.host.exploreHTML();
   }
   progressHTML(j) {
@@ -349,13 +349,8 @@ export class Review {
       b.setAttribute("aria-checked", String(on));
     }
   }
-  // q: the next depth, round the three
-  nextDepth() {
-    const on = this.shownDepth();
-    this.setDepth(PRESETS[(PRESETS.indexOf(on) + 1) % PRESETS.length], true);
-  }
 
-  // ── asking for one (at the depth shown), stopping it, a ──
+  // ── asking for one (at the depth shown), and stopping it ──
   // A 409 (no engine to use) opens the install dialog and asks again once it's ready (as Play does).
   async analyse(preset = this.shownDepth(), retried = false) {
     if (this.asking || this.dead) return;
@@ -390,20 +385,6 @@ export class Review {
     this.setJob(null);
     toast(t("analyse.review.stopped"));
   }
-  // a: analyse (again) at the depth shown; queued or running, stop it
-  keyAnalyse() {
-    if (this.job && this.job.state !== "error") return this.stop();
-    this.analyse();
-  }
-
-  // ── n / p, the counts, v ──
-  nextSlip(dir) {
-    if (!this.an) return toast(t(this.stale ? "analyse.review.stale" : "analyse.slip.notYet"));
-    if (!this.an.plies.some((p) => SLIPS.includes(p.label))) return toast(t("analyse.slip.noneAtAll"));
-    const { vi, vr, ply, main } = this.host, from = vi ? vr.at : ply;
-    for (let k = from + dir; k >= 1 && k <= main.length; k += dir) if (SLIPS.includes(this.an.plies[k - 1]?.label)) return this.host.jump(k);
-    toast(t(dir > 0 ? "analyse.slip.noMore" : "analyse.slip.noEarlier"));
-  }
   // a side's next move with a label, after the cursor (round to the start again)
   jumpLabel(id, side) {
     const { vi, vr, ply, main, startPly } = this.host, n = main.length, from = vi ? vr.at : ply;
@@ -412,13 +393,8 @@ export class Review {
       if (((startPly + k) % 2 ? "w" : "b") === side && this.an?.plies[k - 1]?.label === id) return this.host.jump(k);
     }
   }
-  toggleAxis() {
-    const m = this.graph.mode() === "win" ? "eval" : "win";
-    this.graph.mode(m);
-    stored.setText(AXIS, m);
-  }
-
-  // ── the annotated PGN, downloaded (d) or copied (c) ──
+  
+  // ── the annotated PGN, downloaded or copied ──
   async pgnText() {
     let res;
     try {

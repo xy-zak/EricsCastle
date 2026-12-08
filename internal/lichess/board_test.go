@@ -27,6 +27,7 @@ func TestGameStream(t *testing.T) {
 		`{"type":"gameFull","id":"qf9BRm9Q","variant":{"key":"standard"},"speed":"rapid","perf":{"name":"Rapid"},"rated":true,"createdAt":123,"white":{"id":"z_sl","name":"Z_sl","title":"FM","rating":1900,"provisional":false},"black":{"aiLevel":3},"initialFen":"startpos","clock":{"initial":480000,"increment":0},"state":{"type":"gameState","moves":"","wtime":480000,"btime":480000,"winc":0,"binc":0,"status":"started"}}`,
 		"\n",
 		`{"type":"gameState","moves":"e2e4 e7e5","wtime":478000,"btime":477000,"winc":2,"binc":1,"status":"mate","winner":"white","wdraw":true,"btakeback":true}`,
+		`{"type":"gameState","moves":"e2e4","wtime":480000,"btime":480000,"winc":0,"binc":0,"status":"started","expiration":{"idleMillis":4200,"millisToMove":25000}}`,
 		`{"type":"chatLine","username":"Rival","text":"hi"}`,
 		`{"type":"opponentGone","gone":true,"claimWinInSeconds":10}`,
 	}
@@ -44,7 +45,7 @@ func TestGameStream(t *testing.T) {
 	if err := c.GameStream(context.Background(), "qf9BRm9Q", func(e GameEvent) error { got = append(got, e); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 {
+	if len(got) != 4 {
 		t.Fatalf("%d events: %+v", len(got), got)
 	}
 	f := got[0].Full
@@ -58,8 +59,14 @@ func TestGameStream(t *testing.T) {
 		st.WInc != 2 || st.BInc != 1 || !st.WDraw || !st.BTakeback || st.BDraw || st.Status != "mate" || st.Winner != "white" {
 		t.Errorf("gameState = %+v", got[1])
 	}
-	if g := got[2].Gone; got[2].Type != "opponentGone" || g == nil || !g.Gone || g.ClaimWinInSeconds != 10 {
-		t.Errorf("opponentGone = %+v", got[2])
+	if st.Expiration != nil || got[0].Full.State.Expiration != nil {
+		t.Errorf("a state without expiration has one: %+v", st.Expiration)
+	}
+	if e := got[2].State.Expiration; got[2].Type != "gameState" || e == nil || e.IdleMillis != 4200 || e.MillisToMove != 25000 {
+		t.Errorf("expiration = %+v", e)
+	}
+	if g := got[3].Gone; got[3].Type != "opponentGone" || g == nil || !g.Gone || g.ClaimWinInSeconds != 10 {
+		t.Errorf("opponentGone = %+v", got[3])
 	}
 	if req.Method != http.MethodGet || req.URL.Path != "/api/board/game/stream/qf9BRm9Q" ||
 		req.Header.Get("Authorization") != "Bearer secret" || req.Header.Get("Accept") != "application/x-ndjson" ||

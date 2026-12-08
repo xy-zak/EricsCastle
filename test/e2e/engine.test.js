@@ -106,7 +106,7 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
     const f = sq.charCodeAt(0) - 97, rk = +sq[1] - 1, x = black ? 7 - f : f, y = black ? rk : 7 - rk;
     return { x: r.left + (x + 0.5) * r.width / 8, y: r.top + (y + 0.5) * r.height / 8 };
   }, sq);
-  const click = async (sq, p = page) => { const c = await center(sq, p); await p.mouse.click(c.x, c.y); await paint(p); };
+  const click = async (sq, p = page) => { await p.evaluate(() => scrollTo(0, 0)); const c = await center(sq, p); await p.mouse.click(c.x, c.y); await paint(p); };
   const lastInfo = (name = 'A') => got('live.info', name).at(-1)?.msg;
   // the newest live.start's FEN, and wait for an info about it
   const infoFor = (fen, name = 'A', timeout = 15000) => new Promise((resolve) => {
@@ -138,8 +138,8 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
 
   // ── on: lines, the bar, arrows ──
   for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');  // after 3… Nf6: White to move, move 4
-  await page.keyboard.press('e');
-  ok(await page.isChecked('[data-eng-toggle]'), 'e turns the engine on (the box is ticked)');
+  await page.click('.an-eng-on');
+  ok(await page.isChecked('[data-eng-toggle]'), 'the engine\'s box turns it on (ticked)');
   ok(await waitLines(), 'lines appear');
   ok(await waitDepth(8), 'the engine reaches depth 8');
   let ls = await lines();
@@ -217,11 +217,13 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await inks(true);
   ar = await arrows();
   ok(ar.includes('ink') && ar.includes('green'), 'your arrow and the engine\'s together: ' + ar.join(','));
-  await page.keyboard.press('x');
+  await page.click('[data-go="arrows"]');
+  await page.evaluate(() => scrollTo(0, 0));
   await inks(false);
   ar = await arrows();
-  ok(!ar.includes('ink') && ar.includes('green'), 'x hides yours, the engine\'s stay: ' + ar.join(','));
-  await page.keyboard.press('x');
+  ok(!ar.includes('ink') && ar.includes('green'), 'Arrows hides yours, the engine\'s stay: ' + ar.join(','));
+  await page.click('[data-go="arrows"]');
+  await page.evaluate(() => scrollTo(0, 0));
   await inks(true);
 
   // ── preview a line: click its third move, walk it, come back ──
@@ -263,10 +265,10 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await pvOff();
   await at(cursorFen);
   ok((await placement()) === cursorFen.split(' ')[0] && !(await page.isVisible('[data-pvrow]')), 'clicking the current move comes back');
-  // l previews the best line from the keyboard; ← from its first move comes back
-  await page.keyboard.press('l');
+  // the best line's first move previews it; ← from its first move comes back
+  await page.click('.ep-line:first-child .ep-mv[data-p="1"]');
   await page.waitForFunction(() => document.querySelector('.ep-line:first-child .ep-mv[data-p="1"]')?.classList.contains('cur'));
-  ok(await page.$('.ep-line:first-child .ep-mv[data-p="1"].cur') !== null, 'l previews the best line\'s first move');
+  ok(await page.$('.ep-line:first-child .ep-mv[data-p="1"].cur') !== null, 'the best line\'s first move previews it');
   await page.keyboard.press('ArrowLeft');
   await pvOff();
   await at(cursorFen);
@@ -288,7 +290,7 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
 
   // ── a variation is analysed too ──
   ok(!!(await infoFor(varFen)), 'the variation\'s position is analysed');
-  await page.keyboard.press('Backspace');
+  await page.click('[data-go="back"]');
   await paint(page);
 
   // ── mate in one: +M1 and M1 on the bar; then the mate on the board ──
@@ -329,10 +331,10 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   ok(!(await bar()).flip, 'f flips the bar with the board');
 
   // ── the free board: a move made is analysed ──
-  // (#/analyse alone is the position shown last; New analysis, z, is the free board at the start)
+  // (#/analyse alone is the position shown last; New analysis is the free board at the start)
   await page.goto(BASE + '#/analyse');
   await page.waitForSelector('.board .pc');
-  await page.keyboard.press('z');
+  await page.click('.an-new');
   await page.waitForFunction(() => location.hash === '#/analyse' && !document.querySelector('.an-moves .ml-m'));
   await page.waitForSelector('.board .pc');
   ok(await waitLines(), 'the free board is analysed from the start');
@@ -362,9 +364,9 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   const nA = got('live.info').length;
   await wait(800);  // a negative check: A may get no more lines while replaced
   ok(got('live.info').length === nA, 'A gets no more lines while replaced');
-  await page.keyboard.press('r');
+  await page.click('.ep-act');
   await page.waitForFunction(() => /depth/.test(document.querySelector('.ep-state').textContent), null, { timeout: 8000 }).catch(() => {});
-  ok(/depth/.test(await state()), 'r takes it back: A thinks again');
+  ok(/depth/.test(await state()), 'Use it here takes it back: A thinks again');
   await pageB.waitForFunction(() => /Another window/.test(document.querySelector('.ep-state').textContent), null, { timeout: 8000 }).catch(() => {});
   ok(/Another window is using the engine\./.test(await state(pageB)), 'and B is replaced');
   await pageB.click('.ep-act');
@@ -391,8 +393,8 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await page.evaluate(() => delete document.visibilityState);
 
   // ── off: live.stop, no more live.info; leaving the view stops it too ──
-  const offAt = Date.now();  // before the key: the stop can go out while press() is still returning
-  await page.keyboard.press('e');
+  const offAt = Date.now();  // before the click: the stop can go out while press() is still returning
+  await page.click('.an-eng-on');
   await until(() => sent('live.stop').some((f) => f.at >= offAt - 50), 5000);
   ok(sent('live.stop').some((f) => f.at >= offAt - 50), 'turning off sends live.stop');
   const nOff = await infoSettled();
@@ -430,14 +432,9 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await page.keyboard.press('Escape');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
   ok(!(await page.$('dialog[open]')), 'Esc closes it (nothing downloaded)');
-  await page.keyboard.press('i');
+  await page.click('.an-eng-on');  // off (it was on)
   await page.waitForSelector('dialog[open] .eng-dlg', { timeout: 5000 }).catch(() => {});
-  ok(!!(await page.$('dialog[open] .eng-dlg')), 'i opens it too');
-  await page.keyboard.press('Escape');
-  await page.waitForSelector('dialog[open]', { state: 'detached' });
-  await page.keyboard.press('e');
-  await page.waitForSelector('dialog[open] .eng-dlg', { timeout: 5000 }).catch(() => {});
-  await page.keyboard.press('e');
+  await page.click('.an-eng-on');  // on again: missing, so the dialog
   await paint(page);
   ok(!!(await page.$('dialog[open] .eng-dlg')), 'turning it on while missing opens the dialog once');
   await page.keyboard.press('Escape');
@@ -495,14 +492,14 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await shot('engine-390-preview');
   ok(await page.isVisible('[data-pvrow]'), '390 px: a preview works');
   await page.keyboard.press('Escape');
-  // the Book tab: b switches, b again comes back
-  await page.keyboard.press('b');
+  // the Book tab, and back to the Engine tab
+  await page.click('[data-tab="book"]');
   await page.waitForSelector('[data-book]', { state: 'visible' });
-  ok(await page.isVisible('[data-book]') && !(await page.isVisible('[data-engine]')), 'b shows the Book tab');
-  await page.keyboard.press('b');
+  ok(await page.isVisible('[data-book]') && !(await page.isVisible('[data-engine]')), 'the Book tab shows');
+  await page.click('[data-tab="engine"]');
   await page.waitForSelector('[data-engine]', { state: 'visible' });
-  ok(await page.isVisible('[data-engine]'), 'b again: back to the Engine tab');
-  await page.keyboard.press('e');  // leave it off for whoever comes next
+  ok(await page.isVisible('[data-engine]'), 'the Engine tab again');
+  await page.click('.an-eng-on');  // leave it off for whoever comes next
   await page.waitForFunction(() => !document.querySelector('[data-eng-toggle]')?.checked);
 
   ok(errors.length === 0, 'no console errors or failed requests' + (errors.length ? ':\n  ' + errors.join('\n  ') : ''));

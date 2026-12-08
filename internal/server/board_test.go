@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -175,6 +176,137 @@ func TestBoardsView(t *testing.T) {
 	}
 	if err := json.NewDecoder(do(s, "GET", "/api/lichess/games", "", nil).Body).Decode(&body); err != nil || len(body.Games) != 1 || body.Games[0].Moves != "e2e4 e7e5" {
 		t.Errorf("GET /api/lichess/games: %+v %v", body, err)
+	}
+}
+
+// testClock is a clock the test moves.
+type testClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *testClock) add(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+// firstMoveOf is the view's first-move countdown once the game has the given moves (nil when it has none).
+func firstMoveOf(t *testing.T, s *Server, id, moves string) *firstMoveView {
+	t.Helper()
+	until(t, "the state with moves "+moves, func() bool {
+		v, ok := viewOf(t, s, id)
+		return ok && v.Moves == moves && v.Clock != nil
+	})
+	v, _ := viewOf(t, s, id)
+	return v.FirstMove
+}
+
+// Lichess's expiration becomes the view's first-move countdown: the time left as of the state, and the whole time,
+// until both sides have moved.
+func TestBoardsFirstMoveFromLichess(t *testing.T) {
+	f := &fakeLive{events: make(chan string)}
+	s, _ := signedIn(t, f)
+	s.boards.wait = boardWait(&waits{})
+	f.send(t, gameLine(t, "gameStart", eventGame("qf9BRm9Q")))
+	f.pushBoard(t, "qf9BRm9Q", fullLine(t, "qf9BRm9Q", map[string]any{"type": "gameState", "moves": "", "wtime": 180000, "btime": 180000,
+		"winc": 2, "binc": 2, "status": "started", "expiration": map[string]any{"idleMillis": 4000, "millisToMove": 25000}}))
+	if fm := firstMoveOf(t, s, "qf9BRm9Q", ""); fm == nil || fm.Left != 21000 || fm.Total != 25000 {
+		t.Errorf("first state: %+v", fm)
+	}
+	// White has moved: Black's wait starts afresh
+	f.pushBoard(t, "qf9BRm9Q", stateLine(t, "e2e4", "started", map[string]any{"expiration": map[string]any{"idleMillis": 100, "millisToMove": 25000}}))
+	if fm := firstMoveOf(t, s, "qf9BRm9Q", "e2e4"); fm == nil || fm.Left != 24900 || fm.Total != 25000 {
+		t.Errorf("after White's move: %+v", fm)
+	}
+	// Lichess sends none once both have moved; and one that is already past isn't negative
+	f.pushBoard(t, "qf9BRm9Q", stateLine(t, "e2e4 e7e5", "started", nil))
+	if fm := firstMoveOf(t, s, "qf9BRm9Q", "e2e4 e7e5"); fm != nil {
+		t.Errorf("both have moved: %+v", fm)
+	}
+	// even if one did, it is ignored with two moves played, or for a game that has ended
+	f.pushBoard(t, "qf9BRm9Q", stateLine(t, "e2e4 e7e5 g1f3", "started", map[string]any{"expiration": map[string]any{"idleMillis": 1, "millisToMove": 25000}}))
+	if fm := firstMoveOf(t, s, "qf9BRm9Q", "e2e4 e7e5 g1f3"); fm != nil {
+		t.Errorf("three moves with an expiration: %+v", fm)
+	}
+}
+
+// Without Lichess's expiration, a real-time game against a person gets the speed's time, counted from the last
+// move the app saw; one against the computer, or without a clock, gets none; nor does a game that has ended.
+func TestBoardsFirstMoveFallback(t *testing.T) {
+	f := &fakeLive{events: make(chan string)}
+	s, _ := signedIn(t, f)
+	s.boards.wait = boardWait(&waits{})
+	clk := &testClock{t: time.Now()}
+	s.boards.now = clk.Now
+	f.send(t, gameLine(t, "gameStart", eventGame("qf9BRm9Q")))
+	f.pushBoard(t, "qf9BRm9Q", started(t, "qf9BRm9Q"))
+	if fm := firstMoveOf(t, s, "qf9BRm9Q", ""); fm == nil || fm.Left != 25000 || fm.Total != 25000 {
+		t.Errorf("blitz, at the start: %+v", fm)
+	}
+	// 10 s on: the view is as of the state (Left) and the client takes Age off; a keep-alive-like opponentGone moves
+	// Age, not the wait
+	clk.add(10 * time.Second)
+	f.pushBoard(t, "qf9BRm9Q", `{"type":"opponentGone","gone":false,"claimWinInSeconds":-1}`)
+	until(t, "the opponentGone", func() bool { v, _ := viewOf(t, s, "qf9BRm9Q"); return v.Age == 0 && v.Stream == "connected" })
+	if v, _ := viewOf(t, s, "qf9BRm9Q"); v.FirstMove == nil || v.FirstMove.Left != 15000 || v.FirstMove.Total != 25000 {
+		t.Errorf("10 s into White's wait: %+v", v.FirstMove)
+	}
+	// White moves at 12 s (the same state again, as Lichess sends repeated ones, changes nothing); Black's wait begins
+	clk.add(2 * time.Second)
+	f.pushBoard(t, "qf9BRm9Q", stateLine(t, "e2e4", "started", nil))
+	if fm := firstMoveOf(t, s, "qf9BRm9Q", "e2e4"); fm == nil || fm.Left != 25000 || fm.Total != 25000 {
+		t.Errorf("after White's move: %+v", fm)
+	}
+	clk.add(7 * time.Second)
+	f.pushBoard(t, "qf9BRm9Q", stateLine(t, "e2e4", "started", map[string]any{"wdraw": true}))
+	until(t, "the repeated state", func() bool { v, _ := viewOf(t, s, "qf9BRm9Q"); return v.DrawOffer == "white" })
+	if v, _ := viewOf(t, s, "qf9BRm9Q"); v.FirstMove == nil || v.FirstMove.Left != 18000 {
+		t.Errorf("7 s into Black's wait: %+v", v.FirstMove)
+	}
+	f.pushBoard(t, "qf9BRm9Q", stateLine(t, "e2e4 e7e5", "started", nil))
+	if fm := firstMoveOf(t, s, "qf9BRm9Q", "e2e4 e7e5"); fm != nil {
+		t.Errorf("both have moved: %+v", fm)
+	}
+
+	// the table: each speed, and Chess960 half as long again
+	for _, c := range []struct {
+		speed, variant string
+		ms             int64
+	}{
+		{"ultraBullet", "standard", 15000}, {"bullet", "standard", 20000}, {"blitz", "standard", 25000}, {"rapid", "standard", 30000},
+		{"classical", "standard", 35000}, {"blitz", "chess960", 37000}, {"ultraBullet", "chess960", 22000}, {"correspondence", "standard", 0},
+	} {
+		if got := timeForFirstMove(c.speed, c.variant); got != c.ms {
+			t.Errorf("timeForFirstMove(%s, %s) = %d, want %d", c.speed, c.variant, got, c.ms)
+		}
+	}
+}
+
+// No first-move countdown against the computer, or when the game has ended.
+func TestBoardsFirstMoveNone(t *testing.T) {
+	f := &fakeLive{events: make(chan string)}
+	s, _ := signedIn(t, f)
+	s.boards.wait = boardWait(&waits{})
+	f.send(t, gameLine(t, "gameStart", eventGame("qf9BRm9Q")))
+	ai := strings.Replace(started(t, "qf9BRm9Q"), `"black":{"id":"rival","name":"Rival","rating":1800}`, `"black":{"aiLevel":3}`, 1)
+	if ai == started(t, "qf9BRm9Q") {
+		t.Fatal("the fake game's black player isn't what the test replaces")
+	}
+	f.pushBoard(t, "qf9BRm9Q", ai)
+	if fm := firstMoveOf(t, s, "qf9BRm9Q", ""); fm != nil {
+		t.Errorf("against the computer: %+v", fm)
+	}
+	f.pushBoard(t, "qf9BRm9Q", stateLine(t, "e2e4", "aborted", nil))
+	until(t, "the game over", func() bool { v, _ := viewOf(t, s, "qf9BRm9Q"); return v.Status == "aborted" })
+	if v, _ := viewOf(t, s, "qf9BRm9Q"); v.FirstMove != nil {
+		t.Errorf("an aborted game: %+v", v.FirstMove)
 	}
 }
 

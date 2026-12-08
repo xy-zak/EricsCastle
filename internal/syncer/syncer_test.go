@@ -632,3 +632,133 @@ func TestHoldPausesAndResumes(t *testing.T) {
 		t.Error("held after Close")
 	}
 }
+
+// Poll queues the Lichess players with Auto on, each marked Auto (the page keeps quiet about it); players with Auto
+// off and Chess.com's aren't polled; a poll with nothing new is one stream from the cursor and ends done with 0 added.
+func TestPoll(t *testing.T) {
+	h := newHarness(t)
+	for _, p := range []store.Player{
+		{Site: store.Lichess, Name: "Z_sl", Auto: true},
+		{Site: store.Lichess, Name: "other", Auto: true},
+		{Site: store.Lichess, Name: "manual"},
+		{Site: store.ChessCom, Name: "eric", Auto: true},
+	} {
+		if err := h.st.AddPlayer(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.li.games = lichessGames(0, 3)
+	n, err := h.m.Poll(store.Lichess)
+	if err != nil || n != 2 {
+		t.Fatalf("polled %d, %v", n, err)
+	}
+	for range 2 {
+		if st := h.wait(t); st.Site != store.Lichess || st.State != StateDone || !st.Auto {
+			t.Errorf("polled sync: %+v", st)
+		}
+	}
+	if _, ok := h.m.State(store.Lichess, "manual"); ok {
+		t.Error("a player with Auto off was polled")
+	}
+	if _, ok := h.m.State(store.ChessCom, "eric"); ok {
+		t.Error("a Chess.com player was polled")
+	}
+	if got := h.player(t, store.Lichess, "Z_sl"); got.Games != 3 || got.Synced.IsZero() {
+		t.Errorf("player after the first poll: %+v", got)
+	}
+
+	// nothing new: from the cursor, quietly (done, 0 added, still marked)
+	h.li.since = nil
+	if n, err := h.m.Poll(store.Lichess); err != nil || n != 2 {
+		t.Fatalf("second poll %d, %v", n, err)
+	}
+	h.wait(t)
+	st := h.wait(t)
+	if st.Added != 0 || st.State != StateDone || !st.Auto {
+		t.Errorf("quiet poll: %+v", st)
+	}
+	if want := h.li.games[2].CreatedAt + 1; len(h.li.since) != 2 || h.li.since[0] != want {
+		t.Errorf("since %v, want %d", h.li.since, want)
+	}
+
+	// Auto off: not polled
+	h.st.UpdatePlayer(store.Lichess, "other", func(p *store.Player) { p.Auto = false })
+	h.st.UpdatePlayer(store.Lichess, "Z_sl", func(p *store.Player) { p.Auto = false })
+	if n, _ := h.m.Poll(store.Lichess); n != 0 {
+		t.Errorf("polled %d with Auto off", n)
+	}
+}
+
+// Polls never stack: none is queued while a Lichess sync is queued, running (waiting out a 429 included) or held, nor
+// after Close; a sync asked for while a poll's is queued or running
+// is the asker's: it loses its Auto mark.
+func TestPollSkips(t *testing.T) {
+	h := newHarness(t)
+	h.add(t, store.Lichess, "Z_sl")
+	h.add(t, store.Lichess, "other")
+	h.add(t, store.ChessCom, "eric")
+	for _, n := range []string{"Z_sl", "other"} {
+		h.st.UpdatePlayer(store.Lichess, n, func(p *store.Player) { p.Auto = true })
+	}
+	h.li.games = lichessGames(0, 10)
+	h.li.block = make(chan struct{})
+
+	if n, _ := h.m.Poll(store.Lichess); n != 2 { // Z_sl runs (held after its first game), other waits
+		t.Fatalf("polled %d", n)
+	}
+	<-h.li.block
+	if n, _ := h.m.Poll(store.Lichess); n != 0 {
+		t.Errorf("polled %d while one runs and one is queued", n)
+	}
+	st, _ := h.m.State(store.Lichess, "Z_sl")
+	if !st.Auto {
+		t.Fatalf("running poll: %+v", st)
+	}
+	if again, _ := h.m.Start(store.Lichess, "Z_sl"); again.Auto { // the user clicked Sync meanwhile
+		t.Errorf("asked for, still Auto: %+v", again)
+	}
+	if st, _ := h.m.State(store.Lichess, "Z_sl"); st.Auto {
+		t.Errorf("state after the ask: %+v", st)
+	}
+	if st, _ := h.m.State(store.Lichess, "other"); !st.Auto || st.State != StateQueued {
+		t.Errorf("queued poll: %+v", st)
+	}
+	h.li.block = nil
+	h.m.Cancel(store.Lichess, "Z_sl")
+	h.wait(t) // Z_sl cancelled
+	h.wait(t) // other done
+
+	// a hold (a search) keeps the poll away
+	release, err := h.m.Hold(context.Background(), store.Lichess)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := h.m.Poll(store.Lichess); n != 0 {
+		t.Errorf("polled %d while held", n)
+	}
+	release()
+
+	// a 429's wait is running: no poll queues more behind it
+	h.li.wait429 = 300 * time.Millisecond
+	h.m.Start(store.Lichess, "other")
+	deadline := time.Now().Add(5 * time.Second)
+	for st, _ := h.m.State(store.Lichess, "other"); st.State != StateWaiting && time.Now().Before(deadline); st, _ = h.m.State(store.Lichess, "other") {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n, _ := h.m.Poll(store.Lichess); n != 0 {
+		t.Errorf("polled %d while waiting out a 429", n)
+	}
+	h.wait(t)
+
+	h.li.wait429 = 0
+	if n, _ := h.m.Poll(store.Lichess); n != 2 {
+		t.Errorf("polled %d, want 2", n)
+	}
+	h.wait(t)
+	h.wait(t)
+
+	h.m.Close()
+	if n, _ := h.m.Poll(store.Lichess); n != 0 {
+		t.Errorf("polled %d after Close", n)
+	}
+}

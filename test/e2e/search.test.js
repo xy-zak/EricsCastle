@@ -165,6 +165,11 @@ const FINAL = ['done', 'error', 'cancelled'];
   const q = (await lastGamesAsk('tactician')).query;
   ok(r.n === want && +q.since === Date.UTC(2025, 0, 1), `played 2025-01 to 2025-06: ${r.n} of ${want} (since ${q.since}, until ${q.until})`);
   const dateFields = page.locator('[data-panel-name] [data-range="nameDate"] .rng-typed input');
+  const scaleOf = (sel) => page.evaluate((s) => { const r = document.querySelector(s), L = [...r.querySelectorAll('.rng-scale > span:not([hidden])')].filter((e) => getComputedStyle(e).visibility !== 'hidden' && e.textContent).map((e) => e.getBoundingClientRect()); return { kind: r.dataset.scale, ticks: r.querySelectorAll('.rng-marks i').length, labels: r.querySelectorAll('.rng-lab:not([hidden])').length, clash: L.some((a, i) => L.some((b, j) => j > i && a.left < b.right && b.left < a.right)) }; }, sel);
+  const sc0 = await scaleOf('[data-panel-name] [data-range="nameDate"] .rng');
+  ok(sc0.kind === 'year' && sc0.ticks >= 15 && sc0.labels > 0 && !sc0.clash, `Other games' dates are a years' scale since Lichess opened (${sc0.kind}: ${sc0.ticks} ticks, ${sc0.labels} labels)`);
+  ok(await dateFields.nth(0).getAttribute('placeholder') === 'Jun 2010' && /^\S+ \d{4}$/.test(await dateFields.nth(1).getAttribute('placeholder')), 'the range says its first month (Lichess opened in Jun 2010) and its last, whatever the dates set: ' + await dateFields.nth(0).getAttribute('placeholder') + ' … ' + await dateFields.nth(1).getAttribute('placeholder'));
+  ok(await page.evaluate(() => { const r = document.querySelector('[data-panel-name] [data-range="nameDate"] .rng'); return r.getBoundingClientRect().width >= r.closest('.sy-form').getBoundingClientRect().width - 2; }), 'and it takes the form\'s whole width');
   ok(await dateFields.nth(0).inputValue() === '2025-01-01' && await dateFields.nth(1).inputValue() === '2025-06-30', 'the dates written out: ' + await dateFields.nth(0).inputValue() + ' to ' + await dateFields.nth(1).inputValue());
 
   // ── the filters the app applies: ratings, the opening ──
@@ -239,9 +244,9 @@ const FINAL = ['done', 'error', 'cancelled'];
   await page.click('[data-srows] tr:nth-child(2) [data-stick]');
   ok(/2 ticked/.test(await page.textContent('[data-sbar]')) && (await page.textContent('[data-sadd]')).trim() === '+ Add 2 games to the library', 'two ticked: "+ Add 2 games to the library"');
   const ids2 = await page.$$eval('[data-srows] tr', (trs) => trs.slice(0, 2).map((tr) => tr.dataset.id));
-  await page.keyboard.press('a');
+  await page.click('[data-sadd]');
   await until(async () => /added/.test(await toast()), 5000);
-  ok((await toast()) === '2 games added' && /Open library/.test(await page.textContent('.toast .toast-a')), 'a: "2 games added", with Open library');
+  ok((await toast()) === '2 games added' && /Open library/.test(await page.textContent('.toast .toast-a')), 'Add: "2 games added", with Open library');
   ok(await total() === 2 && (await api('/api/games/' + encodeURIComponent(ids2[0]))).status === 200, 'the 2 games are in the library');
   ok((await page.$$('[data-srows] tr.r-in')).length === 2 && !(await page.$('[data-srows] tr.r-in [data-stick]')) && /In library/.test(await page.textContent('[data-srows] tr:nth-child(1)')), 'their rows say In library, with no box');
   // Select all: the rest; None
@@ -253,20 +258,20 @@ const FINAL = ['done', 'error', 'cancelled'];
   r = await search();
   ok((await page.$$('[data-srows] tr.r-in')).length === 2, 'searched again: the 2 are In library');
 
-  // ── the preview: the board, ← →, the moves, Add this game ──
+  // ── the preview: the board, its step buttons, the moves, Add this game ──
   await page.click('[data-srows] tr:nth-child(3) td.c-open');
   await page.waitForSelector('[data-spre] [data-pre-board] .board');
   await page.waitForSelector('[data-spre] .ml-m.cur');
   ok(await page.isVisible('[data-spre]') && /Tactician/.test(await page.textContent('[data-spre] .sy-pre-who')), 'a row clicked: its preview, the players and result');
   const curText = () => page.evaluate(() => document.querySelector('[data-spre] .ml-m.cur')?.textContent || '');
   const last = await curText();
-  await page.keyboard.press('ArrowLeft');
+  await page.click('[data-pre-step="-1"]');
   await page.waitForFunction((last) => document.querySelector('[data-spre] .ml-m.cur')?.textContent !== last, last);
   const back = await curText();
-  ok(last && back && back !== last, `← steps back a move (${last} → ${back})`);
-  await page.keyboard.press('ArrowRight');
+  ok(last && back && back !== last, `the back button steps back a move (${last} → ${back})`);
+  await page.click('[data-pre-step="1"]');
   await page.waitForFunction((last) => document.querySelector('[data-spre] .ml-m.cur')?.textContent === last, last);
-  ok((await curText()) === last, '→ forward again');
+  ok((await curText()) === last, 'forward again');
   await page.click('[data-spre] .ml-m >> nth=0');
   await page.waitForFunction(() => document.querySelector('[data-spre] .ml-m.cur')?.textContent === document.querySelector('[data-spre] .ml-m')?.textContent);
   ok((await curText()) === (await page.textContent('[data-spre] .ml-m >> nth=0')), 'a move clicked in the list: there');
@@ -313,9 +318,9 @@ const FINAL = ['done', 'error', 'cancelled'];
   ok(/Paused the sync of SlowStream/.test(await progress()), 'the search\'s line names it: ' + (await progress()).trim());
   await until(async () => (await rows()) >= 2, 10000);
   await shot('search-running', { fullPage: true });
-  await page.keyboard.press('x');
+  await page.click('[data-sstop]');
   const stopped = await until(async () => { const s = await state(); return s?.state === 'cancelled' ? s : null; }, 10000);
-  ok(!!stopped && /Stopped/.test(await progress()), 'x, Stop: the search stops: ' + (await progress()).trim());
+  ok(!!stopped && /Stopped/.test(await progress()), 'Stop: the search stops: ' + (await progress()).trim());
   ok((await rows()) >= 2 && (await rows()) === stopped.matched, `what it found stays (${await rows()})`);
   const resumed = await until(async () => { const s = (await player())?.sync; return s && !s.paused && ['running', 'done'].includes(s.state) ? s : null; }, 10000);
   ok(!!resumed, 'the sync goes on after the search: ' + resumed?.state);

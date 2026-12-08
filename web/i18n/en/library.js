@@ -1,5 +1,5 @@
 // Eric's Castle in English: the Library (views/library.js): the Lichess players, the table of games
-// with its filters, sorting and paging, and its keys; and importing (views/import.js): pasting PGN or FEN, reading
+// with its filters, sorting and paging; and importing (views/import.js): pasting PGN or FEN, reading
 // files, and what an import found.
 //
 // English is the source every other language is translated from (docs/TRANSLATING.md). One entry per line:
@@ -66,9 +66,9 @@ export default {
   "library.sortBy.moves": "Sort by moves",
   "library.sortBy.whiteElo": "Sort by White's rating",
   "library.sortBy.blackElo": "Sort by Black's rating",
-  // {sort} is one of the library.sortBy words above; {next} and {reverse} name the S and R keys
-  "library.sortTip": "{sort} · {next} · {reverse}",
-  "library.sortTipOn": "{sort}, the other way · {next} · {reverse}",
+  // {sort} is one of the library.sortBy words above
+  "library.sortTip": "{sort}",
+  "library.sortTipOn": "{sort}, the other way",
   // the speeds, as the table and the Speed filter name them
   "library.speed.ultrabullet": "Ultrabullet",
   "library.speed.bullet": "Bullet",
@@ -133,20 +133,8 @@ export default {
   "library.page.go": "Page {n}",
   "library.page.range": "{from}–{to} of {total}",
 
-  // ── the Library's keys ──
-  "library.key.next": "Next game in the table",
+  // the search field's name
   "library.key.search": "Search the games",
-  "library.key.searchAny": "Search the games (in the Library)",
-  "library.key.player": "Filter by a player",
-  "library.key.opening": "Filter by an opening",
-  "library.key.owner": "All games, your games, other games",
-  "library.key.prev": "Previous game in the table",
-  "library.key.open": "Open the game under the cursor",
-  "library.key.sort": "Sort by the next column",
-  "library.key.reverse": "Reverse the order",
-  "library.key.nextPage": "Next page of games",
-  "library.key.prevPage": "Previous page of games",
-  "library.key.import": "Import: paste PGN or FEN, choose files",
 
   // ── analysis (M4): the Accuracy column, its filters and sort, Analyse all and the queue's line ──
   "library.sortBy.accuracy": "Sort by accuracy",
@@ -192,7 +180,6 @@ export default {
   "library.queue.queued.one": "{count} game queued for analysis.",
   "library.queue.queued.other": "{count} games queued for analysis.",
   "library.queue.nothing": "Nothing to analyse here: every game is analysed or queued.",
-  "library.key.analyseAll": "Analyse the ticked games, or with none ticked every game in the table, that aren't analysed yet",
 
   // the card for a game: its date and result, the colour and the opponent, the numbers, how to open it
   // for a screen reader
@@ -273,14 +260,4 @@ export default {
   "library.fav.removed": "No longer a favourite.",
   "library.filter.favourite": "Favourites",
   "library.favTip": "Only your favourite games",
-  // the keys
-  "library.key.tick": "Tick the game under the cursor",
-  "library.key.selectAll": "Select every game the filters match",
-  "library.key.fav": "Favourite the ticked games (or the one under the cursor), or unfavourite them",
-  "library.key.delete": "Delete the ticked games (asks first)",
-  "library.key.clearSel": "Untick every game",
-  "library.key.cancelQueue": "Stop analysing: the game running now and every queued one",
-  "library.key.tickPage": "Tick every game shown",
-  "library.key.unfav": "Unfavourite the ticked games",
-  "library.key.favFilter": "Only your favourite games",
 };

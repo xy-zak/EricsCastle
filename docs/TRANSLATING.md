@@ -6,7 +6,7 @@ Every word Eric's Castle shows is in `web/i18n/`, one folder per language:
 web/i18n/
   i18n.js          t(), th(), num(), LANG: loads the language's words in the browser
   en/              English, the source every other language is translated from
-    app.js           the frame (top bar, keys, dialogs), shared words (views, sides, dates), the engine's
+    app.js           the frame (top bar, dialogs), shared words (views, sides, dates), the engine's
                      install dialog, Guide and Settings
     board.js         the chessboard: pieces, squares, the promotion menu
     library.js       the library and importing
@@ -66,7 +66,7 @@ export default {
   `go test ./internal/server -run TestServerCatalog -update` to rewrite `en/server.js`, then translate the new key in
   every other language's `server.js`.
 - **Not translated:** the app's name, PGN files (tags, results and SAN stay standard), opening names (the Lichess
-  list is English), the console window and command-line flags, and keys (`T` is the theme in every language).
+  list is English), the console window and command-line flags, and keys (`F` flips the board in every language).
 
 ## German (de)
 

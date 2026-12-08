@@ -13,7 +13,7 @@
 import { S, app, analysing } from "../state.js";
 import { api, el, esc, motion, toast, ask, dropdown, menuButton, combobox, key, withKey } from "../ui.js";
 import { movesOf, resultText, scoreBox, shortDate, speedName, tcText, typedDate } from "../words.js";
-import { rangeSlider, nowMonth } from "../range.js";
+import { rangeSlider, nowMonth, dayISO, nowDay } from "../range.js";
 import { socket } from "../socket.js";
 import { queueShape } from "../queue.js";
 import { ensureEngine } from "../engine.js";
@@ -45,7 +45,7 @@ const COLUMNS = [
   { sort: "plies", label: t("library.col.moves"), by: t("library.sortBy.moves"), first: "-plies", cls: "c-moves num" },
   { sort: "accuracy", label: t("library.col.accuracy"), by: t("library.sortBy.accuracy"), first: "-accuracy", cls: "c-acc" },
 ];
-// every sort the columns offer, in their order (a side's name then its rating): keys, validation and the S cycle
+// every sort the columns offer, in their order (a side's name then its rating): keys, validation
 const SORTS = COLUMNS.flatMap((c) => [c, ...(c.elo ? [c.elo] : [])]).filter((c) => c.sort);
 // a speed's name: every one of SPEEDS has library.speed.<speed>; anything else capitalised as it came
 const speedLabel = (s) => speedName(s) || cap(s);
@@ -61,7 +61,7 @@ export default {
     root.innerHTML = `
       <section class="db" id="games" aria-labelledby="h-games">
       <div class="bar cur lib-bar"><h1 class="sr" id="h-games">${th("library.games")} <span data-count></span></h1><span class="lib-qhost" data-qhost></span>
-        <span class="bar-end"><button class="do go" type="button" data-import data-tip="${esc(withKey(t("library.importTip"), "i"))}">${th("library.importButton")}</button></span>
+        <span class="bar-end"><button class="do go" type="button" data-import data-tip="${esc(t("library.importTip"))}">${th("library.importButton")}</button></span>
       </div>
       <input type="file" accept=".pgn,application/x-chess-pgn" multiple hidden data-files>
       <section class="pad lib" data-lib hidden>
@@ -74,7 +74,7 @@ export default {
         </div>
         <div class="lib-act">
           <p class="lib-queue" data-queue role="status" aria-live="polite"></p>
-          <button class="do go" type="button" data-analyse-all data-tip="${esc(withKey(t("library.analyseAllTip"), "a"))}">${th("library.analyseAll")}</button>
+          <button class="do go" type="button" data-analyse-all data-tip="${esc(t("library.analyseAllTip"))}">${th("library.analyseAll")}</button>
         </div>
         <div class="lib-sel" data-sel role="region" aria-label="${esc(t("library.sel.label"))}" hidden></div>
         <div data-body></div>
@@ -83,10 +83,10 @@ export default {
       <section class="pad empty" data-empty hidden>
         <p class="empty-big">${th("library.empty")}</p>
         <p class="lede">${th("library.emptyText")}</p>
-        <p class="row"><button class="do go" type="button" data-paste data-tip="${esc(withKey(t("library.pasteTip"), "i"))}">${th("library.pasteButton")}</button><button class="bk" type="button" data-choose data-tip="${esc(withKey(t("library.chooseTip"), "i"))}">${th("library.choose")}</button><a class="bk" href="#/play" data-tip="${esc(withKey(t("app.view.play"), "4"))}">${th("library.playGame")}</a><a class="bk" href="#/guide" data-tip="${esc(withKey(t("app.view.guide"), "6"))}">${th("library.howItWorks")}</a></p>
+        <p class="row"><button class="do go" type="button" data-paste data-tip="${esc(t("library.pasteTip"))}">${th("library.pasteButton")}</button><button class="bk" type="button" data-choose data-tip="${esc(t("library.chooseTip"))}">${th("library.choose")}</button><a class="bk" href="#/play" data-tip="${esc(t("app.view.play"))}">${th("library.playGame")}</a><a class="bk" href="#/guide" data-tip="${esc(t("app.view.guide"))}">${th("library.howItWorks")}</a></p>
       </section>
       </section>`;
-    // Back from another view: the bare #/library (the tab, its key, a link) is the library as it was left, its
+    // Back from another view: the bare #/library (the tab, a link) is the library as it was left, its
     // filters and page put back in the address; the same filters and page (back from a game) are too. Other filters
     // start afresh. Walking the history (back/forward) the address is what was asked for, so a bare #/library there
     // (page 1, say, with page 2 just left) isn't turned into the place it was left at.
@@ -155,7 +155,7 @@ class Library {
     this.rows = [];
     this.total = 0;
     this.all = 0;         // games in the library, whatever the filters
-    this.at = -1;         // the row cursor (j/k)
+    this.at = -1;         // the row cursor: the game last opened, marked when you come back to it
     this.seq = 0;         // the newest request: older answers are dropped
     this.loading = 0;     // refreshes and reloads on their way (again() waits for them)
     this.againSeq = 0;    // the newest again(): older ones are dropped
@@ -263,11 +263,11 @@ class Library {
     if (seq !== this.seq || mine !== this.againSeq || this.ac.signal.aborted) return;
     this.show(page, { keep: true, cursor: cur });
   }
-  // showPage(n): a page of the address (a pager button, a key), a history entry for it; at: where its cursor goes
-  // ("first" or "last": a step over the page's edge). Out of range it stops at the first or the last page.
-  async goPage(n, { at = null, replace = false } = {}) {
+  // goPage(n): a page of the address (a pager button), a history entry for it. Out of range it stops at the first or
+  // the last page.
+  async goPage(n, { replace = false } = {}) {
     n = Math.max(1, Math.min(Math.round(n), lastPage(this.total)));
-    if (n === this.page && !at) return;
+    if (n === this.page) return;
     this.page = n;
     this.address(replace);
     const seq = ++this.seq;
@@ -282,7 +282,7 @@ class Library {
       this.loading--;
     }
     if (seq !== this.seq || this.ac.signal.aborted) return;
-    this.show(page, { at: at === "first" ? 0 : at === "last" ? page.rows.length - 1 : null, scroll: true });
+    this.show(page, { scroll: true });
   }
   failed(err) {
     if (this.ac.signal.aborted) return;
@@ -332,7 +332,7 @@ class Library {
   }
 
   // ── drawing ──
-  show(page, { keep = false, cursor, at = null, scroll = false } = {}) {
+  show(page, { keep = false, cursor, scroll = false } = {}) {
     if (this.ac.signal.aborted) return;  // left the library while this was loading
     const empty = this.all === 0;
     this.$("[data-empty]").hidden = !empty;
@@ -345,7 +345,6 @@ class Library {
       this.known.set(r.id, r);
     }
     this.at = keep ? (cursor ? this.rows.findIndex((r) => r.id === cursor) : -1) : -1;
-    if (at != null) this.at = Math.max(0, Math.min(at, this.rows.length - 1));
     this.facets = page.facets || {};
     this.qBox.hidden = empty;
     // how many, for a screen reader (the heading's; the page shows the tabs' counts)
@@ -358,11 +357,11 @@ class Library {
       // the tab alone: none of yours yet (or nobody else's)
       body.innerHTML = `<div class="lib-none"><p class="empty-big">${th(`library.none.${this.f.owner}`)}</p>
         <p class="lede">${th(`library.none.${this.f.owner}Text`)}</p>
-        <p class="row"><a class="bk" href="#/settings" data-tip="${esc(withKey(t("app.view.settings"), "7"))}">${th("library.namesSet")}</a></p></div>`;
+        <p class="row"><a class="bk" href="#/settings" data-tip="${esc(t("app.view.settings"))}">${th("library.namesSet")}</a></p></div>`;
     } else if (!this.total) {
       body.innerHTML = `<div class="lib-none"><p class="empty-big">${th("library.noMatch")}</p>
         <p class="lede">${th("library.noMatchText")}</p>
-        <p class="row"><button class="bk" type="button" data-clear data-tip="${esc(withKey(t("library.clear"), "c"))}">${th("library.clear")}</button></p></div>`;
+        <p class="row"><button class="bk" type="button" data-clear data-tip="${esc(t("library.clear"))}">${th("library.clear")}</button></p></div>`;
     } else {
       const ctx = this.ctx();
       body.innerHTML = `<div class="lib-scroll"><table class="lib-table">${this.headHTML()}<tbody>${this.rows.map((r, i) => rowHTML(r, i, ctx)).join("")}</tbody></table></div>`;
@@ -392,9 +391,9 @@ class Library {
     });
     const from = (cur - 1) * PAGE + 1, to = Math.min(this.total, cur * PAGE);
     box.innerHTML =
-      `<button class="inl lib-pg-step" type="button" data-page-prev aria-label="${esc(t("library.page.prev"))}" data-tip="${esc(withKey(t("library.page.prev"), "Shift+N"))}"${cur <= 1 ? " disabled" : ""}>‹ <span class="lib-pg-w">${th("library.page.prevShort")}</span></button>` +
+      `<button class="inl lib-pg-step" type="button" data-page-prev aria-label="${esc(t("library.page.prev"))}" data-tip="${esc(t("library.page.prev"))}"${cur <= 1 ? " disabled" : ""}>‹ <span class="lib-pg-w">${th("library.page.prevShort")}</span></button>` +
       `<span class="lib-pg-list">${list.join("")}</span>` +
-      `<button class="inl lib-pg-step" type="button" data-page-next aria-label="${esc(t("library.page.next"))}" data-tip="${esc(withKey(t("library.page.next"), "n"))}"${cur >= last ? " disabled" : ""}><span class="lib-pg-w">${th("library.page.nextShort")}</span> ›</button>` +
+      `<button class="inl lib-pg-step" type="button" data-page-next aria-label="${esc(t("library.page.next"))}" data-tip="${esc(t("library.page.next"))}"${cur >= last ? " disabled" : ""}><span class="lib-pg-w">${th("library.page.nextShort")}</span> ›</button>` +
       `<span class="faint num lib-pg-n">${th("library.page.range", { from: num(from), to: num(to), total: num(this.total) })}</span>`;
   }
   // what a row needs besides itself: the player filter (whose side is bold, whose marks count), the queue, and the
@@ -407,7 +406,7 @@ class Library {
     const [key, desc] = [this.f.sort.replace(/^-/, ""), this.f.sort.startsWith("-")];
     const btn = (c) => {
       const on = c.sort === key;
-      const tip = t(on ? "library.sortTipOn" : "library.sortTip", { sort: c.by, next: withKey(t("library.key.sort"), "s"), reverse: withKey(t("library.key.reverse"), "r") });
+      const tip = t(on ? "library.sortTipOn" : "library.sortTip", { sort: c.by });
       return `<button class="th-sort${on ? " on" : ""}" type="button" data-sort="${c.sort}" data-tip="${esc(tip)}">${esc(c.label)}<span class="th-dir" aria-hidden="true">${on ? (desc ? "↓" : "↑") : ""}</span></button>`;
     };
     const cells = COLUMNS.map((c) => {
@@ -418,7 +417,7 @@ class Library {
       if (c.elo) return `<th${cls}${aria}>${btn(c)}<span class="th-paren faint" aria-hidden="true"> (</span>${btn(c.elo)}<span class="th-paren faint" aria-hidden="true">)</span></th>`;
       return `<th${cls}${aria}>${btn(c)}</th>`;
     });
-    const pick = `<th class="c-pick"><span class="lib-pick"><input type="checkbox" data-tick-page aria-label="${esc(t("library.tickPage"))}" data-tip="${esc(withKey(t("library.tickPage"), "b"))}"><span class="lib-star-gap" aria-hidden="true"></span></span></th>`;
+    const pick = `<th class="c-pick"><span class="lib-pick"><input type="checkbox" data-tick-page aria-label="${esc(t("library.tickPage"))}" data-tip="${esc(t("library.tickPage"))}"><span class="lib-star-gap" aria-hidden="true"></span></span></th>`;
     return `<thead><tr>${pick}${cells.join("")}</tr></thead>`;
   }
 
@@ -459,7 +458,7 @@ class Library {
     const counts = { "": n("mine") + n("others"), mine: n("mine"), others: n("others") };
     box.innerHTML = OWNERS.map((o) => {
       const name = o || "all", on = this.f.owner === o;
-      return `<button class="lib-own lib-own-${name}${on ? " on" : ""}" type="button" aria-pressed="${on}" data-owner="${o}" data-tip="${esc(withKey(t(`library.owner.${name}Tip`), "y"))}">` +
+      return `<button class="lib-own lib-own-${name}${on ? " on" : ""}" type="button" aria-pressed="${on}" data-owner="${o}" data-tip="${esc(t(`library.owner.${name}Tip`))}">` +
         `${th(`library.owner.${name}`)} <span class="num faint">${num(counts[o])}</span></button>`;
     }).join("");
   }
@@ -493,16 +492,16 @@ class Library {
       row.appendChild(f);
       return f;
     };
-    const dd = (name, label, any, tip, k) => {
+    const dd = (name, label, any, tip) => {
       this.opts[name] = [{ value: "", text: any }];
       const d = dropdown(this.opts[name], this.f[name], { name: label, cls: "lib-dd" });
       d.dataset.filter = name;
-      if (tip) d.dataset.tip = k ? withKey(tip, k) : tip;
+      if (tip) d.dataset.tip = tip;
       d.addEventListener("change", () => this.setFilter(name, d.value));
       this.dd[name] = d;
       slot(label, d);
     };
-    const field = (name, label, placeholder, tip, k) => {
+    const field = (name, label, placeholder, tip) => {
       const input = el("input", "field lib-in");
       input.id = "lib-" + name;
       input.type = "search";
@@ -510,22 +509,21 @@ class Library {
       input.value = this.f[name];
       input.dataset.filter = name;
       // the tip on the label, not the field: under the field, it would cover the suggestions
-      slot(label, input, "lib-f-" + name).querySelector(".lib-f-l").dataset.tip = withKey(tip, k);
+      slot(label, input, "lib-f-" + name).querySelector(".lib-f-l").dataset.tip = tip;
       return input;
     };
 
 
     // the game: the player (either side), the opening, the result, the speed, the dates
     newRow(t("library.filterGame"));
-    const pl = field("player", t("library.filter.player"), t("library.playerPlaceholder"), t("library.playerTip"), "p");
+    const pl = field("player", t("library.filter.player"), t("library.playerPlaceholder"), t("library.playerTip"));
     this.player = combobox(pl, { suggest: (q) => this.suggest("player", q), pick: (v) => this.setFilter("player", v), first: true });
-    const op = field("opening", t("library.filter.opening"), t("library.openingPlaceholder"), t("library.openingTip"), "o");
+    const op = field("opening", t("library.filter.opening"), t("library.openingPlaceholder"), t("library.openingTip"));
     this.opening = combobox(op, { suggest: (q) => this.suggest("opening", q), pick: (v) => this.setFilter("opening", v) });
     dd("result", t("library.filter.result"), t("library.any"));
     dd("speed", t("library.filter.speed"), t("library.any"));
-    // the date: one range over the months the library spans, its ends open (no limit)
-    this.dateSlider = rangeSlider({ kind: "date", min: nowMonth(), max: nowMonth(), lo: this.f.from || null, hi: this.f.to || null, label: t("library.filter.date"), typed: true, openEnds: true });
-    this.dateSlider.set(this.f.from || null, this.f.to || null);  // (the options' lo and hi aren't taken at construction)
+    // the date: one range over the months the library spans (its domain comes with dateDomain), its ends open (no limit)
+    this.dateSlider = rangeSlider({ kind: "date", min: null, max: null, lo: this.f.from || null, hi: this.f.to || null, label: t("library.filter.date"), typed: true, openEnds: true });
     this.dateSlider.addEventListener("change", () => {
       const { lo, hi } = this.dateSlider.value;
       this.setDates(lo || "", hi || "");
@@ -539,12 +537,12 @@ class Library {
     dd("label", t("library.filter.label"), t("library.any"), t("library.labelTip"));
     // favourites: a box, with how many there are
     const fav = el("label", "check lib-fav");
-    fav.dataset.tip = withKey(t("library.favTip"), "v");
+    fav.dataset.tip = t("library.favTip");
     fav.innerHTML = `<input type="checkbox" data-fav-filter> <span class="lib-fav-s" aria-hidden="true">★</span> <span class="num faint" data-fav-n></span>`;
     fav.querySelector("input").setAttribute("aria-label", t("library.filter.favourite"));
     slot(t("library.filter.favourite"), fav, "lib-f-fav");
     const end = el("div", "lib-f lib-f-end");
-    end.innerHTML = `<button class="inl" type="button" data-clear data-tip="${esc(withKey(t("library.clear"), "c"))}">${th("library.clear")}</button>`;
+    end.innerHTML = `<button class="inl" type="button" data-clear data-tip="${esc(t("library.clear"))}">${th("library.clear")}</button>`;
     row.appendChild(end);
   }
 
@@ -633,19 +631,6 @@ class Library {
     this.address(false);
     this.reload();
   }
-  nextOwner() {
-    this.setFilter("owner", OWNERS[(OWNERS.indexOf(this.f.owner) + 1) % OWNERS.length]);
-  }
-  nextSort() {
-    const i = SORTS.findIndex((c) => c.sort === this.f.sort.replace(/^-/, ""));
-    this.sortBy(SORTS[(i + 1) % SORTS.length].sort);
-  }
-  reverse() {
-    this.f.sort = this.f.sort.startsWith("-") ? this.f.sort.slice(1) : "-" + this.f.sort;
-    this.page = 1;
-    this.address(false);
-    this.reload();
-  }
   address(replace) {
     const qs = addrQuery(this.f, this.page);
     app.setArgs(qs ? [qs] : [], { replace });
@@ -662,21 +647,27 @@ class Library {
     this.address(false);
     this.reload();
   }
-  // the slider's domain: from the month of the oldest game to this month, asked once (the oldest first, sort=date)
+  // the slider's domain: from the month of the oldest game with a date to this month, asked of the whole library (no
+  // filter), so it only changes with the games themselves. Until it's known the slider is pending.
   async dateDomain() {
     let oldest = "";
     try {
-      const j = await api("/api/library?sort=date&limit=1");
+      const j = await api("/api/library?sort=date&limit=1&from=1000-01-01");  // (from: a game with no date isn't the oldest)
       oldest = j.rows?.[0]?.date || "";
     } catch {
-      return;  /* the domain stays this month alone */
+      oldest = "";  /* the domain is this month alone */
     }
     if (this.ac.signal.aborted || !this.dateSlider) return;
-    const m = /^(\d{4})[.\-/](\d{1,2})/.exec(String(oldest));
-    this.dateSlider.setDomain(m ? +m[1] * 12 + (+m[2] - 1) : nowMonth(), nowMonth());
+    // the oldest game's own day where its date has one (a short library gets a scale of days), else its month
+    const m = /^(\d{4})(?:[.\-/](\d{1,2}))?(?:[.\-/](\d{1,2}))?/.exec(String(oldest));
+    let first = nowMonth();
+    if (m && m[3]) first = `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+    else if (m) first = Math.min(+m[1] * 12 + Math.max(0, Math.min(11, +(m[2] || 1) - 1)), nowMonth());
+    if (typeof first === "string" && first > dayISO(nowDay())) first = nowMonth();
+    this.dateSlider.setDomain(first, nowMonth());
   }
 
-  // ── the row cursor: j/k move it, Enter opens its game ──
+  // ── the row cursor: the game opened from here, so the way back shows where you were ──
   cursor(i, scroll = true) {
     const trs = this.root.querySelectorAll(".lib-table tbody tr");
     trs[this.at]?.classList.remove("cur");
@@ -688,18 +679,11 @@ class Library {
     tr.setAttribute("aria-selected", "true");
     if (scroll) tr.scrollIntoView({ block: "nearest", behavior: motion() === "off" ? "instant" : "smooth" });
   }
-  async step(d) {
-    if (!this.rows.length) return;
-    if (this.at < 0) return this.cursor(0);
-    const next = this.at + d;
-    // over the page's edge: the next page's first row, or the previous page's last
-    if (next >= this.rows.length && this.page < lastPage(this.total)) return this.goPage(this.page + 1, { at: "first" });
-    if (next < 0 && this.page > 1) return this.goPage(this.page - 1, { at: "last" });
-    this.cursor(next);
-  }
-  open(i = this.at) {
+  open(i) {
     const r = this.rows[i];
-    if (r) app.go("analyse", r.id);
+    if (!r) return;
+    this.cursor(i, false);  // kept by place(), so the row is marked when you come back
+    app.go("analyse", r.id);
   }
 
   // ── events: one delegated listener per kind on the view ──
@@ -729,14 +713,6 @@ class Library {
       if (t.closest("[data-choose]")) return this.$("[data-files]").click();
       const tr = t.closest(".lib-table tbody tr");
       if (tr && !t.closest("a, .c-pick")) this.open(+tr.dataset.i);
-    }, { signal });
-    // Ctrl/⌘+A: every game matching (the keys' registry leaves Ctrl alone; a field keeps its own)
-    addEventListener("keydown", (e) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "a" || e.defaultPrevented) return;
-      if (e.target.closest?.("input:not([type=checkbox]), textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
-      if (this.$("[data-lib]").hidden) return;
-      e.preventDefault();
-      this.selectAll();
     }, { signal });
     root.addEventListener("change", (e) => {
       if (e.target.matches("[data-fav-filter]")) this.setFilter("favourite", e.target.checked ? "yes" : "");
@@ -891,7 +867,7 @@ class Library {
     const yes = fa ? (fa === "yes" ? this.total : 0) : an.find((x) => x.value === "yes")?.count || 0;
     const no = fa ? (fa === "no" ? this.total : 0) : an.find((x) => x.value === "no")?.count || 0;
     const btn = this.$("[data-analyse-all]");
-    btn.dataset.tip = withKey(no ? t("library.analyseAllTipN", { n: no, count: num(no) }) : t("library.analyseAllNone"), "a");
+    btn.dataset.tip = no ? t("library.analyseAllTipN", { n: no, count: num(no) }) : t("library.analyseAllNone");
     const shape = run ? `run ${run.id} ${q.auto} ${q.queued}` : q.queued ? `wait ${q.queued}` : `idle ${yes} ${no} ${S.settings.autoAnalyse}`;
     if (p.dataset.shape === shape) {
       if (run) this.queueProgress(p, run);
@@ -899,7 +875,7 @@ class Library {
     }
     p.dataset.shape = shape;
     p.classList.toggle("on", !!(run || q.queued));
-    const cancel = `<button class="bk" type="button" data-cancel-queue data-tip="${esc(withKey(t("library.queue.cancelTip"), "q"))}">${th("library.queue.cancel")}</button>`;
+    const cancel = `<button class="bk" type="button" data-cancel-queue data-tip="${esc(t("library.queue.cancelTip"))}">${th("library.queue.cancel")}</button>`;
     if (run) {
       const name = this.games.get(run.id);
       if (!name) this.nameOf(run.id);
@@ -912,7 +888,7 @@ class Library {
       p.innerHTML = `<span class="lib-q-what">${th("library.queue.waiting", { n: q.queued, count: num(q.queued) })}</span>${cancel}`;
     } else {
       p.innerHTML = `<span class="faint">${th("library.queue.idle", { n: yes + no, done: num(yes), count: num(yes + no) })}</span>` +
-        (S.settings.autoAnalyse === false ? `<a class="inl" href="#/settings" data-tip="${esc(withKey(t("app.view.settings"), "7"))}">${th("library.queue.autoOff")}</a>` : "");
+        (S.settings.autoAnalyse === false ? `<a class="inl" href="#/settings" data-tip="${esc(t("app.view.settings"))}">${th("library.queue.autoOff")}</a>` : "");
     }
   }
   queueProgress(p, run) {
@@ -948,10 +924,6 @@ class Library {
     this.anchor = i;
     this.selAll = null;
     this.drawTicks();
-  }
-  tickCursor() {
-    const r = this.rows[this.at];
-    if (r) this.tick(this.at, !this.sel.has(r.id));
   }
   // the header's box: every row on screen
   tickPage(on) {
@@ -1006,12 +978,12 @@ class Library {
     if (bar.dataset.shape === shape) return;
     bar.dataset.shape = shape;
     bar.innerHTML = `<span class="lib-sel-n num">${th("library.sel.count", { n, count: num(n) })}</span>` +
-      (this.total > n ? `<button class="inl add" type="button" data-sel-all data-tip="${esc(withKey(t("library.sel.allTip"), "*"))}">${th("library.sel.all", { n: this.total, count: num(this.total) })}</button>` : "") +
-      `<span class="lib-sel-do"><button class="inl" type="button" data-sel-analyse data-tip="${esc(withKey(t("library.sel.analyseTip"), "a"))}">${th("library.sel.analyse")}</button>` +
-      `<button class="inl" type="button" data-sel-fav data-tip="${esc(withKey(t("library.sel.favTip"), "f"))}">${th("library.sel.fav")}</button>` +
-      `<button class="inl" type="button" data-sel-unfav data-tip="${esc(withKey(t("library.sel.unfavTip"), "u"))}">${th("library.sel.unfav")}</button>` +
-      `<button class="inl" type="button" data-sel-clear data-tip="${esc(withKey(t("library.sel.clearTip"), "Escape"))}">${th("library.sel.clear")}</button>` +
-      `<button class="do stop" type="button" data-sel-del data-tip="${esc(withKey(t("library.sel.deleteTip"), "Delete"))}">${th("library.sel.delete")}</button></span>`;
+      (this.total > n ? `<button class="inl add" type="button" data-sel-all data-tip="${esc(t("library.sel.allTip"))}">${th("library.sel.all", { n: this.total, count: num(this.total) })}</button>` : "") +
+      `<span class="lib-sel-do"><button class="inl" type="button" data-sel-analyse data-tip="${esc(t("library.sel.analyseTip"))}">${th("library.sel.analyse")}</button>` +
+      `<button class="inl" type="button" data-sel-fav data-tip="${esc(t("library.sel.favTip"))}">${th("library.sel.fav")}</button>` +
+      `<button class="inl" type="button" data-sel-unfav data-tip="${esc(t("library.sel.unfavTip"))}">${th("library.sel.unfav")}</button>` +
+      `<button class="inl" type="button" data-sel-clear data-tip="${esc(t("library.sel.clearTip"))}">${th("library.sel.clear")}</button>` +
+      `<button class="do stop" type="button" data-sel-del data-tip="${esc(t("library.sel.deleteTip"))}">${th("library.sel.delete")}</button></span>`;
   }
 
   // ── favourites: the ticked games (or one, its star) ──
@@ -1028,12 +1000,6 @@ class Library {
     if (words) toast(t(on ? "library.sel.faved" : "library.sel.unfaved", { n: ids.length, count: num(ids.length) }));
     this.again();
     return true;
-  }
-  // f: the ticked games, else the one under the cursor; favourites unless every one is already
-  favKey() {
-    if (!this.sel.size) return this.star(this.at);
-    const ids = [...this.sel];
-    this.favourite(!ids.every((id) => this.known.get(id)?.favourite), ids);
   }
   // a row's star: that one game, at once (the server's answer redraws it, or puts it back on a failure)
   star(i) {
@@ -1191,7 +1157,7 @@ function accHTML(r, ctx, sides) {
 
 // a row's star: filled when it's a favourite (the glyph says it as well as the colour)
 function starHTML(r) {
-  const tip = withKey(t(r.favourite ? "library.fav.on" : "library.fav.off"), "f");
+  const tip = t(r.favourite ? "library.fav.on" : "library.fav.off");
   return `<button class="lib-star${r.favourite ? " on" : ""}" type="button" data-star aria-pressed="${!!r.favourite}" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${r.favourite ? "★" : "☆"}</button>`;
 }
 
@@ -1200,31 +1166,7 @@ const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
 // ── the library's keys (registered once; they act on the library on screen) ──
 const on = (fn) => () => lib && fn(lib);
-key({ keys: ["x"], label: t("library.key.tick"), group: t("app.view.library"), view: "library", when: () => !!lib && lib.at >= 0, run: on((l) => l.tickCursor()) });
-key({ keys: ["*", "Ctrl+A"], label: t("library.key.selectAll"), group: t("app.view.library"), view: "library", run: on((l) => l.selectAll()) });
-key({ keys: ["f"], label: t("library.key.fav"), group: t("app.view.library"), view: "library", when: () => !!lib && (lib.sel.size > 0 || lib.at >= 0), run: on((l) => l.favKey()) });
-key({ keys: ["Delete"], label: t("library.key.delete"), group: t("app.view.library"), view: "library", when: () => !!lib?.sel.size, run: on((l) => l.deleteSel()) });
-key({ keys: ["Escape"], label: t("library.key.clearSel"), group: t("app.view.library"), view: "library", when: () => !!lib?.sel.size, run: on((l) => l.clearSel()) });
-const notOnControl = () => !document.activeElement?.closest?.("button, a, input, textarea");
-const LIB = t("app.view.library");
-key({ keys: ["j"], label: t("library.key.next"), group: LIB, view: "library", run: on((l) => l.step(1)) });
-key({ keys: ["k"], label: t("library.key.prev"), group: LIB, view: "library", run: on((l) => l.step(-1)) });
-key({ keys: ["Enter"], label: t("library.key.open"), group: LIB, view: "library", when: () => lib && lib.at >= 0 && notOnControl(), run: on((l) => l.open()) });
 const focus = (input) => { if (!input.closest("[hidden]")) { input.focus(); input.select(); } };
-key({ keys: ["/"], label: t("library.key.search"), group: LIB, view: "library", run: on((l) => focus(l.q)) });
+key({ keys: ["/"], view: "library", run: on((l) => focus(l.q)) });
 // from any other view, / goes to the Library and its search (a view with its own /, the Explorer, keeps it: ui.js)
-key({ keys: ["/"], label: t("library.key.searchAny"), group: t("app.keys.anywhere"), run: () => { app.go("library"); requestAnimationFrame(() => lib && focus(lib.q)); } });
-key({ keys: ["p"], label: t("library.key.player"), group: LIB, view: "library", run: on((l) => focus(l.$("#lib-player"))) });
-key({ keys: ["o"], label: t("library.key.opening"), group: LIB, view: "library", run: on((l) => focus(l.$("#lib-opening"))) });
-key({ keys: ["y"], label: t("library.key.owner"), group: LIB, view: "library", run: on((l) => l.nextOwner()) });
-key({ keys: ["c"], label: t("library.clear"), group: LIB, view: "library", run: on((l) => l.clear()) });
-key({ keys: ["s"], label: t("library.key.sort"), group: LIB, view: "library", run: on((l) => l.nextSort()) });
-key({ keys: ["r"], label: t("library.key.reverse"), group: LIB, view: "library", run: on((l) => l.reverse()) });
-key({ keys: ["n"], label: t("library.key.nextPage"), group: LIB, view: "library", run: on((l) => l.goPage(l.page + 1)) });
-key({ keys: ["n"], shift: true, label: t("library.key.prevPage"), group: LIB, view: "library", run: on((l) => l.goPage(l.page - 1)) });
-key({ keys: ["i"], label: t("library.key.import"), group: LIB, view: "library", run: on((l) => { const b = l.$("[data-import]"); b.focus(); b.click(); }) });
-key({ keys: ["a"], label: t("library.key.analyseAll"), group: LIB, view: "library", run: on((l) => (l.sel.size ? l.analyseAll(false, [...l.sel]) : l.analyseAll())) });
-key({ keys: ["q"], label: t("library.key.cancelQueue"), group: LIB, view: "library", when: () => !!(lib && (lib.queue.running || lib.queue.queued)), run: on((l) => l.cancelQueue()) });
-key({ keys: ["b"], label: t("library.key.tickPage"), group: LIB, view: "library", run: on((l) => { const box = l.$("[data-tick-page]"); box.checked = !box.checked; l.tickPage(box.checked); }) });
-key({ keys: ["u"], label: t("library.key.unfav"), group: LIB, view: "library", when: () => !!lib?.sel.size, run: on((l) => l.favourite(false)) });
-key({ keys: ["v"], label: t("library.key.favFilter"), group: LIB, view: "library", run: on((l) => l.setFilter("favourite", l.f.favourite ? "" : "yes")) });
+key({ keys: ["/"], run: () => { app.go("library"); requestAnimationFrame(() => lib && focus(lib.q)); } });

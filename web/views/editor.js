@@ -2,7 +2,7 @@
 // its own; Play's setup sheet and the Analyse view link here. Whether the position can be played is checkPosition's
 // call (position.js), so the editor and Play's "From FEN" give the same reasons.
 import { S, app } from "../state.js";
-import { esc, el, key, withKey, dropdown, openDropdown, toast } from "../ui.js";
+import { esc, el, dropdown, toast } from "../ui.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { parseFen } from "../board/anim.js";
 import { SQUARES } from "../vendor/chess.js";
@@ -14,8 +14,6 @@ import { t, th } from "../i18n/i18n.js";
 const PIECES = ["K", "Q", "R", "B", "N", "P"];
 // a tool's name: "wQ" … "bP" (play.editor.tool.<code>), "x" the eraser, null the hand
 const toolName = (tool) => (tool === "x" ? t("play.editor.eraser") : tool ? t("play.editor.tool." + tool) : t("play.editor.hand"));
-// K Q R B N P's keys: place that piece
-const PLACE = { K: t("play.editor.key.K"), Q: t("play.editor.key.Q"), R: t("play.editor.key.R"), B: t("play.editor.key.B"), N: t("play.editor.key.N"), P: t("play.editor.key.P") };
 // the castling boxes, by their letters
 const BOXES = { K: t("play.editor.box.K"), Q: t("play.editor.box.Q"), k: t("play.editor.box.k"), q: t("play.editor.box.q") };
 // the eraser and the hand, drawn in the pieces' manner (stroke in currentColor)
@@ -23,24 +21,6 @@ const ICONS = {
   x: `<svg class="ed-ico" viewBox="0 0 100 100" aria-hidden="true"><path d="M22 66 58 30a8 8 0 0 1 11 0l13 13a8 8 0 0 1 0 11L56 80H36Z M41 47l25 25 M28 84h52" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/></svg>`,
   hand: `<svg class="ed-ico" viewBox="0 0 100 100" aria-hidden="true"><path d="M32 18v52l12-11 9 21 9-4-9-20h17Z" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/></svg>`,
 };
-
-let live = null;  // the editor on screen, for its keys
-
-const ED = { group: t("app.view.editor"), view: "editor" };
-key({ ...ED, keys: ["v"], label: t("play.editor.key.hand"), run: () => live?.setTool(null) });
-for (const p of PIECES) {
-  key({ ...ED, keys: [p.toLowerCase()], label: PLACE[p], run: () => live?.pieceKey(p) });
-}
-key({ ...ED, keys: ["e"], label: t("play.editor.eraser"), run: () => live?.setTool("x") });
-key({ ...ED, keys: ["Escape"], label: t("play.editor.key.putDown"), when: () => !!live?.tool, run: () => live?.setTool(null) });
-key({ ...ED, keys: ["w"], label: t("play.editor.switchTurn"), run: () => live?.setTurn(live.turn === "w" ? "b" : "w") });
-key({ ...ED, keys: ["c"], label: t("play.editor.key.castling"), run: () => live?.castling() });
-key({ ...ED, keys: ["s"], label: t("play.editor.key.ep"), run: () => live?.pickEp() });
-key({ ...ED, keys: ["f"], label: t("play.flipBoard"), run: () => live?.flip() });
-key({ ...ED, keys: ["x"], label: t("play.editor.clearTip"), run: () => live?.clear() });
-key({ ...ED, keys: ["i"], label: t("play.editor.startPos"), run: () => live?.load(START) });
-key({ ...ED, keys: ["g"], label: t("play.editor.playHere"), run: () => live?.play() });
-key({ ...ED, keys: ["a"], label: t("play.editor.analyseTip"), run: () => live?.analyse() });
 
 class Editor {
   constructor(root, fen) {
@@ -69,14 +49,14 @@ class Editor {
   draw() {
     const pal = (c) => PIECES.map((p) => {
       const code = c + p;
-      return `<button class="ed-tool" type="button" data-tool="${code}" aria-pressed="false" aria-label="${esc(toolName(code))}" data-tip="${esc(withKey(toolName(code), p.toLowerCase()))}">${pieceSVG(code)}</button>`;
+      return `<button class="ed-tool" type="button" data-tool="${code}" aria-pressed="false" aria-label="${esc(toolName(code))}" data-tip="${esc(toolName(code))}">${pieceSVG(code)}</button>`;
     }).join("");
     this.root.innerHTML = `
       <section class="pl ed">
         <div class="pl-main">
-          <div class="ed-pal" data-c="b">${pal("b")}<button class="ed-tool" type="button" data-tool="x" aria-pressed="false" aria-label="${esc(toolName("x"))}" data-tip="${esc(withKey(toolName("x"), "e"))}">${ICONS.x}</button></div>
+          <div class="ed-pal" data-c="b">${pal("b")}<button class="ed-tool" type="button" data-tool="x" aria-pressed="false" aria-label="${esc(toolName("x"))}" data-tip="${esc(toolName("x"))}">${ICONS.x}</button></div>
           <div class="pl-board ed-board"></div>
-          <div class="ed-pal" data-c="w">${pal("w")}<button class="ed-tool" type="button" data-tool="" aria-pressed="true" aria-label="${esc(toolName(null))}" data-tip="${esc(withKey(toolName(null), "v"))}">${ICONS.hand}</button></div>
+          <div class="ed-pal" data-c="w">${pal("w")}<button class="ed-tool" type="button" data-tool="" aria-pressed="true" aria-label="${esc(toolName(null))}" data-tip="${esc(toolName(null))}">${ICONS.hand}</button></div>
         </div>
         <aside class="pl-side">
           <p class="label faint">${th("app.view.editor")}</p>
@@ -84,7 +64,7 @@ class Editor {
           <p class="ed-hint faint">${th("play.editor.hint")}</p>
           <div class="pl-form">
             <div class="pl-row"><span class="label faint" id="ed-l-turn">${th("play.toMove")}</span><span data-slot="turn"></span></div>
-            <div class="pl-row"><span class="label faint" data-tip="${esc(withKey(t("play.editor.castling"), "c"))}">${th("play.editor.castling")}</span><span class="ed-castle">
+            <div class="pl-row"><span class="label faint" data-tip="${esc(t("play.editor.castling"))}">${th("play.editor.castling")}</span><span class="ed-castle">
               ${["K", "Q", "k", "q"].map((c) => `<label class="check"><input type="checkbox" data-castle="${c}"> ${esc(BOXES[c])}</label>`).join("")}
             </span></div>
             <div class="pl-row"><span class="label faint" id="ed-l-ep">${th("play.editor.enPassant")}</span><span data-slot="ep"></span></div>
@@ -92,19 +72,19 @@ class Editor {
           </div>
           <p class="pl-check-line" id="ed-check" role="status"></p>
           <p class="row ed-quiet">
-            <button class="do stop" type="button" data-act="clear" data-tip="${esc(withKey(t("play.editor.clearTip"), "x"))}">${th("play.editor.clear")}</button>
-            <button class="do" type="button" data-act="start" data-tip="${esc(withKey(t("play.editor.startPos"), "i"))}">${th("play.editor.startPos")}</button>
-            <button class="bk" type="button" data-act="flip" data-tip="${esc(withKey(t("play.flipBoard"), "f"))}">${th("play.flip")}</button>
+            <button class="do stop" type="button" data-act="clear" data-tip="${esc(t("play.editor.clearTip"))}">${th("play.editor.clear")}</button>
+            <button class="do" type="button" data-act="start" data-tip="${esc(t("play.editor.startPos"))}">${th("play.editor.startPos")}</button>
+            <button class="bk" type="button" data-act="flip" data-tip="${esc(t("play.flipBoard"))}">${th("play.flip")}</button>
           </p>
           <p class="row">
-            <button class="do go" type="button" data-act="play" data-tip="${esc(withKey(t("play.editor.playHere"), "g"))}">${th("play.editor.playHere")}</button>
-            <button class="do go" type="button" data-act="analyse" data-tip="${esc(withKey(t("play.editor.analyseTip"), "a"))}">${th("play.analyse")}</button>
+            <button class="do go" type="button" data-act="play" data-tip="${esc(t("play.editor.playHere"))}">${th("play.editor.playHere")}</button>
+            <button class="do go" type="button" data-act="analyse" data-tip="${esc(t("play.editor.analyseTip"))}">${th("play.analyse")}</button>
           </p>
         </aside>
       </section>`;
     this.turnDD = dropdown([{ value: "w", text: t("app.white") }, { value: "b", text: t("app.black") }], "w", { name: t("play.toMove") });
     this.turnDD.setAttribute("aria-labelledby", "ed-l-turn");
-    this.turnDD.dataset.tip = withKey(t("play.editor.switchTurn"), "w");
+    this.turnDD.dataset.tip = t("play.editor.switchTurn");
     this.root.querySelector('[data-slot="turn"]').replaceWith(this.turnDD);
     this.epDD = this.makeEp([]);
     this.root.querySelector('[data-slot="ep"]').replaceWith(this.epDD);
@@ -160,11 +140,6 @@ class Editor {
     this.board.setOptions({ interactive: !this.tool });
     this.root.querySelector(".ed-board").dataset.tool = this.tool || "";
   }
-  // K Q R B N P: the white piece, and the black one if white is already in hand
-  pieceKey(p) {
-    this.setTool(this.tool === "w" + p ? "b" + p : "w" + p);
-  }
-
   put(sq, code) {
     if (!sq || this.pos.get(sq) === code || (!code && !this.pos.has(sq))) return;
     if (code) this.pos.set(sq, code);
@@ -261,14 +236,6 @@ class Editor {
   }
 
   // ── the rest of the FEN ──
-  castling() {
-    const box = this.root.querySelector("[data-castle]:not(:disabled)");
-    if (box) box.focus();
-    else toast(t("play.editor.noCastle"));
-  }
-  pickEp() {
-    if (!openDropdown(this.epDD)) toast(t("play.editor.noEp"));
-  }
   setTurn(t) {
     this.turn = t;
     this.turnDD.value = t;
@@ -334,7 +301,7 @@ class Editor {
     dd.setAttribute("aria-labelledby", "ed-l-ep");
     dd.dataset.eps = eps.join();
     dd.disabled = !eps.length;
-    dd.dataset.tip = withKey(t(eps.length ? "play.editor.epTip" : "play.editor.noEpTip"), "s");
+    dd.dataset.tip = t(eps.length ? "play.editor.epTip" : "play.editor.noEpTip");
     dd.addEventListener("change", () => { this.ep = dd.value; this.update(); });
     return dd;
   }
@@ -381,10 +348,7 @@ function readable(fen) {
 export default {
   title: t("app.view.editor"),
   render(root, args) {
-    const ed = (live = new Editor(root, args.join("/")));  // a FEN typed into the address may keep its slashes
-    return () => {
-      ed.destroy();
-      if (live === ed) live = null;
-    };
+    const ed = new Editor(root, args.join("/"));  // a FEN typed into the address may keep its slashes
+    return () => ed.destroy();
   },
 };

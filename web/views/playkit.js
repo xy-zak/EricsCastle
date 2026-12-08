@@ -1,7 +1,7 @@
 // What Play's two game screens share: the local game (play.js) and a live Lichess game (playlive.js) draw the same
 // strips, clocks and looking-back line, so they look and read the same, and premove the same way (against the bot,
 // and in a Lichess game).
-import { el, withKey } from "../ui.js";
+import { el } from "../ui.js";
 import { th, t } from "../i18n/i18n.js";
 import { pieceSVG } from "../board/board.js";
 
@@ -57,6 +57,23 @@ export function paintCaps(strip, info) {
     + (info.lead ? `<span class="pl-lead num faint">+${info.lead}</span>` : "");
 }
 
+// A click or drag on the board focuses it, and a focused board keeps the arrow keys for its own square cursor, so the
+// screen's ← → would never run. After a pointer move this hands the keys back to the screen (one more tick, once the
+// board has finished with the event); a board reached with Tab keeps them. host: the element the Board is in.
+// Returns a function that takes the listener away.
+export function boardKeysBack(host) {
+  let timer = 0;
+  const up = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { if (host.contains(document.activeElement)) document.activeElement.blur(); });
+  };
+  host.addEventListener("pointerup", up);
+  return () => {
+    clearTimeout(timer);
+    host.removeEventListener("pointerup", up);
+  };
+}
+
 // A quiet button for the status line, acting through the screen's delegated click (data-act).
 export function statusButton(text, act, { cls = "bk", tip = "" } = {}) {
   const b = el("button", cls, text);
@@ -73,7 +90,7 @@ export function lookingBack(s, viewing, startPly, sans) {
   // the sentence's <b> is its label
   s.innerHTML = (viewing === 0 ? th("play.status.lookingStart") : th("play.status.lookingAt", { move })) + " ";
   for (const b of s.querySelectorAll("b")) b.replaceWith(el("span", "label faint", b.textContent));
-  s.append(statusButton(t("play.status.back"), "live", { tip: withKey(t("play.status.back"), "End") }));
+  s.append(statusButton(t("play.status.back"), "live"));
 }
 
 // The move from `from` to `to` in chess.js's position, as UCI, or "" when there is none. A promotion is the one

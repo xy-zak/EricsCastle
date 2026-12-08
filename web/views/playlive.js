@@ -13,11 +13,11 @@ import { Chess } from "../vendor/chess.js";
 import { START, startPly, checkSquare, pinned, replayLine } from "../position.js";
 import { clockText, colourName, speedName, tcText } from "../words.js";
 import { t, th } from "../i18n/i18n.js";
-import { LOW, other, side, stripHTML, material, paintCaps, statusButton, lookingBack, uciOf, premoveDests, Premove } from "./playkit.js";
+import { LOW, other, side, stripHTML, material, paintCaps, statusButton, lookingBack, uciOf, premoveDests, Premove, boardKeysBack } from "./playkit.js";
 
 const offerColour = (o) => (o === "white" ? "w" : o === "black" ? "b" : null);
 
-// liveScreen(ctx, id): the live game's screen. ctx is Play's (ctx.show, ctx.setup), so its keys act on this.
+// liveScreen(ctx, id): the live game's screen. ctx is Play's (ctx.show, ctx.setup); play.js's game keys (← → Home End f) act on this.
 export function liveScreen(ctx, id) {
   return new LiveGame(ctx, id);
 }
@@ -28,7 +28,6 @@ class LiveGame {
     this.root = ctx.root;
     this.id = id;
     this.screen = "game";
-    this.lichess = true;   // play.js's keys that only make sense in a local game check this
     this.viewing = null;   // a ply number while looking back; null: the live position
     this.pending = null;   // our move sent but not yet in the stream: { uci }
     this.posting = false;  // its POST is in flight
@@ -92,19 +91,30 @@ class LiveGame {
             <p class="pl-status" role="status"></p>
             <button class="bk" type="button" data-act="flip" data-tip="${esc(withKey(t("play.flipBoard"), "f"))}">${th("play.flip")}</button>
           </div>
+          <p class="pl-fm-line" role="timer" aria-live="off" hidden></p><p class="sr pl-fm-say" role="status"></p>
           <div class="pl-result" hidden></div>
           <p class="row pl-ctrl">
-            <button class="do" type="button" data-act="draw" data-tip="${esc(withKey(t("play.drawTip"), "d"))}">${th("play.draw")}</button>
-            <button class="do" type="button" data-act="takeback" data-tip="${esc(withKey(t("play.takebackTip"), "u"))}">${th("play.takeback")}</button>
+            <button class="do" type="button" data-act="draw" data-tip="${esc(t("play.drawTip"))}">${th("play.draw")}</button>
+            <button class="do" type="button" data-act="takeback" data-tip="${esc(t("play.takebackTip"))}">${th("play.takeback")}</button>
             <button class="do" type="button" data-act="claim-victory" hidden>${th("play.live.claimVictory")}</button>
             <button class="do" type="button" data-act="claim-draw" hidden>${th("play.live.claimDraw")}</button>
-            <button class="do stop" type="button" data-act="resign" data-tip="${esc(withKey(t("play.resign"), "r"))}">${th("play.resign")}</button>
+            <button class="do stop" type="button" data-act="resign" data-tip="${esc(t("play.resign"))}">${th("play.resign")}</button>
           </p>
           <div class="pl-moves"></div>
         </aside>
       </section>`;
     this.strips = {};
-    for (const s of this.root.querySelectorAll(".pl-strip")) this.strips[s.dataset.pos] = s;
+    for (const s of this.root.querySelectorAll(".pl-strip")) {
+      this.strips[s.dataset.pos] = s;
+      // the first move's countdown, drawn in the strip of the side that has to move (aria-hidden: the line under the board says it)
+      const chip = el("span", "pl-fm");
+      chip.hidden = true;
+      chip.setAttribute("aria-hidden", "true");
+      chip.append(el("span", "pl-fm-l label", t("play.live.firstMove.label")), el("span", "pl-fm-n num"));
+      s.querySelector(".pl-clock").before(chip);
+    }
+    this.fmKey = "";
+    this.fmSaid = "";
     this.boardHost = this.root.querySelector(".pl-board");
     this.board = new Board(this.boardHost, {
       orientation: side(this.our()),
@@ -141,6 +151,7 @@ class LiveGame {
     };
     this.root.addEventListener("click", this.onClick);
     this.premove = new Premove(this.board, this.boardHost);
+    this.boardKeysBack = boardKeysBack(this.boardHost);  // a click or a move on the board gives ← → back to the view
   }
 
   boardPrefs() {
@@ -251,6 +262,7 @@ class LiveGame {
     this.raf = requestAnimationFrame(this.tick);
     if (this.dead || !this.built) return;
     this.paintClocks();
+    this.paintFirstMove();
     const rclock = this.root.querySelector("[data-rematch-clock]");
     const rc = this.rematchId && S.challenges.get(this.rematchId);
     if (rclock && rc) rclock.textContent = clockText(Math.max(0, Date.now() - (rc.since || Date.now())));
@@ -269,6 +281,54 @@ class LiveGame {
       const text = this.v?.clock ? clockText(ms) : "";
       if (clock.textContent !== text) clock.textContent = text;
       s.classList.toggle("low", !!this.v?.clock && ms < LOW && !this.over);
+    }
+  }
+  // ── the first move's countdown: each side has a short time for its first move (the view's firstMove: ms left as of its
+  // state, and the whole time), or Lichess aborts the game. Aged like the clocks, and ticked by the same frame loop. ──
+  // → { c: the side that has to move, ms: left now, total } or null
+  firstMove() {
+    const f = this.v?.firstMove;
+    if (!f || !this.playing() || this.pending || this.serverUcis.length >= 2) return null;
+    const elapsed = Math.max(0, performance.now() - (this.stateAt ?? performance.now()));
+    return { c: this.moverOf(this.serverUcis.length), ms: Math.max(0, f.left - elapsed), total: f.total };
+  }
+  paintFirstMove() {
+    const f = this.firstMove();
+    const secs = f ? Math.ceil(f.ms / 1000) : -1;
+    const low = !!f && secs <= 10;
+    for (const s of Object.values(this.strips || {})) {
+      const on = !!f && s.dataset.c === f.c;
+      if (on) s.style.setProperty("--fm", String(Math.min(1, f.ms / (f.total || 1))));  // the bar under the strip, smoothly
+      else s.style.removeProperty("--fm");
+    }
+    const key = f ? `${f.c}|${secs}` : "";
+    if (key === this.fmKey) return;
+    this.fmKey = key;
+    const line = this.root.querySelector(".pl-fm-line"), say = this.root.querySelector(".pl-fm-say");
+    for (const s of Object.values(this.strips || {})) {
+      const on = !!f && s.dataset.c === f.c, chip = s.querySelector(".pl-fm");
+      s.classList.toggle("fm", on);
+      s.classList.toggle("fm-low", on && low);
+      chip.hidden = !on;
+      if (on) chip.querySelector(".pl-fm-n").textContent = t("play.live.firstMove.secs", { n: secs });
+    }
+    if (!line || !say) return;
+    if (!f) {
+      line.hidden = true;
+      line.textContent = "";
+      line.classList.remove("fm-low");
+      say.textContent = this.fmSaid = "";
+      return;
+    }
+    const ours = f.c === this.our(), late = secs <= 0, name = this.opponentName();
+    line.hidden = false;
+    line.classList.toggle("fm-low", low);
+    line.textContent = late ? t("play.live.firstMove.late") : ours ? t("play.live.firstMove.you", { n: secs }) : t("play.live.firstMove.them", { name, n: secs });
+    // a screen reader hears it once for each side's wait (and once more if the time runs out), not every second
+    const said = `${f.c}|${late}`;
+    if (said !== this.fmSaid) {
+      this.fmSaid = said;
+      say.textContent = late ? t("play.live.firstMove.late") : ours ? t("play.live.firstMove.sayYou", { n: secs }) : t("play.live.firstMove.sayThem", { name, n: secs });
     }
   }
   // seconds until the win can be claimed (0 now, -1 none), aged like the clocks
@@ -294,6 +354,8 @@ class LiveGame {
     const bottom = this.board.orientation === "white" ? "w" : "b";
     const mat = material(this.caught, this.startTurn, this.fens[ply], ply);  // what each side has taken by the position on show
     for (const [pos, c] of [["bottom", bottom], ["top", other(bottom)]]) this.paintStrip(pos, c, turn, mat[c]);
+    this.fmKey = null;  // the strips may have changed sides
+    this.paintFirstMove();
     this.list.set(this.sans.map((san) => ({ san })), this.startPlyN);
     this.list.current(ply);
     this.renderStatus();
@@ -380,7 +442,7 @@ class LiveGame {
     const resign = q("resign");
     if (resign) {
       resign.textContent = abort ? t("play.live.abort") : t("play.resign");
-      resign.dataset.tip = withKey(abort ? t("play.live.abort") : t("play.resign"), "r");
+      resign.dataset.tip = abort ? t("play.live.abort") : t("play.resign");
       resign.disabled = !this.playing();
     }
     const draw = q("draw");
@@ -423,7 +485,7 @@ class LiveGame {
       : `<p class="pl-res-why faint">${esc(t("play.live.saving"))}</p>`;
     // a rematch: offered (to the AI or the same person), waiting for an answer, and what came of it
     const rematch = this.canRematch()
-      ? `<button class="do go" type="button" data-act="rematch" data-tip="${esc(withKey(t("play.result.rematchTip"), "n"))}">${th("play.result.rematch")}</button>` : "";
+      ? `<button class="do go" type="button" data-act="rematch" data-tip="${esc(t("play.result.rematchTip"))}">${th("play.result.rematch")}</button>` : "";
     const wanted = rc
       ? `<p class="pl-res-rematch">${th("play.lichess.rematchWants", { name: rc.challenger?.name || this.opponentName() })} <button class="do go" type="button" data-act="rematch-accept">${th("play.live.accept")}</button> <button class="do stop" type="button" data-act="rematch-decline">${th("play.live.decline")}</button></p>` : "";
     box.innerHTML = `
@@ -434,7 +496,7 @@ class LiveGame {
       ${this.rematchLine()}
       ${wanted}
       <p class="row pl-res-acts">
-        ${v.saved && !quiet ? `<button class="do go" type="button" data-act="analyse" data-tip="${esc(withKey(t("play.result.analyseTip"), "a"))}">${th("play.analyse")}</button>` : ""}
+        ${v.saved && !quiet ? `<button class="do go" type="button" data-act="analyse" data-tip="${esc(t("play.result.analyseTip"))}">${th("play.analyse")}</button>` : ""}
         <a class="bk" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">${esc(t("app.fair.open"))}</a>
         ${rematch}
         <button class="do go" type="button" data-act="setup">${th("play.result.newGame")}</button>
@@ -664,6 +726,7 @@ class LiveGame {
     document.removeEventListener("challenges", this.onChallenges);
     this.root.removeEventListener("click", this.onClick);
     this.premove?.destroy();
+    this.boardKeysBack?.();
     this.list?.destroy();
     this.board?.destroy();
   }

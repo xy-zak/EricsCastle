@@ -6,7 +6,7 @@ Eric's Castle is a chess library and analysis tool for Eric Bohlmann, made by Za
 
 | Tab | What you can do |
 |---|---|
-| **Explorer** | Keep your Lichess and Chess.com accounts in sync. Search anyone's games, by name or by position, and add the good ones. (Sign in to Lichess under Settings.) |
+| **Explorer** | Keep your Lichess and Chess.com accounts in sync: Lichess accounts with Auto-sync on are checked for new games every minute while the app runs, as well as when it starts. Search anyone's games, by name or by position, and add the good ones. (Sign in to Lichess under Settings.) |
 | **Library** | Every game in one table: search, filter, sort, favourite, analyse or delete (with undo, and a trash kept 30 days). |
 | **Analyse** | Step through a game with opening names, Book moves, the engine's best lines and an eval bar. Analyse the whole game to label every move from Brilliant to Blunder, with accuracy and an eval graph. Save the variations you explore. |
 | **Play** | A friend on one screen, the bot (1320–3190 Elo), or a rated or casual game on Lichess. Clocks, takebacks, hints and any start position. Every finished game goes into the library. |

@@ -143,25 +143,51 @@ input[type="checkbox"]:disabled { border-color: var(--line-2); cursor: default; 
 .rng-ticks i { position: absolute; top: calc(50% + var(--track) / 2 + 0.1875rem); width: 0.0625rem; height: 0.3125rem; background: var(--line-2);
   left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--f)); }
 .rng-read { margin: 0; font-size: 0.8125rem; color: var(--ink-2); }
+/* a date range takes the width it's given (the whole row of a filter bar, or a half-screen column) */
+.rng[data-kind="date"] { width: 100%; }
+/* a date range's scale (range.js): ticks along the track under the rail, and under them the labels (placed in px by the
+   script, never over each other or over an end). Years: one rank of ticks, all labelled. Months: small month ticks, a
+   larger January tick with the year. Days: small day ticks, a medium one on Mondays, a large one on each 1st. The
+   row's height is held while the domain is pending, so the page doesn't jump when it arrives. */
+.rng-marks { position: absolute; inset: 0; pointer-events: none; }
+.rng-marks i { position: absolute; top: calc(50% + var(--track) / 2 + 0.1875rem); width: 0.0625rem; height: var(--h, 0.25rem); background: var(--line-2);
+  left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--f)); }
+.rng-marks i.maj { --h: 0.4375rem; background: var(--ink-2); }
+.rng[data-scale="month"] .rng-marks i.min { --h: 0.25rem; }
+.rng[data-scale="day"] .rng-marks i.min { --h: 0.1875rem; }
+.rng[data-scale="day"] .rng-marks i.mid { --h: 0.3125rem; background: var(--ink-2); }
+.rng-scale { position: relative; margin-top: -0.125rem; height: 1rem; font-size: 0.75rem; line-height: 1.2; color: var(--ink-2); pointer-events: none; user-select: none; }
+.rng-scale > span { position: absolute; top: 0; white-space: nowrap; }
+.rng-end:first-child { left: 0; }
+.rng-end:nth-child(2) { right: 0; }
+.rng-lab.maj { color: var(--ink); }
+/* a day's date is longer than a month's: its typed fields are wider */
+.rng[data-unit="day"] .rng-typed .field { width: 7.25rem; }
+/* before the domain is known: a dimmed track to wait on */
+.rng.pending .rng-track { opacity: .45; }
+.rng input[type="range"]:disabled { cursor: default; }
+/* the typed fields' placeholders are the open ends' words (the domain's first and last month): readable, not faint */
+.rng .field::placeholder { color: var(--ink-2); opacity: 1; }
 .rng-typed { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; }
 .rng-typed .field { width: 5.5rem; }
 .rng[data-kind="rating"] .rng-typed .field { width: 3.5rem; }
 .rng:not(.has-typed) .rng-typed { display: none; }
 /* with typed fields: they sit at the track's two ends ([1200] ━━■━━━■━━ [1800]) and are the readout, so the words go */
-.rng.has-typed { display: grid; grid-template-columns: auto minmax(6rem, 1fr) auto; align-items: center; column-gap: 0.75rem; }
+.rng.has-typed { display: grid; grid-template-columns: auto minmax(6rem, 1fr) auto; align-items: center; column-gap: 0.75rem; row-gap: 0; }
 .rng.has-typed .rng-read, .rng.has-typed .rng-typed > span { display: none; }
 .rng.has-typed .rng-typed { display: contents; }
 .rng.has-typed .rng-typed .field:first-of-type { grid-area: 1 / 1; text-align: right; }
 .rng.has-typed .rng-track { grid-area: 1 / 2; }
 .rng.has-typed .rng-typed .field:last-of-type { grid-area: 1 / 3; }
+.rng.has-typed .rng-scale { grid-area: 2 / 2; }
 /* typed fields alone: on a phone, and wherever the track would be too short to handle (range.js sets .narrow) */
-.rng.narrow .rng-track, .rng.narrow .rng-read { display: none; }
+.rng.narrow .rng-track, .rng.narrow .rng-read, .rng.narrow .rng-scale { display: none; }
 .rng.narrow:not(.has-typed) .rng-typed, .rng.narrow.has-typed .rng-typed { display: flex; }
 .rng.narrow.has-typed { display: flex; flex-direction: row; }
 .rng.narrow.has-typed .rng-typed > span { display: inline; }
 .rng.narrow.has-typed .rng-typed .field:first-of-type { text-align: left; }
 @media (max-width: 560px) {
-  .rng-track, .rng-read { display: none; }
+  .rng-track, .rng-read, .rng-scale { display: none; }
   .rng:not(.has-typed) .rng-typed, .rng.has-typed .rng-typed { display: flex; }
   .rng.has-typed { display: flex; flex-direction: row; }
   .rng.has-typed .rng-typed > span { display: inline; }
@@ -254,14 +280,6 @@ input[type="checkbox"]:disabled { border-color: var(--line-2); cursor: default; 
 .eng-words { margin-top: 0.375rem !important; font-size: 0.8125rem !important; color: var(--faint) !important; }
 .eng-bad { color: var(--del) !important; }
 .eng-bad::before { content: "× "; font-weight: 650; }  /* the mark as well as the colour */
-/* the keys list (?): two columns of groups on a wide screen */
-.ask.keys { width: min(52rem, calc(100vw - 2 * var(--gutter))); max-height: calc(100svh - 2rem); overflow-y: auto; }
-.keys-cols { columns: 2 22rem; column-gap: 2.5rem; }
-.keys-grp { break-inside: avoid; margin: 0 0 1rem; }
-.keys-grp h3 { margin: 0.5rem 0 0.25rem; }
-.keys-grp dl { display: grid; grid-template-columns: 7rem minmax(0, 1fr); margin: 0; }
-.keys-grp dt, .keys-grp dd { margin: 0; padding: 0.3125rem 0; border-top: 0.0625rem solid var(--line); font-size: 0.875rem; }
-.keys-grp dt kbd + kbd { margin-left: .25em; }
 
 /* ── what just happened, for a few seconds, bottom left ── */
 /* the server gone (app.js): a bar under the top bar until the socket is back */

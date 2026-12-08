@@ -225,7 +225,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
     ok(/Book 8/.test(r.legend) && /Blunder 2/.test(r.legend) && !/Accuracy/.test(r.legend), `the legend names the marks with counts (${r.legend})`);
     ok(/^White's chances over 80 half-moves\. Accuracy: White \d+, Black \d+\.$/.test(r.aria), `the chart's aria-label sums it up (${r.aria})`);
     ok(/^Marked: Book 8, Brilliant 1/.test(r.marks), `the marks are their own sentence (${r.marks})`);
-    ok(r.dd.includes('Win %') && r.tip === 'White\'s chances as win % or as the engine\'s eval · V', 'the axis dropdown, its tooltip naming v');
+    ok(r.dd.includes('Win %') && r.tip === 'White\'s chances as win % or as the engine\'s eval', 'the axis dropdown, with its tooltip');
     ok(!r.notime, 'with clocks, the time band is there');
     await motionMode('expressive');
   }

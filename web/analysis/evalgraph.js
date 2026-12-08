@@ -22,12 +22,12 @@
 //                            on the whole game's scale, with an animated … at its leading edge; no phases and no marks
 //                            until the finished analysis is set, when its marks pop in along the line
 //   g.cursor(ply | null)     the current position: 0 = the start, k = after plies[k - 1]; null: none (a variation)
-//   g.mode("win" | "eval")   the y axis; g.mode() says which. The view binds the key (v); the axis dropdown here calls
+//   g.mode("win" | "eval")   the y axis; g.mode() says which. The axis dropdown here calls
 //                            onMode after the user picks one, so the view can remember it
 //   g.destroy()
 // It knows nothing about games, the server or the socket: plain data in, callbacks out (like EvalBar). Every
 // listener, observer, animation and frame it starts is ended by destroy().
-import { esc, motion, dropdown, withKey } from "../ui.js";
+import { esc, motion, dropdown } from "../ui.js";
 import { label as labelOf, labelMark } from "./labels.js";
 import { scoreText } from "./enginepanel.js";
 import { evalScore } from "./evalbar.js";
@@ -123,7 +123,7 @@ export class EvalGraph {
     // the axis: the dropdown kind, as the y axis's title
     this.dd = dropdown([{ value: "win", text: t("analyse.graph.win") }, { value: "eval", text: t("analyse.graph.eval") }], this.m,
       { name: t("analyse.graph.axis"), cls: "label eg-dd" });
-    this.dd.dataset.tip = withKey(t("analyse.graph.modeTip"), "v");
+    this.dd.dataset.tip = t("analyse.graph.modeTip");
     this.dd.addEventListener("change", () => { this.mode(this.dd.value); this.onMode?.(this.m); }, { signal });
     $(".eg-mode").appendChild(this.dd);
 

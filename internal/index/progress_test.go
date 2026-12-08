@@ -344,6 +344,49 @@ func TestProgress(t *testing.T) {
 	}
 }
 
+// The span is the date slider's domain: the days of all the account's games, which the date filter and the other
+// filters (speed, rated, side) must not move, or the slider's ends would jump to the chosen dates as it is dragged.
+func TestProgressSpanIgnoresFilters(t *testing.T) {
+	_, x := progressLibrary(t)
+	ams, _ := time.LoadLocation("Europe/Amsterdam")
+	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC)
+	day := func(s string) int { return dayOf(s) }
+	base := ProgressQuery{Names: []string{"me"}, Loc: ams, Now: now}
+	want := Span{First: day("2026-03-01"), Last: day("2026-03-12")}
+	if p := x.Progress(base); p.Span != want {
+		t.Fatalf("span %+v, want %+v", p.Span, want)
+	}
+	for name, q := range map[string]ProgressQuery{
+		"from":                  {From: "2026-03-10"},
+		"to":                    {To: "2026-03-02"},
+		"window":                {From: "2026-03-10", To: "2026-03-11"},
+		"nothing in the window": {From: "2030-01-01"},
+		"speed":                 {Speed: "rapid"},
+		"rated":                 {Rated: "no"},
+		"colour":                {Colour: "black"},
+		"all":                   {Speed: "blitz", Rated: "yes", Colour: "white", From: "2026-03-01", To: "2026-03-01"},
+	} {
+		q.Names, q.Loc, q.Now = base.Names, base.Loc, base.Now
+		p := x.Progress(q)
+		if p.Span != want {
+			t.Errorf("%s: span %+v, want %+v", name, p.Span, want)
+		}
+		// First and Last still follow the filters (the charts' own range)
+		if name == "window" && (p.First != day("2026-03-10") || p.Last != day("2026-03-11")) {
+			t.Errorf("window: first/last %d/%d", p.First, p.Last)
+		}
+	}
+	// another account has its own span; the filters still don't move it
+	friend := x.Progress(ProgressQuery{Account: "lichess:friend", Speed: "rapid", Loc: ams, Now: now})
+	if d := day("2026-03-01"); friend.Games != 0 || friend.Span != (Span{First: d, Last: d}) {
+		t.Errorf("friend %d games, span %+v", friend.Games, friend.Span)
+	}
+	// no games at all: -1, not 0 (1970)
+	if p := x.Progress(ProgressQuery{Account: "lichess:nobody", Loc: ams, Now: now}); p.Span != (Span{First: -1, Last: -1}) {
+		t.Errorf("empty span %+v", p.Span)
+	}
+}
+
 // A game between two people here: neither side is an engine, so with neither name yours mySide says both are
 // (Rule 54's "both in a game for two"), and Progress leaves it out of "you" (Rule 60) with the account tabs' counts
 // agreeing with the games they show.

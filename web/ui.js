@@ -142,24 +142,21 @@ export function initSoon() {
   });
 }
 
-// ── keys. Every action has a key, named in its tooltip; ? lists them all.
-//    key({ keys: ["t"], label: "Switch theme", group: "Anywhere", run, view: null }): view limits it to one view. ──
+// ── keys. Almost everything is a button; the few keys are search (/) and, on a game's board, stepping through its
+//    moves (← → Home End), flipping it (f) and leaving a previewed line (Esc). The ones tied to a control (Esc closing
+//    a dialog, ↑ ↓ in a menu, a slider's arrows, Enter in a field) belong to that control, not to this registry.
+//    key({ keys: ["f"], run, view: "play", when }): view limits it to one view; when, to a state of it. ──
 const KEYS = [];
-let currentView = () => null;
 export function key(spec) { KEYS.push(spec); return spec; }
-// every registered key, in the order the views registered them (the Guide shows them all, ? the current view's)
-export function keyList() { return KEYS.slice(); }
 
 const KEY_NAMES = {
-  " ": t("app.key.space"), ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Escape: t("app.key.escape"), Enter: t("app.key.enter"),
-  Home: t("app.key.home"), End: t("app.key.end"), PageUp: t("app.key.pageUp"), PageDown: t("app.key.pageDown"),
-  Backspace: t("app.key.backspace"), Delete: t("app.key.delete"), Tab: t("app.key.tab"),
+  ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Escape: t("app.key.escape"), Home: t("app.key.home"), End: t("app.key.end"),
 };
+// the key as it is printed on a keycap: ←, Esc, F, /
 export function keyName(k) {
-  if (/^Shift\+.$/.test(k)) return "⇧" + k.slice(6).toUpperCase();  // Shift+A: ⇧A
   return KEY_NAMES[k] || (k.length === 1 ? k.toUpperCase() : k);
 }
-// "Settings · 5": a tooltip that names its key
+// "Flip the board · F": a tooltip that names its key
 export function withKey(label, k) { return label + " · " + keyName(k); }
 
 // typing in a field, or picking from an open dropdown or menu: the keys are theirs. A closed dropdown, a checkbox
@@ -171,7 +168,6 @@ function typing(t) {
 
 const SLIDER_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
 export function initKeys(viewNow) {
-  currentView = viewNow;
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     if (typing(e.target) || document.querySelector("dialog[open]")) return;  // an open dialog has its own keys (Esc closes it)
@@ -179,37 +175,12 @@ export function initKeys(viewNow) {
     if (e.target.matches?.("input[type=range]") && SLIDER_KEYS.includes(e.key)) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     // a view's own key wins over the same key that works anywhere (the Library's / searches it; elsewhere / goes there)
-    const cands = KEYS.filter((s) => s.keys.includes(k) && (!s.view || s.view === currentView()) && (!s.when || s.when()))
-      .sort((a, b) => !!b.view - !!a.view);
-    // a key declared for Shift wins over the same key without it (⇧A is not A); a plain key never runs on Shift
-    const spec = e.shiftKey ? cands.find((s) => s.shift) || cands.find((s) => !s.shift) : cands.find((s) => !s.shift);
+    const spec = KEYS.filter((s) => s.keys.includes(k) && (!s.view || s.view === viewNow()) && (!s.when || s.when()))
+      .sort((a, b) => !!b.view - !!a.view)[0];
     if (!spec) return;
     e.preventDefault();
     spec.run(e);
   });
-}
-
-export function showKeys() {
-  const groups = new Map();
-  for (const s of [{ keys: ["Escape"], label: t("app.keys.close"), group: t("app.keys.anywhere") }, ...KEYS]) {
-    if (s.view && s.view !== currentView()) continue;
-    if (!s.view && KEYS.some((v) => v.view === currentView() && !v.when && v.keys.some((k) => s.keys.includes(k)))) continue;  // shadowed here
-    if (!groups.has(s.group)) groups.set(s.group, []);
-    groups.get(s.group).push(s);
-  }
-  const body = el("div", "keys-cols");
-  for (const [name, list] of groups) {
-    const g = el("section", "keys-grp"), dl = el("dl");
-    g.appendChild(el("h3", "label faint", name));
-    for (const s of list) {
-      const dt = el("dt");
-      s.keys.forEach((k) => dt.appendChild(el("kbd", null, keyName(s.shift && k.length === 1 ? "Shift+" + k : k))));
-      dl.append(dt, el("dd", null, s.label));
-    }
-    g.appendChild(dl);
-    body.appendChild(g);
-  }
-  return dialog({ title: t("app.keys.title"), body, cls: "keys", closeLabel: t("app.close") });
 }
 
 // ── the app's own dialog (never the browser's). picks: [[label, class, value]] after Cancel; resolves the value

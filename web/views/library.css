@@ -23,7 +23,7 @@
 .lib-controls .field, .lib-controls .dd { background: transparent; }
 /* ── the filters, each a small label over its control: two rows (the game, then the library's own), their columns lined
    up on a wide screen ── */
-.lib-filters { display: grid; grid-template-columns: repeat(5, max-content); align-items: start; gap: 0.875rem 2rem; padding: 0.875rem 0 1.125rem; }
+.lib-filters { display: grid; grid-template-columns: repeat(5, max-content) minmax(0, 1fr); align-items: start; gap: 0.875rem 2rem; padding: 0.875rem 0 1.125rem; }
 .lib-f-fav .check { min-height: 1.75rem; }  /* as tall as the fields beside it */
 .lib-frow { display: contents; }
 .lib-f { display: grid; gap: 0.25rem; min-width: 0; }
@@ -36,10 +36,9 @@
 .lib-in { width: 12rem; border-bottom-color: var(--faint); padding: 0 0 0.0625rem; }
 .lib-f-opening .lib-in { width: 16rem; }
 .lib-in::placeholder { color: var(--ink-2); }
-.lib-dates { display: inline-flex; align-items: baseline; gap: 0.5rem; }  /* the Progress tab's date range */
-/* the Library's date range: a real width, so its track is long enough to drag (range.js turns to typed fields only when it isn't) */
-.lib-f-date { width: 24rem; max-width: 100%; }
-.lib-f-date .rng { width: 100%; }
+/* the date range (the Library's and Progress's): a row of its own across the whole filter bar (the last column takes
+   what the five before it leave), so the track is long enough to drag */
+.lib-f-date { grid-column: 1 / -1; }
 .lib-f-end { align-self: end; font-size: 0.875rem; }
 /* the Player and Opening fields' suggestions (the shared menu): you, engines, and whole opening families */
 .mi.mi-bot > span:first-child { color: var(--ink-2); }
@@ -286,7 +285,7 @@
   /* the filters' rows wrap on their own, each still a row */
   .lib-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem; }
   .lib-frow { display: flex; flex-wrap: wrap; align-items: end; gap: 0.875rem 1.75rem; }
-  .lib-f-date { flex: 1 1 22rem; width: auto; max-width: 30rem; }
+  .lib-f-date { flex: 1 1 100%; }
   .lib-f-end { margin-left: auto; }
   .lib-table .c-moves { display: none; }  /* the accuracy matters more here than the number of moves */
   .lib-table { min-width: 0; }
@@ -312,7 +311,6 @@
   .lib-filters { gap: 0.75rem 1.25rem; }
   .lib-dd { min-width: 0; }
   .lib-f-date, .lib-f-player, .lib-f-opening { flex: 1 1 100%; }
-  .lib-f-date { width: auto; max-width: none; }
   .lib-in, .lib-f-opening .lib-in { width: 100%; }
   .lib-f-end { margin-left: 0; }
   /* narrow: each game is a small card (players, each with its rating, beside the result, then the date, then the

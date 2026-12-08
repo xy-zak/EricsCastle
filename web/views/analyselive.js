@@ -11,7 +11,7 @@
 //   showTab()     show the Engine tab
 import { t } from "../i18n/i18n.js";
 import { fairLocked, fairSentence } from "../state.js";
-import { withKey, stored } from "../ui.js";
+import { stored } from "../ui.js";
 import { Chess } from "../vendor/chess.js";
 import { socket } from "../socket.js";
 import { engine, onEngine, ensureEngine, mb } from "../engine.js";
@@ -72,7 +72,7 @@ export class LiveEngine {
 
   // On: listen to the socket and the engine's status, and analyse each position the cursor stops on. Off: stop it,
   // and the bar and the panel say so. Leaving the view stops it too (destroy). While a Lichess game is in progress
-  // the engine can't be turned on (its box is disabled, and the key says why).
+  // the engine can't be turned on (its box is disabled, and its tip says why).
   toggle(on = !this.on) {
     if (fairLocked()) { this.fairplay(); return; }
     if (on === this.on) return;
@@ -262,14 +262,14 @@ export class LiveEngine {
       this.host.arrows({ engine: false });
     } else {
       this.state = "error";
-      this.panel.state(m.error || t("analyse.eng.stopped"), { button: { label: t("analyse.eng.tryAgain"), tip: withKey(t("analyse.eng.tryAgainTip"), "r"), run: () => this.takeBack() } });
+      this.panel.state(m.error || t("analyse.eng.stopped"), { button: { label: t("analyse.eng.tryAgain"), tip: t("analyse.eng.tryAgainTip"), run: () => this.takeBack() } });
       this.bar.set(null);
       this.host.arrows({ engine: false });
     }
   }
   // another window (or a hint in Play) has the live engine: what this window last had stays on show, faint
   showReplaced(keep, text = REPLACED) {
-    const button = { label: t("analyse.eng.useHere"), tip: withKey(t("analyse.eng.useHereTip"), "r"), run: () => this.takeBack() };
+    const button = { label: t("analyse.eng.useHere"), tip: t("analyse.eng.useHereTip"), run: () => this.takeBack() };
     this.panel.state(text || REPLACED, { button, stale: keep });
     if (!keep) this.bar.set(null);
   }
@@ -283,7 +283,7 @@ export class LiveEngine {
   }
 
   installButton() {
-    return { label: t("analyse.eng.install"), tip: withKey(t("analyse.eng.installTip"), "i"), run: () => this.install() };
+    return { label: t("analyse.eng.install"), tip: t("analyse.eng.installTip"), run: () => this.install() };
   }
   async install() {
     await ensureEngine("analyse");  // a ready engine comes back through onStatus
@@ -311,7 +311,7 @@ export class LiveEngine {
       this.state = "installing";
       const p = st.progress;
       const text = p?.stage === "download" && p.total > 0 ? t("analyse.eng.installingMb", { done: mb(p.done), total: mb(p.total) }) : t("analyse.eng.installing");
-      this.panel.state(text, { button: { label: t("analyse.eng.showProgress"), tip: withKey(t("analyse.eng.showProgressTip"), "i"), run: () => this.install() } });
+      this.panel.state(text, { button: { label: t("analyse.eng.showProgress"), tip: t("analyse.eng.showProgressTip"), run: () => this.install() } });
       return;
     }
     // missing or broken: offer the download (and open its dialog once, when the engine has just been turned on)

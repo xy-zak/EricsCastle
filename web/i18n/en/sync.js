@@ -34,11 +34,11 @@ export default {
 
   // ── 2. the live sync: the accounts whose games are kept in step ──
   "sync.live.h": "Live sync",
-  "sync.live.note": "The accounts whose games are kept in step with the library: Sync brings their new games, and so does starting the app when you ask it to.",
+  "sync.live.note": "The accounts whose games are kept in step with the library: Sync brings their new games, and so does Auto-sync: when the app starts, and for Lichess every minute while it runs.",
   // with no accounts yet: your own names, one per site
   "sync.first.lichess": "Your Lichess username",
   "sync.first.chesscom": "Your Chess.com username",
-  "sync.first.note": "Your games come in, and keep coming each time the app starts. A friend's account can be added after.",
+  "sync.first.note": "Your games come in, and keep coming each time the app starts (Lichess is also checked every minute while the app is open). A friend's account can be added after.",
   "sync.first.add": "+ Add",
   "sync.first.addTip": "Check the names with the sites, then sync their games",
   "sync.first.typeOne": "Type a username first.",
@@ -56,10 +56,14 @@ export default {
   "sync.pl.removeText": "Their games stay in the library.",
   "sync.pl.remove": "− Remove",
   "sync.pl.removed": "{name} removed. Their games stay.",
+  // Chess.com's accounts sync when the app starts; Lichess's also every minute while it runs (the …Lichess keys)
   "sync.pl.auto": "Sync when the app starts",
   "sync.pl.autoTip": "Fetch {name}'s new games each time Eric's Castle starts",
   "sync.pl.autoOn": "{name} syncs when the app starts.",
   "sync.pl.autoOff": "{name} syncs only when you ask.",
+  "sync.pl.autoLichess": "Auto-sync",
+  "sync.pl.autoTipLichess": "Fetch {name}'s new games when Eric's Castle starts, and look for more on Lichess every minute while it runs",
+  "sync.pl.autoOnLichess": "{name} syncs when the app starts and every minute after.",
   // the name's tooltip: "Z_sl on Lichess"
   "sync.pl.onSite": "{name} on {site}",
   // under the ratings: "1,204 games · synced 2 h ago"
@@ -98,6 +102,8 @@ export default {
   "sync.add.meTip": "Also add the name to your names (Settings), so its games are yours",
   "sync.add.auto": "Sync when the app starts",
   "sync.add.autoTip": "Fetch its new games each time Eric's Castle starts",
+  "sync.add.autoLichess": "Auto-sync",
+  "sync.add.autoTipLichess": "Fetch its new games when Eric's Castle starts, and look for more on Lichess every minute while it runs",
   "sync.add.add": "+ Add",
   "sync.add.addTip": "Check the name with the site, then sync its games",
   "sync.add.checking": "Asking {site}…",
@@ -224,13 +230,4 @@ export default {
   "sync.pre.loading": "Loading the game…",
   "sync.pre.prev": "Back a move",
   "sync.pre.next": "Forward a move",
-
-  // ── the Explorer's keys ──
-  "sync.key.add": "Add a Lichess or Chess.com account",
-  "sync.key.syncAll": "Sync every account",
-  "sync.key.contact": "Your contact email for Lichess and Chess.com",
-  "sync.key.user": "Search: type the player's username",
-  "sync.key.addTicked": "Add the ticked games to the library",
-  "sync.key.stop": "Stop the search",
-  "sync.key.close": "Close the preview",
 };

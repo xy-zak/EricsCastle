@@ -29,10 +29,10 @@ export default {
 
   // ── 2. der Live-Sync: die Konten, deren Partien abgeglichen werden ──
   "sync.live.h": "Live-Sync",
-  "sync.live.note": "Die Konten, deren Partien mit der Bibliothek abgeglichen werden: Synchronisieren holt ihre neuen Partien, und auf Wunsch auch der Start der App.",
+  "sync.live.note": "Die Konten, deren Partien mit der Bibliothek abgeglichen werden: Synchronisieren holt ihre neuen Partien, und auf Wunsch auch die automatische Synchronisierung: beim Start der App und bei Lichess jede Minute, solange sie läuft.",
   "sync.first.lichess": "Dein Lichess-Benutzername",
   "sync.first.chesscom": "Dein Chess.com-Benutzername",
-  "sync.first.note": "Deine Partien kommen herein, und weiter bei jedem Start der App. Das Konto eines Freundes lässt sich danach hinzufügen.",
+  "sync.first.note": "Deine Partien kommen herein, und weiter bei jedem Start der App (Lichess wird außerdem jede Minute geprüft, solange die App offen ist). Das Konto eines Freundes lässt sich danach hinzufügen.",
   "sync.first.add": "+ Hinzufügen",
   "sync.first.addTip": "Die Namen bei den Seiten prüfen, dann ihre Partien synchronisieren",
   "sync.first.typeOne": "Gib zuerst einen Benutzernamen ein.",
@@ -54,6 +54,9 @@ export default {
   "sync.pl.autoTip": "Die neuen Partien von {name} bei jedem Start von Eric's Castle holen",
   "sync.pl.autoOn": "{name} wird beim Start der App synchronisiert.",
   "sync.pl.autoOff": "{name} wird nur noch synchronisiert, wenn du es willst.",
+  "sync.pl.autoLichess": "Automatisch synchronisieren",
+  "sync.pl.autoTipLichess": "Die neuen Partien von {name} beim Start von Eric's Castle holen und, solange es läuft, jede Minute auf Lichess nach weiteren sehen",
+  "sync.pl.autoOnLichess": "{name} wird beim Start der App und danach jede Minute synchronisiert.",
   "sync.pl.onSite": "{name} auf {site}",
   "sync.pl.games.one": "{count} Partie",
   "sync.pl.games.other": "{count} Partien",
@@ -85,6 +88,8 @@ export default {
   "sync.add.meTip": "Den Namen auch zu deinen Namen (Einstellungen) hinzufügen, damit seine Partien deine sind",
   "sync.add.auto": "Beim Start der App synchronisieren",
   "sync.add.autoTip": "Seine neuen Partien bei jedem Start von Eric's Castle holen",
+  "sync.add.autoLichess": "Automatisch synchronisieren",
+  "sync.add.autoTipLichess": "Seine neuen Partien beim Start von Eric's Castle holen und, solange es läuft, jede Minute auf Lichess nach weiteren sehen",
   "sync.add.add": "+ Hinzufügen",
   "sync.add.addTip": "Den Namen bei der Seite prüfen, dann seine Partien synchronisieren",
   "sync.add.checking": "Frage {site}…",
@@ -205,13 +210,4 @@ export default {
   "sync.pre.loading": "Die Partie wird geladen…",
   "sync.pre.prev": "Einen Zug zurück",
   "sync.pre.next": "Einen Zug vor",
-
-  // ── die Tasten des Explorers ──
-  "sync.key.add": "Ein Lichess- oder Chess.com-Konto hinzufügen",
-  "sync.key.syncAll": "Alle Konten synchronisieren",
-  "sync.key.contact": "Deine Kontakt-E-Mail für Lichess und Chess.com",
-  "sync.key.user": "Suche: den Benutzernamen des Spielers eingeben",
-  "sync.key.addTicked": "Die angekreuzten Partien zur Bibliothek hinzufügen",
-  "sync.key.stop": "Die Suche anhalten",
-  "sync.key.close": "Die Vorschau schließen",
 };

@@ -70,6 +70,12 @@ func ParseProgressQuery(v url.Values) (ProgressQuery, error) {
 
 // ── the answer ──
 
+// Span is the days the account's games cover, before any filter but the account itself (-1: no game with a day).
+type Span struct {
+	First int `json:"first"`
+	Last  int `json:"last"`
+}
+
 // Progress is everything the Progress tab shows. Days are whole days since 1970-01-01 in the asked time zone
 // (-1: unknown); a score is points (a win 1, a draw ½).
 type Progress struct {
@@ -79,8 +85,9 @@ type Progress struct {
 	Wins     int             `json:"wins"`
 	Draws    int             `json:"draws"`
 	Losses   int             `json:"losses"`
-	First    int             `json:"first"` // the first and last day with a game
+	First    int             `json:"first"` // the first and last day with a game (within the asked dates and filters)
 	Last     int             `json:"last"`
+	Span     Span            `json:"span"` // the first and last day of all the account's games, whatever the filters: the date slider's domain
 	Coverage Coverage        `json:"coverage"`
 	Streaks  Streaks         `json:"streaks"`
 
@@ -581,7 +588,7 @@ func (x *Index) Progress(q ProgressQuery) *Progress {
 	}
 	m := newMatcher(Query{Names: q.Names})
 	from, to := dayOf(q.From), dayOf(q.To)
-	p := &Progress{Today: dayNum(q.Now.In(q.Loc)), First: -1, Last: -1}
+	p := &Progress{Today: dayNum(q.Now.In(q.Loc)), First: -1, Last: -1, Span: Span{First: -1, Last: -1}}
 
 	var games []*pgame
 	var slab []pgame // the games in blocks, not one allocation each
@@ -597,10 +604,11 @@ func (x *Index) Progress(q ProgressQuery) *Progress {
 			continue
 		}
 		rated := r.Rated != nil && *r.Rated
-		switch {
-		case q.Speed != "" && r.Speed != q.Speed,
-			q.Rated == "yes" && !rated, q.Rated == "no" && rated,
-			q.Colour == "white" && !white, q.Colour == "black" && white:
+		skip := q.Speed != "" && r.Speed != q.Speed ||
+			q.Rated == "yes" && !rated || q.Rated == "no" && rated ||
+			q.Colour == "white" && !white || q.Colour == "black" && white
+		if skip { // not shown, but it still counts for the span (which doesn't move with the filters)
+			p.Span.add(gameDay(e, r, q.Loc))
 			continue
 		}
 		if len(slab) == cap(slab) {
@@ -609,6 +617,7 @@ func (x *Index) Progress(q ProgressQuery) *Progress {
 		slab = slab[:len(slab)+1]
 		g := &slab[len(slab)-1]
 		x.fillGame(g, e, r, white, q.Loc)
+		p.Span.add(g.day)
 		if !inDays(g.day, from, to) { // the same local day the charts show
 			slab = slab[:len(slab)-1]
 			continue
@@ -676,6 +685,29 @@ func (x *Index) fillGame(g *pgame, e *entry, r *Row, white bool, loc *time.Locat
 		g.day = dayNum(g.at)
 	} else if t, err := time.Parse("2006.01.02", r.Date); err == nil {
 		g.day = dayNum(t)
+	}
+}
+
+// gameDay is the day (in loc) a game was played: the same day fillGame gives it, -1 when unknown.
+func gameDay(e *entry, r *Row, loc *time.Location) int {
+	if t, err := time.Parse(time.RFC3339, e.Facts.At); err == nil {
+		return dayNum(t.In(loc))
+	} else if t, err := time.Parse("2006.01.02", r.Date); err == nil {
+		return dayNum(t)
+	}
+	return -1
+}
+
+// add widens the span to take in a day (-1: none).
+func (s *Span) add(day int) {
+	if day < 0 {
+		return
+	}
+	if s.First < 0 || day < s.First {
+		s.First = day
+	}
+	if day > s.Last {
+		s.Last = day
 	}
 }
 

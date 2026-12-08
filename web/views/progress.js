@@ -14,8 +14,8 @@
 // on, and the coverage line offers to analyse the rest. Each chart is drawn at its panel's width (progresskit.js) and
 // again when that changes; hovering a mark shows our card, and a mark for a game opens it in Analyse.
 import { S, app } from "../state.js";
-import { api, el, esc, toast, ask, dropdown, key, withKey, openDropdown, menuButton, motion, stored } from "../ui.js";
-import { rangeSlider, monthOfDay, nowMonth } from "../range.js";
+import { api, el, esc, toast, ask, dropdown, openDropdown, menuButton, motion, stored } from "../ui.js";
+import { rangeSlider, nowMonth, nowDay, dayISO } from "../range.js";
 import { ensureEngine } from "../engine.js";
 import { t, th, num } from "../i18n/i18n.js";
 import { Cards, dayYear, moveHist } from "./progresskit.js";
@@ -32,8 +32,6 @@ const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZo
 const remembered = () => stored.get(LOCAL, {});
 const remember = (patch) => stored.set(LOCAL, { ...remembered(), ...patch });
 
-let live = null;  // the Progress on screen, for the keys
-
 // the section scaffolding the builders share: a panel's host, a section with its heading, a titled sub-section, and the
 // sentence for a section that needs more games
 const panel = (name, cls = "") => `<div class="pg-panel ${cls}" data-panel="${name}"></div>`;
@@ -44,8 +42,8 @@ const needs = (p, what, have) => `<p class="pg-needs faint">${esc(t(`progress.ne
 export default {
   title: t("app.view.progress"),
   render(root, args) {
-    live = new Progress(root, args[0] || "");
-    return () => { live?.destroy(); live = null; };
+    const progress = new Progress(root, args[0] || "");
+    return () => progress.destroy();
   },
 };
 
@@ -80,7 +78,7 @@ class Progress {
         <p class="label faint">${th("app.view.progress")}</p>
         <h1 class="page-h">${th("progress.title")}</h1>
         <p class="lede">${th("progress.lede")}</p>
-        <p class="row pg-acts"><span data-yir-host></span><button class="bk" type="button" data-cmp-jump data-tip="${esc(withKey(t("progress.cmp.tip"), "n"))}">${th("progress.cmp.h")}</button></p>
+        <p class="row pg-acts"><span data-yir-host></span><button class="bk" type="button" data-cmp-jump data-tip="${esc(t("progress.cmp.tip"))}">${th("progress.cmp.h")}</button></p>
       </section>
       <div class="pad pg-head lib">
         <div class="lib-scope pg-scope" data-scope hidden><div class="lib-owner" data-accounts role="group" aria-label="${esc(t("progress.accounts"))}"></div></div>
@@ -94,7 +92,7 @@ class Progress {
     this.buildFilters();
     this.yearButton();
     this.hover();
-    // the head's Then and now: scroll to it (and open its menu), as the key does; a link's #anchor would leave the route
+    // the head's Then and now: scroll to it (and open its menu); a link's #anchor would leave the route
     this.$("[data-cmp-jump]").addEventListener("click", () => {
       this.$("#pg-cmp-h")?.scrollIntoView({ block: "start", behavior: "instant" });
       if (this.cmpDD) openDropdown(this.cmpDD);
@@ -125,14 +123,14 @@ class Progress {
       this.dd[name] = d;
       slot(label, d);
     };
-    dd("speed", t("library.filter.speed"), SPEEDS.map((s) => ({ value: s, text: speedName(s) })), withKey(t("progress.f.speedTip"), "s"));
-    dd("colour", t("progress.f.side"), [{ value: "white", text: t("progress.asWhite") }, { value: "black", text: t("progress.asBlack") }], withKey(t("progress.f.sideTip"), "o"));
-    dd("rated", t("progress.f.rated"), [{ value: "yes", text: t("progress.f.ratedOnly") }, { value: "no", text: t("progress.f.casualOnly") }], withKey(t("progress.f.ratedTip"), "r"));
-    // the date range: a slider over the months the games span, with typed fields (the same strings as before in the
-    // address: a full date, or nothing for no limit)
-    const dates = el("span", "lib-dates");
+    dd("speed", t("library.filter.speed"), SPEEDS.map((s) => ({ value: s, text: speedName(s) })), t("progress.f.speedTip"));
+    dd("colour", t("progress.f.side"), [{ value: "white", text: t("progress.asWhite") }, { value: "black", text: t("progress.asBlack") }], t("progress.f.sideTip"));
+    dd("rated", t("progress.f.rated"), [{ value: "yes", text: t("progress.f.ratedOnly") }, { value: "no", text: t("progress.f.casualOnly") }], t("progress.f.ratedTip"));
+    // the date range: a slider over the months the account's games span (whatever the filters: its domain comes with
+    // the answer's span, and is pending until then), with typed fields (the same strings as before in the address:
+    // a full date, or nothing for no limit)
     this.dateRange = rangeSlider({
-      kind: "date", min: nowMonth() - 12, max: nowMonth(), openEnds: true, typed: true,
+      kind: "date", min: null, max: null, openEnds: true, typed: true,
       lo: this.f.from || null, hi: this.f.to || null, label: t("library.filter.date"),
     });
     this.dateRange.dataset.tip = t("library.fromTip");
@@ -145,10 +143,9 @@ class Progress {
       this.showFilters();
       this.load();
     });
-    dates.appendChild(this.dateRange);
-    slot(t("library.filter.date"), dates, "lib-f-date");
+    slot(t("library.filter.date"), this.dateRange, "lib-f-date");
     const end = el("div", "lib-f lib-f-end");
-    end.innerHTML = `<button class="inl" type="button" data-clear data-tip="${esc(withKey(t("library.clear"), "c"))}">${th("library.clear")}</button>`;
+    end.innerHTML = `<button class="inl" type="button" data-clear data-tip="${esc(t("library.clear"))}">${th("library.clear")}</button>`;
     end.querySelector("button").addEventListener("click", () => this.clear(), { signal: this.signal });
     box.appendChild(end);
     this.showFilters();
@@ -163,7 +160,7 @@ class Progress {
     const host = this.$("[data-yir-host]");
     const b = el("button", "do", t("progress.yir.button"));
     b.type = "button";
-    b.dataset.tip = withKey(t("progress.yir.tip"), "w");
+    b.dataset.tip = t("progress.yir.tip");
     b.disabled = true;
     host.appendChild(b);
     this.yirBtn = b;
@@ -238,9 +235,14 @@ class Progress {
     // you have no games of your own (no names in Settings, nothing played here): the first account instead
     if (!this.f.account && !p.accounts.some((a) => a.key === "") && p.accounts.length) return this.set("account", p.accounts[0].key, { replace: true });
     this.p = p;
-    // the date slider spans the months the games do (the first day with a game), up to this month
-    const firstDay = p.first >= 0 ? p.first : (p.days[0]?.[0] ?? p.ratings[0]?.points?.[0]?.[0]);
-    this.dateRange.setDomain(firstDay != null ? monthOfDay(firstDay) : nowMonth() - 12, nowMonth());
+    // the date slider spans the months of all the account's games (p.span: before the dates and the other filters, or
+    // the domain would shrink to the dates chosen), up to this month; with no games, the last year
+    const sp = p.span || { first: -1, last: -1 };
+    // (to the day: a short span gets a scale of days; this month's end is today, and a later last game's own day)
+    this.dateRange.setDomain(
+      sp.first >= 0 ? dayISO(Math.min(sp.first, nowDay())) : nowMonth() - 12,
+      sp.last > nowDay() ? dayISO(sp.last) : nowMonth(),
+    );
     if (!p.ratings.some((s) => s.key === this.sel)) this.sel = p.ratings[0]?.key || "";
     const years = this.years();
     if (!years.includes(this.year)) this.year = years[0] ?? new Date().getFullYear();
@@ -272,7 +274,7 @@ class Progress {
     this.$("[data-scope]").hidden = list.length < 2;
     box.innerHTML = list.map((a) => {
       const on = this.f.account === a.key;
-      return `<button class="lib-own${on ? " on" : ""}" type="button" aria-pressed="${on}" data-account="${esc(a.key)}" data-tip="${esc(withKey(this.accountTip(a), "y"))}">${esc(this.accountName(a))} <span class="num faint">${num(a.games)}</span></button>`;
+      return `<button class="lib-own${on ? " on" : ""}" type="button" aria-pressed="${on}" data-account="${esc(a.key)}" data-tip="${esc(this.accountTip(a))}">${esc(this.accountName(a))} <span class="num faint">${num(a.games)}</span></button>`;
     }).join("");
     box.querySelectorAll("[data-account]").forEach((b) => b.addEventListener("click", () => this.set("account", b.dataset.account), { signal: this.signal }));
     const cur = list.find((a) => a.key === this.f.account);
@@ -290,12 +292,6 @@ class Progress {
     if (a.key === "local") return t("progress.acct.localTip");
     return t(a.synced ? "progress.acct.syncedTip" : "progress.acct.goneTip", { name: a.name, site: SITES[a.site] || a.site });
   }
-  nextAccount() {
-    const list = this.p?.accounts || [];
-    if (list.length < 2) return;
-    const i = list.findIndex((a) => a.key === this.f.account);
-    this.set("account", list[(i + 1) % list.length].key);
-  }
 
   // the coverage line: what the numbers rest on, and Analyse the rest
   coverage() {
@@ -303,7 +299,7 @@ class Progress {
     if (!n) { box.innerHTML = ""; return; }
     box.innerHTML = `<span>${esc(t("progress.cover.analysed", { n: num(c.analysed), of: num(n) }))}</span>` +
       (c.lichess ? `<span>${esc(t("progress.cover.lichess", { n: num(c.lichess) }))}</span>` : "") +
-      (c.unanalysed ? ` <button class="do go" type="button" data-rest data-tip="${esc(withKey(t("progress.cover.restTip"), "a"))}">${esc(t("progress.cover.rest", { n: c.unanalysed, count: num(c.unanalysed) }))}</button>` : "");
+      (c.unanalysed ? ` <button class="do go" type="button" data-rest data-tip="${esc(t("progress.cover.restTip"))}">${esc(t("progress.cover.rest", { n: c.unanalysed, count: num(c.unanalysed) }))}</button>` : "");
     box.querySelector("[data-rest]")?.addEventListener("click", () => this.analyseRest(), { signal: this.signal });
   }
   // Analyse the rest: Analyse all with the library's filters nearest to these (your games, or the account's player on
@@ -386,7 +382,7 @@ class Progress {
     const score = p.games ? (p.wins + p.draws / 2) / p.games : 0.5;
     return {
       html: sec("when", t("progress.h.when"),
-        sub(t("progress.cal.h"), "", `<div class="pg-cal-bar"><span class="pg-cal-nav"><button class="bk" type="button" data-year="-1" data-tip="${esc(withKey(t("progress.cal.prev"), "["))}">‹</button><b class="num" data-year-now></b><button class="bk" type="button" data-year="1" data-tip="${esc(withKey(t("progress.cal.next"), "]"))}">›</button></span><span data-cal-mode></span></div>${panel("calendar")}<p class="pg-legend" data-cal-legend></p><p class="pg-say" data-cal-words></p>`) +
+        sub(t("progress.cal.h"), "", `<div class="pg-cal-bar"><span class="pg-cal-nav"><button class="bk" type="button" data-year="-1" data-tip="${esc(t("progress.cal.prev"))}">‹</button><b class="num" data-year-now></b><button class="bk" type="button" data-year="1" data-tip="${esc(t("progress.cal.next"))}">›</button></span><span data-cal-mode></span></div>${panel("calendar")}<p class="pg-legend" data-cal-legend></p><p class="pg-say" data-cal-words></p>`) +
         `<div class="pg-grid2">` +
         sub(t("progress.punch.h"), t("progress.punch.note"), panel("punch") + `<p class="pg-legend"><span><i class="pg-key pg-pc-w"></i>${esc(t("progress.punch.well"))}</span><span><i class="pg-key pg-pc-e"></i>${esc(t("progress.punch.even"))}</span><span><i class="pg-key pg-pc-l"></i>${esc(t("progress.punch.badly"))}</span></p>`) +
         sub(t("progress.fatigue.h"), t("progress.fatigue.note", { n: num(p.sessions.count) }), panel("fatigue")) + `</div>` +
@@ -571,7 +567,7 @@ class Progress {
   seriesChips() {
     const box = this.$("[data-series]");
     if (!box) return;
-    box.innerHTML = this.p.ratings.map((s) => `<button class="lib-own${s.key === this.sel ? " on" : ""}" type="button" aria-pressed="${s.key === this.sel}" data-key="${esc(s.key)}" data-tip="${esc(withKey(t("progress.rating.pick"), "e"))}">${esc(seriesName(s))} <span class="num faint">${num(s.current)}</span></button>`).join("");
+    box.innerHTML = this.p.ratings.map((s) => `<button class="lib-own${s.key === this.sel ? " on" : ""}" type="button" aria-pressed="${s.key === this.sel}" data-key="${esc(s.key)}" data-tip="${esc(t("progress.rating.pick"))}">${esc(seriesName(s))} <span class="num faint">${num(s.current)}</span></button>`).join("");
     box.querySelectorAll("[data-key]").forEach((b) => b.addEventListener("click", () => this.pickSeries(b.dataset.key), { signal: this.signal }));
   }
   pickSeries(key) {
@@ -580,17 +576,12 @@ class Progress {
     this.seriesChips();
     this.drawPanel(this.panels.get("rating"), true);
   }
-  nextSeries() {
-    const list = this.p?.ratings || [];
-    if (list.length < 2) return;
-    this.pickSeries(list[(list.findIndex((s) => s.key === this.sel) + 1) % list.length].key);
-  }
   sideChips() {
     const box = this.$("[data-sides]");
     if (!box) return;
     box.innerHTML = ["white", "black"].map((s) => {
       const root = s === "white" ? this.p.openings.white : this.p.openings.black;
-      return `<button class="lib-own${s === this.side ? " on" : ""}" type="button" aria-pressed="${s === this.side}" data-side="${s}" data-tip="${esc(withKey(t("progress.sun.sideTip"), "b"))}">${esc(t(s === "white" ? "progress.asWhite" : "progress.asBlack"))} <span class="num faint">${num(root.g)}</span></button>`;
+      return `<button class="lib-own${s === this.side ? " on" : ""}" type="button" aria-pressed="${s === this.side}" data-side="${s}" data-tip="${esc(t("progress.sun.sideTip"))}">${esc(t(s === "white" ? "progress.asWhite" : "progress.asBlack"))} <span class="num faint">${num(root.g)}</span></button>`;
     }).join("");
     box.querySelectorAll("[data-side]").forEach((b) => b.addEventListener("click", () => this.pickSide(b.dataset.side), { signal: this.signal }));
   }
@@ -604,7 +595,7 @@ class Progress {
     const host = this.$("[data-cal-mode]");
     if (!host) return;
     const d = dropdown([{ value: "games", text: t("progress.cal.games") }, { value: "net", text: t("progress.cal.net") }], this.calMode, { name: t("progress.cal.measure"), cls: "lib-dd" });
-    d.dataset.tip = withKey(t("progress.cal.measureTip"), "h");
+    d.dataset.tip = t("progress.cal.measureTip");
     d.addEventListener("change", () => this.setCalMode(d.value));
     host.replaceChildren(d);
     this.calDD = d;
@@ -622,20 +613,10 @@ class Progress {
     this.year = d < 0 ? Math.max(...ys) : Math.min(...ys);
     this.drawPanel(this.panels.get("calendar"), true);
   }
-  // the keys for the clickables inside the sections: each steps to the next control, wrapping round
-  stepFocus(selector) {
-    const list = [...this.root.querySelectorAll(selector)];
-    if (!list.length) return;
-    list[(list.indexOf(document.activeElement) + 1) % list.length].focus();
-  }
-  focusOpening() { this.stepFocus("[data-opening]"); }
-  focusRival() { this.stepFocus("[data-player]"); }
-  focusSun() { this.panels.get("sun")?.host.querySelector("[data-path]")?.focus(); }
-  openMilestones() { this.panels.get("milestones")?.host.querySelector("[data-ms-all]")?.click(); }
   compareBar() {
     const host = this.$("[data-cmp-kind]");
     const d = dropdown(PERIODS.map((k) => ({ value: k, text: t(`progress.cmp.kind.${k}`) })), this.cmpKind, { name: t("progress.cmp.compare"), cls: "lib-dd pg-dd-wide" });
-    d.dataset.tip = withKey(t("progress.cmp.kindTip"), "n");
+    d.dataset.tip = t("progress.cmp.kindTip");
     d.addEventListener("change", () => { this.cmpKind = d.value; remember({ cmp: d.value }); this.runCompare(); });
     host.replaceChildren(d);
     this.cmpDD = d;
@@ -728,25 +709,3 @@ class Progress {
     this.card.remove();
   }
 }
-
-// ── Progress's keys ──
-const G = { group: t("app.view.progress"), view: "progress" };
-const on = (fn) => () => live && fn(live);
-const hasData = () => !!live?.p?.games;
-key({ ...G, keys: ["y"], label: t("progress.key.account"), when: () => (live?.p?.accounts.length || 0) > 1, run: on((l) => l.nextAccount()) });
-key({ ...G, keys: ["s"], label: t("progress.key.speed"), run: on((l) => openDropdown(l.dd.speed)) });
-key({ ...G, keys: ["o"], label: t("progress.key.side"), run: on((l) => openDropdown(l.dd.colour)) });
-key({ ...G, keys: ["r"], label: t("progress.key.rated"), run: on((l) => openDropdown(l.dd.rated)) });
-key({ ...G, keys: ["c"], label: t("library.clear"), run: on((l) => l.clear()) });
-key({ ...G, keys: ["a"], label: t("progress.key.rest"), when: () => !!live?.p?.coverage.unanalysed, run: on((l) => l.analyseRest()) });
-key({ ...G, keys: ["e"], label: t("progress.key.series"), when: () => (live?.p?.ratings.length || 0) > 1, run: on((l) => l.nextSeries()) });
-key({ ...G, keys: ["["], label: t("progress.cal.prev"), when: hasData, run: on((l) => l.stepYear(-1)) });
-key({ ...G, keys: ["]"], label: t("progress.cal.next"), when: hasData, run: on((l) => l.stepYear(1)) });
-key({ ...G, keys: ["h"], label: t("progress.key.measure"), when: hasData, run: on((l) => l.setCalMode(l.calMode === "net" ? "games" : "net")) });
-key({ ...G, keys: ["b"], label: t("progress.key.sunSide"), when: hasData, run: on((l) => l.pickSide(l.side === "white" ? "black" : "white")) });
-key({ ...G, keys: ["w"], label: t("progress.key.review"), when: () => !!live?.years().length, run: on((l) => { l.yirBtn.focus(); l.yirBtn.click(); }) });
-key({ ...G, keys: ["n"], label: t("progress.key.compare"), when: hasData, run: on((l) => { l.$("#pg-cmp-h")?.scrollIntoView({ block: "start", behavior: "instant" }); if (l.cmpDD) openDropdown(l.cmpDD); }) });
-key({ ...G, keys: ["p"], label: t("progress.open.h"), when: hasData, run: on((l) => l.focusOpening()) });
-key({ ...G, keys: ["v"], label: t("progress.rival.h"), when: hasData, run: on((l) => l.focusRival()) });
-key({ ...G, keys: ["u"], label: t("progress.sun.h"), when: hasData, run: on((l) => l.focusSun()) });
-key({ ...G, keys: ["k"], label: t("progress.ms.h"), when: () => !!live?.p?.milestones?.length, run: on((l) => l.openMilestones()) });

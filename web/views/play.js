@@ -16,7 +16,7 @@ import { START, startPly, checkSquare, pinned, replayLine } from "../position.js
 import { clockText, colourName } from "../words.js";
 import { setupScreen } from "./playsetup.js";
 import { liveScreen } from "./playlive.js";
-import { LOW, other, side, stripHTML, material, paintCaps, statusButton, lookingBack, premoveDests, Premove } from "./playkit.js";
+import { LOW, other, side, stripHTML, material, paintCaps, statusButton, lookingBack, premoveDests, Premove, boardKeysBack } from "./playkit.js";
 import { t, th } from "../i18n/i18n.js";
 
 // the bot's feel comes from the server (/api/info): the wait before its move shows, and the share of its clock that
@@ -66,43 +66,14 @@ function resultWords(st, { result, termination }) {
   return { head, why, score: result.replace("1/2", "½").replace("1/2", "½") };
 }
 
-// ── keys: registered once; they act on the screen showing now (live) ──
+// ── keys: registered once; they act on the game showing now (live: the local Game or the Lichess LiveGame) ──
 let live = null;  // { screen: "setup" | "game", … the screen's actions }
-const P = { group: t("app.view.play"), view: "play" };
-const inGame = () => live?.screen === "game";
-const inSetup = () => live?.screen === "setup";
-const vsBot = () => inSetup() && live.bot();
-key({ ...P, keys: ["s"], label: t("play.setup.goTip"), when: inSetup, run: () => live.start() });
-key({ ...P, keys: ["o"], label: t("play.key.opponent"), when: inSetup, run: () => live.pick("opponent") });
-key({ ...P, keys: ["e"], label: t("play.key.elo"), when: vsBot, run: () => live.focusElo() });
-key({ ...P, keys: ["["], label: t("play.key.stopDown"), when: vsBot, run: () => live.stepStop(-1) });
-key({ ...P, keys: ["]"], label: t("play.key.stopUp"), when: vsBot, run: () => live.stepStop(1) });
-key({ ...P, keys: ["y"], label: t("play.key.colour"), when: vsBot, run: () => live.pick("colour") });
-key({ ...P, keys: ["k"], label: t("play.key.time"), when: inSetup, run: () => live.pick("time") });
-key({ ...P, keys: ["p"], label: t("play.key.start"), when: inSetup, run: () => live.pick("start") });
-key({ ...P, keys: ["u"], label: t("play.key.takebacks"), when: inSetup, run: () => live.toggle("#pl-takebacks") });
-key({ ...P, keys: ["h"], label: t("play.key.hints"), when: vsBot, run: () => live.toggle("#pl-hints") });
-key({ ...P, keys: ["f"], label: t("play.key.autoFlip"), when: () => inSetup() && !live.bot(), run: () => live.toggle("#pl-autoflip") });
-key({ ...P, keys: ["c"], label: t("play.key.resume"), when: () => !!live?.resume, run: () => live.resume() });
-key({ ...P, keys: ["u"], label: t("play.key.takeback"), when: () => inGame() && live.canTakeback(), run: () => live.takeback() });
-key({ ...P, keys: ["h"], label: t("play.hintTip"), when: () => inGame() && !live.lichess && live.canHint(), run: () => live.hint() });
-key({ ...P, keys: ["b"], label: t("play.key.askBot"), when: () => inGame() && !live.lichess && !!live.botError, run: () => live.askBot() });
-key({ ...P, keys: ["d"], label: t("play.drawTip"), when: () => inGame() && live.playing(), run: () => live.offerDraw() });
-key({ ...P, keys: ["r"], label: t("play.resign"), when: () => inGame() && live.playing(), run: () => live.resign() });
-key({ ...P, keys: ["f"], label: t("play.flipBoard"), when: inGame, run: () => live.flip() });
-key({ ...P, keys: ["ArrowLeft"], label: t("play.key.before"), when: inGame, run: () => live.step(-1) });
-key({ ...P, keys: ["ArrowRight"], label: t("play.key.after"), when: inGame, run: () => live.step(1) });
-key({ ...P, keys: ["Home"], label: t("play.key.startPos"), when: inGame, run: () => live.look(0) });
-key({ ...P, keys: ["End"], label: t("play.status.back"), when: inGame, run: () => live.look(null) });
-key({ ...P, keys: ["a"], label: t("play.key.analyse"), when: () => inGame() && !!live.savedId, run: () => live.analyse() });
-key({ ...P, keys: ["n"], label: t("play.key.rematch"), when: () => inGame() && !live.lichess && !!live.savedId, run: () => live.rematch() });
-key({ ...P, keys: ["n"], label: t("play.key.rematchLive"), when: () => inGame() && !!live.lichess && !!live.canRematch?.(), run: () => live.rematch() });
-key({ ...P, keys: ["r"], label: t("play.lichess.routeKey"), when: () => inSetup() && live.lichess(), run: () => live.pick("route") });
-key({ ...P, keys: ["l"], label: t("play.lichess.levelKey"), when: () => inSetup() && live.lichessAi(), run: () => live.pick("level") });
-key({ ...P, keys: ["x"], label: t("play.lichess.copyKey"), when: () => inSetup() && !!live.link?.(), run: () => live.copyLink() });
-key({ ...P, keys: ["g"], label: t("play.result.newGameTip"), when: () => inGame() && !!live.savedId, run: () => live.newGame() });
-key({ ...P, keys: ["l"], label: t("play.result.libraryTip"), when: () => inGame() && !!live.savedId, run: () => app.go("library") });
-key({ ...P, keys: ["w"], label: t("play.result.tryAgainTip"), when: () => inGame() && !live.lichess && !!live?.over && !live.savedId && !live.finishing, run: () => live.finish(live.over) });
+const P = { view: "play", when: () => live?.screen === "game" };
+key({ ...P, keys: ["ArrowLeft"], run: () => live.step(-1) });
+key({ ...P, keys: ["ArrowRight"], run: () => live.step(1) });
+key({ ...P, keys: ["Home"], run: () => live.look(0) });
+key({ ...P, keys: ["End"], run: () => live.look(null) });
+key({ ...P, keys: ["f"], run: () => live.flip() });
 
 // ── the game ──
 class Game {
@@ -177,10 +148,10 @@ class Game {
           </div>
           <div class="pl-result" hidden></div>
           <p class="row pl-ctrl">
-            ${o.takebacks ? `<button class="do" type="button" data-act="takeback" data-tip="${esc(withKey(t(this.bot ? "play.takebackTipBot" : "play.takebackTip"), "u"))}">${th("play.takeback")}</button>` : ""}
-            ${this.bot && o.hints ? `<button class="bk" type="button" data-act="hint" data-tip="${esc(withKey(t("play.hintTip"), "h"))}">${th("play.hint")}</button>` : ""}
-            <button class="do" type="button" data-act="draw" data-tip="${esc(withKey(t(this.bot ? "play.drawTipBot" : "play.drawTip"), "d"))}">${th("play.draw")}</button>
-            <button class="do stop" type="button" data-act="resign" data-tip="${esc(withKey(t("play.resign"), "r"))}">${th("play.resign")}</button>
+            ${o.takebacks ? `<button class="do" type="button" data-act="takeback" data-tip="${esc(t(this.bot ? "play.takebackTipBot" : "play.takebackTip"))}">${th("play.takeback")}</button>` : ""}
+            ${this.bot && o.hints ? `<button class="bk" type="button" data-act="hint" data-tip="${esc(t("play.hintTip"))}">${th("play.hint")}</button>` : ""}
+            <button class="do" type="button" data-act="draw" data-tip="${esc(t(this.bot ? "play.drawTipBot" : "play.drawTip"))}">${th("play.draw")}</button>
+            <button class="do stop" type="button" data-act="resign" data-tip="${esc(t("play.resign"))}">${th("play.resign")}</button>
           </p>
           <div class="pl-moves"></div>
         </aside>
@@ -204,6 +175,7 @@ class Game {
     this.onBoardDown = () => { if (this.viewing !== null) this.look(null); };
     this.boardHost = this.root.querySelector(".pl-board");
     this.boardHost.addEventListener("pointerdown", this.onBoardDown, true);
+    this.boardKeysBack = boardKeysBack(this.boardHost);  // a click on the board gives ← → back to the view
     // against the bot, a move made while it thinks is a premove, played as soon as its move comes
     this.premove = this.bot ? new Premove(this.board, this.boardHost) : null;
     this.onSettings = () => this.board.setOptions(this.boardPrefs());
@@ -293,7 +265,7 @@ class Game {
     if (hint) {
       const locked = fairLocked();
       hint.disabled = locked || !this.canHint();
-      hint.dataset.tip = locked ? fairSentence() : withKey(t("play.hintTip"), "h");
+      hint.dataset.tip = locked ? fairSentence() : t("play.hintTip");
     }
     for (const a of ["draw", "resign"]) this.root.querySelector(`[data-act="${a}"]`).disabled = !this.playing();
   }
@@ -308,7 +280,7 @@ class Game {
     if (this.botError) {
       // the bot couldn't move: say why, and offer to ask again (the game is never stuck)
       s.classList.add("bad");
-      s.append(el("span", "pl-glyph", "×"), t("play.status.botFailed", { name: this.nameOf(turn), error: this.botError }) + " ", statusButton(t("play.status.retry"), "bot", { tip: withKey(t("play.status.retryTip"), "b") }));
+      s.append(el("span", "pl-glyph", "×"), t("play.status.botFailed", { name: this.nameOf(turn), error: this.botError }) + " ", statusButton(t("play.status.retry"), "bot", { tip: t("play.status.retryTip") }));
       return;
     }
     const name = this.nameOf(turn);
@@ -620,12 +592,12 @@ class Game {
       <p class="pl-res-why">${esc(w.why)}</p>
       ${failed
         ? `<p class="pl-res-why bad"><span class="pl-glyph">×</span>${th("play.result.notSaved", { error: failed })}</p>
-           <p class="row"><button class="do" type="button" data-act="retry" data-tip="${esc(withKey(t("play.result.tryAgainTip"), "w"))}">${th("play.result.tryAgain")}</button></p>`
+           <p class="row"><button class="do" type="button" data-act="retry" data-tip="${esc(t("play.result.tryAgainTip"))}">${th("play.result.tryAgain")}</button></p>`
         : `<p class="row pl-res-acts">
-            <button class="do go" type="button" data-act="analyse" data-tip="${esc(withKey(t("play.result.analyseTip"), "a"))}">${th("play.analyse")}</button>
-            <button class="do go" type="button" data-act="rematch" data-tip="${esc(withKey(t("play.result.rematchTip"), "n"))}">${th("play.result.rematch")}</button>
-            <button class="do go" type="button" data-act="setup" data-tip="${esc(withKey(t("play.result.newGameTip"), "g"))}">${th("play.result.newGame")}</button>
-            <button class="bk" type="button" data-act="library" data-tip="${esc(withKey(t("play.result.libraryTip"), "l"))}">${th("app.view.library")}</button>
+            <button class="do go" type="button" data-act="analyse" data-tip="${esc(t("play.result.analyseTip"))}">${th("play.analyse")}</button>
+            <button class="do go" type="button" data-act="rematch" data-tip="${esc(t("play.result.rematchTip"))}">${th("play.result.rematch")}</button>
+            <button class="do go" type="button" data-act="setup" data-tip="${esc(t("play.result.newGameTip"))}">${th("play.result.newGame")}</button>
+            <button class="bk" type="button" data-act="library" data-tip="${esc(t("play.result.libraryTip"))}">${th("app.view.library")}</button>
           </p>`}`;
     box.hidden = false;
     this.root.querySelector(".pl-ctrl").hidden = true;
@@ -651,6 +623,7 @@ class Game {
     cancelAnimationFrame(this.raf);
     this.root.removeEventListener("click", this.onClick);
     this.boardHost.removeEventListener("pointerdown", this.onBoardDown, true);
+    this.boardKeysBack();
     document.removeEventListener("settings", this.onSettings);
     document.removeEventListener("fairplay", this.onFairplay);
     this.premove?.destroy();
@@ -663,7 +636,7 @@ export default {
   title: t("app.view.play"),
   render(root, args) {
     // ctx: the view on screen; one screen at a time (setup, game or live game), each with its own cleanup
-    // make() returns the screen: { screen: "setup" | "game", destroy(), … what its keys call }
+    // make() returns the screen: { screen: "setup" | "game", destroy(), … what the game keys call (step, look, flip) }
     let shown = null;
     const ctx = {
       root, dead: false,

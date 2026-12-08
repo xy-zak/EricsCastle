@@ -154,19 +154,12 @@ const sleep = wait;
     ok(await page.locator('#pl-elo').getAttribute('min') === '1320' && await page.locator('#pl-elo').getAttribute('max') === '3190' && await page.locator('#pl-elo').getAttribute('step') === '10', 'range 1320–3190, step 10');
     ok(await page.locator('.pl-stop').allInnerTexts().then((t) => t.join('|')) === 'Club 1400|Strong club 1800|Expert 2100|Master 2400|Super-GM 2750|Max 3190', 'the six named stops');
     ok(await page.locator('.pl-stop.on').innerText() === 'Strong club 1800', 'the stop at the value is marked');
-    await page.keyboard.press('e');
-    ok(await page.evaluate(() => document.activeElement?.id) === 'pl-elo', 'e focuses the slider');
+    await page.locator('#pl-elo').focus();
+    ok(await page.evaluate(() => document.activeElement?.id) === 'pl-elo', 'the slider has the focus');
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => document.querySelector('#pl-elo')?.value === '1810');
     ok(await elo() === '1810' && await words() === 'between Strong club and Expert', '→ adds 10: ' + (await elo()) + ', ' + (await words()));
     ok(/1810/.test(await page.locator('#pl-elo').getAttribute('aria-valuetext')), 'aria-valuetext names the value');
-    await page.keyboard.press(']');
-    await page.waitForFunction(() => document.querySelector('#pl-elo')?.value === '2100');
-    ok(await elo() === '2100' && await words() === 'Expert', '] jumps to the next stop (Expert)');
-    await page.keyboard.press('[');
-    await page.keyboard.press('[');
-    await page.waitForFunction(() => document.querySelector('#pl-elo')?.value === '1400');
-    ok(await elo() === '1400' && await words() === 'Club', '[ [ goes down two stops (Club)');
     await page.keyboard.press('Home');
     await page.waitForFunction(() => document.querySelector('#pl-elo')?.value === '1320');
     ok(await elo() === '1320' && /below Club/.test(await words()), 'Home: 1320, below Club');
@@ -175,22 +168,22 @@ const sleep = wait;
     ok(await elo() === '3190' && await words() === 'Max', 'End: 3190, Max');
     await page.locator('.pl-stop', { hasText: 'Master' }).click();
     ok(await elo() === '2400' && await words() === 'Master', 'clicking a stop sets it (Master)');
-    // the dropdowns' keys
+    // the dropdowns
     await page.locator('.pl-h').click();
-    await page.keyboard.press('y');
+    await page.locator('#pl-colour').click();
     await page.waitForFunction(() => [...document.querySelectorAll('#menu .mi')].some((e) => e.offsetParent));
-    ok(await page.locator('#menu .mi', { hasText: 'Random' }).count() === 1, 'y opens the colour menu (White / Black / Random)');
+    ok(await page.locator('#menu .mi', { hasText: 'Random' }).count() === 1, 'the colour menu has White / Black / Random');
     await page.keyboard.press('Escape');
-    await page.keyboard.press('o');
+    await page.locator('#pl-opp').click();
     await page.waitForFunction(() => [...document.querySelectorAll('#menu .mi')].some((e) => e.offsetParent));
-    ok(await page.locator('#menu .mi', { hasText: 'Friend' }).count() === 1, 'o opens the opponent menu');
+    ok(await page.locator('#menu .mi', { hasText: 'Friend' }).count() === 1, 'the opponent menu');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => ![...document.querySelectorAll('#menu .mi')].some((e) => e.offsetParent));
     const hintsBefore = await page.isChecked('#pl-hints');
-    await page.keyboard.press('h');
+    await page.locator('#pl-hints').click();
     await page.waitForFunction((before) => document.querySelector('#pl-hints')?.checked !== before, hintsBefore);
-    ok(await page.isChecked('#pl-hints') !== hintsBefore, 'h ticks or unticks Hints');
-    await page.keyboard.press('h');
+    ok(await page.isChecked('#pl-hints') !== hintsBefore, 'the Hints box ticks or unticks');
+    await page.locator('#pl-hints').click();
     await pick(page.locator('#pl-colour'), 'Black');
     ok(await orientation() === 'black', 'the preview turns to Black when you play Black');
     await settled();
@@ -223,9 +216,9 @@ const sleep = wait;
     ok((await current()).moves.length === 2, "the bot's pieces can't be moved");
     // hint
     ok(!(await page.locator('[data-act="hint"]').isDisabled()), 'Hint is enabled on your move');
-    await page.keyboard.press('h');
+    await page.locator('[data-act="hint"]').click();
     await page.locator('.b-arrows .ar.c-blue').first().waitFor({ timeout: 10000 }).catch(() => {});
-    ok(await page.locator('.b-arrows .ar.c-blue').count() === 1, 'h: a blue arrow');
+    ok(await page.locator('.b-arrows .ar.c-blue').count() === 1, 'Hint: a blue arrow');
     await until(async () => (await current()).hints === 1);
     ok((await current()).hints === 1 && /hint/i.test(await text('.pl-status')), 'the hint is counted and saved (hints 1), named in the status: ' + (await text('.pl-status')));
     ok(await page.locator('[data-act="hint"]').isDisabled(), 'one hint per position');
@@ -236,18 +229,18 @@ const sleep = wait;
     await movesReach(4);
     await page.waitForFunction(() => document.querySelectorAll('.movelist [data-ply]').length === 4);
     // takeback on your move: your move and the bot's reply
-    await page.keyboard.press('u');
+    await page.locator('[data-act="takeback"]').click();
     await until(async () => (await current()).moves.length === 2);
     st = await current();
-    ok(st.moves.length === 2 && st.takebacks === 1 && /White to move/i.test(await text('.pl-status')), 'u on your move: back two plies, one takeback (' + st.moves.length + ' moves, ' + st.takebacks + ')');
+    ok(st.moves.length === 2 && st.takebacks === 1 && /White to move/i.test(await text('.pl-status')), 'Takeback on your move: back two plies, one takeback (' + st.moves.length + ' moves, ' + st.takebacks + ')');
     ok(await page.locator('.b-arrows .ar.c-blue').count() === 0 && !(await page.locator('[data-act="hint"]').isDisabled()), "a takeback drops the old hint: no arrow, and Hint can be asked again");
     // takeback while it thinks: only your move, and its answer never comes
     await playLegal(0);
     await page.waitForFunction(() => /thinking/.test(document.querySelector('.pl-status')?.textContent || ''));
-    await page.keyboard.press('u');
+    await page.locator('[data-act="takeback"]').click();
     await until(async () => (await current()).takebacks === 2);
     st = await current();
-    ok(st.moves.length === 2 && st.takebacks === 2, 'u while it thinks: your move only, counted (' + st.moves.length + ' moves, ' + st.takebacks + ')');
+    ok(st.moves.length === 2 && st.takebacks === 2, 'Takeback while it thinks: your move only, counted (' + st.moves.length + ' moves, ' + st.takebacks + ')');
     await page.waitForTimeout(2200);  // a negative check: the aborted answer must never land
     ok((await current()).moves.length === 2 && !/thinking/.test(await text('.pl-status')), 'the aborted answer never lands');
     // a premove while it thinks: highlighted, then played the moment its move comes
@@ -283,13 +276,13 @@ const sleep = wait;
     await page.waitForTimeout(400);
     ok((await current()).moves.length === n + 1, 'and nothing is played after its move');
     // a draw offer: the bot plays on
-    await page.keyboard.press('d');
+    await page.locator('[data-act="draw"]').click();
     await until(async () => /declines/.test(await toastText()));
     ok(/declines/.test(await toastText()) && await page.locator('dialog[open]').count() === 0, 'a draw offer is declined: ' + (await toastText()));
     // resign
-    await page.keyboard.press('r');
+    await page.locator('[data-act="resign"]').click();
     await page.waitForSelector('dialog[open]');
-    ok(/Tester resigns with White/.test(await text('dialog[open]')), 'r asks: Tester resigns with White');
+    ok(/Tester resigns with White/.test(await text('dialog[open]')), 'Resign asks: Tester resigns with White');
     await confirm();
     ok(await resultShown(), 'result card');
     ok(/Stockfish \(1320\) wins/.test(await text('.pl-res-h')), 'Stockfish (1320) wins');
@@ -302,10 +295,10 @@ const sleep = wait;
     console.log('— rematch swaps colour: as Black, the bot moves first; resume on its move after a reload');
     if (!(await page.locator('[data-act="rematch"]').count())) {
       await botGame({ elo: 1320, colour: 'White', time: 'None' });
-      await page.keyboard.press('r'); await confirm(); await resultShown();
+      await page.locator('[data-act="resign"]').click(); await confirm(); await resultShown();
     }
     const t0 = Date.now();
-    await page.keyboard.press('n');
+    await page.locator('[data-act="rematch"]').click();
     await page.locator('.pl-game').waitFor();
     // the rematch is saved a moment after the board shows it: until then the server still has the finished game
     const st = await until(async () => {
@@ -343,7 +336,7 @@ const sleep = wait;
     const st = await current();
     // after its second move: 3:00 + 2 s − the time it used (at least the 600 ms wait)
     ok(st.clocks.length === 4 && st.clocks[3] <= 180000 + 2000 * 2 - 600 && st.clocks[3] > 150000, `its clock was charged: ${st.clocks.join(', ')} (it showed ${c1})`);
-    await page.keyboard.press('r');
+    await page.locator('[data-act="resign"]').click();
     await confirm();
     ok(await resultShown(), 'resigned');
   }
@@ -363,8 +356,8 @@ const sleep = wait;
       ok(/couldn't move/.test(await text('.pl-status')) && await page.locator('.pl-status [data-act="bot"]').count() === 1, 'closed: the reason and [ Retry ]: ' + (await text('.pl-status')));
       await useEngine();
       await page.waitForFunction(async () => (await (await fetch('/api/engine')).json()).state === 'ready');
-      await page.keyboard.press('b');
-      ok(await movesReach(2) > 0, 'b (Retry) asks again and the bot answers');
+      await page.locator('.pl-status [data-act="bot"]').click();
+      ok(await movesReach(2) > 0, 'Retry asks again and the bot answers');
     } else {
       console.log('     (skipped: the data folder has a downloaded engine)');
       await useEngine();
@@ -384,23 +377,27 @@ const sleep = wait;
     await until(async () => (await api('/api/settings')).body.engineThreads === 2);
     ok((await api('/api/settings')).body.engineThreads === 2 && (await api('/api/engine')).body.threads === 2, 'threads 2: saved and the engine told');
     await page.locator('.page-h').click();
-    await page.keyboard.press('h');
+    await page.evaluate(() => document.querySelector('#set-hash').scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.waitForTimeout(300);  // the view's fade-in, and no scroll left to close the menu
+    await page.locator('#set-hash').click();
     await page.waitForFunction(() => [...document.querySelectorAll('#menu .mi')].some((e) => /2048 MB/.test(e.textContent) && e.offsetParent));
-    ok(await page.locator('#menu .mi', { hasText: '2048 MB' }).count() === 1, 'h opens the hash menu (64 … 2048 MB)');
+    ok(await page.locator('#menu .mi', { hasText: '2048 MB' }).count() === 1, 'the hash menu (64 … 2048 MB)');
     await page.locator('#menu .mi', { hasText: '64 MB' }).click();
     await until(async () => (await api('/api/settings')).body.engineHash === 64);
     await page.reload();
     await page.waitForFunction(() => document.querySelector('#set-threads .dd-v')?.textContent === '2');
     ok(await text('#set-threads .dd-v') === '2' && await text('#set-hash .dd-v') === '64 MB' && (await api('/api/settings')).body.engineHash === 64, 'threads and hash persist');
-    await page.keyboard.press('n');
+    await page.evaluate(() => document.querySelector('#set-threads').scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.waitForTimeout(300);  // the view's fade-in, and no scroll left to close the menu
+    await page.locator('#set-threads').click();
     await page.waitForFunction(() => [...document.querySelectorAll('#menu .mi')].some((e) => /Auto/.test(e.textContent) && e.offsetParent));
-    ok(await page.locator('#menu .mi', { hasText: 'Auto' }).count() === 1 && await page.locator('#menu .mi').count() === 1 + (await api('/api/engine')).body.cores, 'n opens threads: Auto and 1 … cores');
+    ok(await page.locator('#menu .mi', { hasText: 'Auto' }).count() === 1 && await page.locator('#menu .mi').count() === 1 + (await api('/api/engine')).body.cores, 'the threads menu: Auto and 1 … cores');
     await page.keyboard.press('Escape');
     await api('/api/settings', { method: 'PATCH', body: { engineThreads: 1, engineHash: 32 } });
     // your own engine: a bad path says why
     expected = [[400, '/api/engine/custom']];
-    await page.keyboard.press('u');
-    ok(await page.evaluate(() => document.activeElement?.id) === 'set-path', 'u goes to the path field');
+    await page.locator('#set-path').click();
+    ok(await page.evaluate(() => document.activeElement?.id) === 'set-path', 'the path field');
     await page.fill('#set-path', '/nope/stockfish');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => /There's no file at \/nope\/stockfish/.test(document.querySelector('#set-path-check')?.textContent || ''));
@@ -466,7 +463,7 @@ const sleep = wait;
     await drag('e2', 'e4', 0);
     await movesReach(2);
     await page.waitForFunction(() => document.querySelectorAll('.movelist [data-ply]').length === 2);
-    await page.keyboard.press('h');
+    await page.locator('[data-act="hint"]').click();
     await page.locator('.b-arrows .ar.c-blue').first().waitFor({ timeout: 10000 }).catch(() => {});
     await page.waitForFunction(() => !!document.querySelector('.b-arrows .ar.c-blue'));
     ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '390 px game: no horizontal scroll');
