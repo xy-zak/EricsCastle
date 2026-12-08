@@ -122,6 +122,9 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 	} else {
 		trashN = n
 	}
+	if _, err := st.PurgeStudyTrash(time.Now().Add(-store.TrashKeep)); err != nil {
+		fmt.Fprintf(os.Stderr, "  Couldn't empty old deleted studies: %v\n", err)
+	}
 	go openings.Warm() // ~0.2 s on a Raspberry Pi; the first game opened shouldn't wait for it
 	idx := index.New(st)
 	if err := idx.Load(); err != nil {

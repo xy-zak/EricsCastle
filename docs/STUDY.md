@@ -43,7 +43,7 @@ studies.json            {"studies": {"<id>": {title, author, language ("en", "de
 studies/<id>.pgn        the chapters as fetched or imported, never rewritten by the reader
 studies/<id>.json       Eric's side of it: {notes: {"<chapter>|<position key>|<uci or ''>": text}, place: {chapter,
                         path}, read: [chapter…], drill: {lines: {"<line hash>": {box, due, right, wrong}}}}
-trash/<stamp>-<id>/     a deleted study (its .pgn and .json), as games go
+trash/studies/<stamp>-<id>[-n]/   a deleted study (its .pgn, .json and meta.json), as games go but in a folder of its own
 cache/wikibooks/…       Wikibooks pages, 30 days; cache/tablebase/… tablebase answers, kept for good
 ```
 
@@ -78,12 +78,13 @@ web/i18n/{en,de}/study.js   every word the tab shows
 | GET | `/api/studies?q=&language=&topic=&source=` | the shelf: local studies, and catalogue entries not yet fetched (`local: false`) |
 | GET | `/api/studies/{id}` | its metadata and chapters (name, orientation, start FEN, move count, ECO) |
 | GET | `/api/studies/{id}/chapters/{n}` | one chapter's tree, with Eric's notes |
-| POST | `/api/studies/import` | `{pgn, title?, language?, topics?}` → the new study (or the one it already is) |
-| POST | `/api/studies/lichess` | `{url}` (a study or chapter link, or a bare id) → fetched and saved |
+| POST | `/api/studies/import` | `{pgn, name?, title?, author?, language?, topics?}` → `{study, existing, errors: [{game, line, error}]}` (the new study, or the one it already is) |
+| POST | `/api/studies/lichess` | `{url}` (a study or chapter link, or a bare id) → fetched and saved: `{study, existing, errors, chapter?}` |
 | POST | `/api/studies/catalogue/{entry}` | fetch a catalogue entry |
 | POST | `/api/studies/{id}/refresh` | fetch it again when its source changed (`HEAD` first for Lichess) |
 | PATCH | `/api/studies/{id}` | `{title?, language?, topics?}` |
-| DELETE | `/api/studies/{id}` | to the trash, with undo |
+| DELETE | `/api/studies/{id}` | to the trash → `{key}` |
+| POST | `/api/studies/restore` | `{key}` → the study, back from the trash (409 if its id is on the shelf again) |
 | GET | `/api/studies/{id}/pgn` | the study as a file, Eric's notes merged in |
 | PUT | `/api/studies/{id}/notes` | `{chapter, key, uci, text}` ("" removes it) |
 | PUT | `/api/studies/{id}/place` | `{chapter, path}`: where the reader stands |
@@ -125,6 +126,7 @@ A mode switch in the reader: **Read**, **Guess**. Guess plays the side the chapt
 ### 9. Finding studies: catalogue, authors, your own
 - **The catalogue:** a curated `catalogue.json` of good Lichess studies (Lichess Practice, book conversions such as *Chess Fundamentals*, well-known authors), each with its language, topics, ECO codes and level, every id checked to exist. Shown on the shelf as "not downloaded yet", one click to fetch.
 - **Authors:** a Lichess name lists that player's public studies to pick from.
+- **A quick start with a big shelf:** loading the shelf parses every study (about 1 s per MB on the Pi, step 2), so keep each study's chapter summaries and positions in `cache/`, checked against its file's size and time as the library index is, and parse only what changed.
 - **Your Lichess studies:** the signed-in account's studies, private ones included, once the sign-in has `study:read` (added to the scopes; an older sign-in is asked to sign in again).
 - **Refresh:** a study from Lichess says when its source has changed (`Last-Modified`), and can be fetched again.
 

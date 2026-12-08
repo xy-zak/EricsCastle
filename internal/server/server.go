@@ -15,6 +15,7 @@ import (
 	"ericscastle/internal/msg"
 	"ericscastle/internal/search"
 	"ericscastle/internal/store"
+	"ericscastle/internal/study"
 	"ericscastle/internal/syncer"
 	"ericscastle/web"
 )
@@ -61,6 +62,8 @@ type Server struct {
 	challenges *challenges // the challenge lobby: challenges, the seek, open challenges (challenge.go)
 
 	cards *cardCache // what the player cards were told, for a while (playercard.go)
+
+	shelf *study.Shelf // the Study tab's shelf, loaded on its first use (study.go)
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
@@ -78,6 +81,7 @@ func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string)
 	s.live = newLive(s)
 	s.challenges = newChallenges(s)
 	s.cards = newCardCache()
+	s.shelf = study.New(st)
 	s.explorer = explorer.NewCache(st)
 	go func() { _, _ = st.PruneExplorerCache(explorer.MaxAge) }() // old answers are misses anyway; the folder would grow for ever
 	idx.OnAdded(s.autoAnalyseFound)                               // games the watcher finds
@@ -158,6 +162,18 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("POST /api/analyse-all", s.apiAnalyseAll)
 	m.HandleFunc("GET /api/analysis/queue", s.apiQueue)
 	m.HandleFunc("DELETE /api/analysis/queue", s.apiCancelQueue)
+
+	m.HandleFunc("GET /api/studies", s.apiStudies)
+	m.HandleFunc("GET /api/studies/at", s.apiStudiesAt)
+	m.HandleFunc("POST /api/studies/import", s.apiStudyImport)
+	m.HandleFunc("POST /api/studies/lichess", s.apiStudyLichess)
+	m.HandleFunc("POST /api/studies/restore", s.apiStudyRestore)
+	m.HandleFunc("GET /api/studies/{id}", s.apiStudy)
+	m.HandleFunc("PATCH /api/studies/{id}", s.apiStudyPatch)
+	m.HandleFunc("DELETE /api/studies/{id}", s.apiStudyDelete)
+	m.HandleFunc("GET /api/studies/{id}/chapters/{n}", s.apiStudyChapter)
+	m.HandleFunc("GET /api/studies/{id}/pgn", s.apiStudyPGN)
+
 	m.HandleFunc("GET /api/stats/progress", s.apiProgress)
 	m.HandleFunc("GET /api/openings", s.apiOpenings)
 	m.HandleFunc("GET /api/openings/suggest", s.apiOpeningsSuggest)

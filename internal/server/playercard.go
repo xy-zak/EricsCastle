@@ -178,7 +178,12 @@ func (s *Server) apiLichessRecord(w http.ResponseWriter, r *http.Request) {
 
 // askLichess runs fn, one question to Lichess, with the site held and a time limit that counts the wait for its turn.
 func (s *Server) askLichess(ctx context.Context, fn func(ctx context.Context) error) error {
-	ctx, cancel := context.WithTimeout(ctx, cardLimit)
+	return s.askLichessFor(ctx, cardLimit, fn)
+}
+
+// askLichessFor is askLichess with its own time limit (a study takes longer than a card).
+func (s *Server) askLichessFor(ctx context.Context, limit time.Duration, fn func(ctx context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	return s.sync.WithSite(ctx, store.Lichess, fn)
 }
