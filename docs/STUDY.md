@@ -133,7 +133,7 @@ A note on any position in any chapter, saved as he types (as the contact field i
 ### 10. Wikibooks *(done; see AS-BUILT, "Step 10")*
 The client (the MediaWiki API, cached 30 days, the User-Agent), wikitext to plain paragraphs and responses, and an index of every page by position key (made once by a script under `scripts/`, embedded), so transpositions find their page. Shown as a Wikibooks pane for the position in the reader, with attribution and the licence. "Add as a study": an opening's page and the pages under it, to a chosen depth, as chapters. German Wikibooks checked for what it has.
 
-### 11. Analyse links
+### 11. Analyse links *(done; see AS-BUILT, "Step 11a" and "Step 11b")*
 Analyse's Book tab lists the studies and the Wikibooks page for the position (`/api/studies/at`), each opening the reader there. Analyse's move list shows an imported game's own variations and comments with `MoveTree` (the one-variation list stays for exploring). M7's saved variations are the top-level ones: a node's `RAV` is its `Variation.N`, so Remove still works on them from the tree.
 
 ### 12. Finish
