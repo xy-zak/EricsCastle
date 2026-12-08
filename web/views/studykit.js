@@ -9,6 +9,8 @@ export const TOPICS = ["opening", "middlegame", "endgame", "tactics", "games", "
 export const SOURCES = ["import", "lichess", "wikibooks", "catalogue"];
 
 export const topicName = (k) => t("study.topic." + k);
+export const LEVELS = ["beginner", "intermediate", "advanced"];
+export const levelName = (k) => (LEVELS.includes(k) ? t("study.level." + k) : k || "—");
 export const sourceName = (k) => (SOURCES.includes(k) ? t("study.source." + k) : k || "—");
 export const studyTitle = (s) => s.title || t("study.noTitle");
 // a chapter's name; one with none is "Chapter 3"
@@ -39,11 +41,11 @@ export function dateText(v) {
 // where a study came from, as a link to lichess.org when it has one (a new tab), else as words
 export function lichessURL(s) {
   const src = s.source || {};
-  return src.url || (src.kind === "lichess" && src.study ? `https://lichess.org/study/${src.study}` : "");
+  return src.url || ((src.kind === "lichess" || src.kind === "catalogue") && src.study ? `https://lichess.org/study/${src.study}` : "");
 }
 export function sourceCell(s) {
   const kind = s.source?.kind, url = lichessURL(s);
-  if (kind === "lichess" && url) {
+  if ((kind === "lichess" || kind === "catalogue") && url) {
     const a = el("a", "st-ext", sourceName(kind));
     a.href = url;
     a.target = "_blank";

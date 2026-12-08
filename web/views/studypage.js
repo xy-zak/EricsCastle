@@ -1,15 +1,19 @@
 // A study's page (#/study/<id>): its details (title, author, language, topics, source, licence and the link to
 // lichess.org), the chapters as a list (each name a link to the reader, #/study/<id>/<chapter>, the ones read marked),
-// and Continue reading (or Start reading), Edit, Download PGN and Delete. renderStudy draws the page into the view and
-// returns its cleanup.
+// and Continue reading (or Start reading), Edit, Download PGN and Delete. A study from Lichess also says when it was
+// fetched, whether it has changed on Lichess since (a HEAD, GET /api/studies/<id>/source), and has Fetch again (POST
+// .../refresh). renderStudy draws the page into the view and returns its cleanup.
 import { app } from "../state.js";
-import { api, el, button } from "../ui.js";
+import { api, el, button, toast } from "../ui.js";
 import { movesOf } from "../words.js";
 import { t, num } from "../i18n/i18n.js";
 import { langName, topicName, sourceName, lichessURL, studyTitle, chapterName, dateText, langPicker, topicBoxes, deleteStudy } from "./studykit.js";
 
 // the pieces of the standard start position: a chapter that starts from it is "from the start"
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+
+// a study that can be fetched again: from a link, an author's list or the catalogue
+const fromLichess = (s) => (s.source?.kind === "lichess" || s.source?.kind === "catalogue") && !!s.source.study;
 
 export function renderStudy(root, id) {
   const page = new Page(root, id);
@@ -22,6 +26,7 @@ class Page {
     this.id = id;
     this.ac = new AbortController();
     this.s = null;
+    this.srcState = null;  // what Lichess said about the study's source: { changed: true | false | null } or { gone: true }; null before it has
     root.append(el("p", "pad faint", t("study.page.loading")));
     this.load();
   }
@@ -37,6 +42,7 @@ class Page {
     s.chapters = Array.isArray(s.chapters) ? s.chapters : [];
     this.s = s;
     this.draw();
+    this.checkSource();
   }
   missing(err) {
     const box = el("section", "page st-head");
@@ -128,6 +134,61 @@ class Page {
     if (src.fetched) row(t("study.page.fetched"), dateText(src.fetched));
     if (src.modified) row(t("study.page.modified"), dateText(src.modified));
     this.about.replaceChildren(dl);
+    if (fromLichess(s)) this.about.appendChild(this.sourceBox());
+  }
+
+  // ── a study from Lichess: asks (once per visit) whether it changed there since it was fetched ──
+  async checkSource() {
+    if (!fromLichess(this.s)) return;
+    try {
+      const r = await api(`/api/studies/${encodeURIComponent(this.id)}/source`, { signal: this.ac.signal });
+      this.srcState = { changed: r.changed ?? null };
+    } catch (err) {
+      if (this.ac.signal.aborted) return;
+      this.srcState = err.status === 404 ? { gone: true } : { changed: null };  // anything else (offline, busy): no word, Fetch again is still there
+    }
+    if (this.about?.isConnected && !this.about.querySelector("form")) this.showMeta();
+  }
+  // what the check found, and Fetch again
+  sourceBox() {
+    const box = el("div", "st-src");
+    box.dataset.src = "";
+    const st = this.srcState;
+    const note = el("p", "st-src-n");
+    note.setAttribute("role", "status");
+    if (st?.gone) note.textContent = t("study.src.gone");
+    else if (st?.changed === true) {
+      note.textContent = t("study.src.changed");
+      note.classList.add("st-src-changed");
+      note.dataset.changed = "";
+    } else if (st?.changed === false) {
+      note.textContent = t("study.src.same");
+      note.classList.add("faint");
+    }
+    const again = button(t("study.src.again"), () => this.refresh(again, note), st?.changed ? "do go" : "bk");
+    again.dataset.refresh = "";
+    again.dataset.tip = t("study.src.againTip");
+    box.append(note, again);
+    return box;
+  }
+  async refresh(btn, note) {
+    btn.disabled = true;
+    btn.textContent = t("study.src.fetching");
+    let r;
+    try {
+      r = await api(`/api/studies/${encodeURIComponent(this.id)}/refresh`, { method: "POST", signal: this.ac.signal });
+    } catch (err) {
+      if (this.ac.signal.aborted) return;
+      btn.disabled = false;
+      btn.textContent = t("study.src.again");
+      note.textContent = err.message;
+      note.classList.add("st-bad");
+      return;
+    }
+    if (this.ac.signal.aborted) return;
+    toast(t(r.changed ? "study.src.fetchedNew" : "study.src.fetchedSame", { title: studyTitle(r.study) }));
+    this.srcState = { changed: false };
+    await this.load();
   }
 
   // ── Edit: the title, language and topics, saved by PATCH; a refusal said in place ──

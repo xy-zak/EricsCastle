@@ -18,12 +18,22 @@
 // The fair-play lock: while a Lichess game is in progress the reader shows the lock's sentence instead of the chapter,
 // with a link to the game; when it lifts the chapter loads again where it was.
 //
-// The keys are Analyse's small set, for this view only: ← →, Home End, f, and Esc to leave an explored line.
+// Eric's notes (step 6). A note belongs to a node by the position the node's move is played from and the move (the
+// chapter route's `notes`: key, uci, text; `startKey` and each node's `key` give the keys), not by its path, so a
+// transposition shows it twice. The tree shows each one marked as his (MoveTree's notes option) and a box under the
+// tree holds the note of the node on show: an "Add a note" button when it has none, else a text area with the note. It
+// is saved as he types (PUT /api/studies/<id>/notes, NOTE_AFTER ms after the last key, one request at a time), says
+// "Saved" quietly, and says so when it can't; moving to another node, leaving the chapter or closing the page sends
+// what is pending first, so nothing typed is lost. In an explored line there is no node to attach a note to: the box is
+// hidden. An empty text removes the note.
+//
+// The keys are Analyse's small set, for this view only: ← →, Home End, f, and Esc to leave an explored line. They
+// stay out of a text area (ui.js's key() leaves typing alone), and Esc there gives the focus back.
 import { S, app, fairLocked, fairSentence, fairGame } from "../state.js";
 import { api, el, esc, dropdown, key, withKey, stored } from "../ui.js";
 import { Chess } from "../vendor/chess.js";
 import { Board } from "../board/board.js";
-import { MoveTree, at, prevPath, nextPath, childrenAt } from "../analysis/movetree.js";
+import { MoveTree, at, walk, prevPath, nextPath, childrenAt } from "../analysis/movetree.js";
 import { numbered } from "../analysis/enginepanel.js";
 import { LiveEngine } from "../liveengine.js";
 import { checkSquare, pinned, replayLine } from "../position.js";
@@ -35,6 +45,8 @@ const TAB = "ericscastle.study.tab";            // the tool on show, remembered 
 const ENGINE_ON = "ericscastle.study.engine";   // the engine on or off, remembered apart from Analyse's
 const PLACE_AFTER = 1500;                       // ms the reader stands still before its place is saved
 const TB_AFTER = 300;                           // ms a position stays put before the tablebase is asked about it
+const NOTE_AFTER = 800;                         // ms after the last key before a note is saved
+const NOTE_MAX = 20000;                         // characters in a note (the server's limit)
 const MAX_PIECES = 7;
 // Lichess's shape colours as the board names its own (board.css: .c-<name>); red is the board's "del" red, and yellow
 // its one yellow (the pin's)
@@ -75,6 +87,10 @@ class Reader {
     this.tbT = 0;
     this.tbSeq = 0;
     this.tbMemo = new Map();  // FEN → the tablebase's answer, for this view's life
+    this.notes = new Map();   // "<key>|<uci>" → Eric's note, for the chapter on show
+    this.nk = new Map();      // path → the "<key>|<uci>" of the node's note ("" the start's)
+    this.nb = null;           // the note box's state: { id, text, open, dirty, timer, failed }
+    this.noteQ = Promise.resolve();  // saves go one at a time, in order
     this.onFair = () => this.fairChanged();
     document.addEventListener("fairplay", this.onFair);
     this.onHide = () => this.leaving();
@@ -108,6 +124,7 @@ class Reader {
     study.chapters = Array.isArray(study.chapters) ? study.chapters : [];
     this.study = study;
     this.ch = ch;
+    this.indexNotes();
     const r = this.resume;
     this.resume = null;
     const p = r ? r.path : this.want;
@@ -193,6 +210,7 @@ class Reader {
             </div>
           </header>
           <div class="rd-tree" data-tree></div>
+          <div class="rd-note" data-notebox hidden></div>
           <p class="rd-line" data-line hidden></p>
           <div class="rd-tools">
             <div class="rd-tabs" role="tablist" aria-label="${esc(t("study.rd.tools"))}">
@@ -248,17 +266,36 @@ class Reader {
   mountTree() {
     const host = this.$("[data-tree]"), ch = this.ch;
     this.tree = null;
+    this.bare = null;
     if (ch.moves?.length) {
-      this.tree = new MoveTree(host, { onPick: (path) => this.goto(path) });
+      this.tree = new MoveTree(host, {
+        onPick: (path) => this.goto(path),
+        notes: { label: t("study.rd.note.label"), for: (path) => this.notes.get(this.nk.get(path)) || "" },
+      });
       this.tree.set(ch);
       return;
     }
-    const bare = el("div", "movetree rd-bare");
+    this.bare = el("div", "movetree rd-bare");
+    host.appendChild(this.bare);
+    this.drawBare();
+  }
+  drawBare() {
+    const bare = this.bare, ch = this.ch;
+    bare.replaceChildren();
     for (const para of String(ch.comment || "").split(/\n\s*\n/)) {
       if (para.trim()) bare.appendChild(el("p", "mt-c mt-intro", para.trim().replace(/\s*\n\s*/g, " ")));
     }
+    const mine = this.notes.get(this.nk.get(""));
+    if (mine) {
+      const box = el("div", "mt-note");
+      box.setAttribute("role", "note");
+      box.append(el("p", "mt-nl", t("study.rd.note.label")));
+      for (const para of mine.split(/\n\s*\n/)) {
+        if (para.trim()) box.appendChild(el("p", "mt-nt", para.trim().replace(/\s*\n\s*/g, " ")));
+      }
+      bare.appendChild(box);
+    }
     bare.appendChild(el("p", "faint rd-nomoves", t("study.rd.noMoves")));
-    host.appendChild(bare);
   }
 
   // ── where the reader stands ──
@@ -290,6 +327,7 @@ class Reader {
     this.drawArrows();
     this.tree?.current(e ? e.from : this.path);
     this.strip();
+    this.syncNote();
     this.buttons();
     this.address();
     this.live.here();
@@ -466,6 +504,114 @@ class Reader {
     box.replaceChildren(...kids);
   }
 
+  // ── Eric's notes ──
+  // indexNotes(): the chapter's notes by "<key>|<uci>", and each node's own id (the position its move is played from, and
+  // the move; the start has the start's key and no move)
+  indexNotes() {
+    const ch = this.ch;
+    this.notes = new Map((Array.isArray(ch.notes) ? ch.notes : []).map((n) => [`${n.key}|${n.uci}`, n.text]));
+    this.nk = new Map([["", `${ch.startKey}|`]]);
+    walk(ch, (path, n, parent) => this.nk.set(path, `${parent ? parent.key : ch.startKey}|${n.uci}`));
+  }
+  // the words the note box is headed by: the node it is on
+  noteTitle() {
+    const n = at(this.ch, this.path);
+    return n ? t("study.rd.note.on", { move: `${n.n}${n.black ? "…" : "."} ${n.san}` }) : t("study.rd.note.onStart");
+  }
+  // syncNote(): the box for the node on show. The same note (a transposition) keeps the box and what is being typed;
+  // another node sends what is pending first and starts afresh; an explored line has none.
+  syncNote() {
+    const host = this.$("[data-notebox]");
+    if (!host) return;
+    const id = this.explore ? null : this.nk.get(this.path) ?? null;
+    if (this.nb && this.nb.id === id) {
+      host.hidden = false;
+      return;
+    }
+    this.flushNote();
+    this.nb = null;
+    host.replaceChildren();
+    host.hidden = id === null;
+    if (id === null) return;
+    const text = this.notes.get(id) || "";
+    this.nb = { id, text, open: text !== "", dirty: false, timer: 0, failed: null };
+    this.noteDraw();
+  }
+  noteDraw() {
+    const host = this.$("[data-notebox]"), nb = this.nb;
+    if (!host || !nb) return;
+    if (!nb.open) {
+      host.innerHTML = `<button class="bk rd-note-add" type="button" data-note-add data-tip="${esc(t("study.rd.note.addTip"))}">${th("study.rd.note.add")}</button>`;
+      return;
+    }
+    host.innerHTML = `<label class="rd-note-l" for="rd-note-t">${esc(this.noteTitle())}</label>
+      <textarea id="rd-note-t" class="rd-note-t" data-note-text rows="4" maxlength="${NOTE_MAX}" spellcheck="true" placeholder="${esc(t("study.rd.note.placeholder"))}"></textarea>
+      <p class="rd-note-s faint" data-note-state role="status" aria-live="polite"></p>`;
+    this.$("[data-note-text]").value = nb.text;
+    this.noteSay();
+  }
+  // the quiet line under the text: nothing while typing, "Saved" once it is, a sentence when it couldn't be
+  noteSay(saved = false) {
+    const line = this.$("[data-note-state]"), nb = this.nb;
+    if (!line || !nb) return;
+    const failed = !!nb.failed;
+    line.textContent = failed ? t("study.rd.note.failed", { why: nb.failed.message || "" }) : saved ? t("study.rd.note.saved") : "";
+    line.classList.toggle("is-bad", failed);
+    line.setAttribute("role", failed ? "alert" : "status");
+  }
+  noteAdd() {
+    const nb = this.nb;
+    if (!nb || nb.open) return;
+    nb.open = true;
+    this.noteDraw();
+    this.$("[data-note-text]")?.focus();
+  }
+  noteTyped(value) {
+    const nb = this.nb;
+    if (!nb) return;
+    nb.text = value;
+    nb.dirty = true;
+    nb.failed = null;
+    this.noteSay();
+    clearTimeout(nb.timer);
+    nb.timer = setTimeout(() => this.noteSave(nb), NOTE_AFTER);
+  }
+  // noteSave(nb): send nb's text if it changed since it was last sent; the tree shows it at once. nb is the box the text
+  // was typed in, which may no longer be the one on show (the reader moved on): its own id says where the note goes.
+  noteSave(nb, { keepalive = false } = {}) {
+    clearTimeout(nb.timer);
+    if (!nb.dirty || !this.ch) return;
+    nb.dirty = false;
+    const text = nb.text, [key, uci] = nb.id.split("|"), body = { chapter: this.n, key, uci, text };
+    const kept = text.replace(/\s+$/, "");
+    if ((this.notes.get(nb.id) || "") !== kept) {
+      if (kept) this.notes.set(nb.id, kept);
+      else this.notes.delete(nb.id);
+      if (this.tree) this.tree.refresh();
+      else if (this.bare) this.drawBare();
+    }
+    const url = `/api/studies/${enc(this.id)}/notes`;
+    if (keepalive) {  // the page is closing
+      try {
+        fetch(url, { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+      } catch { /* the note is as it was last saved */ }
+      return;
+    }
+    const send = () => api(url, { method: "PUT", body });
+    this.noteQ = this.noteQ.then(send, send).then(() => {
+      nb.failed = null;
+      if (this.nb === nb && !nb.dirty) this.noteSay(true);
+    }, (err) => {
+      nb.failed = err || { message: "" };
+      nb.dirty = true;  // sent again with the next key, or when the reader moves on
+      if (this.nb === nb) this.noteSay();
+    });
+  }
+  // flushNote(): whatever is pending goes now
+  flushNote(opts) {
+    if (this.nb?.dirty) this.noteSave(this.nb, opts);
+  }
+
   // ── the place: saved when the reader has moved and stood still for a moment, and when it leaves ──
   moved() {
     this.dirty = true;
@@ -481,6 +627,7 @@ class Reader {
   }
   // the page is closing or reloading: a request that survives it
   leaving() {
+    this.flushNote({ keepalive: true });
     clearTimeout(this.placeT);
     if (!this.dirty || !this.ch) return;
     this.dirty = false;
@@ -600,6 +747,7 @@ class Reader {
       if (go && acts[go]) return acts[go]();
       const tab = e.target.closest("[data-tab]");
       if (tab) return this.tab(tab.dataset.tab);
+      if (e.target.closest("[data-note-add]")) return this.noteAdd();
       const ei = e.target.closest("[data-ei]");
       if (ei && this.explore) {
         this.explore.i = +ei.dataset.ei;
@@ -609,6 +757,11 @@ class Reader {
       if (row) this.playUcis([row.dataset.uci]);
     };
     this.root.addEventListener("click", this.onClick);
+    // the note box: typing is saved after a pause; Esc gives the focus back
+    this.onInput = (e) => { if (e.target.matches?.("[data-note-text]")) this.noteTyped(e.target.value); };
+    this.onNoteKey = (e) => { if (e.key === "Escape" && e.target.matches?.("[data-note-text]")) e.target.blur(); };
+    this.root.addEventListener("input", this.onInput);
+    this.root.addEventListener("keydown", this.onNoteKey);
     // a click or drag on the board focuses it, and a focused board keeps ← → for its own cursor: give them back
     this.boardKeysBack = boardKeysBack(this.boardHost);
     this.onSettings = () => this.b.setOptions({ coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined });
@@ -620,6 +773,9 @@ class Reader {
 
   // taking the board, the tree and the engine down (the lock, an error, leaving); the page's own events stay for load()
   teardown() {
+    this.flushNote();
+    clearTimeout(this.nb?.timer);
+    this.nb = null;
     if (this.mode === "ready") {
       // where the reader was, for when the lock lifts
       this.resume = { path: this.path, explore: this.explore };
@@ -634,6 +790,9 @@ class Reader {
     }
     if (this.onClick) this.root.removeEventListener("click", this.onClick);
     this.onClick = null;
+    if (this.onInput) this.root.removeEventListener("input", this.onInput);
+    if (this.onNoteKey) this.root.removeEventListener("keydown", this.onNoteKey);
+    this.onInput = this.onNoteKey = null;
     this.boardKeysBack?.();
     this.boardKeysBack = null;
     if (this.onSettings) document.removeEventListener("settings", this.onSettings);

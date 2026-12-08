@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -27,18 +26,23 @@ import (
 //	PATCH  /api/studies/{id}                          {title?, language?, topics?} → the study
 //	DELETE /api/studies/{id}                          {key}: the trash key, for restore
 //	POST   /api/studies/restore                       {key} → the study
-//	GET    /api/studies/{id}/pgn                      the file, as a download
+//	GET    /api/studies/{id}/pgn                      the file, as a download, Eric's notes merged into its comments
 //	PUT    /api/studies/{id}/place                    {chapter, path}: where the reader stands → 204
+//	PUT    /api/studies/{id}/notes                    {chapter, key, uci, text}: Eric's note ("" removes it) → {chapter, key, uci, text}
 //	GET    /api/studies/at?fen=                       {studies: [{id, title, chapter, name, path}]}
+//
+// and, in studylichess.go, the ways to find one: POST /api/studies/catalogue/{entry}, GET /api/studies/lichess/by/{user},
+// GET /api/studies/{id}/source and POST /api/studies/{id}/refresh.
 
 var (
 	errWantStudyImport = errExpected.With("example", `{"pgn": "<one or more games>", "title": "My study", "language": "en", "topics": ["opening"]}`)
 	errWantStudyLink   = errExpected.With("example", `{"url": "https://lichess.org/study/ABCDEFGH"}`)
 	errWantStudyPatch  = errExpected.With("example", `{"title": "My study", "language": "de", "topics": ["endgame"]}`)
 	errWantStudyPlace  = errExpected.With("example", `{"chapter": 3, "path": "12.v1.4"}`)
+	errWantStudyNote   = errExpected.With("example", `{"chapter": 3, "key": "<the position the move is played from>", "uci": "e2e4", "text": "My note"}`)
 	errWantStudyKey    = errExpected.With("example", `{"key": "<the key a delete gave>"}`)
 	errStudyLink       = msg.New("server.study.link", "That isn't a link to a Lichess study: give an address like https://lichess.org/study/ABCDEFGH, or the study's 8 letters and digits.").With()
-	errNoLichessStudy  = msg.New("server.study.noLichessStudy", "Lichess has no such study, or it isn't public: only public studies can be added.").With()
+	errNoLichessStudy  = msg.New("server.study.noLichessStudy", "Lichess has no such study, or it isn't public: anyone's public studies can be added, and so can your own private ones once you have signed in with Lichess.").With()
 )
 
 // studyLimit is how long asking Lichess for a study may take, the wait for its turn included: a big one takes a
@@ -128,7 +132,7 @@ func (s *Server) apiStudyLichess(w http.ResponseWriter, r *http.Request) {
 			Study: res.Study, Existing: res.Existing, Errors: res.Problems, Chapter: s.shelf.ChapterNumber(res.Study.ID, chapter),
 		})
 	}
-	// a study that is here already is not asked for again: refreshing it is a later step
+	// a study that is here already is not asked for again: POST /api/studies/{id}/refresh fetches it again
 	switch have, err := s.shelf.Info("st-li-" + id); {
 	case err == nil:
 		answer(study.Result{Study: have, Existing: true, Problems: []study.Problem{}})
@@ -137,21 +141,8 @@ func (s *Server) apiStudyLichess(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
-	var text string
-	var modified time.Time
-	err := s.askLichessFor(r.Context(), studyLimit, func(ctx context.Context) (err error) {
-		text, modified, err = s.studyClient().StudyPGN(ctx, id)
-		return err
-	})
-	switch {
-	case errors.Is(err, lichess.ErrNoStudy):
-		s.fail(w, http.StatusNotFound, errNoLichessStudy)
-		return
-	case errors.Is(err, lichess.ErrBusy), errors.Is(err, context.DeadlineExceeded):
-		s.fail(w, http.StatusTooManyRequests, errLichessBusy)
-		return
-	case err != nil:
-		s.fail(w, http.StatusBadGateway, errLichessFailed.With("why", err))
+	text, modified, ok := s.fetchStudy(w, r, id)
+	if !ok {
 		return
 	}
 	res, err := s.shelf.AddLichess(id, text, modified, s.words())
@@ -161,10 +152,6 @@ func (s *Server) apiStudyLichess(w http.ResponseWriter, r *http.Request) {
 	}
 	answer(res)
 }
-
-// studyClient asks Lichess for a study anonymously (a token without study:read may be refused, and the scope comes
-// in a later step), and answers a 429 "busy" at once instead of waiting a minute.
-func (s *Server) studyClient() *lichess.Client { return s.cardClient("") }
 
 func (s *Server) apiStudyPatch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -224,6 +211,28 @@ func (s *Server) apiStudyPlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// apiStudyNote keeps Eric's note on a node of a chapter (study.Shelf.SetNote) and answers what was kept: the chapter,
+// key and uci as given, and the text without its trailing white space. Like the place it is Eric's own writing, not an
+// aid, so the fair-play lock leaves it open (the chapter that shows it is locked).
+func (s *Server) apiStudyNote(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Chapter int    `json:"chapter"`
+		Key     string `json:"key"`
+		UCI     string `json:"uci"`
+		Text    string `json:"text"`
+	}
+	if err := decodeBody(w, r, &body); err != nil {
+		s.bodyError(w, err, errWantStudyNote)
+		return
+	}
+	n, err := s.shelf.SetNote(r.PathValue("id"), body.Chapter, body.Key, body.UCI, body.Text)
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"chapter": body.Chapter, "key": n.Key, "uci": n.UCI, "text": n.Text})
 }
 
 func (s *Server) apiStudyPGN(w http.ResponseWriter, r *http.Request) {

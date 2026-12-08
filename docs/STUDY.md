@@ -1,6 +1,6 @@
 # The Study tab: plan
 
-A new tab, **Study**, between Analyse and Play: a shelf of annotated studies (book studies of openings, endgames, middlegames and famous games, in chapters, with notes and side lines), a reader for them, and ways to practise them. The material comes from sources that already exist, never written by us: Lichess studies, Wikibooks' *Chess Opening Theory*, public-domain books, and Eric's own PGN files (purchased books among them).
+A new tab, **Study**, between Analyse and Play: a shelf of annotated studies (book studies of openings, endgames, middlegames and famous games, in chapters, with notes and side lines), and a reader for them, with Eric's own notes. The material comes from sources that already exist, never written by us: Lichess studies, Wikibooks' *Chess Opening Theory*, public-domain books, and Eric's own PGN files (purchased books among them).
 
 This is the plan to follow, step by step, on the `study-tab` branch. What was actually built, and where it differs, goes into [AS-BUILT.md](AS-BUILT.md) as each step lands; the finished design moves into [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -8,7 +8,8 @@ This is the plan to follow, step by step, on the `study-tab` branch. What was ac
 
 | Question | Decision |
 |---|---|
-| Where it lives | Its own tab, **Study**, left of Play: Explorer, Library, Analyse, **Study**, Play, Progress. Finding, reading and practising studies all happen there. |
+| Where it lives | Its own tab, **Study**, left of Play: Explorer, Library, Analyse, **Study**, Play, Progress. Finding and reading studies both happen there. |
+| Practice modes | None (2026-12-08): Guess the move and Drill (the old steps 7 and 8) are dropped. The reader is for reading, exploring a line on the board, the engine and the tablebase, and Eric's notes. |
 | Fetched studies | Kept as local copies once fetched, so they work offline; refreshed on request. |
 | Languages | German material too. Every study has a language, and the shelf filters by it. |
 | Own books | Import: Eric's own PGN files (one file = one study, its games the chapters). |
@@ -42,7 +43,7 @@ studies.json            {"studies": {"<id>": {title, author, language ("en", "de
                         as library.json is
 studies/<id>.pgn        the chapters as fetched or imported, never rewritten by the reader
 studies/<id>.json       Eric's side of it: {notes: {"<chapter>|<position key>|<uci or ''>": text}, place: {chapter,
-                        path}, read: [chapter…], drill: {lines: {"<line hash>": {box, due, right, wrong}}}}
+                        path}, read: [chapter…]}
 trash/studies/<stamp>-<id>[-n]/   a deleted study (its .pgn, .json and meta.json), as games go but in a folder of its own
 cache/wikibooks/…       Wikibooks pages, 30 days; cache/tablebase/… tablebase answers, kept for good
 ```
@@ -57,7 +58,7 @@ Eric's notes are kept apart from the source PGN, keyed by chapter, position and 
 internal/pgn/tree.go        ParseTree: every game as a tree of moves (variations to any depth, comments before and
                             after, NAGs, [%csl]/[%cal] shapes, [%clk]/[%eval]), each node replayed (SAN, UCI, FEN, key)
 internal/study/             the shelf in memory (the metadata, every chapter's positions by key), import, the sources
-                            (Lichess, Wikibooks, the catalogue), the drill's scheduling; knows the store through a
+                            (Lichess, Wikibooks, the catalogue); knows the store through a
                             small interface, never HTTP
 internal/study/catalogue.json  the curated shelf, embedded: pointers and metadata only
 internal/lichess/study.go   StudyPGN, StudyModified (HEAD), UserStudies
@@ -65,7 +66,7 @@ internal/tablebase/         the tablebase client and its cache
 internal/store/studies.go   studies.json, studies/, their trash
 internal/server/study.go    the routes below
 web/views/study.js          the tab: #/study (the shelf) and #/study/<id>/<chapter>[/<path>] (the reader)
-web/views/studyshelf.js, studyreader.js, studypractice.js, study.css   its own helpers (imported by study.js only)
+web/views/studyshelf.js, studyreader.js, study.css   its own helpers (imported by study.js only)
 web/analysis/movetree.js    MoveTree: a tree of moves with variations inline, comments, NAG glyphs, a cursor by path
 web/liveengine.js           the live engine, moved out of analyse's own helper so Study can use it too
 web/i18n/{en,de}/study.js   every word the tab shows
@@ -88,7 +89,6 @@ web/i18n/{en,de}/study.js   every word the tab shows
 | GET | `/api/studies/{id}/pgn` | the study as a file, Eric's notes merged in |
 | PUT | `/api/studies/{id}/notes` | `{chapter, key, uci, text}` ("" removes it) |
 | PUT | `/api/studies/{id}/place` | `{chapter, path}`: where the reader stands |
-| GET/POST | `/api/studies/{id}/drill` | the lines due; a line's result |
 | GET | `/api/studies/at?fen=` | the studies and chapters reaching this position (for Analyse's Book tab) |
 | GET | `/api/tablebase?fen=` | the tablebase's answer (≤ 7 pieces), cached |
 | GET | `/api/wikibooks?fen=` | the Wikibooks page for this position, as plain paragraphs and its responses |
@@ -118,16 +118,12 @@ The live engine moved to `web/liveengine.js` (Analyse keeps working exactly as b
 
 *What changed:* the reader's engine is off the first time and remembered under its own key (`ericscastle.study.engine`), so `LiveEngine` takes the key as an option; a locked reader shows the lock's sentence and a link to the game in place of the chapter, and loads it again when the lock lifts.
 
-### 6. Eric's notes
+### 6. Eric's notes *(done; see AS-BUILT, "Step 6")*
 A note on any position in any chapter, saved as he types (as the contact field is); shown with the study's own notes and marked as his; merged into the export; kept across a refresh.
 
-### 7. Guess the move
-A mode switch in the reader: **Read**, **Guess**. Guess plays the side the chapter is oriented for: the next move is hidden, the opponent's moves play themselves, a move that is the book's goes on (its note shown), one that is a side line in the study says so and shows its note, any other is "not the book move" (try again, a hint: which piece, then reveal). A chapter that is a bare position (Lichess Practice) is played out against the tablebase when it has 7 pieces or fewer, or against the engine otherwise.
+*Steps 7 (Guess the move) and 8 (Drill) were dropped on 2026-12-08: not needed. The numbers of the steps after them are kept.*
 
-### 8. Drill
-**Drill** as the third mode: the study's lines for Eric's side (each a root-to-leaf path), asked in turn with spaced repetition (boxes 1, 3, 7, 21, 60 days; a miss goes back to the first), in `studies/<id>.json`. The shelf shows the lines due.
-
-### 9. Finding studies: catalogue, authors, your own
+### 9. Finding studies: catalogue, authors, your own *(done; see AS-BUILT, "Step 9")*
 - **The catalogue:** a curated `catalogue.json` of good Lichess studies (Lichess Practice, book conversions such as *Chess Fundamentals*, well-known authors), each with its language, topics, ECO codes and level, every id checked to exist. Shown on the shelf as "not downloaded yet", one click to fetch.
 - **Authors:** a Lichess name lists that player's public studies to pick from.
 - **A quick start with a big shelf:** *done in step 5's server half* (`cache/studies.json`; see AS-BUILT). Loading the shelf parsed every study (about 1 s per MB on the Pi, step 2); now each study's chapter summaries and positions are kept in `cache/`, checked against its file's size and time as the library index is, and only what changed is parsed.
@@ -141,7 +137,7 @@ The client (the MediaWiki API, cached 30 days, the User-Agent), wikitext to plai
 Analyse's Book tab lists the studies and the Wikibooks page for the position (`/api/studies/at`), each opening the reader there. Analyse's move list shows an imported game's own variations and comments with `MoveTree` (the one-variation list stays for exploring). M7's saved variations are the top-level ones: a node's `RAV` is its `Variation.N`, so Remove still works on them from the tree.
 
 ### 12. Finish
-The Guide's Study section, README's table, ARCHITECTURE (parts, rules, API, data folder), PLAN (the milestone), TRANSLATING if the new word file needs a line; the whole Go and browser suites; a review of the branch; a PR into `main`.
+The Guide's Study section (its tile's third point is now Eric's notes), README's table, ARCHITECTURE (parts, rules, API, data folder), PLAN (the milestone), TRANSLATING if the new word file needs a line; the whole Go and browser suites; a review of the branch; a PR into `main`.
 
 ### Later, if wanted
 Public-domain classics converted by us into a separate content repository (descriptive notation to SAN, checked move by move), listed in the catalogue. Puzzles from the Lichess puzzle database (CC0) by a study's openings and themes.

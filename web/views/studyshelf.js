@@ -1,12 +1,13 @@
 // The shelf (#/study): every study in one table, with a search and filters for language, topic and source, kept in
 // the address (#/study/q=endgame&language=de) so reload, back and forward keep them. Import (choose, drop, paste) and
-// Add from Lichess are in studyimport.js; deleting, with Undo, in studykit.js. renderShelf draws it into the view and
-// returns its cleanup.
+// Add from Lichess are in studyimport.js; deleting, with Undo, in studykit.js. Below the table is the catalogue (step 9): the
+// curated studies not fetched yet, each with a button to get it, which a box in the controls hides. renderShelf draws it
+// into the view and returns its cleanup.
 import { app } from "../state.js";
-import { api, el, esc, button, dropdown } from "../ui.js";
+import { api, el, esc, button, dropdown, toast } from "../ui.js";
 import { isoDate } from "../words.js";
 import { t, th, num } from "../i18n/i18n.js";
-import { TOPICS, SOURCES, topicName, sourceName, sourceCell, langName, studyTitle, deleteStudy } from "./studykit.js";
+import { TOPICS, SOURCES, topicName, sourceName, sourceCell, langName, studyTitle, deleteStudy, levelName, lichessURL } from "./studykit.js";
 import { importDialog, lichessDialog, dropFiles, pgnFiles } from "./studyimport.js";
 
 const FILTERS = ["q", "language", "topic", "source"];
@@ -26,6 +27,11 @@ function query(f) {
 }
 const anyFilter = (f) => FILTERS.some((k) => f[k]);
 
+// the box that hides the catalogue is a convenience for this browser: kept in localStorage, shown the first time
+const CAT_KEY = "ericscastle.study.catalogue";
+const catShown = () => { try { return localStorage.getItem(CAT_KEY) !== "0"; } catch { return true; } };
+const saveCatShown = (on) => { try { localStorage.setItem(CAT_KEY, on ? "1" : "0"); } catch { /* private window: the box still works until the page is left */ } };
+
 export function renderShelf(root, qs) {
   const shelf = new Shelf(root, parseFilters(qs));
   return () => shelf.destroy();
@@ -39,6 +45,9 @@ class Shelf {
     this.seq = 0;
     this.all = null;  // every study on the shelf (for the empty state and the language filter's choices)
     this.list = null;  // the ones the search and filters let through
+    this.catAll = [];  // the catalogue's entries not fetched yet (the list route gives them with the studies, local: false)
+    this.cat = [];  // the ones the search and filters let through
+    this.catOn = catShown();
     root.innerHTML = `
       <section class="page st-head">
         <p class="label faint">${th("app.view.study")}</p>
@@ -56,7 +65,8 @@ class Shelf {
         </div>
         <p class="st-count faint" data-count role="status" aria-live="polite"></p>
         <div data-body><p class="faint">${th("study.loading")}</p></div>
-      </section>`;
+      </section>
+      <section class="st-catalogue" data-catalogue hidden></section>`;
     this.$("[data-import]").addEventListener("click", () => importDialog(() => this.fresh()));
     this.$("[data-lichess]").addEventListener("click", () => lichessDialog(() => this.fresh()));
     this.search();
@@ -75,8 +85,7 @@ class Shelf {
         anyFilter(this.f) ? api("/api/studies?" + query(this.f)) : null,
       ]);
       if (n !== this.seq || this.ac.signal.aborted) return;
-      this.all = all.studies || [];
-      this.list = list ? list.studies || [] : this.all;
+      this.take(all.studies || [], list ? list.studies || [] : null);
     } catch (err) {
       if (n === this.seq && !this.ac.signal.aborted) this.fail(err);
       return;
@@ -89,13 +98,24 @@ class Shelf {
     try {
       const r = await api("/api/studies" + (anyFilter(this.f) ? "?" + query(this.f) : ""));
       if (n !== this.seq || this.ac.signal.aborted) return;
-      this.list = r.studies || [];
-      if (!anyFilter(this.f)) this.all = this.list;
+      this.take(anyFilter(this.f) ? null : r.studies || [], r.studies || []);
     } catch (err) {
       if (n === this.seq && !this.ac.signal.aborted) this.fail(err);
       return;
     }
     this.draw();
+  }
+  // the answers: all (null: keep what we have) and list (null: the same as all), each with the studies on the shelf and the
+  // catalogue's entries (local: false) together; they are told apart here
+  take(all, list) {
+    if (all) {
+      this.rawAll = all;
+      this.all = all.filter((s) => s.local !== false);
+      this.catAll = all.filter((s) => s.local === false);
+    }
+    const shown = list || this.rawAll;
+    this.list = shown.filter((s) => s.local !== false);
+    this.cat = shown.filter((s) => s.local === false);
   }
   fail(err) {
     this.$("[data-body]").replaceChildren(el("p", "st-bad", err.message));
@@ -131,10 +151,10 @@ class Shelf {
   filters() {
     const box = this.$("[data-filters]");
     this.dd = {};
-    const codes = [...new Set(this.all.map((s) => s.language).filter(Boolean))];
+    const codes = [...new Set(this.rawAll.map((s) => s.language).filter(Boolean))];
     if (this.f.language && this.f.language !== "none" && !codes.includes(this.f.language)) codes.push(this.f.language);
     codes.sort((a, b) => langName(a).localeCompare(langName(b)));
-    const unset = this.all.some((s) => !s.language) || this.f.language === "none";
+    const unset = this.rawAll.some((s) => !s.language) || this.f.language === "none";
     const opts = {
       language: [{ value: "", text: t("study.f.all") }, ...codes.map((c) => ({ value: c, text: langName(c) })), ...(unset ? [{ value: "none", text: t("study.f.notSet") }] : [])],
       topic: [{ value: "", text: t("study.f.all") }, ...TOPICS.map((k) => ({ value: k, text: topicName(k) }))],
@@ -150,6 +170,21 @@ class Shelf {
       const f = el("div", "st-f");
       f.append(el("span", "label faint st-f-l", label), d);
       slots.push(f);
+    }
+    if (this.catAll.length) {
+      const on = el("label", "check st-f st-f-end st-cat-on");
+      const box = el("input");
+      box.type = "checkbox";
+      box.checked = this.catOn;
+      box.dataset.catToggle = "";
+      box.addEventListener("change", () => {
+        this.catOn = box.checked;
+        saveCatShown(this.catOn);
+        this.drawCatalogue();
+      });
+      on.append(box, t("study.cat.show"));
+      on.dataset.tip = t("study.cat.showTip");
+      slots.push(on);
     }
     const clear = el("div", "st-f st-f-end");
     this.clearBtn = button(t("study.f.clear"), () => this.clear(), "inl");
@@ -190,7 +225,8 @@ class Shelf {
   // ── drawing: the empty shelf, a filter that matches nothing, or the table ──
   draw() {
     const body = this.$("[data-body]"), empty = !this.all.length;
-    this.$("[data-controls]").hidden = empty;
+    this.$("[data-controls]").hidden = empty && !this.catAll.length;  // the catalogue has something to search too
+    this.drawCatalogue();
     const count = this.$("[data-count]");
     if (empty) {
       count.textContent = "";
@@ -208,6 +244,87 @@ class Shelf {
     }
     body.replaceChildren(this.table());
   }
+  // ── the catalogue: the curated studies not on the shelf, as a table of their own below the studies ──
+  drawCatalogue() {
+    const sec = this.$("[data-catalogue]");
+    const show = this.catAll.length && (this.catOn || this.f.source === "catalogue");
+    sec.hidden = !show;
+    if (!show) return sec.replaceChildren();
+    const head = el("h2", "bar", t("study.cat.title"));
+    const lede = el("p", "lede st-cat-lede", t("study.cat.lede"));
+    const inner = el("div", "pad st-cat");
+    const n = this.cat.length;
+    const count = el("p", "st-count faint", anyFilter(this.f) ? t("study.cat.countOf", { n: num(n), total: num(this.catAll.length) }) : t("study.cat.count", { n, count: num(n) }));
+    count.dataset.catCount = "";
+    inner.append(lede, count);
+    if (n) inner.appendChild(this.catTable());
+    else inner.appendChild(el("p", "faint st-cat-none", t("study.cat.none")));
+    sec.replaceChildren(head, inner);
+  }
+  catTable() {
+    const wrap = el("div", "st-scroll");
+    const table = el("table", "st-table st-cat-table");
+    const cols = [["c-title", t("study.col.title")], ["c-author", t("study.col.author")], ["c-lang", t("study.col.language")], ["c-topics", t("study.col.topics")], ["c-level", t("study.col.level")]];
+    const head = el("tr");
+    for (const [cls, label] of cols) head.appendChild(Object.assign(el("th", cls, label), { scope: "col" }));
+    head.appendChild(el("th", "c-act")).appendChild(el("span", "sr", t("study.cat.get")));
+    table.appendChild(el("thead")).appendChild(head);
+    const tb = table.appendChild(el("tbody"));
+    for (const e of this.cat) tb.appendChild(this.catRow(e));
+    wrap.appendChild(table);
+    return wrap;
+  }
+  catRow(e) {
+    const tr = el("tr");
+    tr.dataset.entry = e.catalogue;
+    const cell = (cls, ...kids) => {
+      const td = el("td", cls);
+      td.append(...kids);
+      tr.appendChild(td);
+      return td;
+    };
+    const title = el("span", "st-title-txt", studyTitle(e));
+    const note = el("span", "st-notyet faint", t("study.cat.notYet"));
+    const open = el("a", "st-ext st-cat-open", t("study.cat.view"));
+    open.href = lichessURL(e);
+    open.target = "_blank";
+    open.rel = "noopener";
+    open.dataset.tip = t("study.openOnLichess");
+    const top = el("span", "st-cat-t");
+    top.append(title, " ", note);
+    const td = cell("c-title", top);
+    if (e.description) td.appendChild(el("span", "st-desc faint", e.description));
+    td.appendChild(open);
+    cell("c-author", e.author || "—");
+    cell("c-lang", e.language ? langName(e.language) : "—");
+    cell("c-topics", (e.topics || []).map(topicName).join(", ") || "—");
+    cell("c-level nw", e.level ? levelName(e.level) : "—").dataset.level = e.level || "";
+    const get = button(t("study.cat.get"), () => this.getEntry(e, get), "do go st-get");
+    get.setAttribute("aria-label", t("study.cat.getLabel", { title: studyTitle(e) }));
+    get.dataset.tip = t("study.cat.getTip");
+    get.dataset.get = "";
+    cell("c-act", get);
+    return tr;
+  }
+  // one click: fetched like a link is, and then the row is the study on the shelf
+  async getEntry(e, btn) {
+    btn.disabled = true;
+    btn.textContent = t("study.cat.getting");
+    let r;
+    try {
+      r = await api("/api/studies/catalogue/" + encodeURIComponent(e.catalogue), { method: "POST" });
+    } catch (err) {
+      if (this.ac.signal.aborted) return;
+      btn.disabled = false;
+      btn.textContent = t("study.cat.get");
+      return toast(err.message);
+    }
+    toast(t(r.existing ? "study.li.existing" : "study.li.added", { title: studyTitle(r.study) }));
+    if (this.ac.signal.aborted) return;
+    await this.fresh();
+    this.$(`tr[data-id="${CSS.escape(r.study.id)}"] .st-title`)?.focus();
+  }
+
   emptyState() {
     const box = el("div", "empty st-empty");
     box.append(el("p", "empty-big", t("study.empty")), el("p", "lede", t("study.emptyText")));

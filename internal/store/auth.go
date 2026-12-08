@@ -20,7 +20,7 @@ type Auth struct {
 	Username string    `json:"username"`          // as Lichess spells it
 	Title    string    `json:"title,omitempty"`   // "GM", "BOT"… or ""
 	Token    string    `json:"token"`             // the bearer token: a secret
-	Scopes   []string  `json:"scopes,omitempty"`  // what it may do (board:play challenge:read challenge:write)
+	Scopes   []string  `json:"scopes,omitempty"`  // what it may do (board:play challenge:read challenge:write study:read)
 	Expires  time.Time `json:"expires,omitzero"`  // when Lichess will stop accepting it
 	Created  time.Time `json:"created,omitzero"`  // when it was saved
 	Invalid  bool      `json:"invalid,omitempty"` // Lichess refused it (401): sign in again

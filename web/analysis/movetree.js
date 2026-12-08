@@ -2,11 +2,17 @@
 // annotation glyph. Its sibling is movelist.js (a game's mainline and one level of variations, for Analyse and Play);
 // this one takes a whole tree, from internal/pgn/tree.go (the chapter route's JSON).
 //
-//   const mt = new MoveTree(el, { onPick: (path, node) => …, intro: true });
+//   const mt = new MoveTree(el, { onPick: (path, node) => …, intro: true, notes: { label, for: (path) => text } });
 //   mt.set(chapter)       chapter: {comment, moves, …} (GET /api/studies/{id}/chapters/{n}); builds the DOM once.
 //                         The cursor is back at the start: call current() after it.
 //   mt.current(path)      ink that move ("" or a path that isn't there: nothing inked), keep it in view; no rebuild
+//   mt.refresh()          build the text again (a note changed) with the cursor and the scroll where they were
 //   mt.destroy()
+//
+// Notes. The tree knows nothing of whose they are: notes.for(path) gives the text of a note that belongs at that node
+// ("" or nothing for none; "" is the start, which comes after the chapter's opening comment) and notes.label the words
+// that mark it ("Your note"). A note is shown after the node's own comment as a block of its own, set apart by a left
+// border and a tint and headed by the label; inside parentheses it stays inline, led by the label.
 //
 // The layout. The chapter's own comment (before the first move) comes first, as paragraphs (intro: false leaves it out).
 // The mainline runs on as text: "1. e4 e5 2. Nf3 Nc6", a number before every White move and before a Black move that
@@ -223,7 +229,7 @@ const para = (text, cls = "mt-c") => paragraphs(text).map((p) => `<p class="${cl
 // The output: a flow of moves is one <p>, closed whenever a block (a comment, a variation) follows. inline > 0 inside
 // parentheses, where nothing may close the flow.
 class Out {
-  constructor() { this.h = ""; this.flow = false; this.inline = 0; }
+  constructor(notes) { this.h = ""; this.flow = false; this.inline = 0; this.notes = notes; }
   open() {
     if (!this.flow && !this.inline) { this.h += `<p class="mt-flow">`; this.flow = true; }
   }
@@ -238,6 +244,19 @@ class Out {
     if (this.inline) return this.put(`<span class="mt-ic">${esc(paragraphs(text).join(" "))}</span>`);
     this.close();
     this.h += para(text);
+  }
+  // a note of the reader's own, after a node's comment
+  note(path) {
+    const text = this.notes?.for?.(path);
+    if (!text || !paragraphs(text).length) return false;
+    const label = esc(this.notes.label || "");
+    if (this.inline) {
+      this.put(`<span class="mt-ic mt-in" data-note="${path}"><span class="mt-nl">${label}:</span> ${esc(paragraphs(text).join(" "))}</span>`);
+    } else {
+      this.close();
+      this.h += `<div class="mt-note" role="note" aria-label="${label}" data-note="${path}"><p class="mt-nl">${label}</p>${para(text, "mt-nt")}</div>`;
+    }
+    return true;
   }
   move(n, path, numbered) {
     const num = numbered ? `<span class="mt-n">${n.n}${n.black ? "…" : "."}</span> ` : "";
@@ -257,6 +276,7 @@ function line(w, sibs, prefix, run, depth, from = 0) {
     w.move(n, s.path, numbered || !n.black);
     numbered = false;
     if (n.comment) { w.comment(n.comment); numbered = true; }
+    if (w.note(s.path)) numbered = true;
     if (i === 0) {
       for (let j = 1; j < sibs.length; j++) {
         variation(w, sibs, prefix, run, depth + 1, j);
@@ -287,12 +307,14 @@ function variation(w, sibs, prefix, run, depth, j) {
 }
 
 // the whole chapter's markup
-function build(chapter, intro) {
-  const w = new Out();
+function build(chapter, intro, notes) {
+  const w = new Out(notes);
   if (intro && chapter.comment) w.h += `<div class="mt-intro">${para(chapter.comment)}</div>`;
+  const hadIntro = w.h !== "";
+  const hadNote = intro && w.note("");  // the start's note follows the opening comment
   const moves = chapter.moves || [];
   if (moves.length) line(w, moves, "", 0, 0);
-  else if (!(intro && chapter.comment)) w.h += `<p class="mt-empty faint">${esc(t("analyse.noMoves"))}</p>`;
+  else if (!hadIntro && !hadNote) w.h += `<p class="mt-empty faint">${esc(t("analyse.noMoves"))}</p>`;
   w.close();
   return w.h;
 }
@@ -300,9 +322,10 @@ function build(chapter, intro) {
 const FADE = 2.5;  // rem: the depth of the fade at an edge with more beyond it (movetree.css)
 
 export class MoveTree {
-  constructor(el, { onPick, intro = true } = {}) {
+  constructor(el, { onPick, intro = true, notes = null } = {}) {
     this.onPick = onPick;
     this.intro = intro;
+    this.notes = notes;
     this.chapter = null;
     this.els = new Map();  // path → its button
     this.cur = "";
@@ -330,14 +353,27 @@ export class MoveTree {
 
   set(chapter) {
     this.chapter = chapter || { moves: [] };
-    this.root.innerHTML = build(this.chapter, this.intro);
+    this.cur = "";
+    this.draw();
+    this.root.scrollTop = 0;
+    this.fade();
+  }
+
+  // the text again, for notes that changed: the cursor and the scroll stay where they were
+  refresh() {
+    const top = this.root.scrollTop, cur = this.cur;
+    this.draw();
+    this.current(cur, true);
+    this.root.scrollTop = top;
+    this.fade();
+  }
+
+  draw() {
+    this.root.innerHTML = build(this.chapter, this.intro, this.notes);
     this.els = new Map();
     for (const b of this.root.querySelectorAll("[data-path]")) this.els.set(b.dataset.path, b);
     this.curEl = null;
-    this.cur = "";
-    this.root.scrollTop = 0;
     this.els.values().next().value?.setAttribute("tabindex", "0");
-    this.fade();
   }
 
   current(path = "", instant = false) {

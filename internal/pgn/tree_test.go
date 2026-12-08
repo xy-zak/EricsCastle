@@ -678,7 +678,7 @@ func TestTreeJSON(t *testing.T) {
 		return k
 	}
 	e4 := out[0]
-	if got := strings.Join(keys(e4), " "); got != "children clock comment eval fen n nags san shapes uci" {
+	if got := strings.Join(keys(e4), " "); got != "children clock comment eval fen key n nags san shapes uci" {
 		t.Errorf("e4 keys = %s", got)
 	}
 	if e4["san"] != "e4" || e4["uci"] != "e2e4" || e4["fen"] != "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1" ||
@@ -693,14 +693,15 @@ func TestTreeJSON(t *testing.T) {
 		t.Fatalf("children = %v", kids)
 	}
 	e5, c5 := kids[0].(map[string]any), kids[1].(map[string]any)
-	if got := strings.Join(keys(e5), " "); got != "black fen n san uci" || e5["black"] != true || e5["san"] != "e5" {
+	if got := strings.Join(keys(e5), " "); got != "black fen key n san uci" || e5["black"] != true || e5["san"] != "e5" {
 		t.Errorf("e5 = %v", e5)
 	}
-	if got := strings.Join(keys(c5), " "); got != "black fen n rav san uci" || c5["uci"] != "c7c5" || c5["rav"] != 1.0 {
+	if got := strings.Join(keys(c5), " "); got != "black fen key n rav san uci" || c5["uci"] != "c7c5" || c5["rav"] != 1.0 {
 		t.Errorf("c5 = %v", c5)
 	}
-	if strings.Contains(string(b), `"key"`) {
-		t.Error("the key is sent")
+	// the key is the position after the move: a note on the next move is filed under it
+	if e4["key"] != "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -" || e5["key"] != "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -" {
+		t.Errorf("keys = %v, %v", e4["key"], e5["key"])
 	}
 	// an arrow carries its target
 	arrow := Shape{From: "e2", To: "e4", Colour: "red"}

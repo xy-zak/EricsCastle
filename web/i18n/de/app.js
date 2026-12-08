@@ -162,7 +162,7 @@ export default {
   "app.guide.tile.analyse.3": "Jeder Zug bewertet, mit Genauigkeit und Bewertungskurve",
   "app.guide.tile.study.1": "Studien über Lichess-Links oder aus deinen eigenen PGN-Büchern hinzufügen",
   "app.guide.tile.study.2": "Kapitel für Kapitel lesen, mit den Anmerkungen des Autors und den Nebenvarianten",
-  "app.guide.tile.study.3": "Die Varianten üben, bis du sie kannst",
+  "app.guide.tile.study.3": "Schreib deine eigenen Notizen neben die des Buchs",
   "app.guide.tile.play.1": "Gegen jemanden, den Bot (1320–3190 Elo) oder auf Lichess",
   "app.guide.tile.play.2": "Uhren, Zurücknahmen und Hinweise",
   "app.guide.tile.play.3": "Aus jeder Stellung beginnen",

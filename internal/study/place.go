@@ -12,7 +12,7 @@ import (
 
 // Where the reader stands in a study: the chapter, and the node in it as a path (pgn.Tree.At's syntax), with the
 // time. It lives in the study's side file (studies/<id>.json) as "place", beside "read", the chapters read so far
-// (distinct, sorted); the other fields of that file (Eric's notes, the drill) are never touched. The shelf keeps both
+// (distinct, sorted); the other fields of that file (Eric's notes, anything later) are never touched. The shelf keeps both
 // in memory, so listing the studies needs no file read.
 
 // Place is where the reader last stood.

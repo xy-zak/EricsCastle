@@ -169,7 +169,7 @@ export default {
   "app.guide.tile.analyse.3": "Every move labelled, with accuracy and an eval graph",
   "app.guide.tile.study.1": "Add studies from Lichess links or your own PGN books",
   "app.guide.tile.study.2": "Read them chapter by chapter, with the author's notes and side lines",
-  "app.guide.tile.study.3": "Practise the lines until you know them",
+  "app.guide.tile.study.3": "Write your own notes beside the book's",
   "app.guide.tile.play.1": "A friend, the bot (1320–3190 Elo) or Lichess",
   "app.guide.tile.play.2": "Clocks, takebacks and hints",
   "app.guide.tile.play.3": "Start from any position",

@@ -33,6 +33,7 @@ type Store interface {
 	WriteCache(name string, v any) error
 	AddStudy(id string, meta store.StudyMeta, pgn []byte) error
 	UpdateStudyMeta(id string, fn func(*store.StudyMeta)) (store.StudyMeta, error)
+	ReplaceStudy(id string, pgn []byte, fn func(*store.StudyMeta)) (store.StudyMeta, error)
 	DeleteStudy(id string) (string, error)
 	RestoreStudy(key string) (string, error)
 	StudySide(id string) (json.RawMessage, error)
@@ -47,6 +48,12 @@ type Info struct {
 	Local bool   `json:"local"`
 	Place *Place `json:"place"` // where the reader stood last (SetPlace), null when it never has
 	Read  int    `json:"read"`  // how many chapters have been read
+
+	// Only a catalogue entry that isn't on the shelf yet (Local is false) has these: its slug, its level and the line
+	// about it. Its ID is the one it will have once fetched (st-li-<Lichess id>), and its Chapters is 0 (not known).
+	Catalogue   string `json:"catalogue,omitempty"`
+	Level       string `json:"level,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // Detail is a study with its chapters. Its chapters list replaces the chapter count the metadata has.
@@ -86,6 +93,10 @@ type Shelf struct {
 	Now func() time.Time
 
 	st Store
+
+	// Catalogue is the curated list List adds to the shelf, the entries not fetched yet. New leaves it empty (a shelf
+	// in a test is only its studies); the server sets the embedded one, Catalogue().
+	Catalogue []Entry
 
 	// parses counts the texts read with pgn.ParseTree (a test hook: a shelf started from the cache parses none)
 	parses atomic.Int64
@@ -245,7 +256,7 @@ func (s *Shelf) List(f Filter) ([]Info, error) {
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	return out, nil
+	return append(out, s.listCatalogue(f, terms)...), nil
 }
 
 // Get is a study with its chapters. It wraps store.ErrNotFound when there is no such study.
@@ -399,11 +410,6 @@ func (s *Shelf) Restore(key string) (Info, error) {
 	s.writeCache()
 	return info(e), nil
 }
-
-// PGN is a study's file as it was imported or fetched.
-//
-// TODO(step 6): merge Eric's notes (the side file) into the comments, so an exported study carries them.
-func (s *Shelf) PGN(id string) ([]byte, error) { return s.st.ReadStudyPGN(id) }
 
 // Result is what Import and AddLichess answer.
 type Result struct {

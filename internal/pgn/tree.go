@@ -32,7 +32,7 @@ type Node struct {
 	SAN      string  `json:"san"`                // as the library writes it, without !? marks
 	UCI      string  `json:"uci"`                // e.g. "e7e8q"
 	FEN      string  `json:"fen"`                // the position after the move
-	Key      string  `json:"-"`                  // the same position as an EPD key (see Key)
+	Key      string  `json:"key"`                // the same position as an EPD key (see Key): a note on the next move is filed under it
 	Number   int     `json:"n"`                  // the full-move number of this move
 	Black    bool    `json:"black,omitempty"`    // Black made this move
 	NAGs     []int   `json:"nags,omitempty"`     // annotation glyphs: $n, and the marks !? ± … written as NAGs

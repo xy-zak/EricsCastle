@@ -1,10 +1,13 @@
 // Adding studies to the shelf (study.js's own helper): the Import dialog (PGN files chosen, dropped on the shelf or the
 // dialog, or text pasted; one file is one study) with its report, and the Add from Lichess dialog. Each dialog is the
 // app's own (ui.js dialog) around a form of its own, so the answer stays in the dialog: the report of an import, a
-// refusal from Lichess in place. changed(): the shelf on screen, drawn again after studies were added.
+// refusal from Lichess in place; it also lists a player's studies to pick from, and the signed-in account's own (step 9).
+// changed(): the shelf on screen, drawn again after studies were added.
 import { api, el, dialog, button, toast } from "../ui.js";
 import { t, num } from "../i18n/i18n.js";
 import { app } from "../state.js";
+import { isoDate } from "../words.js";
+import { loadAccount, signedIn } from "../lichess.js";
 import { langPicker, topicBoxes, studyTitle } from "./studykit.js";
 
 // the Import dialog open now, so a file dropped while it is open joins it
@@ -216,11 +219,13 @@ export function importDialog(changed, files = []) {
   return handle;
 }
 
-// ── Add from Lichess: a link; busy while it is fetched; a refusal said in place. On success the study opens. ──
+// ── Add from Lichess: a link; busy while it is fetched; a refusal said in place. On success the study opens. Under the
+//    link: the studies of a Lichess player to pick from, and, when signed in, the account's own. ──
 export function lichessDialog(changed) {
-  const body = el("form", "st-form st-li");
-  body.noValidate = true;
-  body.appendChild(el("p", "faint", t("study.li.text")));
+  const body = el("div", "st-li-box");
+  const form = el("form", "st-form st-li");
+  form.noValidate = true;
+  form.appendChild(el("p", "faint", t("study.li.text")));
   const input = el("input", "field num");
   input.id = "st-li-url";
   input.type = "url";
@@ -240,9 +245,9 @@ export function lichessDialog(changed) {
   go.type = "submit";
   const row = el("div", "ask-row");
   row.append(status, go);
-  body.append(label, input, bad, row);
+  form.append(label, input, bad, row);
   input.addEventListener("input", () => { bad.hidden = true; });
-  body.addEventListener("submit", async (e) => {
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const url = input.value.trim();
     if (!url) {
@@ -253,12 +258,12 @@ export function lichessDialog(changed) {
     bad.hidden = true;
     input.disabled = go.disabled = true;
     status.textContent = t("study.li.busy");
-    body.setAttribute("aria-busy", "true");
+    form.setAttribute("aria-busy", "true");
     let r;
     try {
       r = await api("/api/studies/lichess", { method: "POST", body: { url } });
     } catch (err) {
-      body.removeAttribute("aria-busy");
+      form.removeAttribute("aria-busy");
       input.disabled = go.disabled = false;
       status.textContent = "";
       bad.textContent = err.message;
@@ -267,9 +272,150 @@ export function lichessDialog(changed) {
     }
     changed();
     toast(t(r.existing ? "study.li.existing" : "study.li.added", { title: studyTitle(r.study) }));
-    closeOf(body);
+    closeOf(form);
     app.go("study", r.study.id);  // the study's page (a chapter's link opens the reader's chapter once there is one)
   });
+  body.append(form, playerStudies(changed), el("div", "st-yours", ""));
   dialog({ title: t("study.li.title"), body, cls: "st-dlg" });
   input.focus();
+  yourStudies(body.lastChild, changed);
+}
+
+// ── a player's studies (GET /api/studies/lichess/by/<name>): the list, and + Add on each study that isn't on the shelf ──
+
+// one study of the list: its name (a link to lichess.org), when it changed and its topics, and + Add, or that it is here
+function studyItem(s, changed, say) {
+  const li = el("li", "st-by-i");
+  li.dataset.study = s.study;
+  const name = el("a", "st-ext st-by-n", s.name || s.study);
+  name.href = "https://lichess.org/study/" + s.study;
+  name.target = "_blank";
+  name.rel = "noopener";
+  const meta = el("span", "st-by-m faint", [s.updatedAt ? t("study.by.updated", { date: isoDate(new Date(s.updatedAt).toISOString()) }) : "", ...(s.topics || [])].filter(Boolean).join(" · "));
+  const act = el("span", "st-by-a");
+  const have = (id) => {
+    act.replaceChildren(el("span", "st-have faint", t("study.by.have")), " ", link("#/study/" + encodeURIComponent(id), "st-ext st-by-open", t("study.by.open")));
+    li.dataset.local = "";
+  };
+  if (s.local) have("st-li-" + s.study);
+  else {
+    const add = button(t("study.by.add"), async () => {
+      add.disabled = true;
+      add.textContent = t("study.by.adding");
+      say("");
+      let r;
+      try {
+        r = await api("/api/studies/lichess", { method: "POST", body: { url: s.study } });
+      } catch (err) {
+        add.disabled = false;
+        add.textContent = t("study.by.add");
+        return say(err.message);
+      }
+      have(r.study.id);
+      changed();
+      toast(t(r.existing ? "study.li.existing" : "study.li.added", { title: studyTitle(r.study) }));
+    }, "do go st-by-add");
+    add.setAttribute("aria-label", t("study.by.addLabel", { name: s.name || s.study }));
+    act.appendChild(add);
+  }
+  li.append(el("span", "st-by-t", ""), act);
+  li.firstChild.append(name, " ", meta);
+  return li;
+}
+
+// the list for name into host; resolves when it is drawn (a failure is said in place)
+async function loadStudies(name, host, changed, say, working) {
+  say("");
+  host.replaceChildren();
+  working(true);
+  let r;
+  try {
+    r = await api("/api/studies/lichess/by/" + encodeURIComponent(name));
+  } catch (err) {
+    working(false);
+    return say(err.message);
+  }
+  working(false);
+  const list = r.studies || [];
+  if (!list.length) return host.replaceChildren(el("p", "faint st-by-none", t("study.by.none", { name: r.user || name })));
+  host.appendChild(el("p", "faint st-by-count", t("study.by.count", { n: list.length, count: num(list.length) })));
+  const ul = el("ul", "st-by-list");
+  ul.setAttribute("aria-label", t("study.by.listLabel", { name: r.user || name }));
+  for (const s of list) ul.appendChild(studyItem(s, changed, say));
+  host.appendChild(ul);
+}
+
+// "Studies by a Lichess player": a name, and their public studies
+function playerStudies(changed) {
+  const box = el("form", "st-by");
+  box.noValidate = true;
+  box.dataset.by = "";
+  box.appendChild(el("h3", "st-eh", t("study.by.title")));
+  box.appendChild(el("p", "faint", t("study.by.text")));
+  const input = el("input", "field");
+  input.id = "st-by-name";
+  input.placeholder = t("study.by.placeholder");
+  input.maxLength = 30;
+  input.spellcheck = false;
+  input.autocomplete = "off";
+  input.autocapitalize = "off";
+  const label = el("label", "label faint st-l", t("study.by.field"));
+  label.htmlFor = input.id;
+  const go = el("button", "do go", t("study.by.go"));
+  go.type = "submit";
+  const status = el("p", "st-status faint");
+  status.setAttribute("role", "status");
+  const bad = el("p", "st-bad");
+  bad.setAttribute("role", "alert");
+  bad.hidden = true;
+  const host = el("div", "st-by-host");
+  const row = el("div", "ask-row");
+  row.append(status, go);
+  box.append(label, input, bad, row, host);
+  const say = (m) => { bad.textContent = m; bad.hidden = !m; };
+  const working = (on) => { go.disabled = input.disabled = on; status.textContent = on ? t("study.by.busy") : ""; box.toggleAttribute("aria-busy", on); };
+  input.addEventListener("input", () => say(""));
+  box.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = input.value.trim().replace(/^@/, "");
+    if (!name) {
+      say(t("study.by.empty"));
+      return input.focus();
+    }
+    loadStudies(name, host, changed, say, working).then(() => { if (!input.disabled) input.focus(); });
+  });
+  return box;
+}
+
+// "Your studies", when signed in: the account's own list, private ones too once the sign-in has study:read. A sign-in
+// without it (made before the scope was asked for) says so in a sentence, and where to sign in again; signed out says nothing.
+async function yourStudies(host, changed) {
+  const account = await loadAccount();
+  if (!host.isConnected || !account.signedIn) return;
+  const box = el("section", "st-by st-your");
+  box.dataset.your = "";
+  box.appendChild(el("h3", "st-eh", t("study.your.title")));
+  if (!signedIn(account) || !(account.scopes || []).includes("study:read")) {
+    const p = el("p", "faint st-again");
+    p.dataset.signinAgain = "";
+    p.append(t("study.your.again") + " ");
+    p.appendChild(link("#/settings/lichess", "st-ext", t("study.your.settings")));
+    box.appendChild(p);
+    return host.replaceChildren(box);
+  }
+  box.appendChild(el("p", "faint", t("study.your.text", { name: account.username })));
+  const bad = el("p", "st-bad");
+  bad.setAttribute("role", "alert");
+  bad.hidden = true;
+  const status = el("p", "st-status faint");
+  status.setAttribute("role", "status");
+  const results = el("div", "st-by-host");
+  const go = button(t("study.your.go"), () => loadStudies(account.username, results, changed, say, working), "do go");
+  go.dataset.yourGo = "";
+  const say = (m) => { bad.textContent = m; bad.hidden = !m; };
+  const working = (on) => { go.disabled = on; status.textContent = on ? t("study.by.busy") : ""; box.toggleAttribute("aria-busy", on); };
+  const row = el("div", "ask-row");
+  row.append(status, go);
+  box.append(bad, row, results);
+  host.replaceChildren(box);
 }

@@ -289,6 +289,44 @@ func (s *Store) AddStudy(id string, meta StudyMeta, pgn []byte) error {
 	})
 }
 
+// ReplaceStudy puts a new PGN in place of a study's file and changes its metadata with fn (which sees the entry as
+// it is now), under the studies lock, so a refresh from Lichess can't cross another change. The side file
+// (studies/<id>.json: his place, the chapters read, his notes) is not touched. fn's change must pass CheckStudyMeta,
+// else nothing is written; if studies.json can't be written the old PGN goes back. It returns the metadata as saved
+// and wraps ErrNotFound when there is no such study.
+func (s *Store) ReplaceStudy(id string, pgn []byte, fn func(*StudyMeta)) (StudyMeta, error) {
+	if err := checkStudyID(id); err != nil {
+		return StudyMeta{}, err
+	}
+	s.studiesMu.Lock()
+	defer s.studiesMu.Unlock()
+	f, err := s.readStudies()
+	if err != nil {
+		return StudyMeta{}, err
+	}
+	m, ok := f.Studies[id]
+	if !ok {
+		return StudyMeta{}, notFoundStudy(id)
+	}
+	fn(&m)
+	if err := CheckStudyMeta(&m); err != nil {
+		return StudyMeta{}, err
+	}
+	path := s.studyPath(id, ".pgn")
+	old, oldErr := os.ReadFile(path)
+	if err := fsutil.WriteAtomic(path, pgn); err != nil {
+		return StudyMeta{}, err
+	}
+	f.Studies[id] = m
+	if err := writeJSON(s.path(studiesFile), f); err != nil {
+		if oldErr == nil {
+			fsutil.WriteAtomic(path, old)
+		}
+		return StudyMeta{}, err
+	}
+	return m, nil
+}
+
 // UpdateStudyMeta changes a study's metadata with fn, under the lock, and returns it as saved. fn's change must
 // pass CheckStudyMeta, else nothing is written. It wraps ErrNotFound when there is no such study.
 func (s *Store) UpdateStudyMeta(id string, fn func(*StudyMeta)) (StudyMeta, error) {

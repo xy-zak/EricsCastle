@@ -42,3 +42,12 @@
 .mt-v { color: var(--faint); }
 .mt-ic { font-style: italic; }
 @media (max-width: 40rem) { .mt-var { margin-left: 0.25rem; padding-left: 0.625rem; } }
+
+/* a note that is the reader's own (set with the notes option): a block of its own, a left border and a tint, headed by its
+   label; the border's colour is the "adds something" green. Inline, inside parentheses, the label leads the italic text. */
+.mt-note { max-width: 70ch; margin: 0 0 0.75rem; padding: 0.375rem 0.75rem 0.0625rem; border-left: 0.1875rem solid var(--add); background: var(--fill); }
+.mt-note p { margin: 0 0 0.5rem; }
+.mt-note .mt-nt, .mt-var .mt-note .mt-nt { color: var(--ink); }
+.mt-nl { font-size: 0.75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--add); }
+.mt-in .mt-nl { margin-right: 0.15em; }
+.mt-var .mt-note { margin-left: 0; }

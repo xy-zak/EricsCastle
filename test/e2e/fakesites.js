@@ -13,8 +13,13 @@
 //                                            SlowStream 40, sent one every 300 ms. With moves=false (a player card's
 //                                            record) the lines are slim and come from LI_RECORDS (Z_sl against Rival:
 //                                            two wins, a draw, two losses, an aborted game and one still going)
-//              GET /api/study/{id}.pgn     one public study, FkStudy1 (three chapters, Lichess's chapter tags, a set position, comments,
-//                                            a variation; written for the tests), with Last-Modified; any other id 404 (STUDY_ID)
+//              GET|HEAD /api/study/{id}.pgn  one study, FkStudy1 (three chapters, Lichess's chapter tags, a set position, comments,
+//                                            a variation; written for the tests), with Last-Modified. Any other id is a small generic study
+//                                            (two chapters), so every id of the app's catalogue can be fetched; except FkGone… and NoSuch… (404) and
+//                                            FkPriv… (private: 404 without the bearer token). A study "changes" (POST /_fake/lichess/study
+//                                            {id}): a new Last-Modified, one more chapter
+//              GET /api/study/by/{user}    NDJSON {id, name, createdAt, updatedAt, topics}: Z_sl has FkMine01 and a private FkPriv01 (only
+//                                            with the token), Tactician FkStudy1 and FkTact02; any other name an empty list, as Lichess answers
 //              POST /_fake/lichess/user/game  {name}: one more game for the player (a month after their newest), as a
 //                                            game they just played: the next sync from the cursor brings it (autosync)
 //              GET /oauth                  consent, auto-approved: 302 to redirect_uri with a code (and state), the
@@ -662,6 +667,8 @@ function redirect(res, to) {
 // ChapterURL, Annotator, Orientation; a chapter from a set position has FEN and SetUp), written for the tests
 const STUDY_ID = "FkStudy1";
 const STUDY_MODIFIED = "Wed, 02 Dec 2026 10:00:00 GMT";
+// Step 9: the studies that have "changed" (POST /_fake/lichess/study), by id → how many times
+const studyChanges = new Map();
 const studyChapter = (n, id, name, tags, moves) => [
   ["Event", `Fake Study: ${name}`], ["Site", `https://lichess.org/study/${STUDY_ID}/${id}`], ["Result", "*"],
   ["UTCDate", "2026.12.01"], ["UTCTime", "10:00:00"], ["Variant", "Standard"],
@@ -676,14 +683,55 @@ const STUDY_PGN =
   studyChapter(3, "Ch4pter3", "Pawn ending", [["ECO", "?"], ["Opening", "?"], ["Orientation", "white"], ["FEN", "8/8/8/4k3/8/4K3/4P3/8 w - - 0 1"], ["SetUp", "1"]],
     "{ The opposition decides: the pawn only gets through if the king leads it. } 1. Kd3 Kd5 2. e3 Ke5 3. e4 Kd6 4. Kc4 Ke6 5. Kd4 Kd6 6. e5+ Ke6 7. Ke4 Ke7 8. Kd5 Kd7 9. e6+ Ke7 10. Ke5 Ke8 11. Kd6 Kd8 12. e7+ Ke8 13. Ke6 1/2-1/2");
 
+// a generic study for any id (step 9): two chapters, and one more each time it "changes"
+function genericStudy(id, changes) {
+  const chapter = (name, moves) => [
+    ["Event", `Generic ${id}: ${name}`], ["Site", `https://lichess.org/study/${id}/${name.replace(/\W/g, "").padEnd(8, "x").slice(0, 8)}`], ["Result", "*"],
+    ["UTCDate", "2026.12.01"], ["UTCTime", "10:00:00"], ["Variant", "Standard"], ["Annotator", "https://lichess.org/@/fakeauthor"],
+    ["StudyName", `Generic ${id}`], ["ChapterName", name], ["ChapterURL", `https://lichess.org/study/${id}/${name.replace(/\W/g, "").padEnd(8, "x").slice(0, 8)}`],
+  ].map(([k, v]) => `[${k} "${v}"]`).join("\n") + "\n\n" + moves + "\n\n";
+  let text = chapter("First chapter", "{ A note in the generic study. } 1. e4 e5 2. Nf3 Nc6 *") + chapter("Second chapter", "1. d4 d5 2. c4 *");
+  for (let i = 1; i <= changes; i++) text += chapter("Added chapter " + i, "1. c4 e5 *");
+  return text;
+}
+// the study's text and Last-Modified (one more hour for each change), or null: no such study
+function studyOf(id) {
+  const changes = studyChanges.get(id) || 0;
+  const base = id === STUDY_ID ? Date.parse(STUDY_MODIFIED) : Date.parse("Tue, 01 Dec 2026 10:00:00 GMT");
+  const modified = new Date(base + changes * 3600e3).toUTCString();
+  if (id === STUDY_ID) {
+    const extra = genericStudy(id, changes).split("[Event ").slice(3).map((c) => "[Event " + c).join("");
+    return { text: STUDY_PGN + extra, modified };
+  }
+  if (id.startsWith("FkGone") || id.startsWith("NoSuch")) return null;
+  return { text: genericStudy(id, changes), modified };
+}
+// Lichess's list of a player's studies: Z_sl's own, a private one among them; Tactician's, public
+const LI_STUDIES = {
+  Z_sl: [["FkMine01", "My own opening notes", false], ["FkPriv01", "My private repertoire", true]],
+  Tactician: [["FkStudy1", "Fake Study", false], ["FkTact02", "Tactics by Tactician", false]],
+};
+
 function lichess(req, res, url, log, body = "") {
-  // a public study: every chapter in one PGN
-  const study = /^\/api\/study\/([^/]+)\.pgn$/.exec(url.pathname);
-  if (study && req.method === "GET") {
-    if (decodeURIComponent(study[1]) !== STUDY_ID) return json(res, 404, { error: "Not found" }, log);
+  // a player's studies (step 9)
+  const by = /^\/api\/study\/by\/([^/]+)$/.exec(url.pathname);
+  if (by && req.method === "GET") {
+    const name = decodeURIComponent(by[1]), signedIn = req.headers.authorization === "Bearer " + LI_TOKEN;
     log.status = 200;
-    res.writeHead(200, { "Content-Type": "application/x-chess-pgn", "Last-Modified": STUDY_MODIFIED });
-    return res.end(STUDY_PGN);
+    res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+    (LI_STUDIES[name] || []).forEach(([id, title, priv], i) => {
+      if (!priv || signedIn) res.write(JSON.stringify({ id, name: title, createdAt: Date.UTC(2026, 0, 5 + i), updatedAt: Date.UTC(2026, 10, 20 - i), topics: i ? [] : ["Opening"] }) + "\n");
+    });
+    return res.end();
+  }
+  // a study (GET: every chapter in one PGN; HEAD: only its Last-Modified)
+  const study = /^\/api\/study\/([^/]+)\.pgn$/.exec(url.pathname);
+  if (study && (req.method === "GET" || req.method === "HEAD")) {
+    const id = decodeURIComponent(study[1]), found = studyOf(id);
+    if (!found || id.startsWith("FkPriv") && req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 404, { error: "Not found" }, log);
+    log.status = 200;
+    res.writeHead(200, { "Content-Type": "application/x-chess-pgn", "Last-Modified": found.modified });
+    return res.end(found.text);
   }
   // a game's settings by id (the fair-play view's clock): JSON, no moves. Lichess's clock is in seconds here.
   const exp = /^\/game\/export\/([^/]+)$/.exec(url.pathname);
@@ -974,6 +1022,7 @@ function json(res, status, body, log) {
 // progress by the group before, which would hold the next one's fair-play lock, and no seek or challenge either.
 function liReset() {
   tbFail = { status: 0, count: 0 };
+  studyChanges.clear();
   liCodes.clear();
   liSeq = 0;
   liDeny = false;
@@ -999,10 +1048,10 @@ function start(port = 0) {
       return res.end(JSON.stringify({ seek: liSeek ? liSeek.form : null, in: all.filter((c) => c.direction === "in"), out: all.filter((c) => c.direction !== "in") }));
     }
     const site = url.pathname.startsWith("/lichess/") ? "lichess" : url.pathname.startsWith("/chesscom/") ? "chesscom" : url.pathname.startsWith("/explorer/") ? "explorer" : url.pathname.startsWith("/tablebase/") ? "tablebase" : "";
-    const log = { site, path: url.pathname.replace(/^\/(lichess|chesscom|explorer|tablebase)/, ""), query: Object.fromEntries(url.searchParams), ua: req.headers["user-agent"] || "", status: 0 };
+    const log = { site, method: req.method, path: url.pathname.replace(/^\/(lichess|chesscom|explorer|tablebase)/, ""), query: Object.fromEntries(url.searchParams), ua: req.headers["user-agent"] || "", auth: !!req.headers.authorization, status: 0 };
     requests.push(log);
     url.pathname = log.path;
-    if (req.method === "GET") {
+    if (req.method === "GET" || req.method === "HEAD" && site === "lichess") {
       if (site === "lichess") return lichess(req, res, url, log);
       if (site === "chesscom") return chesscom(req, res, url, log);
       if (site === "explorer") return explorer(req, res, url, log);
@@ -1015,6 +1064,13 @@ function start(port = 0) {
     req.on("end", () => {
       const body = Buffer.concat(chunks).toString();
       if (/application\/x-www-form-urlencoded/.test(req.headers["content-type"] || "")) log.form = Object.fromEntries(new URLSearchParams(body));
+      // the study finder's control: a study changes on Lichess (a new Last-Modified, one more chapter)
+      if (url.pathname === "/_fake/lichess/study" && req.method === "POST") {
+        let fields = {};
+        try { fields = JSON.parse(body || "{}"); } catch { /* none then */ }
+        studyChanges.set(fields.id, (studyChanges.get(fields.id) || 0) + 1);
+        return res.end("ok");
+      }
       // the study reader's control: the next tablebase requests fail
       if (url.pathname === "/_fake/tablebase/fail" && req.method === "POST") {
         let fields = {};

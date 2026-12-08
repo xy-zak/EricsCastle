@@ -236,7 +236,7 @@ func TestSignIn(t *testing.T) {
 		t.Errorf("token form: %v", form)
 	}
 	a, ok, err := s.store.Auth()
-	if err != nil || !ok || a.Username != "Z_sl" || a.Token != "lip_secret" || a.Invalid || len(a.Scopes) != 3 {
+	if err != nil || !ok || a.Username != "Z_sl" || a.Token != "lip_secret" || a.Invalid || len(a.Scopes) != 4 {
 		t.Fatalf("auth = %+v, ok=%v err=%v", a, ok, err)
 	}
 	// The account message, then the sync's own state.
