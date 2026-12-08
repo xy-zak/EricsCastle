@@ -56,8 +56,8 @@ export function sourceCell(s) {
   return document.createTextNode(sourceName(kind));
 }
 
-// a code a person typed, as language tags write it: "fr", "pt-BR"
-const CODE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
+// a code a person typed: two or three letters, "fr", "pt" (the store takes no region or script subtags)
+const CODE = /^[a-z]{2,3}$/i;
 
 // langPicker(value): a dropdown (Not set, English, Deutsch, Other…) and, under "Other…", a field for a short code.
 // value() is the code, "" for not set, or null for a code that isn't one (the field says so, in place).
@@ -71,7 +71,7 @@ export function langPicker(value = "", { id = "" } = {}) {
   const code = el("input", "field st-code");
   code.placeholder = t("study.lang.codePlaceholder");
   code.setAttribute("aria-label", t("study.lang.code"));
-  code.maxLength = 12;
+  code.maxLength = 3;
   code.spellcheck = false;
   code.autocomplete = "off";
   code.hidden = true;

@@ -106,18 +106,18 @@ export class TreeMoves {
   }
 
   // find(n): the path of the n-th move of the variation, playing its moves from mainline ply `at` down the tree; null
-  // when one of them isn't there. Siblings may play the same move (two top-level variations that begin alike are one node
-  // in the tree, but a hand-built tree needn't be): every way is tried. A saved variation starts at its own block.
+  // when one of them isn't there. Siblings may play the same move (a hand-built tree needn't merge them): every way is
+  // tried, a saved variation's own block first. Two saved variations that begin alike are one block in the tree (the
+  // first one's rav on it), so the other is found inside it too.
   find(n) {
     const a = this.a, vr = a.vr;
     if (!vr || n < 1 || n > vr.moves.length) return null;
     const want = a.vrFrom != null ? a.saved[a.vrFrom]?.n : 0;
     const go = (path, i) => {
       if (i === n) return path;
-      const kids = childrenAt(this.tree, path) || [];
+      let kids = (childrenAt(this.tree, path) || []).filter((k) => k.node.uci === vr.moves[i].uci);
+      if (i === 0 && want) kids = [...kids.filter((k) => k.node.rav === want), ...kids.filter((k) => k.node.rav !== want)];
       for (const k of kids) {
-        if (k.node.uci !== vr.moves[i].uci) continue;
-        if (i === 0 && want && k.node.rav && k.node.rav !== want) continue;
         const found = go(k.path, i + 1);
         if (found != null) return found;
       }

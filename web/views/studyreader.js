@@ -26,13 +26,17 @@
 // tree holds the note of the node on show: an "Add a note" button when it has none, else a text area with the note. It
 // is saved as he types (PUT /api/studies/<id>/notes, NOTE_AFTER ms after the last key, one request at a time), says
 // "Saved" quietly, and says so when it can't; moving to another node, leaving the chapter or closing the page sends
-// what is pending first, so nothing typed is lost. In an explored line there is no node to attach a note to: the box is
+// what is pending first, so nothing typed is lost. A save that fails after the reader moved on (its box is gone) is not
+// lost either: it goes to `pending` (below), which outlives the reader, and is sent again with the next save, the next
+// flush, on arriving at a chapter, on leaving, and by a timer; a toast says so with the server's sentence, and the
+// note stays shown in the tree (it is still going to be saved, and the toast said it isn't yet). A refusal that no
+// retry can fix (a 4xx) is said and the tree goes back to what the server has. In an explored line there is no node to attach a note to: the box is
 // hidden. An empty text removes the note.
 //
 // The keys are Analyse's small set, for this view only: ← →, Home End, f, and Esc to leave an explored line. They
 // stay out of a text area (ui.js's key() leaves typing alone), and Esc there gives the focus back.
 import { S, app, fairLocked, fairSentence, fairGame } from "../state.js";
-import { api, el, esc, dropdown, key, withKey, stored } from "../ui.js";
+import { api, el, esc, dropdown, key, withKey, stored, toast } from "../ui.js";
 import { Chess } from "../vendor/chess.js";
 import { Board } from "../board/board.js";
 import { MoveTree, at, walk, prevPath, nextPath, childrenAt } from "../analysis/movetree.js";
@@ -58,6 +62,95 @@ const SHAPE = { green: "green", red: "del", yellow: "yellow", blue: "blue" };
 const enc = encodeURIComponent;
 
 let view = null;  // the reader on screen, for the keys (registered once, at the end)
+
+// ── notes that couldn't be saved after their box was gone ──
+// pending: "<study>|<chapter>|<note id>" → { study, chapter, id, text, what, seq, tries, told, busy }: the newest text
+// of each note whose save failed with nobody looking at its box. Module-level, so it outlives the reader (moving to
+// another chapter makes a new one). noteQ keeps every note save, a new one or a retry, one at a time and in order;
+// latest says which save of a note is the newest, so an older one failing late never brings its text back.
+const pending = new Map();
+const latest = new Map();
+let noteQ = Promise.resolve();
+let noteSeq = 0;
+let retryT = 0;
+const RETRY_AFTER = 5000, RETRY_MAX = 60000;  // ms: the first retry, and the longest wait between two
+
+const pendKey = (e) => `${e.study}|${e.chapter}|${e.id}`;
+const noteUrl = (e) => `/api/studies/${enc(e.study)}/notes`;
+const noteBody = (e) => { const [key, uci] = e.id.split("|"); return { chapter: e.chapter, key, uci, text: e.text }; };
+// a failure another try can cure: no answer, a busy or failing server; a 400 or 404 is a no
+const retryable = (err) => !err?.status || err.status >= 500 || err.status === 408 || err.status === 429;
+
+// the reader on screen, if it is on this note's chapter
+const showing = (e) => (view && view.id === e.study && view.n === e.chapter ? view : null);
+
+// a save that failed with its box gone
+function noteFailed(e, err) {
+  const pk = pendKey(e);
+  if (latest.get(pk) !== e.seq) return;  // a newer text of this note has been sent since: this one no longer matters
+  const why = err?.message || "";
+  if (retryable(err)) {
+    pending.set(pk, e);
+    if (!e.told) {
+      e.told = true;
+      toast(t("study.rd.note.kept", { what: e.what, why }));
+    }
+    scheduleRetry();
+    return;
+  }
+  noteRefused(e, why);
+}
+// the server won't take the note, whatever is tried: said, and the tree goes back to what the server has
+function noteRefused(e, why) {
+  pending.delete(pendKey(e));
+  toast(t("study.rd.note.lost", { what: e.what, why }));
+  showing(e)?.unshow(e.id, e.text.replace(/\s+$/, ""));
+}
+// the server has it: a note that was waiting says so, and the box of it on screen stops saying it failed
+function noteConfirmed(e) {
+  if (e.told) toast(t("study.rd.note.savedLater", { what: e.what }));
+  const r = showing(e);
+  if (!r) return;
+  r.noteKnown(e.id, e.text.replace(/\s+$/, ""));
+  if (r.nb?.id === e.id && !r.nb.dirty) {
+    r.nb.failed = null;
+    r.noteSay(true);
+  }
+}
+function scheduleRetry() {
+  if (retryT || !pending.size) return;
+  const tries = Math.max(...[...pending.values()].map((e) => e.tries));
+  retryT = setTimeout(() => { retryT = 0; retryPending(); }, Math.min(RETRY_AFTER * 2 ** tries, RETRY_MAX));
+}
+// retryPending(): every note that is waiting is sent again (once each at a time). keepalive is the page closing: the
+// requests are sent to outlive it and nothing is waited for.
+function retryPending({ keepalive = false } = {}) {
+  clearTimeout(retryT);
+  retryT = 0;
+  for (const [pk, e] of [...pending]) {
+    if (keepalive) {
+      try {
+        fetch(noteUrl(e), { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(noteBody(e)) }).catch(() => {});
+      } catch { /* it stays as it was */ }
+      continue;
+    }
+    if (e.busy) continue;
+    e.busy = true;
+    e.tries++;
+    const send = () => api(noteUrl(e), { method: "PUT", body: noteBody(e) });
+    noteQ = noteQ.then(send, send).then(() => {
+      e.busy = false;
+      if (pending.get(pk) !== e) return;  // a newer text took its place
+      pending.delete(pk);
+      noteConfirmed(e);
+    }, (err) => {
+      e.busy = false;
+      if (pending.get(pk) !== e) return;
+      if (!retryable(err)) noteRefused(e, err?.message || "");
+    });
+  }
+  if (!keepalive) noteQ = noteQ.then(scheduleRetry);
+}
 
 // renderReader(root, id, chapter, path): draws the reader into the view and returns its cleanup. chapter is a number;
 // path is the address's, "" for the chapter's start.
@@ -94,8 +187,8 @@ class Reader {
     this.wbMemo = new Map();  // the position's key → Wikibooks' answer, for this view's life
     this.notes = new Map();   // "<key>|<uci>" → Eric's note, for the chapter on show
     this.nk = new Map();      // path → the "<key>|<uci>" of the node's note ("" the start's)
-    this.nb = null;           // the note box's state: { id, text, open, dirty, timer, failed }
-    this.noteQ = Promise.resolve();  // saves go one at a time, in order
+    this.base = new Map();    // "<key>|<uci>" → the note as the server has it, for the chapter on show
+    this.nb = null;           // the note box's state: { id, what, text, open, dirty, timer, failed }
     this.onFair = () => this.fairChanged();
     document.addEventListener("fairplay", this.onFair);
     this.onHide = () => this.leaving();
@@ -130,6 +223,7 @@ class Reader {
     this.study = study;
     this.ch = ch;
     this.indexNotes();
+    retryPending();  // arriving is a good time to send what couldn't be sent
     const r = this.resume;
     this.resume = null;
     const p = r ? r.path : this.want;
@@ -518,8 +612,29 @@ class Reader {
   indexNotes() {
     const ch = this.ch;
     this.notes = new Map((Array.isArray(ch.notes) ? ch.notes : []).map((n) => [`${n.key}|${n.uci}`, n.text]));
+    this.base = new Map(this.notes);
     this.nk = new Map([["", `${ch.startKey}|`]]);
     walk(ch, (path, n, parent) => this.nk.set(path, `${parent ? parent.key : ch.startKey}|${n.uci}`));
+    for (const e of pending.values()) {  // notes still on their way are the newest word, whatever the server has
+      if (e.study !== this.id || e.chapter !== this.n) continue;
+      const kept = e.text.replace(/\s+$/, "");
+      if (kept) this.notes.set(e.id, kept);
+      else this.notes.delete(e.id);
+    }
+  }
+  // noteKnown(id, text): the server has this text for the note now
+  noteKnown(id, text) {
+    if (text) this.base.set(id, text);
+    else this.base.delete(id);
+  }
+  // unshow(id, text): the server refused this text, so if the tree still shows it, it shows what the server has again
+  unshow(id, text) {
+    if (this.dead || (this.notes.get(id) || "") !== text) return;
+    const b = this.base.get(id);
+    if (b) this.notes.set(id, b);
+    else this.notes.delete(id);
+    if (this.tree) this.tree.refresh();
+    else if (this.bare) this.drawBare();
   }
   // the words the note box is headed by: the node it is on
   noteTitle() {
@@ -542,7 +657,7 @@ class Reader {
     host.hidden = id === null;
     if (id === null) return;
     const text = this.notes.get(id) || "";
-    this.nb = { id, text, open: text !== "", dirty: false, timer: 0, failed: null };
+    this.nb = { id, what: this.noteTitle(), text, open: text !== "", dirty: false, timer: 0, failed: null };
     this.noteDraw();
   }
   noteDraw() {
@@ -586,11 +701,17 @@ class Reader {
   }
   // noteSave(nb): send nb's text if it changed since it was last sent; the tree shows it at once. nb is the box the text
   // was typed in, which may no longer be the one on show (the reader moved on): its own id says where the note goes.
+  // If the send fails while the box is on show, the box says so and the text is sent again with the next key or when
+  // the reader moves on; if the box is gone by then, the note goes to `pending` (noteFailed).
   noteSave(nb, { keepalive = false } = {}) {
     clearTimeout(nb.timer);
     if (!nb.dirty || !this.ch) return;
     nb.dirty = false;
-    const text = nb.text, [key, uci] = nb.id.split("|"), body = { chapter: this.n, key, uci, text };
+    const text = nb.text;
+    const e = { study: this.id, chapter: this.n, id: nb.id, text, what: nb.what, seq: ++noteSeq, tries: 0, told: false, busy: false };
+    const pk = pendKey(e);
+    latest.set(pk, e.seq);
+    pending.delete(pk);  // this text is newer than any that is waiting
     const kept = text.replace(/\s+$/, "");
     if ((this.notes.get(nb.id) || "") !== kept) {
       if (kept) this.notes.set(nb.id, kept);
@@ -598,21 +719,26 @@ class Reader {
       if (this.tree) this.tree.refresh();
       else if (this.bare) this.drawBare();
     }
-    const url = `/api/studies/${enc(this.id)}/notes`;
     if (keepalive) {  // the page is closing
       try {
-        fetch(url, { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+        fetch(noteUrl(e), { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(noteBody(e)) }).catch(() => {});
       } catch { /* the note is as it was last saved */ }
       return;
     }
-    const send = () => api(url, { method: "PUT", body });
-    this.noteQ = this.noteQ.then(send, send).then(() => {
+    const send = () => api(noteUrl(e), { method: "PUT", body: noteBody(e) });
+    noteQ = noteQ.then(send, send).then(() => {
       nb.failed = null;
+      this.noteKnown(nb.id, kept);
       if (this.nb === nb && !nb.dirty) this.noteSay(true);
+      retryPending();  // the server answers: whatever else is waiting may go now
     }, (err) => {
-      nb.failed = err || { message: "" };
-      nb.dirty = true;  // sent again with the next key, or when the reader moves on
-      if (this.nb === nb) this.noteSay();
+      if (this.nb === nb) {
+        nb.failed = err || { message: "" };
+        nb.dirty = true;  // sent again with the next key, or when the reader moves on
+        this.noteSay();
+      } else {
+        noteFailed(e, err);
+      }
     });
   }
   // flushNote(): whatever is pending goes now
@@ -636,6 +762,7 @@ class Reader {
   // the page is closing or reloading: a request that survives it
   leaving() {
     this.flushNote({ keepalive: true });
+    retryPending({ keepalive: true });
     clearTimeout(this.placeT);
     if (!this.dirty || !this.ch) return;
     this.dirty = false;
@@ -846,6 +973,7 @@ class Reader {
   // taking the board, the tree and the engine down (the lock, an error, leaving); the page's own events stay for load()
   teardown() {
     this.flushNote();
+    retryPending();
     clearTimeout(this.nb?.timer);
     this.nb = null;
     if (this.mode === "ready") {

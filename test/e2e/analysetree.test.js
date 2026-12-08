@@ -244,6 +244,22 @@ const PGN = fs.readFileSync(__dirname + '/fixtures/analysetree.pgn', 'utf8');
   ok((await cur()) === '2' && (await count('.an-moves .mt-vbtn')) === 0, 'the last one removed: back at the game, no blocks left; the game stays annotated (its comments)');
   ok((await count('.an-moves .movetree')) === 1, 'the tree is still shown');
 
+  // ── two saved variations that begin alike: one block in the tree (the first's rav on it), the second found inside it ──
+  for (const moves of [['f1c4', 'g8f6'], ['f1c4', 'f8c5', 'c2c3']]) {
+    ok((await api(page, `/api/games/${A}/variations`, { method: 'POST', body: { at: 2, moves } })).status === 200, 'saved 2.' + moves.join(' '));
+  }
+  await page.reload();
+  await page.waitForSelector('.an-moves.an-treeon .movetree .mt-m');
+  await installT();
+  await settle();
+  ok((await count('.an-moves .mt-var')) === 1, 'they are one block in the tree');
+  await page.locator('.an-moves .mt-var .mt-m', { hasText: /^c3/ }).first().click();
+  await settle();
+  ok((await curSan()) === 'c3' && (await board(fenOf('e4', 'e5', 'Bc4', 'Bc5', 'c3'))) === 'same', 'the second one\'s last move, picked in the block: inked, the board there');
+  ok((await count('.an-moves .ml-var')) === 0 || await page.locator('.an-moves .movelist').isHidden(), 'and it is not shown again as a row under the tree (it is in the game)');
+  await key('ArrowLeft');
+  ok((await curSan()) === 'Bc5', '← steps back inside the block');
+
   // ── a plain game: the MoveList, as before ──
   await page.goto(BASE + '#/analyse/' + P);
   await page.waitForSelector('.an-moves .ml-grid');

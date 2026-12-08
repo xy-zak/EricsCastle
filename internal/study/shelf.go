@@ -33,7 +33,7 @@ type Store interface {
 	WriteCache(name string, v any) error
 	AddStudy(id string, meta store.StudyMeta, pgn []byte) error
 	UpdateStudyMeta(id string, fn func(*store.StudyMeta)) (store.StudyMeta, error)
-	ReplaceStudy(id string, pgn []byte, fn func(*store.StudyMeta)) (store.StudyMeta, error)
+	ReplaceStudy(id string, pgn []byte, fn func(*store.StudyMeta), side func(map[string]json.RawMessage) error) (store.StudyMeta, error)
 	DeleteStudy(id string) (string, error)
 	RestoreStudy(key string) (string, error)
 	StudySide(id string) (json.RawMessage, error)
@@ -541,18 +541,30 @@ func (s *Shelf) Chapter(id string, n int, words msg.Words) (ChapterView, error) 
 	if err != nil {
 		return ChapterView{}, err
 	}
+	// chapter n is the n-th game that reads as a tree, as read numbered them (pgn.ParseTree leaves out a game whose
+	// tree can't be built), so a game left out never shifts the later chapters onto the wrong games
 	games, _ := pgn.Parse(string(text))
-	if n > len(games) {
-		return ChapterView{}, errNoChapter.Wrap(store.ErrNotFound, "n", n) // the file changed since it was read
+	var g *pgn.Game
+	for i, seen := 0, 0; i < len(games) && g == nil; i++ {
+		if _, err := pgn.TreeOf(games[i]); err == nil {
+			if seen++; seen == n {
+				g = games[i]
+			}
+		}
 	}
-	g := games[n-1]
-	trees, _ := pgn.ParseTree(g.Raw)
-	if len(trees) == 0 {
-		return ChapterView{}, errNoChapter.Wrap(store.ErrNotFound, "n", n)
+	var tree *pgn.Tree
+	if g != nil {
+		// read again from the game's own text: chapterView counts its warnings' lines from the game's first line
+		if trees, _ := pgn.ParseTree(g.Raw); len(trees) > 0 {
+			tree = trees[0]
+		}
+	}
+	if tree == nil {
+		return ChapterView{}, errNoChapter.Wrap(store.ErrNotFound, "n", n) // the file changed since it was read
 	}
 	side, err := s.st.StudySide(id)
 	if err != nil {
 		return ChapterView{}, err
 	}
-	return chapterView(info, trees[0], g, side, words), nil
+	return chapterView(info, tree, g, side, words), nil
 }

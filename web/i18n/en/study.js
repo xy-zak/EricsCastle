@@ -48,7 +48,7 @@ export default {
   "study.lang.other": "Other…",
   "study.lang.code": "Language code",
   "study.lang.codePlaceholder": "Code, such as fr",
-  "study.lang.bad": "A language code is two or three letters, such as fr or pt-BR.",
+  "study.lang.bad": "A language code is two or three letters, such as fr or pt.",
 
   // ── an empty shelf, and a filter that matches nothing ──
   "study.empty": "Your shelf is empty.",
@@ -237,6 +237,9 @@ export default {
   "study.rd.note.placeholder": "Write what you want to remember about this position…",
   "study.rd.note.saved": "Saved",
   "study.rd.note.failed": "Your note couldn't be saved: {why}",
+  "study.rd.note.kept": "{what} couldn't be saved: {why} It is kept and sent again.",
+  "study.rd.note.lost": "{what} couldn't be saved: {why}",
+  "study.rd.note.savedLater": "{what} is saved now.",
 
   // Step 9: finding studies
   "study.cat.title": "Catalogue",

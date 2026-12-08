@@ -1,6 +1,7 @@
 package study
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -87,10 +88,11 @@ func joinECO(a, b []string) []string {
 // Refresh puts a fresh copy of a Lichess study in place of the one on the shelf: text is the study's PGN as Lichess
 // gave it just now, modified its Last-Modified (zero when it gave none). The file is replaced, and the chapters, the
 // ECO codes, source.fetched and source.modified are made anew; what Eric edited (title, language, topics) stays,
-// and so does his side file (his place, the chapters read, his notes), which isn't touched: a place in a chapter
-// the study no longer has is the reader's to deal with. changed says whether the text differs from the copy. A text
-// with no chapter is an error and leaves the copy as it is. It wraps store.ErrNotFound for a study that isn't there
-// and store.ErrInvalid for one that didn't come from Lichess.
+// and so does his side file (his place, the chapters read, his notes), but its chapter numbers follow the chapters
+// to their new places (remap.go): by each chapter's Lichess id, so an inserted, deleted or reordered chapter doesn't
+// hand his notes to another chapter, and the notes of a chapter that is gone are kept as orphans. changed says
+// whether the text differs from the copy. A text with no chapter is an error and leaves the copy as it is. It wraps
+// store.ErrNotFound for a study that isn't there and store.ErrInvalid for one that didn't come from Lichess.
 func (s *Shelf) Refresh(id, text string, modified time.Time, words msg.Words) (in Info, changed bool, err error) {
 	if err := s.load(); err != nil {
 		return Info{}, false, err
@@ -130,12 +132,16 @@ func (s *Shelf) Refresh(id, text string, modified time.Time, words msg.Words) (i
 			extra = ce.ECO
 		}
 	}
+	cm := mapChapters(e.chapters, p.chapters)
 	m, err := s.st.ReplaceStudy(id, []byte(text), func(m *store.StudyMeta) {
 		m.Chapters, m.ECO = len(p.chapters), joinECO(p.ecos(), extra)
 		m.Source.Fetched, m.Source.Modified = now, modified
 		if m.Author == "" {
 			m.Author = lichessAuthor(p.annotator)
 		}
+	}, func(side map[string]json.RawMessage) error {
+		cm.remapSide(side)
+		return nil
 	})
 	if err != nil {
 		return Info{}, false, err

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -54,7 +55,7 @@ func TestUpdateStudySideKeepsWhatItDoesNotTouch(t *testing.T) {
 	}); !errors.Is(err, boom) {
 		t.Errorf("error = %v", err)
 	}
-	if b2, _ := s.StudySide(studyID); string(b2) != string(b) {
+	if b2, _ := s.StudySide(studyID); !bytes.Equal(b2, b) {
 		t.Errorf("a failed change was written: %s", b2)
 	}
 	// no such study, bad id
@@ -113,5 +114,68 @@ func TestUpdateStudySideConcurrent(t *testing.T) {
 	var got map[string]int
 	if err := json.Unmarshal(b, &got); err != nil || len(got) != 6 {
 		t.Errorf("side = %s, %v", b, err)
+	}
+}
+
+func TestReplaceStudyChangesTheSideFileInTheSameStep(t *testing.T) {
+	s := openStudies(t)
+	if err := s.AddStudy(studyID, studyMeta(), []byte(studyPGN)); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(s.Root(), "studies", studyID+".json")
+	noop := func(*StudyMeta) {}
+
+	// side given but changing nothing: a study with no side file doesn't get one
+	if _, err := s.ReplaceStudy(studyID, []byte("new one\n"), noop, func(map[string]json.RawMessage) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a side file appeared: %v", err)
+	}
+
+	// side nil: the side file is not touched; side given: it is changed (the orphans field is just another field)
+	if err := os.WriteFile(path, []byte(`{"notes":{"2|k|":"hi"},"drill":{"x":1}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReplaceStudy(studyID, []byte("two\n"), noop, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != `{"notes":{"2|k|":"hi"},"drill":{"x":1}}` { // not even re-indented
+		t.Errorf("side = %s", b)
+	}
+	if _, err := s.ReplaceStudy(studyID, []byte("three\n"), noop, func(side map[string]json.RawMessage) error {
+		side["notes"] = json.RawMessage(`{"3|k|":"hi"}`)
+		side["orphans"] = json.RawMessage(`{"abcd|k|":"gone"}`)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := s.StudySide(studyID)
+	var side map[string]json.RawMessage
+	compact := func(r json.RawMessage) string {
+		var out bytes.Buffer
+		_ = json.Compact(&out, r)
+		return out.String()
+	}
+	if err := json.Unmarshal(b, &side); err != nil || compact(side["notes"]) != `{"3|k|":"hi"}` || compact(side["orphans"]) != `{"abcd|k|":"gone"}` || compact(side["drill"]) != `{"x":1}` {
+		t.Errorf("side = %s, %v", b, err)
+	}
+	if p, _ := s.ReadStudyPGN(studyID); string(p) != "three\n" {
+		t.Errorf("pgn = %q", p)
+	}
+
+	// an error from side writes nothing, the PGN included
+	wantErr := errors.New("no")
+	if _, err := s.ReplaceStudy(studyID, []byte("four\n"), noop, func(side map[string]json.RawMessage) error {
+		side["notes"] = json.RawMessage(`{}`)
+		return wantErr
+	}); !errors.Is(err, wantErr) {
+		t.Fatalf("err = %v", err)
+	}
+	if p, _ := s.ReadStudyPGN(studyID); string(p) != "three\n" {
+		t.Errorf("pgn after the error = %q", p)
+	}
+	if b2, _ := s.StudySide(studyID); !bytes.Equal(b2, b) {
+		t.Errorf("side after the error = %s", b2)
 	}
 }

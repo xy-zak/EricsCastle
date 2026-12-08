@@ -284,3 +284,33 @@ func TestStudyID(t *testing.T) {
 		t.Errorf("ids %q %q", a, b)
 	}
 }
+
+// cancelAfter is a page source that ends the request's context once it has given n pages, and still answers, as
+// Cache.Get does (the fetch outlives the request, for the cache).
+type cancelAfter struct {
+	*mapSource
+	n      int
+	cancel context.CancelFunc
+}
+
+func (c *cancelAfter) Page(ctx context.Context, title string) (*Page, error) {
+	p, err := c.mapSource.Page(ctx, title)
+	if c.n--; c.n <= 0 {
+		c.cancel()
+	}
+	return p, err
+}
+
+// A study whose request ends (the tab closed, the time limit) asks for no more pages and isn't made.
+func TestStudyStopsWhenTheRequestEnds(t *testing.T) {
+	b, src := ruyBuilder(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	b.Pages = &cancelAfter{mapSource: src, n: 2, cancel: cancel}
+	if res, err := b.Study(ctx, tRuy, 2, 64); !errors.Is(err, context.Canceled) || res != nil {
+		t.Errorf("Study = %+v, %v; want context.Canceled", res, err)
+	}
+	if len(src.asked) != 2 {
+		t.Errorf("asked %v after the request ended; want the 2 pages before it", src.asked)
+	}
+}

@@ -3,7 +3,7 @@
 // and Continue reading (or Start reading), Edit, Download PGN and Delete. A study from Lichess also says when it was
 // fetched, whether it has changed on Lichess since (a HEAD, GET /api/studies/<id>/source), and has Fetch again (POST
 // .../refresh). renderStudy draws the page into the view and returns its cleanup.
-import { app } from "../state.js";
+import { app, fairLocked, fairSentence } from "../state.js";
 import { api, el, button, toast } from "../ui.js";
 import { movesOf } from "../words.js";
 import { t, num } from "../i18n/i18n.js";
@@ -76,6 +76,9 @@ class Page {
     dl.setAttribute("download", "");
     dl.dataset.tip = t("study.page.downloadTip");
     dl.dataset.download = "";
+    // the file is behind the fair-play lock (Eric's notes are an aid): during a Lichess game the click says so, rather
+    // than saving the server's refusal as a file
+    dl.addEventListener("click", (e) => { if (fairLocked()) { e.preventDefault(); toast(fairSentence()); } });
     const del = button(t("study.page.delete"), async () => {
       if (await deleteStudy(s)) app.go("study");
     }, "do stop");

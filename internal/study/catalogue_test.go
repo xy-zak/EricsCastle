@@ -1,6 +1,7 @@
 package study
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -266,19 +267,21 @@ func TestRefresh(t *testing.T) {
 	if src := got.Source; src.Kind != "lichess" || src.Study != "ABCDEFGH" || !src.Fetched.Equal(s.Now()) || !src.Modified.Equal(mod) {
 		t.Errorf("source = %+v", src)
 	}
-	// the side file is untouched, byte for byte; the place is still there, in a chapter that is gone
-	if sideAfter, _ := st.StudySide(id); string(sideAfter) != string(sideBefore) {
+	// chapter 1 is still chapter 1, so its note stays as it was; the place and the read mark were in chapter 3, which
+	// is gone, so they are dropped (and chapter 3 had no notes, so there are no orphans)
+	sideAfter, _ := st.StudySide(id)
+	if !strings.Contains(compactJSON(sideAfter), `"notes":{"1|key|e2e4":"my note"}`) || strings.Contains(string(sideAfter), "orphans") {
 		t.Errorf("side file changed:\n%s\nwas\n%s", sideAfter, sideBefore)
 	}
-	if got.Place == nil || got.Place.Chapter != 3 || got.Read != 1 {
+	if got.Place != nil || got.Read != 0 {
 		t.Errorf("place = %+v, read %d", got.Place, got.Read)
 	}
-	// the file, the shelf in memory and the cache hold the new copy; nothing breaks on a place with no chapter
+	// the file, the shelf in memory and the cache hold the new copy
 	if b, _ := st.ReadStudyPGN(id); string(b) != strings.TrimRight(fresh, "\n")+"\n" {
 		t.Errorf("file = %q", b)
 	}
 	d, err := s.Get(id)
-	if err != nil || len(d.Chapters) != 1 || d.Chapters[0].Plies != 4 || d.Title != "My own title" || d.Place == nil {
+	if err != nil || len(d.Chapters) != 1 || d.Chapters[0].Plies != 4 || d.Title != "My own title" || d.Place != nil {
 		t.Fatalf("Get = %+v, %v", d, err)
 	}
 	if _, err := s.Chapter(id, 3, nil); !errors.Is(err, store.ErrNotFound) {
@@ -404,4 +407,11 @@ func TestChanged(t *testing.T) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
+}
+
+// compactJSON is raw without the white space between tokens (the side file is written indented).
+func compactJSON(raw []byte) string {
+	var b bytes.Buffer
+	_ = json.Compact(&b, raw)
+	return b.String()
 }

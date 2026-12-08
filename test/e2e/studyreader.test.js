@@ -463,8 +463,15 @@ if (!FAKE) {
   const refusedTb = await api('/api/tablebase?fen=' + encodeURIComponent('8/8/8/4k3/8/8/2Q5/4K3 w - - 0 1'));
   ok(refused.status === 403 && refusedTb.status === 403, 'the server refuses the chapter and the tablebase while it lasts');
   await shot('reader-locked');
+  // the study's page: Download PGN says the lock's sentence instead of saving the server's refusal as a file
+  await open(ID, '[data-download]');
+  let downloaded = false;
+  page.once('download', () => { downloaded = true; });
+  await page.click('[data-download]');
+  await until(async () => (await page.locator('.toast .toast-t').last().textContent().catch(() => '')).includes(sentence), 5000);
+  ok(!downloaded && (await page.locator('.toast .toast-t').last().textContent()).includes(sentence), 'Download PGN during the game: the lock\'s sentence, no file');
   // a reload during the game: the lock again
-  await page.reload();
+  await open(ID + '/1/3', '.rd-lock');
   await page.waitForSelector('.rd-lock');
   ok((await page.textContent('.rd-lock')).includes(sentence), 'opened during the game: the same sentence');
   await page.evaluate(() => { window.__same = 1; });

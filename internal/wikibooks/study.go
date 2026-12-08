@@ -96,6 +96,10 @@ func (b *Builder) Study(ctx context.Context, title string, depth, max int) (*Res
 
 	var games []string
 	for i, t := range titles {
+		// a page being fetched finishes for the cache (Cache.Get), but no next one is asked once the request has ended
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		p, err := b.Pages.Page(ctx, t)
 		if err != nil {
 			if i > 0 && !errors.Is(err, ErrBusy) && ctx.Err() == nil {

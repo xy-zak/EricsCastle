@@ -49,7 +49,7 @@ export default {
   "study.lang.other": "Andere …",
   "study.lang.code": "Sprachkürzel",
   "study.lang.codePlaceholder": "Kürzel, z. B. fr",
-  "study.lang.bad": "Ein Sprachkürzel besteht aus zwei oder drei Buchstaben, z. B. fr oder pt-BR.",
+  "study.lang.bad": "Ein Sprachkürzel besteht aus zwei oder drei Buchstaben, z. B. fr oder pt.",
 
   // ── ein leeres Regal und ein Filter, der nichts findet ──
   "study.empty": "Dein Regal ist leer.",
@@ -238,6 +238,9 @@ export default {
   "study.rd.note.placeholder": "Schreib auf, was du dir zu dieser Stellung merken willst …",
   "study.rd.note.saved": "Gespeichert",
   "study.rd.note.failed": "Deine Notiz ließ sich nicht speichern: {why}",
+  "study.rd.note.kept": "{what} ließ sich nicht speichern: {why} Sie bleibt erhalten und wird noch einmal gesendet.",
+  "study.rd.note.lost": "{what} ließ sich nicht speichern: {why}",
+  "study.rd.note.savedLater": "{what} ist jetzt gespeichert.",
 
   // Step 9: Studien finden
   "study.cat.title": "Katalog",

@@ -6,7 +6,8 @@
 // in the export (/pgn), the same note at both nodes of a transposition, an inline note inside a nested variation,
 // editing and clearing, moving away while typing (it is saved first), a note on the start with the chapter's opening
 // comment and one on a chapter with no moves, the reader's keys staying out of the text area, the box hidden in an
-// explored line, a failed save saying so, light and dark, the German words, phone width, console errors.
+// explored line, a failed save saying so, a failed save after moving on (a toast, kept, sent again later; a refusal
+// puts the tree back), light and dark, the German words, phone width, console errors.
 // Screenshots go to ./shots/.
 const fs = require('fs');
 const { ok, done, until, still, frames, launch, watch, api: pageApi, request, wait, shot: snap } = require('./lib.js');
@@ -17,7 +18,7 @@ const PGN = fs.readFileSync(__dirname + '/fixtures/studynotes.pgn', 'utf8');
 (async () => {
   const { browser, page } = await launch();
   // the failed save below is asked for: the server is made to refuse it
-  const expected = (status, url) => /\/api\/studies\/[^/]+\/notes$/.test(url) && status === 400;
+  const expected = (status, url) => /\/api\/studies\/[^/]+\/notes$/.test(url) && (status === 400 || status === 500);
   const errors = watch(page, {
     expected,
     ignoreFailed: (url, text) => /\/ws$/.test(url) || (/\/(place|notes)$/.test(url) && text === 'net::ERR_ABORTED') || (/\/api\/(openings|tablebase|studies)/.test(url) && text === 'net::ERR_ABORTED'),
@@ -228,6 +229,44 @@ const PGN = fs.readFileSync(__dirname + '/fixtures/studynotes.pgn', 'utf8');
   ok((await chapterNotes(ID, 3))[0]?.text === 'Will not save!', 'and it arrived');
   await area().fill('');
   ok(await saved(), 'cleared');
+
+  // ── a save that fails after the reader moved on is not lost ──
+  const toastText = () => page.evaluate(() => document.querySelector('.toast.on')?.textContent || '');
+  const noteIn = async (n, text) => (await chapterNotes(ID, n)).find((x) => x.text === text);
+  await open(ID + '/1/5');
+  await page.route('**/api/studies/*/notes', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'The server is busy.' }) }));
+  await page.click('[data-note-add]');
+  await page.keyboard.type('Kept for later');
+  await page.keyboard.press('Escape');  // out of the text area, so → is the reader's
+  await page.keyboard.press('ArrowRight');  // moving on sends the note first: it fails with its box gone
+  await frames(page);
+  ok(await cur() === '6', 'the reader moved on to ' + await cur());
+  await until(async () => /couldn't be saved/.test(await toastText()), 6000);
+  ok(await toastText() === 'Your note on 3. Bb5 couldn\'t be saved: The server is busy. It is kept and sent again.', 'a toast says so, with the server\'s sentence: ' + await toastText());
+  ok((await grab('.movetree .mt-note[data-note="5"]')).map(words)[0] === 'Your note Kept for later', 'the tree still shows the note, which is still going to be saved');
+  ok(!(await noteIn(1, 'Kept for later')), 'the server hasn\'t got it');
+  // the server answers again: the note is sent again by itself, and the toast says it is saved
+  await page.unroute('**/api/studies/*/notes');
+  await until(async () => !!(await noteIn(1, 'Kept for later')), 20000);
+  ok(!!(await noteIn(1, 'Kept for later')), 'later it was sent again and saved');
+  await until(async () => /is saved now/.test(await toastText()), 6000);
+  ok(await toastText() === 'Your note on 3. Bb5 is saved now.', 'and the toast says so: ' + await toastText());
+  await open(ID + '/1/5');
+  ok(await areaText() === 'Kept for later', 'a reload shows the note');
+  // a refusal (a 400) can't be cured by trying again: said, and the tree goes back to what the server has
+  await page.route('**/api/studies/*/notes', (route) => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'That note is too much.' }) }));
+  await area().fill('Refused text');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ArrowRight');
+  await frames(page);
+  await until(async () => /couldn't be saved/.test(await toastText()), 6000);
+  ok(await toastText() === 'Your note on 3. Bb5 couldn\'t be saved: That note is too much.', 'a refusal is said, with no promise to send it again: ' + await toastText());
+  ok((await grab('.movetree .mt-note[data-note="5"]')).map(words)[0] === 'Your note Kept for later', 'the tree shows what the server has again');
+  await page.unroute('**/api/studies/*/notes');
+  await goPath('5');
+  await area().fill('');
+  ok(await saved(), 'cleared');
+  ok(!(await noteIn(1, 'Kept for later')) && !(await noteIn(1, 'Refused text')), 'the server has neither');
 
   // ── the German words ──
   await api('/api/settings', { method: 'PATCH', body: { lang: 'de' } });

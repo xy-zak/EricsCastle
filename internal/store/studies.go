@@ -1,10 +1,12 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -291,10 +293,13 @@ func (s *Store) AddStudy(id string, meta StudyMeta, pgn []byte) error {
 
 // ReplaceStudy puts a new PGN in place of a study's file and changes its metadata with fn (which sees the entry as
 // it is now), under the studies lock, so a refresh from Lichess can't cross another change. The side file
-// (studies/<id>.json: his place, the chapters read, his notes) is not touched. fn's change must pass CheckStudyMeta,
-// else nothing is written; if studies.json can't be written the old PGN goes back. It returns the metadata as saved
-// and wraps ErrNotFound when there is no such study.
-func (s *Store) ReplaceStudy(id string, pgn []byte, fn func(*StudyMeta)) (StudyMeta, error) {
+// (studies/<id>.json: his place, the chapters read, his notes) is left as it is unless side is given: then side
+// changes it as UpdateStudySide's fn would (a refresh moves the chapter numbers in it along with the chapters), in
+// the same step, and it is written only if side changed something (a study with no side file doesn't get one).
+// fn's change must pass CheckStudyMeta, else nothing is written; if the side file or studies.json can't be written
+// the old PGN (and metadata) go back. It returns the metadata as saved and wraps ErrNotFound when there is no such
+// study.
+func (s *Store) ReplaceStudy(id string, pgn []byte, fn func(*StudyMeta), side func(map[string]json.RawMessage) error) (StudyMeta, error) {
 	if err := checkStudyID(id); err != nil {
 		return StudyMeta{}, err
 	}
@@ -312,15 +317,45 @@ func (s *Store) ReplaceStudy(id string, pgn []byte, fn func(*StudyMeta)) (StudyM
 	if err := CheckStudyMeta(&m); err != nil {
 		return StudyMeta{}, err
 	}
+	var sideNow, sideWas map[string]json.RawMessage // the side file as it will be, and as it is (nil: not changed)
+	sidePath := s.studyPath(id, ".json")
+	if side != nil {
+		sideNow = map[string]json.RawMessage{}
+		if _, err := readJSON(sidePath, &sideNow); err != nil {
+			return StudyMeta{}, err
+		}
+		if sideNow == nil {
+			sideNow = map[string]json.RawMessage{}
+		}
+		sideWas = maps.Clone(sideNow)
+		if err := side(sideNow); err != nil {
+			return StudyMeta{}, err
+		}
+		if maps.EqualFunc(sideWas, sideNow, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+			sideNow = nil
+		}
+	}
 	path := s.studyPath(id, ".pgn")
 	old, oldErr := os.ReadFile(path)
 	if err := fsutil.WriteAtomic(path, pgn); err != nil {
 		return StudyMeta{}, err
 	}
-	f.Studies[id] = m
-	if err := writeJSON(s.path(studiesFile), f); err != nil {
+	undo := func() {
 		if oldErr == nil {
 			fsutil.WriteAtomic(path, old)
+		}
+	}
+	if sideNow != nil {
+		if err := writeJSON(sidePath, sideNow); err != nil {
+			undo()
+			return StudyMeta{}, err
+		}
+	}
+	f.Studies[id] = m
+	if err := writeJSON(s.path(studiesFile), f); err != nil {
+		undo()
+		if sideNow != nil {
+			writeJSON(sidePath, sideWas)
 		}
 		return StudyMeta{}, err
 	}

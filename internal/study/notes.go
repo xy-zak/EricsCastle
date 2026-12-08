@@ -78,16 +78,20 @@ func chapterNotes(side json.RawMessage, n int) []Note {
 	return out
 }
 
-// withoutNotes is side without its "notes": the chapter route sends those as a list of its own.
+// withoutNotes is side without its "notes" (the chapter route sends those as a list of its own) and its "orphans"
+// (the notes of chapters Lichess dropped, kept for the file, not for the reader).
 func withoutNotes(side json.RawMessage) json.RawMessage {
 	var m map[string]json.RawMessage
 	if len(side) == 0 || json.Unmarshal(side, &m) != nil {
 		return side
 	}
-	if _, ok := m["notes"]; !ok {
+	_, hasNotes := m["notes"]
+	_, hasOrphans := m[orphansKey]
+	if !hasNotes && !hasOrphans {
 		return side
 	}
 	delete(m, "notes")
+	delete(m, orphansKey)
 	b, err := json.Marshal(m)
 	if err != nil {
 		return side
@@ -192,8 +196,13 @@ func (s *Shelf) PGN(id string) ([]byte, error) {
 	games, _ := pgn.Parse(norm)
 	var b strings.Builder
 	at := 0 // how much of norm is written
-	for i, g := range games {
-		if !hasNotes(notes, i+1) {
+	n := 0  // the chapter: the games that read as a tree, counted as the shelf numbers them (Shelf.Chapter)
+	for _, g := range games {
+		if _, err := pgn.TreeOf(g); err != nil {
+			continue
+		}
+		n++
+		if !hasNotes(notes, n) {
 			continue
 		}
 		from := strings.Index(norm[at:], g.Raw)
@@ -205,7 +214,6 @@ func (s *Shelf) PGN(id string) ([]byte, error) {
 		if len(trees) == 0 {
 			continue
 		}
-		n := i + 1
 		b.WriteString(norm[at:from])
 		b.WriteString(strings.TrimRight(trees[0].PGN(exportNotes(notes, n, trees[0].Start)), "\n"))
 		at = from + len(g.Raw)

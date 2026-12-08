@@ -43,14 +43,15 @@ studies.json            {"studies": {"<id>": {title, author, language ("en", "de
                         as library.json is
 studies/<id>.pgn        the chapters as fetched or imported, never rewritten by the reader
 studies/<id>.json       Eric's side of it: {notes: {"<chapter>|<position key>|<uci or ''>": text}, place: {chapter,
-                        path}, read: [chapter…]}
+                        path}, read: [chapter…],
+                        orphans: {"<lichess chapter id>|<key>|<uci>": text}}
 trash/studies/<stamp>-<id>[-n]/   a deleted study (its .pgn, .json and meta.json), as games go but in a folder of its own
 cache/wikibooks/…       Wikibooks pages, 30 days; cache/tablebase/… tablebase answers, kept for good
 ```
 
 Ids: `st-li-<lichess id>` (a Lichess study), `st-wb-<hash>` (a Wikibooks opening), `st-im-<hash of the text>` (an import; the same file twice is the same study).
 
-Eric's notes are kept apart from the source PGN, keyed by chapter, position and move, so refreshing a study from Lichess never loses them; exporting a study merges them into its comments.
+Eric's notes are kept apart from the source PGN, keyed by chapter, position and move, so refreshing a study from Lichess doesn't lose them: a refresh moves the chapter numbers in the side file along with the chapters (by each chapter's Lichess id, so an inserted, deleted or reordered chapter keeps its notes), and the notes of a chapter Lichess dropped are kept in the side file's `orphans`, not deleted. Exporting a study merges the notes into its comments.
 
 **The code:**
 
@@ -119,7 +120,7 @@ The live engine moved to `web/liveengine.js` (Analyse keeps working exactly as b
 *What changed:* the reader's engine is off the first time and remembered under its own key (`ericscastle.study.engine`), so `LiveEngine` takes the key as an option; a locked reader shows the lock's sentence and a link to the game in place of the chapter, and loads it again when the lock lifts.
 
 ### 6. Eric's notes *(done; see AS-BUILT, "Step 6")*
-A note on any position in any chapter, saved as he types (as the contact field is); shown with the study's own notes and marked as his; merged into the export; kept across a refresh.
+A note on any position in any chapter, saved as he types (as the contact field is); shown with the study's own notes and marked as his; merged into the export; kept across a refresh (moved to the chapter's new number; those of a chapter Lichess dropped are kept as orphans).
 
 *Steps 7 (Guess the move) and 8 (Drill) were dropped on 2026-12-08: not needed. The numbers of the steps after them are kept.*
 
