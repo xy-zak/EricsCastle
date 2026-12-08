@@ -1,0 +1,32 @@
+[Event "MoveTree test: One: Italian"]
+[StudyName "MoveTree test"]
+[ChapterName "One: Italian"]
+[Orientation "white"]
+[Result "*"]
+
+{ The first paragraph of the chapter's own note.
+
+The second paragraph comes after a blank line.
+It has a line break inside it. } 1. e4 e5 2. Nf3 Nc6 3. Bc4 $1 { The Italian bishop looks at f7.
+
+Black has three good replies. } 3... Bc5 ( 3... Nf6 $5 { The Two Knights. } 4. Ng5 ( 4. d3 { A quiet try. } 4... Bc5 ( 4... d5 5. exd5 Nxd5 ( 5... Na5 ) ) 5. c3 ) 4... d5 5. exd5 Nxd5 ) ( 3... Be7 4. d4 ) 4. c3 $16 { White builds the centre. } 4... Nf6 5. d4 exd4 6. cxd4 Bb4+ 7. Nc3 Nxe4?! 8. O-O Bxc3 9. d5 *
+
+[Event "MoveTree test: Two: Ruy Lopez"]
+[StudyName "MoveTree test"]
+[ChapterName "Two: Ruy Lopez"]
+[Orientation "white"]
+[Result "*"]
+
+1. e4 e5 ( { A different game altogether. } 1... c5 2. Nf3 d6 ) 2. Nf3 Nc6 3. Bb5 { The Spanish.
+
+It is named after a bishop of Madrid. } 3... a6 4. Ba4 $10 Nf6 $13 5. O-O $14 Be7 $15 ( 5... Nxe4 $2 6. d4 b5 7. Bb3 d5 ) 6. Re1 $16 b5 $17 7. Bb3 $18 d6 $19 8. c3 $22 O-O $23 9. h3 $32 Nb8 $33 10. d4 $36 Nbd7 $37 11. Nbd2 $40 Bb7 $41 12. Bc2 $132 Re8 $133 13. Nf1 $138 Bf8 $139 14. Ng3 $140 g6 $146 15. a4 $7 c5 $99 *
+
+[Event "MoveTree test: Three: Set-up"]
+[StudyName "MoveTree test"]
+[ChapterName "Three: Set-up"]
+[Orientation "black"]
+[SetUp "1"]
+[FEN "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/2P2N2/PP1P1PPP/RNBQK2R b KQkq - 0 4"]
+[Result "*"]
+
+{ Black to move in a set-up position. } 4... Nf6 ( 4... d6 5. d4 ( 5. d3 Nf6 ( 5... Be6 ) ) 5... exd4 ) ( 4... Qe7 5. O-O ) 5. d4 exd4 6. cxd4 Bb4+ 7. Nc3 *

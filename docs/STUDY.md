@@ -93,7 +93,7 @@ web/i18n/{en,de}/study.js   every word the tab shows
 | GET | `/api/tablebase?fen=` | the tablebase's answer (≤ 7 pieces), cached |
 | GET | `/api/wikibooks?fen=` | the Wikibooks page for this position, as plain paragraphs and its responses |
 
-**Fair play.** Studies are reference material. While a Lichess game is in progress the Study tab shows the lock as Analyse does, and the server refuses the chapter, tablebase and Wikibooks routes (rule 69's lock, extended).
+**Fair play.** Studies are reference material. While a Lichess game is in progress the Study tab shows the lock as Analyse does, and the server refuses these routes, with the same status (403) and sentence as the explorer: `GET /api/studies/{id}/chapters/{n}`, `GET /api/studies/at`, `GET /api/studies/{id}/pgn` and `GET /api/tablebase`, and later `GET /api/wikibooks` (rule 69's lock, extended). The shelf itself stays open: list, get, import, add from Lichess, patch, delete and restore are a library, not an aid. *Built in step 5's server half.*
 
 ## Steps
 
@@ -126,7 +126,7 @@ A mode switch in the reader: **Read**, **Guess**. Guess plays the side the chapt
 ### 9. Finding studies: catalogue, authors, your own
 - **The catalogue:** a curated `catalogue.json` of good Lichess studies (Lichess Practice, book conversions such as *Chess Fundamentals*, well-known authors), each with its language, topics, ECO codes and level, every id checked to exist. Shown on the shelf as "not downloaded yet", one click to fetch.
 - **Authors:** a Lichess name lists that player's public studies to pick from.
-- **A quick start with a big shelf:** loading the shelf parses every study (about 1 s per MB on the Pi, step 2), so keep each study's chapter summaries and positions in `cache/`, checked against its file's size and time as the library index is, and parse only what changed.
+- **A quick start with a big shelf:** *done in step 5's server half* (`cache/studies.json`; see AS-BUILT). Loading the shelf parsed every study (about 1 s per MB on the Pi, step 2); now each study's chapter summaries and positions are kept in `cache/`, checked against its file's size and time as the library index is, and only what changed is parsed.
 - **Your Lichess studies:** the signed-in account's studies, private ones included, once the sign-in has `study:read` (added to the scopes; an older sign-in is asked to sign in again).
 - **Refresh:** a study from Lichess says when its source has changed (`Last-Modified`), and can be fetched again.
 
