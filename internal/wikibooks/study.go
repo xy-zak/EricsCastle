@@ -2,8 +2,6 @@ package wikibooks
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"strings"
 	"unicode/utf8"
@@ -18,13 +16,6 @@ const MaxChapters = 64
 
 // MaxDepth is the most extra moves under the chosen page that "Add as a study" goes down.
 const MaxDepth = 3
-
-// StudyID is the shelf's id for the study of title's page: "st-wb-" and 12 hex digits of the hash of the title,
-// so adding the same opening twice is the same study.
-func StudyID(title string) string {
-	sum := sha256.Sum256([]byte(title))
-	return "st-wb-" + hex.EncodeToString(sum[:])[:12]
-}
 
 // PageSource gives pages; Source (a Cache and its Client) is the real one, a map in the tests.
 type PageSource interface {

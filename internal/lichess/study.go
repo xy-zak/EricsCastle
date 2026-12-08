@@ -26,7 +26,7 @@ var errStudyTooBig = errors.New("lichess: the study's PGN is larger than 8 MiB")
 
 // StudyPGN fetches a study with all its chapters: GET /api/study/{id}.pgn, Accept: application/x-chess-pgn.
 // modified is the Last-Modified Lichess gave (zero when it gave none). 404 and 403 are ErrNoStudy. A 429 is waited
-// out once through Wait, as a person is waiting on this; one that still comes is ErrBusy. At most 8 MiB is read.
+// out once through Wait (getPatiently), as a person is waiting on this; one that still comes is ErrBusy. At most 8 MiB is read.
 //
 // It is anonymous unless the Client has a Token, which must then have the study:read scope (a token without it is
 // refused even for a public study): the caller sends one only when the sign-in has the scope.
@@ -35,38 +35,29 @@ func (c *Client) StudyPGN(ctx context.Context, id string) (text string, modified
 		return "", time.Time{}, ErrNoStudy
 	}
 	path := "/api/study/" + url.PathEscape(id) + ".pgn"
-	for try := 1; ; try++ {
-		res, err := c.get(ctx, path, "application/x-chess-pgn")
-		if err != nil {
-			return "", time.Time{}, err
-		}
-		if res.StatusCode == http.StatusTooManyRequests && try < 2 {
-			res.Body.Close()
-			if err := c.waitOut(ctx, res); err != nil {
-				return "", time.Time{}, err
-			}
-			continue
-		}
-		defer res.Body.Close()
-		switch res.StatusCode {
-		case http.StatusNotFound, http.StatusForbidden:
-			return "", time.Time{}, ErrNoStudy
-		}
-		if err := c.status(res, path); err != nil {
-			return "", time.Time{}, err
-		}
-		b, err := io.ReadAll(io.LimitReader(res.Body, maxStudyBytes+1))
-		if err != nil {
-			return "", time.Time{}, fmt.Errorf("lichess: %s: %w", path, err)
-		}
-		if len(b) > maxStudyBytes {
-			return "", time.Time{}, errStudyTooBig
-		}
-		if t, err := http.ParseTime(res.Header.Get("Last-Modified")); err == nil {
-			modified = t.UTC()
-		}
-		return string(b), modified, nil
+	res, err := c.getPatiently(ctx, path, "application/x-chess-pgn")
+	if err != nil {
+		return "", time.Time{}, err
 	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusNotFound, http.StatusForbidden:
+		return "", time.Time{}, ErrNoStudy
+	}
+	if err := c.status(res, path); err != nil {
+		return "", time.Time{}, err
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, maxStudyBytes+1))
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("lichess: %s: %w", path, err)
+	}
+	if len(b) > maxStudyBytes {
+		return "", time.Time{}, errStudyTooBig
+	}
+	if t, err := http.ParseTime(res.Header.Get("Last-Modified")); err == nil {
+		modified = t.UTC()
+	}
+	return string(b), modified, nil
 }
 
 // StudyModified asks when a study last changed: HEAD /api/study/{id}.pgn and its Last-Modified (checked against the
@@ -122,44 +113,35 @@ func (c *Client) UserStudies(ctx context.Context, name string) ([]UserStudy, err
 		return nil, ErrNoPlayer
 	}
 	path := "/api/study/by/" + url.PathEscape(name) + "?topics=true"
-	for try := 1; ; try++ {
-		res, err := c.get(ctx, path, "application/x-ndjson")
-		if err != nil {
-			return nil, err
-		}
-		if res.StatusCode == http.StatusTooManyRequests && try < 2 {
-			res.Body.Close()
-			if err := c.waitOut(ctx, res); err != nil {
-				return nil, err
-			}
+	res, err := c.getPatiently(ctx, path, "application/x-ndjson")
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if err := c.status(res, path); err != nil {
+		return nil, err
+	}
+	out := []UserStudy{}
+	sc := bufio.NewScanner(io.LimitReader(res.Body, maxUserBytes))
+	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	for sc.Scan() && len(out) < maxUserStudies {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
 			continue
 		}
-		defer res.Body.Close()
-		if err := c.status(res, path); err != nil {
-			return nil, err
+		var s UserStudy
+		if err := json.Unmarshal([]byte(line), &s); err != nil || !studyIDPattern.MatchString(s.ID) {
+			continue // a line that isn't a study is passed over, not the whole list lost
 		}
-		out := []UserStudy{}
-		sc := bufio.NewScanner(io.LimitReader(res.Body, maxUserBytes))
-		sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-		for sc.Scan() && len(out) < maxUserStudies {
-			line := strings.TrimSpace(sc.Text())
-			if line == "" {
-				continue
-			}
-			var s UserStudy
-			if err := json.Unmarshal([]byte(line), &s); err != nil || !studyIDPattern.MatchString(s.ID) {
-				continue // a line that isn't a study is passed over, not the whole list lost
-			}
-			if s.Topics == nil {
-				s.Topics = []string{}
-			}
-			out = append(out, s)
+		if s.Topics == nil {
+			s.Topics = []string{}
 		}
-		if err := sc.Err(); err != nil && len(out) == 0 {
-			return nil, fmt.Errorf("lichess: %s: %w", path, err)
-		}
-		return out, nil
+		out = append(out, s)
 	}
+	if err := sc.Err(); err != nil && len(out) == 0 {
+		return nil, fmt.Errorf("lichess: %s: %w", path, err)
+	}
+	return out, nil
 }
 
 var (

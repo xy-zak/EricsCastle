@@ -119,13 +119,13 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
     return d;
   }, read('malformed.pgn'));
   await page.dispatchEvent('main', 'dragenter', { dataTransfer: dt });
-  await page.waitForFunction(() => document.querySelector('.lib-drop').classList.contains('on'));
-  ok(await page.evaluate(() => document.querySelector('.lib-drop').classList.contains('on')), 'drag over: the dashed teal outline shows');
+  await page.waitForFunction(() => document.querySelector('.drop-veil').classList.contains('on'));
+  ok(await page.evaluate(() => document.querySelector('.drop-veil').classList.contains('on')), 'drag over: the dashed teal outline shows');
   await shot('drop-outline');
   await page.dispatchEvent('main', 'drop', { dataTransfer: dt });
-  await page.waitForFunction(() => !document.querySelector('.lib-drop').classList.contains('on'));
+  await page.waitForFunction(() => !document.querySelector('.drop-veil').classList.contains('on'));
   await toastIs("1 added · 1 couldn't be read");
-  ok(!(await page.evaluate(() => document.querySelector('.lib-drop').classList.contains('on'))), 'drop: the outline goes');
+  ok(!(await page.evaluate(() => document.querySelector('.drop-veil').classList.contains('on'))), 'drop: the outline goes');
   ok((await toast()) === "1 added · 1 couldn't be read", 'drop: toast "1 added · 1 couldn\'t be read" (got "' + (await toast()) + '")');
   // the dialog opens with the toast; wait for its message (an earlier import dialog may still be closing)
   await page.waitForFunction(() => /Qxh7/.test(document.querySelector('dialog.imp-dlg[open]')?.innerText || ''), null, { timeout: 5000 }).catch(() => {});

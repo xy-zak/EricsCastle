@@ -1,5 +1,5 @@
-// Wikibooks' Chess Opening Theory in the Study tab (docs/STUDY.md, step 10; study's own helper, used by the reader
-// and the shelf):
+// Wikibooks' Chess Opening Theory in the Study tab (docs/STUDY.md, step 10; study's own helper, imported by studyreader.js
+// and studyimport.js; the lookup, the credit line and the page names are web/wikibooks.js's):
 //   wikiPane(res)               the reader's Wikibooks pane for GET /api/wikibooks's page: the text as plain paragraphs
 //                               (textContent, never markup), the moves it offers and its theory table (a click plays
 //                               them on the board), the attribution and licence, and "Add this opening as a study".
@@ -7,34 +7,13 @@
 //                               It is given a page's title (the reader) or asks for the moves (the shelf's dialog).
 // The text is CC BY-SA 4.0 Wikibooks contributors' work: everything that shows it shows where it is from and the licence.
 import { api, el, button, dropdown, dialog, toast } from "../ui.js";
-import { t, th, num } from "../i18n/i18n.js";
+import { t, num } from "../i18n/i18n.js";
 import { app } from "../state.js";
-import { studyTitle } from "./studykit.js";
+import { wikiAttribution, wikiPageName } from "../wikibooks.js";
+import { studyTitle, closeOf, submitButton, formEnd, shelfChanged } from "./studykit.js";
 
 const enc = encodeURIComponent;
 const PREVIEW_AFTER = 300;  // ms after the last key before the moves typed are looked up
-
-const link = (href, cls, text) => {
-  const a = el("a", cls, text);
-  a.href = href;
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
-  return a;
-};
-const closeOf = (node) => node.closest("dialog")?.close();
-
-// the licence line: "Text from <page> on Wikibooks, by Wikibooks contributors, <CC BY-SA 4.0>."
-export function wikiAttribution(res) {
-  const p = el("p", "rd-wb-attr faint");
-  p.dataset.wbAttr = "";
-  const a = (href, text) => link(href, "st-ext", text).outerHTML;
-  p.innerHTML = th("study.wb.attr", {
-    page: { html: a(res.url, res.title) },
-    authors: t("study.wb.authors"),
-    licence: { html: a(res.licenceUrl, res.licence) },
-  });
-  return p;
-}
 
 // the reader's pane for the page res (GET /api/wikibooks's page): the reader's click handler plays the moves (data-uci, data-ucis).
 export function wikiPane(res) {
@@ -87,7 +66,7 @@ export function wikiPane(res) {
     d.appendChild(ul);
     box.appendChild(d);
   }
-  box.appendChild(wikiAttribution(res));
+  box.appendChild(wikiAttribution(res, "rd-wb-attr", "data-wb-attr"));
 
   // Add this opening as a study: the form opens in place
   const slot = el("div", "rd-wb-add");
@@ -104,10 +83,10 @@ export function wikiPane(res) {
   return box;
 }
 
-// wikiAddForm({ title, moves: true, changed }): the form that adds a study from Wikibooks. With a title the page is
-// known; with moves: true it has a field for the moves and looks the page up as they are typed. After a study is made
-// (or was there already) changed() is called, a toast says so, any dialog around the form closes and the study opens.
-export function wikiAddForm({ title = "", moves = false, changed = () => {} } = {}) {
+// wikiAddForm({ title, moves: true }): the form that adds a study from Wikibooks. With a title the page is known; with
+// moves: true it has a field for the moves and looks the page up as they are typed. After a study is made (or was there
+// already) the shelf is told, a toast says so, any dialog around the form closes and the study opens.
+export function wikiAddForm({ title = "", moves = false } = {}) {
   const form = el("form", "st-form rd-wb-form");
   form.noValidate = true;
   form.dataset.wbForm = "";
@@ -116,18 +95,9 @@ export function wikiAddForm({ title = "", moves = false, changed = () => {} } = 
   const page = el("p", "faint st-wb-page");  // the page the moves name
   page.dataset.wbFound = "";
   const depthHost = el("div", "st-field");
-  const bad = el("p", "st-bad");
-  bad.setAttribute("role", "alert");
-  bad.dataset.bad = "";
-  bad.hidden = true;
-  const status = el("p", "st-status faint");
-  status.setAttribute("role", "status");
-  const go = el("button", "do go", t("study.wb.go"));
-  go.type = "submit";
-  go.dataset.go = "";
+  const go = submitButton(t("study.wb.go"));
   go.disabled = true;
-  const row = el("div", "ask-row");
-  row.append(status, go);
+  const { bad, status, row, say } = formEnd(go);
 
   if (moves) {
     input = el("input", "field num");
@@ -142,7 +112,6 @@ export function wikiAddForm({ title = "", moves = false, changed = () => {} } = 
   } else form.appendChild(el("p", "faint", t("study.wb.addHere")));
   form.append(page, depthHost, bad, row);
 
-  const say = (m) => { bad.textContent = m; bad.hidden = !m; };
   // the depth choice, with the chapters each makes
   function drawDepth() {
     depthHost.replaceChildren();
@@ -172,7 +141,7 @@ export function wikiAddForm({ title = "", moves = false, changed = () => {} } = 
     say("");
     found = r.title;
     counts = r.counts;
-    page.textContent = t("study.wb.found", { page: r.title.replace(/^Chess Opening Theory\/?/, "") || t("study.wb.start") });
+    page.textContent = t("study.wb.found", { page: wikiPageName(r.title) || t("study.wb.start") });
     go.disabled = false;
     drawDepth();
   }
@@ -202,7 +171,7 @@ export function wikiAddForm({ title = "", moves = false, changed = () => {} } = 
       status.textContent = "";
       return say(err.message);
     }
-    changed();
+    shelfChanged();
     // pages that couldn't be fetched, or didn't fit in 64 chapters, are in errors: the study is there, but not whole
     const missing = r.errors || [], name = studyTitle(r.study);
     if (!r.existing && missing.length) toast(t(missing.length > 1 ? "study.wb.partialMore" : "study.wb.partial", { title: name, what: missing[0].error, n: missing.length - 1 }));
@@ -214,9 +183,9 @@ export function wikiAddForm({ title = "", moves = false, changed = () => {} } = 
 }
 
 // the shelf's "+ Add from Wikibooks" dialog: moves to type, the page they name, a depth
-export function wikibooksDialog(changed) {
+export function wikibooksDialog() {
   const body = el("div", "st-wb-box");
-  const f = wikiAddForm({ moves: true, changed });
+  const f = wikiAddForm({ moves: true });
   body.appendChild(f.el);
   body.appendChild(el("p", "faint st-wb-lic", t("study.wb.licence")));
   dialog({ title: t("study.wb.title"), body, cls: "st-dlg" });

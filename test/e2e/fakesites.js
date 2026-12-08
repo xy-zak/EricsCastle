@@ -1302,7 +1302,10 @@ function start(port = 0) {
       const url = `http://127.0.0.1:${server.address().port}/`;
       resolve({
         url,
-        env: { ERICSCASTLE_LICHESS_URL: url + "lichess", ERICSCASTLE_CHESSCOM_URL: url + "chesscom/pub", ERICSCASTLE_WIKIBOOKS_URL: url + "wikibooks" },
+        env: {
+          ERICSCASTLE_LICHESS_URL: url + "lichess", ERICSCASTLE_CHESSCOM_URL: url + "chesscom/pub", ERICSCASTLE_EXPLORER_URL: url + "explorer",
+          ERICSCASTLE_TABLEBASE_URL: url + "tablebase", ERICSCASTLE_WIKIBOOKS_URL: url + "wikibooks",
+        },
         stop: () => new Promise((done) => { server.closeAllConnections?.(); server.close(() => done()); }),
       });
     });

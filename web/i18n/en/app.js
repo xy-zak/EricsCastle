@@ -17,6 +17,10 @@ export default {
   "app.offlineBar": "Eric's Castle has stopped. Start it again: this page reconnects by itself.",
   "app.backAgain": "Eric's Castle is back.",
   "app.reload": "Reload",
+  // dropping .pgn files on a page (the Library, the Study shelf): the veil's heading, and what a drop of something else says
+  "app.drop.title": "Drop to import",
+  "app.drop.onlyPGN": "Only .pgn files can be imported.",
+  "app.drop.nothingThere": "Nothing to import there.",
   // the fair-play indicator in the top bar (app.js): a Lichess game in progress locks the engine and the book
   "app.fair.playing": "Lichess game in progress",
   "app.fair.web": "Playing on lichess.org · {time} vs {opponent}",

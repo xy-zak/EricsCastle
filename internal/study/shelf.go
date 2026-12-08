@@ -8,8 +8,6 @@
 package study
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -50,7 +48,7 @@ type Info struct {
 	Read  int    `json:"read"`  // how many chapters have been read
 
 	// Only a catalogue entry that isn't on the shelf yet (Local is false) has these: its slug, its level and the line
-	// about it. Its ID is the one it will have once fetched (st-li-<Lichess id>), and its Chapters is 0 (not known).
+	// about it. Its ID is the one it will have once fetched (LichessID), and its Chapters is 0 (not known).
 	Catalogue   string `json:"catalogue,omitempty"`
 	Level       string `json:"level,omitempty"`
 	Description string `json:"description,omitempty"`
@@ -66,6 +64,8 @@ type Detail struct {
 	// ReadChapters are the numbers of the chapters read, sorted: the page marks them (Read is their count)
 	ReadChapters []int         `json:"readChapters"`
 	Chapters     []ChapterInfo `json:"chapters"`
+	// Orphans are Eric's notes on chapters that Lichess has dropped (remap.go), in a stable order; none when there are none
+	Orphans []Orphan `json:"orphans,omitempty"`
 }
 
 // Hit is a study's chapter that reaches a position.
@@ -265,12 +265,34 @@ func (s *Shelf) Get(id string) (Detail, error) {
 		return Detail{}, err
 	}
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	e, err := s.find(id)
+	var d Detail
+	if err == nil {
+		d = Detail{ID: id, StudyMeta: e.meta, Local: true, Place: e.place, Read: len(e.done), ReadChapters: append([]int{}, e.done...), Chapters: slices.Clone(e.chapters)}
+	}
+	s.mu.RUnlock()
 	if err != nil {
 		return Detail{}, err
 	}
-	return Detail{ID: id, StudyMeta: e.meta, Local: true, Place: e.place, Read: len(e.done), ReadChapters: append([]int{}, e.done...), Chapters: slices.Clone(e.chapters)}, nil
+	side, err := s.st.StudySide(id)
+	if err != nil {
+		return Detail{}, err
+	}
+	d.Orphans = orphansOf(side)
+	return d, nil
+}
+
+// Have says which of ids are on the shelf, with one read of the list of studies.
+func (s *Shelf) Have(ids []string) (map[string]bool, error) {
+	all, err := s.st.Studies()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		_, out[id] = all[id]
+	}
+	return out, nil
 }
 
 // find is study id, or the sentence saying why there is none. The caller holds a lock.
@@ -428,39 +450,42 @@ type ImportRequest struct {
 	Topics   []string
 }
 
-// importID is an import's id: st-im- and 12 hex digits of the hash of its text with plain line endings.
-func importID(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	return "st-im-" + hex.EncodeToString(sum[:])[:12]
-}
-
 // Import makes a study of a PGN: each game it can read is a chapter. The same text again is the study it already
 // is (Result.Existing). A text with no readable game is an error. Problems are said in words.
 func (s *Shelf) Import(req ImportRequest, words msg.Words) (Result, error) {
-	text := pgn.Normalised(req.PGN)
-	p := s.read(text)
-	if err := noChapters(p); err != nil {
+	text, p, err := s.prepare(req.PGN)
+	if err != nil {
 		return Result{}, err
 	}
 	meta := s.newMeta(p, p.title(req.Title, req.Name, words), importAuthor(req.Author, p.annotator),
 		store.StudySource{Kind: store.SourceImport})
 	meta.Language, meta.Topics = req.Language, req.Topics
-	return s.add(importID(text), meta, p, strings.TrimRight(text, "\n")+"\n", words)
+	return s.add(importID(text), meta, p, text, words)
 }
 
 // AddLichess makes a study of a Lichess study's PGN, as GET /api/study/{id}.pgn gave it with the time it said the
 // study last changed. The same study again is the one already here.
 func (s *Shelf) AddLichess(study, text string, modified time.Time, words msg.Words) (Result, error) {
-	text = pgn.Normalised(text)
-	p := s.read(text)
-	if err := noChapters(p); err != nil {
+	text, p, err := s.prepare(text)
+	if err != nil {
 		return Result{}, err
 	}
 	meta := s.newMeta(p, p.title("", "", words), lichessAuthor(p.annotator), store.StudySource{
 		Kind: store.SourceLichess, URL: "https://lichess.org/study/" + study, Study: study, Fetched: s.Now().UTC(), Modified: modified,
 	})
-	return s.add("st-li-"+study, meta, p, strings.TrimRight(text, "\n")+"\n", words)
+	return s.add(LichessID(study), meta, p, text, words)
 }
+
+// prepare is the first step of every way to add a study: text with plain line endings (pgn.Normalised), read, and
+// refused with the sentence saying why when it has no chapter. The text is what add stores.
+func (s *Shelf) prepare(text string) (string, *parsed, error) {
+	text = pgn.Normalised(text)
+	p := s.read(text)
+	return text, p, noChapters(p)
+}
+
+// stored is how a study's text is kept in its file: one newline at the end, however many it had.
+func stored(text string) string { return strings.TrimRight(text, "\n") + "\n" }
 
 // noChapters is nil when p has a chapter, else the sentence saying why it has none.
 func noChapters(p *parsed) error {
@@ -480,8 +505,8 @@ func (s *Shelf) newMeta(p *parsed, title, author string, source store.StudySourc
 	}
 }
 
-// add puts a new study in the store and, when the shelf is loaded, in memory. A study that is there already is
-// answered as it is.
+// add puts a new study in the store (text as stored) and, when the shelf is loaded, in memory. A study that is
+// there already is answered as it is.
 func (s *Shelf) add(id string, meta store.StudyMeta, p *parsed, text string, words msg.Words) (Result, error) {
 	if err := store.CheckStudyMeta(&meta); err != nil {
 		return Result{}, err
@@ -489,7 +514,7 @@ func (s *Shelf) add(id string, meta store.StudyMeta, p *parsed, text string, wor
 	res := Result{Problems: report(p.problems, words)}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	switch err := s.st.AddStudy(id, meta, []byte(text)); {
+	switch err := s.st.AddStudy(id, meta, []byte(stored(text))); {
 	case errors.Is(err, store.ErrExists):
 		res.Existing = true
 		in, err := s.Info(id)

@@ -278,13 +278,6 @@ func TestStudyOrientationAndTheStartPosition(t *testing.T) {
 	}
 }
 
-func TestStudyID(t *testing.T) {
-	a, b := StudyID(tRuy), StudyID(tMorph)
-	if !regexp.MustCompile(`^st-wb-[0-9a-f]{12}$`).MatchString(a) || a == b || a != StudyID(tRuy) {
-		t.Errorf("ids %q %q", a, b)
-	}
-}
-
 // cancelAfter is a page source that ends the request's context once it has given n pages, and still answers, as
 // Cache.Get does (the fetch outlives the request, for the cache).
 type cancelAfter struct {

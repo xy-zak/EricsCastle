@@ -2,6 +2,7 @@ package study
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -229,5 +230,65 @@ func TestChapterMapUnits(t *testing.T) {
 	m.remapSide(side)
 	if string(side["notes"]) != `{"2|k|":"one","x":"odd"}` || string(side["orphans"]) != `{"?9|k|":"far"}` {
 		t.Errorf("side = %s / %s", side["notes"], side["orphans"])
+	}
+}
+
+// Get lists the orphaned notes' texts in a stable order, and ClearOrphans removes them and nothing else.
+func TestOrphansListedAndCleared(t *testing.T) {
+	s, st, id := remapShelf(t, []string{"aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd"}, 1, 1)
+	if d, err := s.Get(id); err != nil || d.Orphans != nil {
+		t.Fatalf("Get before any refresh: %v, orphans %v", err, d.Orphans)
+	}
+	if b, _ := json.Marshal(mustGet(t, s, id)); strings.Contains(string(b), "orphans") {
+		t.Errorf("a study with no orphans says %s", b)
+	}
+	refresh(t, s, id, "aaaaaaaa", "cccccccc") // the second and the fourth are gone
+	for range 3 {                             // the same order every time (a map's isn't)
+		if d := mustGet(t, s, id); len(d.Orphans) != 2 || d.Orphans[0].Text != "note-bbbbbbbb" || d.Orphans[1].Text != "note-dddddddd" {
+			t.Fatalf("orphans = %+v", d.Orphans)
+		}
+	}
+	if err := s.ClearOrphans(id); err != nil {
+		t.Fatal(err)
+	}
+	if d := mustGet(t, s, id); d.Orphans != nil || len(d.Chapters) != 2 {
+		t.Errorf("after clearing: %+v", d.Orphans)
+	}
+	if got := notesByChapter(t, s, id); len(got) != 2 || got[1] != "note-aaaaaaaa" || got[2] != "note-cccccccc" {
+		t.Errorf("the notes of the chapters still there: %v", got)
+	}
+	if r := sideField[[]int](t, st, id, "read"); !slices.Equal(r, []int{1}) {
+		t.Errorf("read = %v", r)
+	}
+	if o := sideField[map[string]string](t, st, id, "orphans"); o != nil {
+		t.Errorf("orphans left in the file: %v", o)
+	}
+	// clearing none is fine, and a study that isn't there is refused
+	if err := s.ClearOrphans(id); err != nil {
+		t.Error(err)
+	}
+	if err := s.ClearOrphans("st-li-NOTTHERE"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a missing study: %v", err)
+	}
+	if err := s.ClearOrphans("../x"); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("a bad id: %v", err)
+	}
+}
+
+func mustGet(t *testing.T, s *Shelf, id string) Detail {
+	t.Helper()
+	d, err := s.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// Have says which ids are on the shelf.
+func TestShelfHave(t *testing.T) {
+	s, _, id := remapShelf(t, []string{"aaaaaaaa"}, 1)
+	got, err := s.Have([]string{id, LichessID("ZZZZZZZZ")})
+	if err != nil || !got[id] || got[LichessID("ZZZZZZZZ")] || len(got) != 2 {
+		t.Errorf("Have = %v, %v", got, err)
 	}
 }

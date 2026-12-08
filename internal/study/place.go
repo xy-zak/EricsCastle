@@ -11,7 +11,7 @@ import (
 )
 
 // Where the reader stands in a study: the chapter, and the node in it as a path (pgn.Tree.At's syntax), with the
-// time. It lives in the study's side file (studies/<id>.json) as "place", beside "read", the chapters read so far
+// time. It lives in the study's side file (studies/<id>.json) as "place", beside "read" (side.go), the chapters read so far
 // (distinct, sorted); the other fields of that file (Eric's notes, anything later) are never touched. The shelf keeps both
 // in memory, so listing the studies needs no file read.
 
@@ -38,8 +38,8 @@ func (s *Shelf) readSide(e *entry) {
 		return
 	}
 	var side struct {
-		Place *Place `json:"place"`
-		Read  []int  `json:"read"`
+		Place *Place `json:"place"` // placeKey
+		Read  []int  `json:"read"`  // readKey
 	}
 	if json.Unmarshal(raw, &side) != nil {
 		return
@@ -73,7 +73,7 @@ func (s *Shelf) SetPlace(id string, chapter int, path string) (Info, error) {
 	var read []int
 	err = s.st.UpdateStudySide(id, func(side map[string]json.RawMessage) error {
 		var done []int
-		if raw, ok := side["read"]; ok {
+		if raw, ok := side[readKey]; ok {
 			_ = json.Unmarshal(raw, &done) // a "read" that isn't a list starts again
 		}
 		done = append(done, chapter)
@@ -84,11 +84,11 @@ func (s *Shelf) SetPlace(id string, chapter int, path string) (Info, error) {
 		if err != nil {
 			return err
 		}
-		side["place"] = b
+		side[placeKey] = b
 		if b, err = json.Marshal(done); err != nil {
 			return err
 		}
-		side["read"] = b
+		side[readKey] = b
 		return nil
 	})
 	if err != nil {

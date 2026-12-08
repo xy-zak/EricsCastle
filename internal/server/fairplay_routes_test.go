@@ -24,7 +24,8 @@ func TestFairPlayCoversEveryStudyRoute(t *testing.T) {
 		"POST /api/studies/lichess":          false,
 		"POST /api/studies/wikibooks":        true, // says, by making it or not, whether the moves typed have a page
 		"POST /api/studies/restore":          false,
-		"POST /api/studies/{head}/{tail}":    false,
+		"POST /api/studies/catalogue":        false,
+		"POST /api/studies/{id}/refresh":     false,
 		"GET /api/studies/lichess/by/{user}": false,
 		"GET /api/studies/{id}/source":       false,
 		"GET /api/studies/{id}":              false,
@@ -32,6 +33,7 @@ func TestFairPlayCoversEveryStudyRoute(t *testing.T) {
 		"DELETE /api/studies/{id}":           false,
 		"PUT /api/studies/{id}/place":        false,
 		"PUT /api/studies/{id}/notes":        false, // writing a note isn't reading one
+		"DELETE /api/studies/{id}/orphans":   false, // nor is removing one
 	}
 	src, err := os.ReadFile("server.go")
 	if err != nil {

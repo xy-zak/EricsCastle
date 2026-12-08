@@ -19,7 +19,7 @@ import (
 // The Study tab's routes (docs/STUDY.md), all JSON but the file download:
 //
 //	GET    /api/studies?q=&language=&topic=&source=   {studies: [{id, title, …, local}]}
-//	GET    /api/studies/{id}                          the study with chapters: [{number, name, orientation, start, plies, eco, opening}]
+//	GET    /api/studies/{id}                          the study with chapters: [{number, name, orientation, start, plies, eco, opening}], and orphans: [{text}] (notes on chapters Lichess dropped) when it has any
 //	GET    /api/studies/{id}/chapters/{n}             one chapter as a tree (study.ChapterView)
 //	POST   /api/studies/import                        {pgn, name?, title?, author?, language?, topics?} → {study, existing, errors}
 //	POST   /api/studies/lichess                       {url} → {study, existing, errors, chapter?}
@@ -29,9 +29,10 @@ import (
 //	GET    /api/studies/{id}/pgn                      the file, as a download, Eric's notes merged into its comments
 //	PUT    /api/studies/{id}/place                    {chapter, path}: where the reader stands → 204
 //	PUT    /api/studies/{id}/notes                    {chapter, key, uci, text}: Eric's note ("" removes it) → {chapter, key, uci, text}
+//	DELETE /api/studies/{id}/orphans                  removes the notes on chapters Lichess dropped → 204
 //	GET    /api/studies/at?fen=                       {studies: [{id, title, chapter, name, path}]}
 //
-// and, in studylichess.go, the ways to find one: POST /api/studies/catalogue/{entry}, GET /api/studies/lichess/by/{user},
+// and, in studylichess.go, the ways to find one: POST /api/studies/catalogue, GET /api/studies/lichess/by/{user},
 // GET /api/studies/{id}/source and POST /api/studies/{id}/refresh.
 
 var (
@@ -111,7 +112,7 @@ func (s *Server) apiStudyImport(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, studyAnswer{Study: res.Study, Existing: res.Existing, Errors: res.Problems})
+	s.answerAdded(w, res, "")
 }
 
 func (s *Server) apiStudyLichess(w http.ResponseWriter, r *http.Request) {
@@ -127,18 +128,9 @@ func (s *Server) apiStudyLichess(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusBadRequest, errStudyLink)
 		return
 	}
-	answer := func(res study.Result) {
-		writeJSON(w, http.StatusOK, studyAnswer{
-			Study: res.Study, Existing: res.Existing, Errors: res.Problems, Chapter: s.shelf.ChapterNumber(res.Study.ID, chapter),
-		})
-	}
 	// a study that is here already is not asked for again: POST /api/studies/{id}/refresh fetches it again
-	switch have, err := s.shelf.Info("st-li-" + id); {
-	case err == nil:
-		answer(study.Result{Study: have, Existing: true, Problems: []study.Problem{}})
-		return
-	case !errors.Is(err, store.ErrNotFound):
-		s.storeError(w, err)
+	sid := study.LichessID(id)
+	if s.answerExisting(w, sid, chapter) {
 		return
 	}
 	text, modified, ok := s.fetchStudy(w, r, id)
@@ -150,7 +142,31 @@ func (s *Server) apiStudyLichess(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
-	answer(res)
+	s.answerAdded(w, res, chapter)
+}
+
+// answerExisting answers a request to add study id when it is on the shelf already (Existing, the study unchanged,
+// and the chapter a link named, if any) and says so with true; a study that isn't there is false, and another error is
+// answered as usual (true).
+func (s *Server) answerExisting(w http.ResponseWriter, id, chapter string) bool {
+	have, err := s.shelf.Info(id)
+	switch {
+	case err == nil:
+		s.answerAdded(w, study.Result{Study: have, Existing: true, Problems: []study.Problem{}}, chapter)
+		return true
+	case !errors.Is(err, store.ErrNotFound):
+		s.storeError(w, err)
+		return true
+	}
+	return false
+}
+
+// answerAdded is the answer to a request that added a study (or found it there): chapter is the Lichess id of the
+// chapter a link named, "" for none.
+func (s *Server) answerAdded(w http.ResponseWriter, res study.Result, chapter string) {
+	writeJSON(w, http.StatusOK, studyAnswer{
+		Study: res.Study, Existing: res.Existing, Errors: res.Problems, Chapter: s.shelf.ChapterNumber(res.Study.ID, chapter),
+	})
 }
 
 func (s *Server) apiStudyPatch(w http.ResponseWriter, r *http.Request) {
@@ -233,6 +249,16 @@ func (s *Server) apiStudyNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"chapter": body.Chapter, "key": n.Key, "uci": n.UCI, "text": n.Text})
+}
+
+// apiStudyOrphans removes the notes of chapters Lichess dropped (study.Shelf.ClearOrphans). Like the notes it is Eric's
+// own, not an aid, so the fair-play lock leaves it open.
+func (s *Server) apiStudyOrphans(w http.ResponseWriter, r *http.Request) {
+	if err := s.shelf.ClearOrphans(r.PathValue("id")); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) apiStudyPGN(w http.ResponseWriter, r *http.Request) {

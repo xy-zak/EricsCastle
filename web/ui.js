@@ -15,10 +15,21 @@ export function el(tag, cls, text) {
   return e;
 }
 
+// a link that opens in a new tab: never lets the page it opens reach this one
+export function extLink(href, cls, text) {
+  const a = el("a", cls, text);
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+}
+
 // ── the API: JSON in and out; a failed request throws an Error whose message is the server's sentence and whose
-//    .status is the HTTP status. signal: an AbortSignal; an aborted request throws the AbortError itself. ──
-export async function api(path, { method = "GET", body, signal } = {}) {
+//    .status is the HTTP status. signal: an AbortSignal; an aborted request throws the AbortError itself. keepalive:
+//    the request outlives the page (it is being closed), so nothing waits for its answer. ──
+export async function api(path, { method = "GET", body, signal, keepalive = false } = {}) {
   const opt = { method, headers: {}, signal };
+  if (keepalive) opt.keepalive = true;
   if (body !== undefined) {
     opt.headers["Content-Type"] = "application/json";
     opt.body = JSON.stringify(body);
@@ -34,6 +45,36 @@ export async function api(path, { method = "GET", body, signal } = {}) {
   const data = await res.json().catch(() => null);
   if (!res.ok) throw Object.assign(new Error((data && data.error) || res.statusText), { status: res.status });
   return data;
+}
+
+// ── dropping .pgn files anywhere on the page: a dashed outline (the .drop-veil) while files are dragged over it.
+//    onFiles(files) gets the .pgn files of a drop, or a toast says why there are none. signal: the view's AbortController's
+//    (it takes the listeners and the veil away). ──
+export function pgnDropZone({ title, note, onFiles, signal }) {
+  const veil = el("div", "drop-veil");
+  const p = el("p");
+  p.append(el("span", "label", title), el("span", "faint", note));
+  veil.appendChild(p);
+  veil.setAttribute("aria-hidden", "true");
+  document.body.appendChild(veil);
+  let depth = 0;
+  const files = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  const on = {
+    dragenter: (e) => { if (!files(e)) return; e.preventDefault(); depth++; veil.classList.add("on"); },
+    dragover: (e) => { if (!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; },
+    dragleave: (e) => { if (!files(e)) return; depth = Math.max(0, depth - 1); if (!depth) veil.classList.remove("on"); },
+    drop: (e) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      depth = 0;
+      veil.classList.remove("on");
+      const list = [...e.dataTransfer.files], pgn = list.filter((f) => /\.pgn$/i.test(f.name));
+      if (pgn.length) onFiles(pgn);
+      else toast(t(list.length ? "app.drop.onlyPGN" : "app.drop.nothingThere"));
+    },
+  };
+  for (const [k, fn] of Object.entries(on)) addEventListener(k, fn, { signal });
+  signal.addEventListener("abort", () => veil.remove());
 }
 
 // ── motion: "expressive", "calm" or "off". The OS's reduced-motion setting always wins. ──

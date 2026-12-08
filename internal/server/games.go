@@ -86,7 +86,28 @@ type game struct {
 // moves), which web/analysis/movetree.js reads.
 type gameTree struct {
 	Comment string      `json:"comment"` // before the first move, paragraphs kept
-	Moves   []*pgn.Node `json:"moves"`   // the alternatives for the first move; [0] is the mainline
+	Moves   []*gameNode `json:"moves"`   // the alternatives for the first move; [0] is the mainline
+}
+
+// gameNode is a pgn.Node as the game payload sends it: the same fields but its position's key, which only a study's
+// notes are filed under (the chapter route sends it; Analyse reads none, and it is some 55 bytes a node). The
+// outer Key and Children shadow the node's own for encoding/json, an empty Key being left out.
+type gameNode struct {
+	*pgn.Node
+	Key      string      `json:"key,omitempty"`
+	Children []*gameNode `json:"children,omitempty"`
+}
+
+// gameNodes is nodes (a tree's alternatives) as the payload sends them.
+func gameNodes(nodes []*pgn.Node) []*gameNode {
+	if nodes == nil {
+		return nil
+	}
+	out := make([]*gameNode, len(nodes))
+	for i, n := range nodes {
+		out[i] = &gameNode{Node: n, Children: gameNodes(n.Children)}
+	}
+	return out
 }
 
 type ply struct {
@@ -185,7 +206,7 @@ func (s *Server) gamePayload(id string, g *pgn.Game, row index.Row) game {
 	out.Analysis, out.AnalysisStale = s.gameAnalysis(id, g)
 	if row.Source != "lichess" && row.Source != "chesscom" && g.Annotated() {
 		if t, err := pgn.TreeOf(g); err == nil {
-			out.Tree = &gameTree{Comment: t.Comment, Moves: t.Moves}
+			out.Tree = &gameTree{Comment: t.Comment, Moves: gameNodes(t.Moves)}
 		}
 	}
 	return out

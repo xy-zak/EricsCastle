@@ -14,6 +14,9 @@ export default {
   "app.offlineBar": "Eric's Castle läuft nicht mehr. Starte es neu: diese Seite verbindet sich von selbst wieder.",
   "app.backAgain": "Eric's Castle ist wieder da.",
   "app.reload": "Neu laden",
+  "app.drop.title": "Loslassen zum Importieren",
+  "app.drop.onlyPGN": "Nur .pgn-Dateien lassen sich importieren.",
+  "app.drop.nothingThere": "Da ist nichts zu importieren.",
   // der Fair-Play-Hinweis in der oberen Leiste (app.js): eine laufende Lichess-Partie sperrt Engine und Buch
   "app.fair.playing": "Lichess-Partie läuft",
   "app.fair.web": "Spielt auf lichess.org · {time} gegen {opponent}",

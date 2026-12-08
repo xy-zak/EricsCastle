@@ -9,22 +9,22 @@ import (
 
 	"ericscastle/internal/lichess"
 	"ericscastle/internal/msg"
-	"ericscastle/internal/store"
 	"ericscastle/internal/study"
 )
 
 // The Study tab's ways to find a study (docs/STUDY.md, step 9), besides POST /api/studies/lichess:
 //
-//	POST /api/studies/catalogue/{entry}      fetch a catalogue entry: {study, existing, errors}, source.kind "catalogue"
+//	POST /api/studies/catalogue              {entry}: fetch a catalogue entry: {study, existing, errors}, source.kind "catalogue"
 //	GET  /api/studies/lichess/by/{user}      {user, studies: [{study, name, createdAt, updatedAt, topics, local}]}
 //	GET  /api/studies/{id}/source            {modified, fetched, changed}: HEAD to Lichess; changed is null when unknown
 //	POST /api/studies/{id}/refresh           fetch a study from Lichess again: {study, changed}
 //
 // None of them is an aid in a game (a library, not a position), so the fair-play lock leaves them open.
-// POST /api/studies/{id}/refresh and /catalogue/{entry} have the same shape, so one handler (apiStudyPost2) tells
-// them apart: a mux can't hold both patterns.
 
-var errNoCatalogueEntry = msg.New("server.study.noCatalogueEntry", "The catalogue has no entry {entry}.")
+var (
+	errWantCatalogue    = errExpected.With("example", `{"entry": "<the entry's slug>"}`)
+	errNoCatalogueEntry = msg.New("server.study.noCatalogueEntry", "The catalogue has no entry {entry}.")
+)
 
 // studyToken is the sign-in's token for asking about studies: "" (anonymous) unless the account is signed in, Lichess
 // hasn't refused the token, and the sign-in has the study:read scope. A token without that scope is refused even
@@ -81,32 +81,21 @@ func (s *Server) fetchStudy(w http.ResponseWriter, r *http.Request, id string) (
 	return text, modified, true
 }
 
-// apiStudyPost2 is POST /api/studies/{head}/{tail}: /catalogue/{entry} or /{id}/refresh.
-func (s *Server) apiStudyPost2(w http.ResponseWriter, r *http.Request) {
-	head, tail := r.PathValue("head"), r.PathValue("tail")
-	switch {
-	case head == "catalogue":
-		s.apiStudyCatalogue(w, r, tail)
-	case tail == "refresh":
-		s.apiStudyRefresh(w, r, head)
-	default:
-		http.NotFound(w, r)
+func (s *Server) apiStudyCatalogue(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Entry string `json:"entry"`
 	}
-}
-
-func (s *Server) apiStudyCatalogue(w http.ResponseWriter, r *http.Request, slug string) {
-	entry, ok := study.CatalogueEntry(s.shelf.Catalogue, slug)
+	if err := decodeBody(w, r, &body); err != nil {
+		s.bodyError(w, err, errWantCatalogue)
+		return
+	}
+	entry, ok := study.CatalogueEntry(s.shelf.Catalogue, body.Entry)
 	if !ok {
-		s.fail(w, http.StatusNotFound, errNoCatalogueEntry.With("entry", slug))
+		s.fail(w, http.StatusNotFound, errNoCatalogueEntry.With("entry", body.Entry))
 		return
 	}
 	// a study that is on the shelf already, however it got there, is not asked for again
-	switch have, err := s.shelf.Info("st-li-" + entry.Study); {
-	case err == nil:
-		writeJSON(w, http.StatusOK, studyAnswer{Study: have, Existing: true, Errors: []study.Problem{}})
-		return
-	case !errors.Is(err, store.ErrNotFound):
-		s.storeError(w, err)
+	if s.answerExisting(w, study.LichessID(entry.Study), "") {
 		return
 	}
 	text, modified, ok := s.fetchStudy(w, r, entry.Study)
@@ -118,7 +107,7 @@ func (s *Server) apiStudyCatalogue(w http.ResponseWriter, r *http.Request, slug 
 		s.storeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, studyAnswer{Study: res.Study, Existing: res.Existing, Errors: res.Problems})
+	s.answerAdded(w, res, "")
 }
 
 // byUserStudy is one study in a player's list, with whether it is on the shelf.
@@ -144,15 +133,18 @@ func (s *Server) apiStudiesByUser(w http.ResponseWriter, r *http.Request) {
 		s.studyFailed(w, err, name)
 		return
 	}
-	have, err := s.store.Studies() // one read of studies.json, not one per study in the list
+	ids := make([]string, len(list))
+	for i, u := range list {
+		ids[i] = study.LichessID(u.ID)
+	}
+	have, err := s.shelf.Have(ids) // one read of studies.json, not one per study in the list
 	if err != nil {
 		s.storeError(w, err)
 		return
 	}
 	out := make([]byUserStudy, len(list))
 	for i, u := range list {
-		_, local := have["st-li-"+u.ID]
-		out[i] = byUserStudy{Study: u.ID, Name: u.Name, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, Topics: u.Topics, Local: local}
+		out[i] = byUserStudy{Study: u.ID, Name: u.Name, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, Topics: u.Topics, Local: have[ids[i]]}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": name, "studies": out})
 }
@@ -186,7 +178,8 @@ func (s *Server) apiStudySource(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"modified": modified, "fetched": src.Fetched, "changed": changed})
 }
 
-func (s *Server) apiStudyRefresh(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Server) apiStudyRefresh(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
 	src, err := s.shelf.SourceOf(id)
 	if err != nil {
 		s.storeError(w, err)

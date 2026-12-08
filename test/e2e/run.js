@@ -26,11 +26,18 @@ const fakeSites = require("./fakesites.js");
 const suiteMap = require("./suites.js");
 
 const ROOT = path.resolve(__dirname, "../..");
-const GROUPS = [["board"], ["graph"], ["play"], ["library", "tour"], ["lang"], ["sync"], ["autosync"], ["signin"], ["fairplay"], ["livegame"], ["livestart"], ["search"], ["book"], ["topgames"], ["engine"], ["bot"], ["accuracy"], ["analysis"], ["progress"], ["study"], ["studyfind"], ["movetree"], ["studyreader"], ["studynotes"], ["studywiki"], ["analysestudy"], ["analysetree"]];
-// groups that need a real engine: their server gets the dev Stockfish as its engine (1 thread, 32 MB) before they run
-const NEEDS_ENGINE = new Set(["engine", "bot", "accuracy", "analysis", "fairplay", "studyreader", "studynotes", "studywiki"]);
-// groups that sync: their server asks a fake Lichess and Chess.com (fakesites.js), whose address the suite gets too
-const NEEDS_SITES = new Set(suiteMap.SITES);
+// everything per suite (its group, engine, fake sites, time limit) is its record in suites.js; these are derived from it.
+// GROUPS: the suites that share a server, in run order ("group" names the suite whose server a suite uses; that one is
+// first). A group needs an engine or the fake sites if any of its suites does
+const RECORDS = suiteMap.SUITES;
+const GROUPS = [];
+for (const [name, rec] of Object.entries(RECORDS)) {
+  const group = GROUPS.find((g) => g[0] === (rec.group || name));
+  if (group) group.push(name);
+  else if (rec.group) throw new Error(`suites.js: ${name} is in the group of ${rec.group}, which must come before it.`);
+  else GROUPS.push([name]);
+}
+const groupHas = (group, flag) => group.some((s) => RECORDS[s][flag]);
 const STOCKFISH = process.env.ERICSCASTLE_STOCKFISH || path.join(os.homedir(), ".cache/ericscastle-dev/stockfish/stockfish-linux-arm64-universal");
 const PORT = 8700; // each group gets its own port (8700 + its index), so a server slow to exit can't collide with the next
 
@@ -57,7 +64,6 @@ if (unknown.length) {
   console.error(`No suite called ${unknown.join(", ")}. The suites: ${ALL.join(", ")}.`);
   process.exit(2);
 }
-for (const s of ALL) if (!suiteMap.SUITES[s]) console.error(`suites.js has no entry for ${s}: --changed can't select it.`);
 
 // changedFiles(base): the files that differ between base (default HEAD; "main" means its merge base) and the working tree, plus
 // the untracked ones
@@ -157,11 +163,10 @@ async function useEngine(url) {
 }
 
 // A hung suite would hang the whole run: each one gets a time limit, then it is killed and fails and the run goes on.
-// The limits are about three times what the suite takes on the Pi when it is the only thing running (see "Test runs" in
-// docs/AS-BUILT.md for the measurements); the rest get the default. E2E_SUITE_TIMEOUT_MS overrides every limit.
+// Each suite's limit (timeout in suites.js) is about three times what it takes on the Pi when it is the only thing running
+// (see "Test runs" in docs/AS-BUILT.md for the measurements); a suite without one gets the default. E2E_SUITE_TIMEOUT_MS overrides every limit.
 const TIMEOUT_DEFAULT_S = 300;
-const TIMEOUT_S = { board: 150, graph: 60, play: 380, library: 220, tour: 90, lang: 130, sync: 90, autosync: 60, signin: 60, fairplay: 60, livegame: 190, livestart: 60, search: 90, book: 60, topgames: 60, engine: 160, bot: 190, accuracy: 220, analysis: 230, progress: 70, study: 100, studyfind: 60, movetree: 60, studyreader: 190, studynotes: 90, studywiki: 120, analysestudy: 100, analysetree: 100 };
-const timeoutMs = (suite) => Number(process.env.E2E_SUITE_TIMEOUT_MS) || (TIMEOUT_S[suite] || TIMEOUT_DEFAULT_S) * 1000;
+const timeoutMs = (suite) => Number(process.env.E2E_SUITE_TIMEOUT_MS) || (RECORDS[suite].timeout || TIMEOUT_DEFAULT_S) * 1000;
 
 // what is running now, so that an interrupt (or `timeout` killing this run) stops it and cleans up instead of leaving
 // servers and browsers behind
@@ -209,11 +214,11 @@ function run(suite, url, ...more) {
       console.log(`\n── ${suites.join(", ")}: no suite file yet, skipped ──`);
       continue;
     }
-    const sites = NEEDS_SITES.has(group[0]) ? await fakeSites.start() : null;
+    const sites = groupHas(group, "sites") ? await fakeSites.start() : null;
     live.sites = sites;
-    const srv = await start(group[0], sites ? { ...sites.env, ERICSCASTLE_EXPLORER_URL: sites.url + "explorer", ERICSCASTLE_TABLEBASE_URL: sites.url + "tablebase", ERICSCASTLE_AUTOSYNC_EVERY: group[0] === "autosync" ? "1s" : "1h" } : {}, PORT + gi);
+    const srv = await start(group[0], sites ? { ...sites.env, ERICSCASTLE_AUTOSYNC_EVERY: group[0] === "autosync" ? "1s" : "1h" } : {}, PORT + gi);
     live.srv = srv;
-    if (NEEDS_ENGINE.has(group[0])) await useEngine(srv.url);
+    if (groupHas(group, "engine")) await useEngine(srv.url);
     for (const s of suites) {
       console.log(`\n── ${s} (${srv.url}) ──`);
       const t = Date.now();

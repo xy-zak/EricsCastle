@@ -142,3 +142,46 @@ func mustJSON(t *testing.T, v any) []byte {
 	}
 	return b
 }
+
+// The game payload's tree leaves out each node's key (nothing in Analyse reads it); the chapter route's tree, the
+// same nodes, has it, for the notes filed under it.
+func TestGamePayloadTreeHasNoKeys(t *testing.T) {
+	s := newTestServer(t)
+	text := "[White \"C\"]\n[Black \"D\"]\n\n1. e4 e5 $1 2. Nf3 { Develops. } (2. Nc3 Nf6 (2... Bc5)) 2... Nc6 1-0\n"
+	_, imp := importPGN(t, s, text)
+	if len(imp.Added) != 1 {
+		t.Fatalf("import: %+v", imp)
+	}
+	tree := rawGame(t, s, "GET", "/api/games/"+imp.Added[0], "")["tree"]
+	if len(tree) == 0 || strings.Contains(string(tree), `"key"`) {
+		t.Fatalf("the game's tree has a key (or no tree): %s", tree)
+	}
+	for _, want := range []string{`"san":"Nc3"`, `"uci":"g1f3"`, `"fen":"`, `"n":2`, `"comment":"Develops."`, `"rav":1`, `"black":true`, `"nags":[1]`} {
+		if !strings.Contains(string(tree), want) {
+			t.Errorf("the game's tree lost %s: %s", want, tree)
+		}
+	}
+	// the same text as a study chapter: every node has its key
+	body, _ := json.Marshal(map[string]string{"pgn": text})
+	w := do(s, "POST", "/api/studies/import", string(body), jsonHdr)
+	var st struct{ Study struct{ ID string } }
+	if w.Code != http.StatusOK || json.NewDecoder(w.Body).Decode(&st) != nil {
+		t.Fatalf("study import: %d %s", w.Code, w.Body)
+	}
+	c := decode[noteChapter](t, do(s, "GET", "/api/studies/"+st.Study.ID+"/chapters/1", "", nil).Body)
+	var keys func(ns []noteNode) (n, empty int)
+	keys = func(ns []noteNode) (n, empty int) {
+		for _, x := range ns {
+			n++
+			if x.Key == "" {
+				empty++
+			}
+			a, b := keys(x.Children)
+			n, empty = n+a, empty+b
+		}
+		return n, empty
+	}
+	if n, empty := keys(c.Moves); n != 7 || empty != 0 {
+		t.Errorf("the chapter's nodes: %d, %d without a key", n, empty)
+	}
+}

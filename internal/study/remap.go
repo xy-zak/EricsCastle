@@ -2,13 +2,13 @@ package study
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // Chapters are numbered by their order in the file, and a refresh from Lichess can insert, delete or reorder them,
-// while the side file (notes "<chapter>|<key>|<uci>", place.chapter, read) is keyed by those numbers. So a refresh
+// while the side file (notes, place.chapter, read: side.go) is keyed by those numbers. So a refresh
 // moves the side file along with the chapters, by each chapter's own Lichess id (the ref, from its ChapterURL tag),
 // which doesn't change when the chapter moves:
 //
@@ -22,9 +22,6 @@ import (
 //
 // The place's path is kept when its chapter is: the position it names may have been edited away, which the reader
 // already copes with (the chapter opens at its start).
-
-// orphansKey is the field of the side file that keeps the notes of chapters Lichess no longer has.
-const orphansKey = "orphans"
 
 // chapterMap is where each old chapter number goes in the new study (by ref), and the refs of the old chapters
 // by number. It is nil when the old chapters can't be told apart.
@@ -73,63 +70,50 @@ func (m *chapterMap) remapSide(side map[string]json.RawMessage) {
 	if m == nil || (m.same && len(side[orphansKey]) == 0) {
 		return
 	}
-	notes := map[string]string{}
-	if raw, ok := side["notes"]; ok {
-		_ = json.Unmarshal(raw, &notes)
-		if notes == nil {
-			notes = map[string]string{}
-		}
-	}
-	orphans := map[string]string{}
-	if raw, ok := side[orphansKey]; ok {
-		_ = json.Unmarshal(raw, &orphans)
-		if orphans == nil {
-			orphans = map[string]string{}
-		}
-	}
+	notes, orphans := textMap(side, notesKey), textMap(side, orphansKey)
 	moved := map[string]string{}
 	for id, text := range notes {
-		num, rest, ok := strings.Cut(id, "|")
-		n, err := strconv.Atoi(num)
-		if !ok || err != nil {
+		n := noteChapter(id)
+		_, key, uci, _ := parseNoteID(id)
+		if n == 0 {
 			moved[id] = text // not a note this code wrote: left as it is
 			continue
 		}
 		if to, ok := m.to[n]; ok {
-			moved[strconv.Itoa(to)+"|"+rest] = text
+			moved[noteID(to, key, uci)] = text
 			continue
 		}
 		ref, known := m.oldRef[n]
 		if !known {
-			ref = "?" + num // a number the old study didn't have
+			ref = "?" + strconv.Itoa(n) // a number the old study didn't have
 		}
-		orphans[ref+"|"+rest] = text
+		orphans[orphanID(ref, key, uci)] = text
 	}
 	for id, text := range orphans { // chapters that came back
-		ref, rest, ok := strings.Cut(id, "|")
+		ref, key, uci, ok := parseNoteID(id)
 		if n, back := m.newByRf[ref]; ok && back {
-			if key := strconv.Itoa(n) + "|" + rest; moved[key] == "" {
-				moved[key] = text
+			if now := noteID(n, key, uci); moved[now] == "" {
+				moved[now] = text
 				delete(orphans, id)
 			}
 		}
 	}
-	setMap(side, "notes", moved)
+	setMap(side, notesKey, moved)
 	setMap(side, orphansKey, orphans)
 
-	if raw, ok := side["place"]; ok {
+	if raw, ok := side[placeKey]; ok {
 		var p map[string]json.RawMessage
 		var n int
 		if json.Unmarshal(raw, &p) == nil && json.Unmarshal(p["chapter"], &n) == nil {
 			if to, ok := m.to[n]; ok {
 				p["chapter"], _ = json.Marshal(to)
-				side["place"], _ = json.Marshal(p)
+				side[placeKey], _ = json.Marshal(p)
 			} else {
-				delete(side, "place")
+				delete(side, placeKey)
 			}
 		}
 	}
-	if raw, ok := side["read"]; ok {
+	if raw, ok := side[readKey]; ok {
 		var done []int
 		if json.Unmarshal(raw, &done) == nil {
 			var out []int
@@ -141,19 +125,42 @@ func (m *chapterMap) remapSide(side map[string]json.RawMessage) {
 			slices.Sort(out)
 			out = slices.Compact(out)
 			if len(out) == 0 {
-				delete(side, "read")
+				delete(side, readKey)
 			} else {
-				side["read"], _ = json.Marshal(out)
+				side[readKey], _ = json.Marshal(out)
 			}
 		}
 	}
 }
 
-// setMap puts a text map in side under key, or removes the field when it is empty.
-func setMap(side map[string]json.RawMessage, key string, v map[string]string) {
-	if len(v) == 0 {
-		delete(side, key)
-		return
+// Orphan is one of Eric's notes on a chapter that Lichess no longer has.
+type Orphan struct {
+	Text string `json:"text"`
+}
+
+// orphansOf are the orphaned notes in a side file, in the order of their ids (a chapter's Lichess id, the position,
+// the move) so that the list is the same every time; none for a side that has none or can't be read.
+func orphansOf(side json.RawMessage) []Orphan {
+	var f map[string]json.RawMessage
+	if len(side) == 0 || json.Unmarshal(side, &f) != nil {
+		return nil
 	}
-	side[key], _ = json.Marshal(v)
+	texts := textMap(f, orphansKey)
+	var out []Orphan
+	for _, id := range slices.Sorted(maps.Keys(texts)) {
+		if texts[id] != "" {
+			out = append(out, Orphan{Text: texts[id]})
+		}
+	}
+	return out
+}
+
+// ClearOrphans removes every orphaned note of study id, which is the only way they go: a refresh that brings their
+// chapter back moves them to it. Nothing else in the side file changes. It wraps store.ErrNotFound for a study that
+// isn't there and store.ErrInvalid for a bad id.
+func (s *Shelf) ClearOrphans(id string) error {
+	return s.st.UpdateStudySide(id, func(side map[string]json.RawMessage) error {
+		delete(side, orphansKey)
+		return nil
+	})
 }

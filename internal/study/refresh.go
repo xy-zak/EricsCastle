@@ -3,7 +3,6 @@ package study
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 	"time"
 
 	"ericscastle/internal/msg"
@@ -59,9 +58,8 @@ func Changed(src store.StudySource, remote time.Time) *bool {
 // author, language and topics, its ECO codes joined to the chapters', and source.kind "catalogue". The same study
 // again is the one already here.
 func (s *Shelf) AddCatalogue(e Entry, text string, modified time.Time, words msg.Words) (Result, error) {
-	text = pgn.Normalised(text)
-	p := s.read(text)
-	if err := noChapters(p); err != nil {
+	text, p, err := s.prepare(text)
+	if err != nil {
 		return Result{}, err
 	}
 	meta := s.newMeta(p, e.Title, e.Author, store.StudySource{
@@ -70,7 +68,7 @@ func (s *Shelf) AddCatalogue(e Entry, text string, modified time.Time, words msg
 	})
 	meta.Language, meta.Topics = e.Language, slices.Clone(e.Topics)
 	meta.ECO = joinECO(meta.ECO, e.ECO)
-	return s.add(lichessID(e.Study), meta, p, strings.TrimRight(text, "\n")+"\n", words)
+	return s.add(LichessID(e.Study), meta, p, text, words)
 }
 
 // joinECO is the distinct codes of a and b, sorted.
@@ -101,8 +99,7 @@ func (s *Shelf) Refresh(id, text string, modified time.Time, words msg.Words) (i
 	if !FromLichess(e.meta) {
 		return Info{}, false, errNotFromLichess.Wrap(store.ErrInvalid, "id", id)
 	}
-	text = pgn.Normalised(text)
-	text = strings.TrimRight(text, "\n") + "\n"
+	text = stored(pgn.Normalised(text))
 	old, err := s.st.ReadStudyPGN(id)
 	if err != nil {
 		return Info{}, false, err

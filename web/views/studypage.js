@@ -2,12 +2,14 @@
 // lichess.org), the chapters as a list (each name a link to the reader, #/study/<id>/<chapter>, the ones read marked),
 // and Continue reading (or Start reading), Edit, Download PGN and Delete. A study from Lichess also says when it was
 // fetched, whether it has changed on Lichess since (a HEAD, GET /api/studies/<id>/source), and has Fetch again (POST
-// .../refresh). renderStudy draws the page into the view and returns its cleanup.
+// .../refresh). When a fetched-again study dropped chapters that had notes of Eric's, the notes are kept and listed at
+// the end (the study's `orphans`), with one button to remove them (DELETE .../orphans). renderStudy draws the page into
+// the view and returns its cleanup.
 import { app, fairLocked, fairSentence } from "../state.js";
-import { api, el, button, toast } from "../ui.js";
+import { api, el, button, toast, ask, extLink } from "../ui.js";
 import { movesOf } from "../words.js";
 import { t, num } from "../i18n/i18n.js";
-import { langName, topicName, sourceName, lichessURL, studyTitle, chapterName, dateText, langPicker, topicBoxes, deleteStudy } from "./studykit.js";
+import { langName, topicName, sourceName, lichessURL, studyTitle, chapterName, dateText, langPicker, topicBoxes, deleteStudy, field, submitButton, badLine } from "./studykit.js";
 
 // the pieces of the standard start position: a chapter that starts from it is "from the start"
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
@@ -90,7 +92,10 @@ class Page {
     about.dataset.about = "";
     this.about = about;
     this.showMeta();
-    this.root.replaceChildren(head, el("h2", "bar", t("study.page.about")), about, el("h2", "bar", t("study.page.chapters", { n: s.chapters.length, count: num(s.chapters.length) })), this.chapters());
+    this.orphanSec = el("section", "st-orphans");
+    this.orphanSec.dataset.orphans = "";
+    this.drawOrphans();
+    this.root.replaceChildren(head, el("h2", "bar", t("study.page.about")), about, el("h2", "bar", t("study.page.chapters", { n: s.chapters.length, count: num(s.chapters.length) })), this.chapters(), this.orphanSec);
     this.head = head;
     this.h1 = h1;
     this.editBtn = edit;
@@ -103,7 +108,7 @@ class Page {
     if (!s.chapters.length) return null;
     const at = p && s.chapters.some((c) => c.number === p.chapter) ? p : null;
     const a = el("a", "do go", t(at ? "study.page.continue" : "study.page.start"));
-    a.href = `#/study/${encodeURIComponent(s.id)}/${at ? at.chapter + (at.path ? "/" + at.path : "") : s.chapters[0].number}`;
+    a.href = at ? app.href("study", s.id, at.chapter, ...(at.path ? [at.path] : [])) : app.href("study", s.id, s.chapters[0].number);
     a.dataset.read = at ? "continue" : "start";
     if (at) a.dataset.tip = t("study.page.continueTip", { n: at.chapter });
     return a;
@@ -126,11 +131,7 @@ class Page {
     row(t("study.page.source"), sourceName(src.kind));
     const url = lichessURL(s);
     if (url) {
-      const a = el("a", "st-ext", url.replace(/^https?:\/\//, ""));
-      a.href = url;
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-      row(t("study.page.lichess"), a);
+      row(t("study.page.lichess"), extLink(url, "st-ext", url.replace(/^https?:\/\//, "")));
     }
     if (s.licence) row(t("study.page.licence"), s.licence);
     if (s.added) row(t("study.page.added"), dateText(s.added));
@@ -207,20 +208,11 @@ class Page {
     const lang = langPicker(s.language || "");
     const topics = topicBoxes(s.topics || []);
     const fields = el("div", "st-fields");
-    const field = (label, control, forId = "") => {
-      const f = el("div", "st-field"), l = el(forId ? "label" : "span", "label faint st-l", label);
-      if (forId) l.htmlFor = forId;
-      f.append(l, control);
-      fields.appendChild(f);
-    };
-    field(t("study.imp.titleField"), title, title.id);
-    field(t("study.imp.language"), lang.el);
-    field(t("study.imp.topics"), topics.el);
-    const bad = el("p", "st-bad");
-    bad.setAttribute("role", "alert");
-    bad.hidden = true;
-    const save = el("button", "do go", t("study.page.save"));
-    save.type = "submit";
+    field(fields, t("study.imp.titleField"), title, { forId: title.id });
+    field(fields, t("study.imp.language"), lang.el);
+    field(fields, t("study.imp.topics"), topics.el);
+    const save = submitButton(t("study.page.save"));
+    const { bad, say } = badLine();
     const row = el("div", "st-edit-row");
     row.append(save, button(t("app.cancel"), () => this.cancelEdit(), "bk"));
     form.append(fields, bad, row);
@@ -231,7 +223,7 @@ class Page {
       const code = lang.value();
       if (code === null) return;
       save.disabled = true;
-      bad.hidden = true;
+      say("");
       try {
         const r = await api("/api/studies/" + encodeURIComponent(s.id), { method: "PATCH", body: { title: title.value.trim(), language: code, topics: topics.value() } });
         const { chapters, ...rest } = r || {};
@@ -239,9 +231,7 @@ class Page {
         if (Array.isArray(chapters)) this.s.chapters = chapters;
       } catch (err) {
         save.disabled = false;
-        bad.textContent = err.message;
-        bad.hidden = false;
-        return;
+        return say(err.message);
       }
       this.cancelEdit();
       this.h1.textContent = studyTitle(this.s);
@@ -289,7 +279,7 @@ class Page {
         n.appendChild(mark);
       }
       const name = el("a", "st-title", chapterName(c));
-      name.href = `#/study/${encodeURIComponent(s.id)}/${c.number}`;
+      name.href = app.href("study", s.id, c.number);
       cell("c-name", name);
       cell("c-seen", t(c.orientation === "black" ? "study.ch.sideBlack" : "study.ch.sideWhite"));
       cell("c-pos", fresh ? t("study.ch.start") : t(black ? "study.ch.black" : "study.ch.white"));
@@ -297,8 +287,38 @@ class Page {
       cell("c-open", open || "—");
       tb.appendChild(tr);
     }
-    wrap.appendChild(el("div", "st-scroll")).appendChild(table);
+    wrap.appendChild(table);
     return wrap;
+  }
+
+  // ── the notes kept from chapters a fetch again removed: their words, and one button that removes them (after asking) ──
+  drawOrphans() {
+    const sec = this.orphanSec, list = (this.s.orphans || []).filter((o) => o?.text);
+    sec.hidden = !list.length;
+    if (!list.length) return sec.replaceChildren();
+    const ul = el("ul", "st-orph");
+    ul.setAttribute("aria-label", t("study.orph.title"));
+    for (const o of list) ul.appendChild(el("li", null, o.text));  // textContent: a note is never markup
+    const rm = button(t("study.orph.remove"), () => this.removeOrphans(), "do stop");
+    rm.dataset.orphansRemove = "";
+    const inner = el("div", "pad st-orph-box");
+    const row = el("p", "row");
+    row.appendChild(rm);
+    inner.append(el("p", "lede", t("study.orph.text")), ul, row);
+    sec.replaceChildren(el("h2", "bar", t("study.orph.title")), inner);
+  }
+  async removeOrphans() {
+    if (!(await ask(t("study.orph.askTitle"), t("study.orph.askText"), t("study.orph.askButton"), "do stop"))) return;
+    try {
+      await api(`/api/studies/${encodeURIComponent(this.id)}/orphans`, { method: "DELETE", signal: this.ac.signal });
+    } catch (err) {
+      if (this.ac.signal.aborted) return;
+      return toast(err.message);
+    }
+    if (this.ac.signal.aborted) return;
+    this.s.orphans = [];
+    this.drawOrphans();
+    toast(t("study.orph.done"));
   }
 
   destroy() {

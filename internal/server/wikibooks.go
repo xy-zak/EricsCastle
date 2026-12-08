@@ -9,7 +9,6 @@ import (
 
 	"ericscastle/internal/msg"
 	"ericscastle/internal/pgn"
-	"ericscastle/internal/store"
 	"ericscastle/internal/study"
 	"ericscastle/internal/wikibooks"
 )
@@ -32,7 +31,7 @@ import (
 // in progress); the shelf's routes (preview, add) are a library and stay open. Errors: no or bad FEN: 400; the
 // site's 429 or maxlag: 429 (the cache then leaves it alone); unreachable: 502.
 //
-// A study's id is st-wb-<hash of the first page's title>: the same opening again is the study already there, whatever
+// A study's id is study.WikibooksID of the first page's title: the same opening again is the study already there, whatever
 // the depth. Making one fetches up to 64 pages, one at a time, a few a second, so POST waits up to studyWikiTimeout;
 // pages already cached cost nothing. The site is Wikibooks' own, so none of the Lichess or tablebase request
 // limits is held or touched.
@@ -133,12 +132,8 @@ func (s *Server) apiStudyWikibooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// a study of this opening that is here already is not made again
-	switch have, err := s.shelf.Info(wikibooks.StudyID(title)); {
-	case err == nil:
-		writeJSON(w, http.StatusOK, studyAnswer{Study: have, Existing: true, Errors: []study.Problem{}})
-		return
-	case !errors.Is(err, store.ErrNotFound):
-		s.storeError(w, err)
+	id := study.WikibooksID(title)
+	if s.answerExisting(w, id, "") {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), studyWikiTimeout)
@@ -150,7 +145,7 @@ func (s *Server) apiStudyWikibooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	added, err := s.shelf.AddWikibooks(study.WikibooksStudy{
-		ID: wikibooks.StudyID(title), URL: res.URL, PGN: res.PGN, Licence: wikibooks.Licence, Authors: wikibooks.Authors,
+		ID: id, URL: res.URL, PGN: res.PGN, Licence: wikibooks.Licence, Authors: wikibooks.Authors,
 	}, s.words())
 	if err != nil {
 		s.storeError(w, err)
@@ -163,5 +158,6 @@ func (s *Server) apiStudyWikibooks(w http.ResponseWriter, r *http.Request) {
 	if res.Left > 0 {
 		problems = append(problems, study.Problem{Error: msg.Say(errWikibooksLeft.With("n", strconv.Itoa(res.Left)), s.words())})
 	}
-	writeJSON(w, http.StatusOK, studyAnswer{Study: added.Study, Existing: added.Existing, Errors: problems})
+	added.Problems = problems
+	s.answerAdded(w, added, "")
 }

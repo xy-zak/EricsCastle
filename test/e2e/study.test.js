@@ -109,7 +109,7 @@ const LI = 'https://lichess.org/study/FkStudy1';
     for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
   });
   await page.waitForSelector('dialog[open] .st-file', { timeout: 10000 }).catch(async (e) => {
-    console.log('drop diagnostics:', JSON.stringify(await page.evaluate(() => ({ dialogs: [...document.querySelectorAll('dialog')].map((d) => d.open + ':' + d.className), veil: document.querySelector('.st-drop')?.className, toast: document.querySelector('.toast')?.textContent, hash: location.hash }))));
+    console.log('drop diagnostics:', JSON.stringify(await page.evaluate(() => ({ dialogs: [...document.querySelectorAll('dialog')].map((d) => d.open + ':' + d.className), veil: document.querySelector('.drop-veil')?.className, toast: document.querySelector('.toast')?.textContent, hash: location.hash }))));
     throw e;
   });
   ok((await page.textContent('dialog[open] .st-files')).includes('dropped.pgn'), 'a dropped file is in the Import dialog');
@@ -184,6 +184,48 @@ const LI = 'https://lichess.org/study/FkStudy1';
   await shot('study-page');
   const pgnRes = await api('/api/studies/st-li-FkStudy1/pgn');
   ok(pgnRes.status === 200, 'the PGN downloads');
+
+  // ── the notes kept from chapters a fetch again removed (the study's `orphans: [{text}]`, DELETE …/orphans → 204). The
+  // fake Lichess can't drop a chapter, so the browser half is checked against the server's own answer with the field the Go
+  // side gives it added, and a DELETE answered here; the real field is checked below, once the server sends it ──
+  ok(await page.locator('[data-orphans]').isHidden(), 'a study with no orphaned notes shows no such section');
+  let orphans = [{ text: 'Lost note one' }, { text: 'Second <b>lost</b>\nnote' }], removed = 0;
+  await page.route('**/api/studies/st-li-FkStudy1', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const res = await route.fetch(), body = await res.json();
+    if (orphans.length) body.orphans = orphans;
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.route('**/api/studies/st-li-FkStudy1/orphans', (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
+    removed++;
+    orphans = [];
+    return route.fulfill({ status: 204 });
+  });
+  await page.reload();
+  await page.waitForSelector('[data-orphans] .st-orph li');
+  ok((await page.textContent('[data-orphans] h2')) === 'Notes from chapters no longer in this study', 'the orphaned notes have a section of their own: ' + await page.textContent('[data-orphans] h2'));
+  const lost = await page.locator('[data-orphans] .st-orph li').allTextContents();
+  ok(lost.length === 2 && lost[0] === 'Lost note one' && lost[1] === 'Second <b>lost</b>\nnote' && await page.locator('[data-orphans] b').count() === 0, 'their words, as plain text: ' + JSON.stringify(lost));
+  await shot('study-orphans', { fullPage: true });
+  await page.click('[data-orphans-remove]');
+  await page.waitForSelector('dialog[open] .ask-row .do.stop');
+  await page.click('dialog[open] .ask-row .bk');  // Cancel
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
+  ok(removed === 0 && await page.locator('[data-orphans] .st-orph li').count() === 2, 'Cancel removes nothing');
+  await page.click('[data-orphans-remove]');
+  await page.waitForSelector('dialog[open] .ask-row .do.stop');
+  await page.click('dialog[open] .ask-row .do.stop');
+  await page.waitForFunction(() => document.querySelector('[data-orphans]').hidden);
+  ok(removed === 1 && (await toastText()) === 'The notes were removed.', 'asked first, then DELETE and the section goes: ' + await toastText());
+  await page.reload();
+  await page.waitForSelector('.st-chapters');
+  ok(await page.locator('[data-orphans]').isHidden(), 'and after a reload it stays gone');
+  await page.unroute('**/api/studies/st-li-FkStudy1');
+  await page.unroute('**/api/studies/st-li-FkStudy1/orphans');
+  const real = (await api('/api/studies/st-li-FkStudy1')).body;
+  if (!('orphans' in real)) console.log('note: the server omits `orphans` for a study with none (as the contract says); nothing real to check against until a fake chapter can be dropped');
+  else ok(Array.isArray(real.orphans) && real.orphans.length === 0, 'the server\'s `orphans` for a study with none is empty');
 
   // the same link again is the same study
   await shelf();

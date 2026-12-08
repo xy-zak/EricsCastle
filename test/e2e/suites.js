@@ -2,11 +2,20 @@
 // can affect. Kept honest rather than perfect: when a file isn't listed anywhere the answer is the smoke set, never
 // "nothing".
 //
-// A suite lists
-//   web    the web modules it drives (its views). Their static and dynamic imports are followed (resolveWeb below),
-//          except into SHARED files, which select the smoke set instead; the .css next to a module comes with it
-//   paths  everything else it covers: the Go files behind its routes, its fixtures, its fakes. A path ending in "/" is
-//          a folder, one with "*" is a glob ("*" = any run of non-"/"), anything else is that exact file
+// Everything about a suite is ONE record in SUITES below (run.js derives its groups, engine, sites and time limits from
+// it), so adding a suite means adding a record there, and nothing in run.js. The records' order is the run order.
+//   group    optional: the name of the suite whose server and data folder this one shares (tour: "library"); the suite
+//            it names comes first. Without it the suite has its own server
+//   engine   optional: true when the suite needs a real engine (its server is given the dev Stockfish: 1 thread, 32 MB)
+//   sites    optional: true when its server asks the fake sites (fakesites.js: Lichess, Chess.com, the explorer, the
+//            tablebase, Wikibooks), whose address the suite gets as its second argument. run.js starts the fakes for
+//            it, and a change to fakesites.js selects it
+//   timeout  optional: seconds before a hung suite is killed (default 300): about three times what it takes on the Pi
+//            alone (see "Test runs" in docs/AS-BUILT.md)
+//   web      the web modules it drives (its views). Their static and dynamic imports are followed (resolveWeb below),
+//            except into SHARED files, which select the smoke set instead; the .css next to a module comes with it
+//   paths    everything else it covers: the Go files behind its routes, its fixtures, its fakes. A path ending in "/" is
+//            a folder, one with "*" is a glob ("*" = any run of non-"/"), anything else is that exact file
 // Files that match nothing here and aren't ignored (docs, *_test.go, the screenshots) fall back to SMOKE.
 const fs = require("fs");
 const path = require("path");
@@ -27,14 +36,11 @@ const SHARED = [
   "test/e2e/lib.js", "test/e2e/run.js", "test/e2e/suites.js", "test/e2e/package.json", "test/e2e/package-lock.json",
 ];
 const SMOKE = ["lang", "sync", "signin", "book", "study", "movetree"];
-// the suites whose server asks the fake sites (fakesites.js: Lichess, Chess.com, the explorer, the tablebase, Wikibooks);
-// run.js starts the fakes for these, and a change to the fakes selects them all
-const SITES = ["sync", "autosync", "signin", "fairplay", "livegame", "livestart", "search", "book", "topgames", "study", "studyfind", "studyreader", "studynotes", "studywiki", "analysestudy"];
 
 // Rules that aren't one suite's own: a path and the suites it selects.
 const EXTRA = [
-  // the fake sites: every suite that asks them
-  { paths: ["test/e2e/fakesites.js"], suites: SITES, why: "the fake sites (Lichess, Chess.com, the explorer, the tablebase, Wikibooks)" },
+  // the fake sites: every suite with sites: true (read when needed: SUITES is defined below)
+  { paths: ["test/e2e/fakesites.js"], get suites() { return Object.keys(SUITES).filter((n) => SUITES[n].sites); }, why: "the fake sites (Lichess, Chess.com, the explorer, the tablebase, Wikibooks)" },
   // every string and every view
   { paths: ["web/i18n/", "web/i18n.go", "web/views/"], suites: ["lang"], why: "lang opens every view in German" },
   // the fakes are made from the clients' own test data
@@ -43,120 +49,150 @@ const EXTRA = [
 
 const SUITES = {
   board: {
+    timeout: 150,
     web: ["web/board/board.js", "web/board/anim.js", "web/board/arrows.js"],
     paths: ["web/board/", "web/vendor/chess.js"],
   },
   graph: {
+    timeout: 60,
     web: ["web/analysis/evalgraph.js"],
     paths: ["web/analysis/evalgraph.*", "web/analysis/evalgeom.js", "web/analysis/labels.js"],
   },
   play: {
-    web: ["web/views/play.js", "web/views/editor.js", "web/views/settings.js"],
+    timeout: 380,
+    web: ["web/views/play.js", "web/views/editor.js", "web/views/settings.js", "web/board/keysback.js"],
     paths: ["web/views/play.css", "internal/server/play.go", "internal/server/board.go", "internal/server/clock.go", "internal/store/play.go", "internal/store/settings.go", "internal/pgn/"],
   },
   library: {
+    timeout: 220,
     web: ["web/views/library.js", "web/views/analyse.js", "web/views/import.js", "web/views/home.js"],
     paths: ["web/views/library.css", "web/views/analyse.css", "internal/index/", "internal/pgn/", "internal/openings/", "internal/store/games.go", "internal/store/library.go", "internal/store/trash.go",
       "internal/server/games.go", "internal/server/trash.go", "internal/server/variations.go", "internal/server/pages.go", "test/e2e/fixtures/*.pgn"],
   },
   // runs on library's server and games; changes to either select both
   tour: {
+    group: "library", timeout: 90,
     web: ["web/views/home.js", "web/views/play.js", "web/views/analyse.js", "web/views/library.js", "web/views/sync.js", "web/views/progress.js", "web/views/guide.js", "web/views/settings.js", "web/views/castle.js"],
     paths: ["internal/server/pages.go", "internal/index/"],
   },
   lang: {
+    timeout: 130,
     web: ["web/views/home.js", "web/views/library.js", "web/views/analyse.js", "web/views/study.js", "web/views/play.js", "web/views/progress.js", "web/views/guide.js", "web/views/settings.js", "web/views/editor.js", "web/views/sync.js"],
     paths: ["web/i18n/", "web/i18n.go", "internal/server/pages.go", "internal/msg/"],
   },
   sync: {
+    sites: true, timeout: 90,
     web: ["web/views/sync.js", "web/views/players.js", "web/views/search.js", "web/accounts.js", "web/views/home.js"],
     paths: ["web/views/sync.css", "internal/syncer/", "internal/lichess/", "internal/chesscom/", "internal/search/", "internal/server/sync.go", "internal/server/search.go", "internal/server/playercard.go", "internal/store/settings.go", "internal/index/"],
   },
   autosync: {
+    sites: true, timeout: 60,
     web: ["web/views/sync.js", "web/accounts.js"],
     paths: ["internal/syncer/", "internal/lichess/", "internal/chesscom/", "internal/server/sync.go"],
   },
   signin: {
+    sites: true, timeout: 60,
     web: ["web/views/settings.js", "web/lichess.js", "web/accounts.js"],
     paths: ["internal/lichess/", "internal/server/auth.go", "internal/store/auth.go", "internal/server/handoff.go"],
   },
   fairplay: {
+    engine: true, sites: true, timeout: 60,
     web: ["web/views/analyse.js", "web/views/play.js", "web/views/playlive.js", "web/lichess.js", "web/liveengine.js", "web/challenges.js"],
     paths: ["internal/lichess/", "internal/engine/", "internal/server/live.go", "internal/server/auth.go", "internal/server/engine.go", "internal/server/explorer.go", "internal/store/auth.go", "internal/explorer/"],
   },
   livegame: {
-    web: ["web/views/play.js", "web/views/playlive.js", "web/views/playercard.js", "web/views/lichessrules.js", "web/challenges.js", "web/lichess.js"],
+    sites: true, timeout: 190,
+    web: ["web/views/play.js", "web/views/playlive.js", "web/views/playercard.js", "web/views/lichessrules.js", "web/challenges.js", "web/lichess.js", "web/board/keysback.js"],
     paths: ["internal/lichess/", "internal/server/live.go", "internal/server/challenge.go", "internal/server/playercard.go", "internal/server/auth.go", "internal/store/auth.go", "internal/store/play.go"],
   },
   livestart: {
+    sites: true, timeout: 60,
     web: ["web/views/play.js", "web/views/playsetup.js", "web/views/playsetuplichess.js", "web/views/playlive.js", "web/challenges.js", "web/lichess.js"],
     paths: ["internal/lichess/", "internal/server/live.go", "internal/server/challenge.go", "internal/server/auth.go", "internal/store/auth.go"],
   },
   search: {
+    sites: true, timeout: 90,
     web: ["web/views/sync.js", "web/views/search.js", "web/views/analyse.js", "web/accounts.js"],
     paths: ["web/views/sync.css", "internal/search/", "internal/lichess/", "internal/chesscom/", "internal/syncer/", "internal/server/search.go", "internal/server/sync.go", "internal/index/"],
   },
   book: {
+    sites: true, timeout: 60,
     web: ["web/views/analyse.js", "web/views/analysestudy.js", "web/views/sync.js", "web/lichess.js"],
     paths: ["internal/explorer/", "internal/lichess/", "internal/server/explorer.go", "internal/server/auth.go", "internal/store/auth.go", "internal/openings/"],
   },
   topgames: {
+    sites: true, timeout: 60,
     web: ["web/views/analyse.js", "web/views/sync.js", "web/views/search.js", "web/lichess.js"],
     paths: ["internal/explorer/", "internal/lichess/", "internal/search/", "internal/server/explorer.go", "internal/server/search.go", "internal/server/auth.go", "internal/store/auth.go"],
   },
   engine: {
+    engine: true, timeout: 160,
     web: ["web/views/analyse.js", "web/liveengine.js", "web/engine.js", "web/analysis/enginepanel.js", "web/analysis/evalbar.js"],
     paths: ["internal/engine/", "internal/server/engine.go", "internal/server/analysis.go", "internal/store/settings.go"],
   },
   bot: {
+    engine: true, timeout: 190,
     web: ["web/views/play.js", "web/views/playkit.js", "web/views/settings.js", "web/engine.js", "web/liveengine.js"],
     paths: ["internal/engine/", "internal/server/play.go", "internal/server/engine.go", "internal/server/clock.go", "internal/store/play.go", "internal/store/settings.go"],
   },
   accuracy: {
+    engine: true, timeout: 220,
     web: ["web/views/library.js", "web/views/settings.js", "web/queue.js"],
     paths: ["internal/analysis/", "internal/engine/", "internal/index/", "internal/server/analysis.go", "internal/store/analysis.go", "internal/store/settings.go"],
   },
   analysis: {
-    web: ["web/views/analyse.js", "web/views/analysereview.js", "web/analysis/evalgraph.js", "web/analysis/movelist.js", "web/queue.js"],
+    engine: true, timeout: 230,
+    web: ["web/views/analyse.js", "web/views/analysereview.js", "web/analysis/evalgraph.js", "web/analysis/movelist.js", "web/queue.js", "web/board/keysback.js"],
     paths: ["internal/analysis/", "internal/engine/", "internal/server/analysis.go", "internal/store/analysis.go", "internal/store/settings.go"],
   },
   progress: {
+    timeout: 70,
     web: ["web/views/progress.js", "web/views/progressgames.js", "web/views/progresskit.js", "web/views/progressplay.js", "web/views/progressstory.js", "web/views/progresstime.js"],
     paths: ["web/views/progress.css", "internal/index/", "internal/server/progress.go", "internal/analysis/", "internal/store/analysis.go"],
   },
   study: {
+    sites: true, timeout: 100,
     web: ["web/views/study.js", "web/views/studyshelf.js", "web/views/studypage.js", "web/views/studyimport.js", "web/views/studykit.js"],
     paths: ["web/views/study.css", "internal/study/", "internal/store/studies.go", "internal/server/study.go", "internal/server/studylichess.go", "internal/lichess/study.go", "internal/lichess/oauth.go", "internal/pgn/", "internal/server/auth.go", "internal/store/auth.go"],
   },
   studyfind: {
+    sites: true, timeout: 60,
     web: ["web/views/study.js", "web/views/studyshelf.js", "web/views/studypage.js", "web/views/studyimport.js", "web/views/studykit.js"],
     paths: ["web/views/study.css", "internal/study/", "internal/store/studies.go", "internal/server/study.go", "internal/server/studylichess.go", "internal/lichess/", "internal/pgn/", "internal/server/auth.go", "internal/store/auth.go"],
   },
   movetree: {
+    timeout: 60,
     web: ["web/analysis/movetree.js"],
     paths: ["web/analysis/movetree.css", "internal/pgn/", "internal/study/read.go", "internal/study/chapter.go", "internal/server/study.go", "internal/store/studies.go", "test/e2e/fixtures/movetree.pgn"],
   },
   studyreader: {
-    web: ["web/views/studyreader.js", "web/views/study.js", "web/analysis/movetree.js", "web/liveengine.js", "web/analysis/enginepanel.js"],
+    engine: true, sites: true, timeout: 190,
+    web: ["web/views/studyreader.js", "web/views/studynotes.js", "web/views/studypane.js", "web/wikibooks.js", "web/board/keysback.js", "web/views/study.js", "web/analysis/movetree.js", "web/liveengine.js", "web/analysis/enginepanel.js"],
     paths: ["web/analysis/movetree.css", "web/views/study.css", "internal/study/", "internal/tablebase/", "internal/engine/", "internal/pgn/", "internal/server/study.go", "internal/server/tablebase.go", "internal/server/engine.go", "internal/store/studies.go", "internal/store/settings.go", "internal/lichess/", "test/e2e/fixtures/studyreader.pgn"],
   },
   studynotes: {
-    web: ["web/views/studyreader.js", "web/views/study.js", "web/analysis/movetree.js"],
+    // the suite reads no fake address itself, but its reader asks for the tablebase: the fakes keep that off the real site
+    sites: true,
+    timeout: 90,
+    web: ["web/views/studyreader.js", "web/views/studynotes.js", "web/views/study.js", "web/analysis/movetree.js"],
     paths: ["web/analysis/movetree.css", "web/views/study.css", "internal/study/", "internal/pgn/", "internal/server/study.go", "internal/store/studies.go", "internal/engine/", "test/e2e/fixtures/studynotes.pgn"],
+  },
+  studywiki: {
+    engine: true, sites: true, timeout: 120,
+    web: ["web/views/studyreader.js", "web/views/studywiki.js", "web/views/studypane.js", "web/wikibooks.js", "web/views/studyimport.js", "web/views/studyshelf.js", "web/views/study.js", "web/analysis/movetree.js", "web/liveengine.js"],
+    paths: ["web/analysis/movetree.css", "web/views/study.css", "internal/wikibooks/", "internal/study/", "internal/pgn/", "internal/server/wikibooks.go", "internal/server/study.go", "internal/store/studies.go", "internal/engine/", "test/e2e/fakesites.js"],
   },
   // Analyse's Book tab lists the studies and the Wikibooks page for the position
   analysestudy: {
-    web: ["web/views/analyse.js", "web/views/analysestudy.js"],
+    sites: true, timeout: 100,
+    web: ["web/views/analyse.js", "web/views/analysestudy.js", "web/wikibooks.js"],
     paths: ["web/views/analyse.css", "internal/study/", "internal/pgn/", "internal/wikibooks/", "internal/server/wikibooks.go", "internal/server/study.go", "internal/store/studies.go", "internal/explorer/", "internal/lichess/", "internal/server/explorer.go", "internal/server/auth.go", "internal/store/auth.go", "test/e2e/fakesites.js"],
   },
   // Analyse's move panel for a game with its own variations and comments (the game payload's tree, drawn with MoveTree)
   analysetree: {
+    timeout: 100,
     web: ["web/views/analyse.js", "web/views/analysetree.js", "web/analysis/movetree.js"],
     paths: ["web/analysis/movetree.css", "web/views/library.css", "web/views/analyse.css", "internal/pgn/", "internal/server/games.go", "internal/server/variations.go", "internal/index/", "test/e2e/fixtures/analysetree.pgn"],
-  },
-  studywiki: {
-    web: ["web/views/studyreader.js", "web/views/studywiki.js", "web/views/studyimport.js", "web/views/studyshelf.js", "web/views/study.js", "web/analysis/movetree.js", "web/liveengine.js"],
-    paths: ["web/analysis/movetree.css", "web/views/study.css", "internal/wikibooks/", "internal/study/", "internal/pgn/", "internal/server/wikibooks.go", "internal/server/study.go", "internal/store/studies.go", "internal/engine/", "test/e2e/fakesites.js"],
   },
 };
 
@@ -220,4 +256,4 @@ function select(files) {
   return { picks, unmapped, ignored };
 }
 
-module.exports = { SHARED, SMOKE, SITES, SUITES, EXTRA, select, resolveWeb };
+module.exports = { SHARED, SMOKE, SUITES, EXTRA, select, resolveWeb };

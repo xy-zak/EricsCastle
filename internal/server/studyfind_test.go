@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -173,7 +174,7 @@ func TestStudyCatalogueFetch(t *testing.T) {
 		status:   map[string]int{"GONEGONE": 403},
 	}
 	s := findServer(t, f)
-	w := do(s, "POST", "/api/studies/catalogue/basics", "", jsonHdr)
+	w := do(s, "POST", "/api/studies/catalogue", `{"entry":"basics"}`, jsonHdr)
 	res := decode[importBody](t, w.Body)
 	if w.Code != 200 || res.Existing || res.Study.ID != "st-li-ABCDEFGH" || res.Study.Title != "Basics" || res.Study.Author != "ann" || res.Study.Language != "en" ||
 		!slices.Equal(res.Study.Topics, []string{"opening", "endgame"}) || !slices.Equal(res.Study.ECO, []string{"C20"}) || !res.Study.Local || res.Errors == nil {
@@ -192,7 +193,7 @@ func TestStudyCatalogueFetch(t *testing.T) {
 	}
 	// again: the study that is here, Lichess isn't asked
 	before := len(f.asked())
-	w = do(s, "POST", "/api/studies/catalogue/basics", "", jsonHdr)
+	w = do(s, "POST", "/api/studies/catalogue", `{"entry":"basics"}`, jsonHdr)
 	if again := decode[importBody](t, w.Body); w.Code != 200 || !again.Existing || again.Study.ID != "st-li-ABCDEFGH" || len(f.asked()) != before {
 		t.Errorf("again: %d %s", w.Code, w.Body)
 	}
@@ -201,30 +202,36 @@ func TestStudyCatalogueFetch(t *testing.T) {
 		t.Fatal(w.Body)
 	}
 	before = len(f.asked())
-	if w := do(s, "POST", "/api/studies/catalogue/pawns", "", jsonHdr); !decode[importBody](t, w.Body).Existing || len(f.asked()) != before {
+	if w := do(s, "POST", "/api/studies/catalogue", `{"entry":"pawns"}`, jsonHdr); !decode[importBody](t, w.Body).Existing || len(f.asked()) != before {
 		t.Errorf("an entry already added by link: %d %s", w.Code, w.Body)
 	}
 	// the answers: no such entry, the study gone from Lichess
-	for url, c := range map[string]struct {
+	for entry, c := range map[string]struct {
 		status int
 		text   string
 	}{
-		"/api/studies/catalogue/nothing": {404, "no entry nothing"},
-		"/api/studies/catalogue/gone":    {404, "no such study, or it isn't public"},
+		"nothing": {404, "no entry nothing"},
+		"gone":    {404, "no such study, or it isn't public"},
 	} {
-		if w := do(s, "POST", url, "", jsonHdr); w.Code != c.status || !strings.Contains(errorOf(t, w.Body), c.text) {
-			t.Errorf("POST %s: %d %s", url, w.Code, w.Body)
+		if w := do(s, "POST", "/api/studies/catalogue", `{"entry":"`+entry+`"}`, jsonHdr); w.Code != c.status || !strings.Contains(errorOf(t, w.Body), c.text) {
+			t.Errorf("POST catalogue %s: %d %s", entry, w.Code, w.Body)
+		}
+	}
+	// the body: none, not JSON, and no entry named are asked for as the other routes are
+	for _, body := range []string{"", "nope", `{}`, `{"entry":""}`} {
+		if w := do(s, "POST", "/api/studies/catalogue", body, jsonHdr); w.Code != 400 && w.Code != 404 {
+			t.Errorf("catalogue body %q: %d %s", body, w.Code, w.Body)
 		}
 	}
 	for status, want := range map[int]int{429: 429, 500: 502} {
 		f.mu.Lock()
 		f.status["GONEGONE"] = status
 		f.mu.Unlock()
-		if w := do(s, "POST", "/api/studies/catalogue/gone", "", jsonHdr); w.Code != want {
+		if w := do(s, "POST", "/api/studies/catalogue", `{"entry":"gone"}`, jsonHdr); w.Code != want {
 			t.Errorf("Lichess %d: %d %s", status, w.Code, w.Body)
 		}
 	}
-	// the other routes of the same shape still reach their handlers
+	// the other study routes still reach their handlers
 	if w := do(s, "POST", "/api/studies/restore", `{"key":"nope"}`, jsonHdr); w.Code == http.StatusNotFound && strings.Contains(w.Body.String(), "404 page not found") {
 		t.Errorf("restore: %s", w.Body)
 	}
@@ -469,7 +476,7 @@ func TestStudyRefresh(t *testing.T) {
 		modified: map[string]string{"ABCDEFGH": "Tue, 01 Dec 2026 10:20:30 GMT"},
 	}
 	s := findServer(t, f)
-	if w := do(s, "POST", "/api/studies/catalogue/basics", "", jsonHdr); w.Code != 200 {
+	if w := do(s, "POST", "/api/studies/catalogue", `{"entry":"basics"}`, jsonHdr); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
 	id := "st-li-ABCDEFGH"
@@ -588,10 +595,82 @@ func TestStudyFindingIsNotLocked(t *testing.T) {
 		{"GET", "/api/studies/lichess/by/Someone"},
 		{"GET", "/api/studies/st-li-ABCDEFGH/source"},
 		{"POST", "/api/studies/st-li-ABCDEFGH/refresh"},
-		{"POST", "/api/studies/catalogue/pawns"},
+		{"POST", "/api/studies/catalogue"},
+		{"DELETE", "/api/studies/st-li-ABCDEFGH/orphans"},
 	} {
-		if w := do(s, c[0], c[1], "", jsonHdr); w.Code == http.StatusForbidden {
+		body := ""
+		if c[1] == "/api/studies/catalogue" {
+			body = `{"entry":"pawns"}`
+		}
+		if w := do(s, c[0], c[1], body, jsonHdr); w.Code == http.StatusForbidden {
 			t.Errorf("%s %s while locked: %d %s", c[0], c[1], w.Code, w.Body)
 		}
+	}
+}
+
+// The notes on a chapter Lichess dropped are kept (the side file) and listed by the study's route; DELETE …/orphans
+// removes them and nothing else.
+func TestStudyOrphans(t *testing.T) {
+	f := &fakeFind{studies: map[string]string{"ABCDEFGH": smallStudy}}
+	s := findServer(t, f)
+	if w := do(s, "POST", "/api/studies/lichess", `{"url":"ABCDEFGH"}`, jsonHdr); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	id := "st-li-ABCDEFGH"
+	start := func(n string) string {
+		return decode[struct {
+			StartKey string `json:"startKey"`
+		}](t, do(s, "GET", "/api/studies/"+id+"/chapters/"+n, "", nil).Body).StartKey
+	}
+	for n, text := range map[int]string{1: "On the centre.", 2: "On the endgame."} {
+		body, _ := json.Marshal(map[string]any{"chapter": n, "key": start(strconv.Itoa(n)), "uci": "", "text": text})
+		if w := do(s, "PUT", "/api/studies/"+id+"/notes", string(body), jsonHdr); w.Code != 200 {
+			t.Fatalf("note %d: %d %s", n, w.Code, w.Body)
+		}
+	}
+	getStudy := func() (map[string]json.RawMessage, []struct{ Text string }) {
+		w := do(s, "GET", "/api/studies/"+id, "", nil)
+		m := map[string]json.RawMessage{}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &m) != nil {
+			t.Fatalf("GET study: %d %s", w.Code, w.Body)
+		}
+		var o []struct{ Text string }
+		json.Unmarshal(m["orphans"], &o)
+		return m, o
+	}
+	if m, _ := getStudy(); m["orphans"] != nil {
+		t.Errorf("a study that lost no chapter has orphans: %s", m["orphans"])
+	}
+	// Lichess drops the second chapter: its note is an orphan, the first chapter's is still its own
+	f.mu.Lock()
+	f.studies["ABCDEFGH"] = smallStudy[:strings.Index(smallStudy, "[Event \"Fundamentals: Endgame")]
+	f.mu.Unlock()
+	if w := do(s, "POST", "/api/studies/"+id+"/refresh", "", jsonHdr); w.Code != 200 {
+		t.Fatalf("refresh: %d %s", w.Code, w.Body)
+	}
+	if _, o := getStudy(); len(o) != 1 || o[0].Text != "On the endgame." {
+		t.Fatalf("orphans = %+v", o)
+	}
+	if body := do(s, "GET", "/api/studies/"+id+"/chapters/1", "", nil).Body.String(); !strings.Contains(body, "On the centre.") || strings.Contains(body, "On the endgame.") {
+		t.Errorf("chapter 1 after the refresh: %.300s", body)
+	}
+	// removing them: 204, the other note stays, and again is the same
+	for range 2 {
+		if w := do(s, "DELETE", "/api/studies/"+id+"/orphans", "", jsonHdr); w.Code != http.StatusNoContent || w.Body.Len() != 0 {
+			t.Fatalf("DELETE orphans: %d %s", w.Code, w.Body)
+		}
+		if m, _ := getStudy(); m["orphans"] != nil {
+			t.Errorf("orphans after removing them: %s", m["orphans"])
+		}
+	}
+	if body := do(s, "GET", "/api/studies/"+id+"/chapters/1", "", nil).Body.String(); !strings.Contains(body, "On the centre.") {
+		t.Errorf("chapter 1's note went with the orphans: %.300s", body)
+	}
+	// a study that isn't there and an id that can't be one
+	if w := do(s, "DELETE", "/api/studies/st-li-ZZZZZZZZ/orphans", "", jsonHdr); w.Code != 404 {
+		t.Errorf("no such study: %d %s", w.Code, w.Body)
+	}
+	if w := do(s, "DELETE", "/api/studies/not-a-study/orphans", "", jsonHdr); w.Code != 400 {
+		t.Errorf("a bad id: %d %s", w.Code, w.Body)
 	}
 }

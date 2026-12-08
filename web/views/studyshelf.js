@@ -4,11 +4,11 @@
 // curated studies not fetched yet, each with a button to get it, which a box in the controls hides. renderShelf draws it
 // into the view and returns its cleanup.
 import { app } from "../state.js";
-import { api, el, esc, button, dropdown, toast } from "../ui.js";
+import { api, el, esc, button, dropdown, toast, extLink, stored, pgnDropZone } from "../ui.js";
 import { isoDate } from "../words.js";
 import { t, th, num } from "../i18n/i18n.js";
 import { TOPICS, SOURCES, topicName, sourceName, sourceCell, langName, studyTitle, deleteStudy, levelName, lichessURL } from "./studykit.js";
-import { importDialog, lichessDialog, wikibooksDialog, dropFiles, pgnFiles } from "./studyimport.js";
+import { importDialog, lichessDialog, wikibooksDialog, dropFiles } from "./studyimport.js";
 
 const FILTERS = ["q", "language", "topic", "source"];
 
@@ -29,8 +29,8 @@ const anyFilter = (f) => FILTERS.some((k) => f[k]);
 
 // the box that hides the catalogue is a convenience for this browser: kept in localStorage, shown the first time
 const CAT_KEY = "ericscastle.study.catalogue";
-const catShown = () => { try { return localStorage.getItem(CAT_KEY) !== "0"; } catch { return true; } };
-const saveCatShown = (on) => { try { localStorage.setItem(CAT_KEY, on ? "1" : "0"); } catch { /* private window: the box still works until the page is left */ } };
+const catShown = () => stored.text(CAT_KEY) !== "0";
+const saveCatShown = (on) => stored.setText(CAT_KEY, on ? "1" : "0");
 
 export function renderShelf(root, qs) {
   const shelf = new Shelf(root, parseFilters(qs));
@@ -68,11 +68,12 @@ class Shelf {
         <div data-body><p class="faint">${th("study.loading")}</p></div>
       </section>
       <section class="st-catalogue" data-catalogue hidden></section>`;
-    this.$("[data-import]").addEventListener("click", () => importDialog(() => this.fresh()));
-    this.$("[data-lichess]").addEventListener("click", () => lichessDialog(() => this.fresh()));
-    this.$("[data-wikibooks]").addEventListener("click", () => wikibooksDialog(() => this.fresh()));
+    this.$("[data-import]").addEventListener("click", () => importDialog());
+    this.$("[data-lichess]").addEventListener("click", () => lichessDialog());
+    this.$("[data-wikibooks]").addEventListener("click", () => wikibooksDialog());
     this.search();
-    this.dropZone();
+    // .pgn files dropped anywhere on the shelf open the Import dialog, or join it when it is open
+    pgnDropZone({ title: t("app.drop.title"), note: t("study.imp.dropNote"), onFiles: (pgn) => dropFiles(pgn), signal: this.ac.signal });
     document.addEventListener("studies", () => this.fresh(), { signal: this.ac.signal });
     this.fresh();
   }
@@ -287,10 +288,7 @@ class Shelf {
     };
     const title = el("span", "st-title-txt", studyTitle(e));
     const note = el("span", "st-notyet faint", t("study.cat.notYet"));
-    const open = el("a", "st-ext st-cat-open", t("study.cat.view"));
-    open.href = lichessURL(e);
-    open.target = "_blank";
-    open.rel = "noopener noreferrer";
+    const open = extLink(lichessURL(e), "st-ext st-cat-open", t("study.cat.view"));
     open.dataset.tip = t("study.openOnLichess");
     const top = el("span", "st-cat-t");
     top.append(title, " ", note);
@@ -314,7 +312,7 @@ class Shelf {
     btn.textContent = t("study.cat.getting");
     let r;
     try {
-      r = await api("/api/studies/catalogue/" + encodeURIComponent(e.catalogue), { method: "POST" });
+      r = await api("/api/studies/catalogue", { method: "POST", body: { entry: e.catalogue } });
     } catch (err) {
       if (this.ac.signal.aborted) return;
       btn.disabled = false;
@@ -331,9 +329,9 @@ class Shelf {
     const box = el("div", "empty st-empty");
     box.append(el("p", "empty-big", t("study.empty")), el("p", "lede", t("study.emptyText")));
     const row = el("p", "row");
-    const imp = button(t("study.import"), () => importDialog(() => this.fresh()), "do go");
-    const li = button(t("study.addLichess"), () => lichessDialog(() => this.fresh()), "do go");
-    const wb = button(t("study.addWikibooks"), () => wikibooksDialog(() => this.fresh()), "do go");
+    const imp = button(t("study.import"), () => importDialog(), "do go");
+    const li = button(t("study.addLichess"), () => lichessDialog(), "do go");
+    const wb = button(t("study.addWikibooks"), () => wikibooksDialog(), "do go");
     row.append(imp, li, wb);
     box.appendChild(row);
     return box;
@@ -364,7 +362,7 @@ class Shelf {
       return td;
     };
     const a = el("a", "st-title", studyTitle(s));
-    a.href = "#/study/" + encodeURIComponent(s.id);
+    a.href = app.href("study", s.id);
     cell("c-title", a);
     cell("c-author", s.author || "—");
     cell("c-lang", s.language ? langName(s.language) : "—");
@@ -380,32 +378,6 @@ class Shelf {
     del.dataset.tip = t("study.deleteTip");
     cell("c-act", del);
     return tr;
-  }
-
-  // ── drop .pgn files anywhere on the shelf: a dashed outline while something is dragged over; they open the Import
-  //    dialog, or join it when it is open ──
-  dropZone() {
-    const veil = el("div", "st-drop");
-    veil.innerHTML = `<p><span class="label">${th("study.imp.drop")}</span><span class="faint">${th("study.imp.dropNote")}</span></p>`;
-    veil.setAttribute("aria-hidden", "true");
-    document.body.appendChild(veil);
-    let depth = 0;
-    const files = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
-    const on = {
-      dragenter: (e) => { if (!files(e)) return; e.preventDefault(); depth++; veil.classList.add("on"); },
-      dragover: (e) => { if (!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; },
-      dragleave: (e) => { if (!files(e)) return; depth = Math.max(0, depth - 1); if (!depth) veil.classList.remove("on"); },
-      drop: (e) => {
-        if (!files(e)) return;
-        e.preventDefault();
-        depth = 0;
-        veil.classList.remove("on");
-        const pgn = pgnFiles(e.dataTransfer.files);
-        if (pgn.length) dropFiles(pgn, () => this.fresh());
-      },
-    };
-    for (const [k, fn] of Object.entries(on)) addEventListener(k, fn, { signal: this.ac.signal });
-    this.ac.signal.addEventListener("abort", () => veil.remove());
   }
 
   destroy() {

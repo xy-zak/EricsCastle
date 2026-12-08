@@ -14,7 +14,7 @@ import (
 
 // The catalogue: a curated list of good public Lichess studies, embedded as catalogue.json. It holds pointers and
 // metadata only (the Lichess id, a title, an author, a language, topics, ECO codes, a level and a line about it),
-// never a study's content: a study is fetched when Eric asks for it (POST /api/studies/catalogue/{entry}) and is then
+// never a study's content: a study is fetched when Eric asks for it (POST /api/studies/catalogue) and is then
 // his own local copy. Every id was checked to exist, and the title and author against the study, on the date in the
 // file; a study can still be deleted or made private by its author later, which a fetch then says.
 
@@ -26,7 +26,7 @@ var Levels = []string{"beginner", "intermediate", "advanced"}
 
 // Entry is one catalogue entry.
 type Entry struct {
-	ID          string   `json:"id"`    // our slug: the entry's name in POST /api/studies/catalogue/{entry}
+	ID          string   `json:"id"`    // our slug: the entry's name in POST /api/studies/catalogue
 	Study       string   `json:"study"` // the Lichess study's own id
 	Title       string   `json:"title"`
 	Author      string   `json:"author"`
@@ -125,13 +125,10 @@ func CatalogueEntry(entries []Entry, slug string) (Entry, bool) {
 	return Entry{}, false
 }
 
-// lichessID is the id a Lichess study has on the shelf, however it got there.
-func lichessID(study string) string { return "st-li-" + study }
-
 // info is the entry as the shelf lists it before it is fetched: not local, with the id it will have once it is.
 func (e Entry) info() Info {
 	return Info{
-		ID: lichessID(e.Study), Local: false, Catalogue: e.ID, Level: e.Level, Description: e.Description,
+		ID: LichessID(e.Study), Local: false, Catalogue: e.ID, Level: e.Level, Description: e.Description,
 		StudyMeta: store.StudyMeta{
 			Title: e.Title, Author: e.Author, Language: e.Language, Topics: slices.Clone(e.Topics), ECO: slices.Clone(e.ECO),
 			Source: store.StudySource{Kind: store.SourceCatalogue, Catalogue: e.ID, Study: e.Study, URL: "https://lichess.org/study/" + e.Study},
@@ -140,13 +137,13 @@ func (e Entry) info() Info {
 }
 
 // listCatalogue is the catalogue entries that pass f and aren't on the shelf yet, sorted by title, as List adds
-// them after the local studies. An entry whose Lichess study is on the shelf already (st-li-<id>, whether it came
+// them after the local studies. An entry whose Lichess study is on the shelf already (LichessID, whether it came
 // from the catalogue, a link or an author's list) is not listed twice. terms are f.Q's words, folded. The caller
 // holds the read lock.
 func (s *Shelf) listCatalogue(f Filter, terms []string) []Info {
 	out := []Info{}
 	for _, e := range s.Catalogue {
-		if _, there := s.byID[lichessID(e.Study)]; there {
+		if _, there := s.byID[LichessID(e.Study)]; there {
 			continue
 		}
 		in := e.info()

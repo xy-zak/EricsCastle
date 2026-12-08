@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"ericscastle/internal/study"
 	"ericscastle/internal/wikibooks"
 )
 
@@ -237,8 +238,8 @@ func TestWikibooksPreviewAndAdd(t *testing.T) {
 	}
 	res := decode[importBody](t, w.Body)
 	want := len(wikibooks.Default().Under(wikiRuy, 1)) + 1
-	if res.Existing || res.Study.Chapters != float64(want) || res.Study.ID != wikibooks.StudyID(wikiRuy) || len(res.Errors) != 0 {
-		t.Fatalf("study: %+v (want %d chapters, id %s)", res, want, wikibooks.StudyID(wikiRuy))
+	if res.Existing || res.Study.Chapters != float64(want) || res.Study.ID != study.WikibooksID(wikiRuy) || len(res.Errors) != 0 {
+		t.Fatalf("study: %+v (want %d chapters, id %s)", res, want, study.WikibooksID(wikiRuy))
 	}
 	if f.count() != want {
 		t.Errorf("%d pages fetched for %d chapters", f.count(), want)

@@ -45,6 +45,10 @@
 
 /* ── a study's page: the details as a list of terms, and Edit's form ── */
 .st-about { padding: 0.75rem var(--gutter) 1.5rem; }
+/* the notes kept from chapters a fetch again removed: their words as they were written, and one button to remove them */
+.st-orphans { margin-top: 1.5rem; }
+.st-orph { list-style: none; margin: 0 0 1rem; padding: 0; }
+.st-orph li { padding: 0.5rem 0; border-top: 0.0625rem solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
 .st-meta { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.875rem 2rem; margin: 0; }
 .st-m { display: grid; gap: 0.125rem; min-width: 0; }
 .st-m dt { font-size: 0.75rem; }
@@ -83,13 +87,6 @@
 .st-had, .st-errs { margin: 0.25rem 0 0.75rem; padding: 0; list-style: none; font-size: 0.9375rem; }
 .st-had li, .st-errs li { padding: 0.375rem 0; border-top: 0.0625rem solid var(--line); overflow-wrap: anywhere; }
 .st-eh { margin: 1rem 0 0.25rem; font-size: 1rem; font-weight: 650; }
-
-/* ── dropping files: a dashed teal outline over the page (as the library's) ── */
-.st-drop { position: fixed; inset: 0.625rem; z-index: var(--z-toast); display: grid; place-items: center; border: 0.125rem dashed var(--add); background: color-mix(in srgb, var(--bg) 82%, transparent);
-  pointer-events: none; opacity: 0; transform: scale(1.01); transition: opacity .2s var(--ease), transform .3s var(--spring); }
-.st-drop.on { opacity: 1; transform: none; }
-.st-drop p { display: grid; gap: 0.25rem; justify-items: center; margin: 0; padding: 1rem 1.5rem; background: var(--bg); }
-.st-drop .label { color: var(--add); font-size: 1.1875rem; font-weight: 650; }
 
 /* ── Step 9, finding studies: the catalogue below the shelf, the player's studies in Add from Lichess, a study's source ── */
 .st-cat-on { display: flex; align-items: center; gap: 0.5rem; align-self: end; }

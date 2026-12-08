@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -16,7 +15,7 @@ import (
 // Eric's notes. A note belongs to a node of a chapter by position and move, not by path: (chapter, key, uci), where
 // key is the position the move is played from (pgn.Key, the EPD) and uci the move; a note on the chapter's start
 // position is (chapter, the start's key, ""). They live in the side file (studies/<id>.json) as
-// "notes": {"<chapter>|<key>|<uci>": text}, beside "place" and "read", which a note write never
+// "notes" (side.go), beside "place" and "read", which a note write never
 // touches. Going by position and move, a note shows wherever that move from that position occurs in the chapter (a
 // transposition in a side line), and it survives fetching the study from Lichess again, which rewrites the .pgn and
 // never the side file. The notes are merged into the study's export (PGN).
@@ -39,16 +38,11 @@ var (
 	uciMove = regexp.MustCompile(`^[a-h][1-8][a-h][1-8][qrbn]?$`)
 )
 
-// noteID is the key a note is kept under in the side file.
-func noteID(chapter int, key, uci string) string {
-	return strconv.Itoa(chapter) + "|" + key + "|" + uci
-}
-
 // sideNotes are the notes in a side file, by noteID. A side that can't be read, or whose "notes" isn't a map of
 // text, has none.
 func sideNotes(side json.RawMessage) map[string]string {
 	var f struct {
-		Notes map[string]string `json:"notes"`
+		Notes map[string]string `json:"notes"` // notesKey
 	}
 	if len(side) == 0 || json.Unmarshal(side, &f) != nil {
 		return nil
@@ -59,14 +53,10 @@ func sideNotes(side json.RawMessage) map[string]string {
 // chapterNotes are the notes of chapter n, sorted by position and move, never nil.
 func chapterNotes(side json.RawMessage, n int) []Note {
 	out := []Note{}
-	prefix := strconv.Itoa(n) + "|"
 	for id, text := range sideNotes(side) {
-		rest, ok := strings.CutPrefix(id, prefix)
-		if !ok || text == "" {
-			continue
-		}
-		if i := strings.LastIndexByte(rest, '|'); i >= 0 {
-			out = append(out, Note{Key: rest[:i], UCI: rest[i+1:], Text: text})
+		if noteChapter(id) == n && text != "" {
+			_, key, uci, _ := parseNoteID(id)
+			out = append(out, Note{Key: key, UCI: uci, Text: text})
 		}
 	}
 	slices.SortFunc(out, func(a, b Note) int {
@@ -85,12 +75,12 @@ func withoutNotes(side json.RawMessage) json.RawMessage {
 	if len(side) == 0 || json.Unmarshal(side, &m) != nil {
 		return side
 	}
-	_, hasNotes := m["notes"]
+	_, hasNotes := m[notesKey]
 	_, hasOrphans := m[orphansKey]
 	if !hasNotes && !hasOrphans {
 		return side
 	}
-	delete(m, "notes")
+	delete(m, notesKey)
 	delete(m, orphansKey)
 	b, err := json.Marshal(m)
 	if err != nil {
@@ -137,27 +127,13 @@ func (s *Shelf) SetNote(id string, chapter int, key, uci, text string) (Note, er
 		return Note{}, errNoteLong.Wrap(store.ErrInvalid, "max", MaxNote)
 	}
 	err = s.st.UpdateStudySide(id, func(side map[string]json.RawMessage) error {
-		notes := map[string]string{}
-		if raw, ok := side["notes"]; ok {
-			_ = json.Unmarshal(raw, &notes) // notes that aren't a map of text start again
-			if notes == nil {
-				notes = map[string]string{}
-			}
-		}
+		notes := textMap(side, notesKey) // notes that aren't a map of text start again
 		if text == "" {
 			delete(notes, noteID(chapter, key, uci))
 		} else {
 			notes[noteID(chapter, key, uci)] = text
 		}
-		if len(notes) == 0 {
-			delete(side, "notes")
-			return nil
-		}
-		b, err := json.Marshal(notes)
-		if err != nil {
-			return err
-		}
-		side["notes"] = b
+		setMap(side, notesKey, notes)
 		return nil
 	})
 	if err != nil {
@@ -231,9 +207,8 @@ func (s *Shelf) PGN(id string) ([]byte, error) {
 }
 
 func hasNotes(notes map[string]string, chapter int) bool {
-	prefix := strconv.Itoa(chapter) + "|"
 	for id, text := range notes {
-		if text != "" && strings.HasPrefix(id, prefix) {
+		if text != "" && noteChapter(id) == chapter {
 			return true
 		}
 	}

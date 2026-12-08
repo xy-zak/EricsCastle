@@ -321,7 +321,17 @@ class Analysis {
       onPickVariation: (v, i) => this.pickVariation(v, i),
       onVariationAction: (v, kind) => (kind === "save" ? this.saveVariation() : kind === "remove" ? this.removeVariation() : null),
     });
-    this.tm = new TreeMoves(this);  // a game with its own variations and comments: its tree in place of the move list (analysetree.js)
+    // a game with its own variations and comments: its tree in place of the move list (analysetree.js)
+    this.tm = new TreeMoves(this.$("[data-moves]"), {
+      tree: () => (this.mode === "game" ? this.game?.tree : null),
+      cursor: () => ({ ply: this.ply, vr: this.vr, vi: this.vi, rav: this.vrFrom != null ? this.saved[this.vrFrom]?.n : 0 }),
+      saved: () => this.saved,
+      labels: () => this.main.map((_, i) => this.labelAt(i + 1) || ""),
+      jump: (k) => this.jump(k),
+      jumpSaved: (i, n) => this.jumpSaved(i, n),
+      enterLine: (at, nodes, vi) => this.enterLine(at, nodes, vi),
+      removeVariation: (i, leave) => this.removeVariation(i, leave),
+    });
     this.live = new LiveEngine(
       { bar: this.$("[data-evalbar]"), panel: this.$("[data-ep]"), toggle: this.$("[data-eng-toggle]"), name: this.$("[data-eng-name]") },
       { fen: () => this.fen, previewing: () => !!this.pv, endPreview: () => this.endPreview(), arrows: (o) => this.arrowsHere(o), showTab: () => this.tab("engine") },
@@ -400,8 +410,7 @@ class Analysis {
     this.pos = new Chess(this.fen);
     this.boardHere(animate);
     this.b.setOptions({ movable: this.pos.turn() === "w" ? "white" : "black" });
-    this.ml.current(this.vi ? this.vr.at : this.ply, this.vi);
-    this.tm.cursor();
+    this.markCursor();
     this.review?.cursor();
     this.$("[data-varrow]").hidden = !this.vi;
     this.strips();
@@ -491,6 +500,15 @@ class Analysis {
     this.vrBase = v.moves.map((m) => m.uci);
     this.ply = v.at;
     this.vi = Math.max(1, Math.min(i, v.moves.length));
+    this.renderMoves();
+    this.draw();
+  }
+  // enterLine(at, nodes, vi): the cursor into an unsaved line of tree nodes, leaving mainline ply `at`, at its vi-th move
+  enterLine(at, nodes, vi) {
+    this.vr = { at, moves: nodes.map((n) => blank({ san: n.san, uci: n.uci, fen: n.fen, from: n.uci.slice(0, 2), to: n.uci.slice(2, 4) })) };
+    this.vi = vi;
+    this.ply = at;
+    this.followSaved();
     this.renderMoves();
     this.draw();
   }
@@ -621,8 +639,7 @@ class Analysis {
     this.saved = savedVariations(g);
     this.followSaved();
     this.renderMoves();
-    this.ml.current(this.vi ? this.vr.at : this.ply, this.vi, true);
-    this.tm.cursor();
+    this.markCursor(true);
     this.save();
   }
 
@@ -675,20 +692,31 @@ class Analysis {
   }
 
   // ── the move list, and the variations under the moves they replace ──
+  // With the game's tree on show the MoveList has no mainline and no saved variation, only the row of the line being
+  // explored (hidden when there is none).
   renderMoves() {
-    this.ml.set(this.main.map((p, i) => ({ san: p.san, label: this.labelAt(i + 1) })), this.startPly);
+    this.tm.sync();
+    const tree = this.tm.on;
+    this.ml.set(tree ? [] : this.main.map((p, i) => ({ san: p.san, label: this.labelAt(i + 1) })), this.startPly);
     this.varRows = this.variationRows();
     this.ml.variations(this.varRows);
-    this.tm.sync();
+    this.ml.root.hidden = tree && !this.varRows.length;
   }
-  // variationRows(): the saved variations, and the current one (with Save or Remove) in place of the saved one it is
+  // markCursor(instant): the cursor's move inked in the tree, or in the move list. With a tree the list inks only the
+  // exploring row's move, and only when the tree doesn't have the one on show.
+  markCursor(instant = false) {
+    if (!this.tm.on) return this.ml.current(this.vi ? this.vr.at : this.ply, this.vi, instant);
+    this.ml.current(0, this.tm.cursor() ? 0 : this.vi, true);
+  }
+  // variationRows(): the saved variations, and the current one (with Save or Remove) in place of the saved one it is.
+  // The rows onPickVariation indexes into. With a tree: only the current one, and not when the tree has all of it.
   variationRows() {
-    const list = [];
+    const list = [], tree = this.tm.on;
     this.saved.forEach((v, i) => {
-      if (this.vr && i === this.vrFrom) return;  // drawn as the current one
+      if (tree || (this.vr && i === this.vrFrom)) return;  // in the tree; or drawn as the current one
       list.push({ at: v.at, plies: v.moves, saved: true, n: i });
     });
-    if (this.vr) {
+    if (this.vr && !(tree && this.tm.inTree(this.vr))) {
       const actions = [];
       if (this.mode === "game") {
         if (this.dirty()) actions.push({ kind: "save", label: t("analyse.var.save"), tip: t("analyse.var.save") });

@@ -1,7 +1,9 @@
-// What the Study tab's pieces share (study.js's own helper, imported by studyshelf.js, studyimport.js, studypage.js and
-// studyreader.js only): a study's words (topics, source, a language's name), the language picker and the topic boxes the Import
-// dialog and the study page both have, and deleting a study with Undo.
-import { api, el, ask, dropdown, toast } from "../ui.js";
+// What the Study tab's pieces share (study.js's own helper, imported by studyshelf.js, studyimport.js, studypage.js,
+// studywiki.js and studyreader.js only): a study's words (topics, source, a language's name), the language picker and the
+// topic boxes the Import dialog and the study page both have, the bits every form of the tab is made of (a labelled field,
+// the refusal, status and submit row, closing the dialog around a form), telling the shelf it changed, and deleting a
+// study with Undo.
+import { api, el, ask, dropdown, toast, extLink } from "../ui.js";
 import { isoDate } from "../words.js";
 import { t, LANG } from "../i18n/i18n.js";
 
@@ -46,10 +48,7 @@ export function lichessURL(s) {
 export function sourceCell(s) {
   const kind = s.source?.kind, url = lichessURL(s);
   if ((kind === "lichess" || kind === "catalogue") && url) {
-    const a = el("a", "st-ext", sourceName(kind));
-    a.href = url;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
+    const a = extLink(url, "st-ext", sourceName(kind));
     a.dataset.tip = t("study.openOnLichess");
     return a;
   }
@@ -112,6 +111,48 @@ export function topicBoxes(selected = []) {
     return input;
   });
   return { el: box, value: () => boxes.filter((b) => b.checked).map((b) => b.value) };
+}
+
+// ── the bits the tab's forms are made of ──
+// closeOf(node): closes the dialog the node is in, if any
+export const closeOf = (node) => node.closest("dialog")?.close();
+
+// field(host, label, control, { cls, forId }): a labelled control as the next field of host; forId makes the label a
+// <label for> (else the label is a plain span, for a control that is a group)
+export function field(host, label, control, { cls = "", forId = "" } = {}) {
+  const f = el("div", ("st-field " + cls).trim()), l = el(forId ? "label" : "span", "label faint st-l", label);
+  if (forId) l.htmlFor = forId;
+  f.append(l, control);
+  host.appendChild(f);
+  return f;
+}
+
+// submitButton(label): the green button that submits its form
+export function submitButton(label) {
+  const go = el("button", "do go", label);
+  go.type = "submit";
+  go.dataset.go = "";
+  return go;
+}
+
+// badLine(): the line a form's refusal is said in (a role=alert paragraph, hidden until say(text) gives it words; say("")
+// hides it again)
+export function badLine() {
+  const bad = el("p", "st-bad");
+  bad.setAttribute("role", "alert");
+  bad.dataset.bad = "";
+  bad.hidden = true;
+  return { bad, say: (m) => { bad.textContent = m; bad.hidden = !m; } };
+}
+
+// formEnd(go): the end of a form: the refusal's line and, in a row of its own, the status line (role=status) and the
+// button go
+export function formEnd(go) {
+  const status = el("p", "st-status faint");
+  status.setAttribute("role", "status");
+  const row = el("div", "ask-row");
+  row.append(status, go);
+  return { ...badLine(), status, row };
 }
 
 // the shelf (if it is on screen) draws itself again when it hears this: a study came back, or was changed elsewhere

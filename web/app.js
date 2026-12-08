@@ -81,6 +81,8 @@ const entryNav = () => history.state?.__nav != null;
 // they are (they are fine in an address and keep a query string like the library's filters readable).
 const hashOf = (id, args) =>
   "#/" + [id, ...args.map((a) => encodeURIComponent(a).replace(/%(3D|26|2B|2C|3A)/g, (m) => decodeURIComponent(m)))].join("/");
+// app.href("study", id, n) is the same address as a string, for a link's href
+app.href = (id, ...args) => hashOf(id, args);
 app.go = (id, ...args) => {
   const h = hashOf(id, args);
   if (location.hash !== h) location.hash = h;
