@@ -1,0 +1,60 @@
+[Event "My Study: Chapter one"]
+[Site "https://lichess.org/study/AbCdEfGh/IjKlMnOp"]
+[Result "*"]
+[Variant "Standard"]
+[ECO "?"]
+[Opening "?"]
+[Annotator "https://lichess.org/@/someone"]
+[StudyName "My Study"]
+[ChapterName "Chapter one"]
+[ChapterURL "https://lichess.org/study/AbCdEfGh/IjKlMnOp"]
+[UTCDate "2026.12.01"]
+[UTCTime "10:20:30"]
+[Orientation "white"]
+[FEN "7k/8/8/8/8/8/8/R6K w Q - 0 1"]
+[SetUp "1"]
+
+{ Para one line.
+
+Para two. [%csl Gd6] }
+1. Ra8+ Kg7 { Forced. } 2. Ra7+ *
+
+
+[Event "My Study: Chapter two"]
+[Site "https://lichess.org/study/AbCdEfGh/QrStUvWx"]
+[Result "*"]
+[Variant "Standard"]
+[ECO "?"]
+[Opening "?"]
+[Annotator "https://lichess.org/@/someone"]
+[StudyName "My Study"]
+[ChapterName "Chapter two"]
+[ChapterURL "https://lichess.org/study/AbCdEfGh/QrStUvWx"]
+[UTCDate "2026.12.01"]
+[UTCTime "10:25:00"]
+[Orientation "black"]
+[FEN "8/8/4k3/8/8/4K3/4P3/8 w - - 0 1"]
+[SetUp "1"]
+
+*
+
+
+[Event "My Study: Chapter three"]
+[Site "https://lichess.org/study/AbCdEfGh/YzAbCdEf"]
+[Result "*"]
+[Variant "Standard"]
+[ECO "?"]
+[Opening "?"]
+[Annotator "https://lichess.org/@/someone"]
+[StudyName "My Study"]
+[ChapterName "Chapter three"]
+[ChapterURL "https://lichess.org/study/AbCdEfGh/YzAbCdEf"]
+[UTCDate "2026.12.01"]
+[UTCTime "10:30:45"]
+[Orientation "white"]
+
+{ Open with a central pawn. [%cal Ge2e4,Rd1d8]
+
+A second paragraph,
+over two lines. }
+1. e4 $1 { Best by test. } 1... e5 ( 1... c5 { The Sicilian. } 2. Nf3 d6 ( 2... Nc6 3. d4 ) 3. d4 ) 2. Nf3 Nc6 3. Bb5 { The Ruy Lopez. [%csl Gb5,Re4] } 3... a6?! ( 3... Nf6 4. O-O ) 4. Ba4 *
