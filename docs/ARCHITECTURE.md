@@ -37,7 +37,9 @@ Eric's Castle is one program that runs on the user's own computer. It serves the
 cmd/ericscastle/     flags, banner, browser launch, the library index's watcher, the engine manager, shutdown
 internal/
   msg/               the sentences a person reads: a key and the English (msg.New), said in a language by the server
-  pgn/               PGN read and write: its own tokenizer; the chess library only for legality, SAN, FEN and position keys
+  pgn/               PGN read and write: its own tokenizer; the chess library only for legality, SAN, FEN and position keys;
+                     ParseTree (tree.go): every game as a tree of moves (variations to any depth, comments, NAGs, shapes),
+                     for the Study tab (docs/STUDY.md); a top-level variation's first move carries its Variation.N
   openings/          the embedded Lichess openings list (CC0) → position key → {eco, name}, and "book"; Suggest over
                      the whole list (families first) for the search's Opening field
   explorer/          Lichess's opening explorer: the client for /masters and /lichess (typed answers, the User-Agent,
@@ -565,7 +567,7 @@ The index loads `cache/index.json`, drops any entry whose lengths don't fit (it 
 ## Testing
 
 - `go test ./...` covers:
-  - **pgn**: Lichess exports with clocks and evals, BOM/CRLF/escape lines, nested variations, NAGs, `;` comments, loose SAN, black-first starts, game boundaries without results, comments and broken tags between games, the write/parse round trip (tag order, clocks, 80 columns), import ids that ignore formatting, `Each` matching `Parse`, Lichess ids, impossible castling and en passant rights, and a table of malformed inputs, each checked for its message and line. Fixtures are in `internal/pgn/testdata/` and are reused by the index and server tests.
+  - **pgn**: Lichess exports with clocks and evals, BOM/CRLF/escape lines, nested variations, NAGs, `;` comments, loose SAN, black-first starts, game boundaries without results, comments and broken tags between games, the write/parse round trip (tag order, clocks, 80 columns), import ids that ignore formatting, `Each` matching `Parse`, Lichess ids, impossible castling and en passant rights, and a table of malformed inputs, each checked for its message and line. `ParseTree`: its mainline equal to `Parse`'s, variations several deep and merged repeats, comments in every place with their paragraphs, NAGs from `$n` and from marks, `[%csl]`/`[%cal]` shapes, set-up positions and move numbers, a variation cut short on an illegal or null move, paths (`At`, `Walk`, `PathOf`), the JSON, and each of `Parse`'s variations found as the node with its `RAV`. Fixtures are in `internal/pgn/testdata/` and are reused by the index and server tests.
   - **openings**: the list loads, named positions, transpositions, book positions without a name, en passant variants of one FEN.
   - **store**: ids (including path traversal and Windows names), add, duplicate, read, list, delete to trash (also when `trash` isn't a folder), the cache, play validation, a broken play file set aside, finish (the PGN, checks on the ending, one game saved once when finished from several requests at once), settings defaults and broken config files. Analysis files: written only while their game exists, read back, a broken one set aside and another version left alone, listed, and moved to the trash with their game; the analysis settings and their defaults. Favourites that don't change leave `library.json` unwritten.
   - **fsutil**: the atomic write (no temporary file left, an existing file replaced, a missing folder made), a broken file set aside under a unique name (twice in one second), a missing file.

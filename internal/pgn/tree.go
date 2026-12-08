@@ -41,6 +41,7 @@ type Node struct {
 	Shapes   []Shape `json:"shapes,omitempty"`   // from [%csl] and [%cal] in its comments
 	Clock    *int64  `json:"clock,omitempty"`    // milliseconds left for the mover, from [%clk]
 	Eval     string  `json:"eval,omitempty"`     // from [%eval], as Ply.Eval
+	RAV      int     `json:"rav,omitempty"`      // the first move of a top-level variation: its place among the game's top-level RAVs (Variation.N), 0 otherwise
 	Children []*Node `json:"children,omitempty"` // the moves that can follow: [0] the main continuation, then the variations in file order
 }
 
@@ -85,6 +86,7 @@ type level struct {
 	prev   *chess.Position // the position before cur
 	cur    *Node           // the last move played here
 	before string          // comments seen before the first move of a variation
+	rav    int             // a top-level variation: its place among the game's top-level RAVs (Variation.N)
 	shapes []Shape         // shapes in them
 }
 
@@ -97,6 +99,7 @@ func buildTree(g *Game) (*Tree, *Error) {
 	levels := []*level{{pos: pos}}
 	lex := newLexer(g.Raw)
 	skip := 0 // inside a variation being skipped: the ( still to be closed
+	ravs := 0 // the top-level RAVs begun so far, as Parse counts them
 
 	// cut ends the variation being read here, and says why.
 	cut := func(line int, label string, why error) {
@@ -137,7 +140,12 @@ func buildTree(g *Game) (*Tree, *Error) {
 				skip = 1
 				continue
 			}
-			levels = append(levels, &level{parent: l.owner, owner: l.owner, pos: l.prev})
+			nl := &level{parent: l.owner, owner: l.owner, pos: l.prev}
+			if len(levels) == 1 {
+				ravs++
+				nl.rav = ravs
+			}
+			levels = append(levels, nl)
 		case tClose:
 			if len(levels) > 1 {
 				levels = levels[:len(levels)-1]
@@ -225,6 +233,9 @@ func (t *Tree) play(l *level, m *chess.Move) *Node {
 	if n == nil {
 		number, black := moveCount(before)
 		n = &Node{SAN: SAN(before, m), UCI: uci, FEN: FEN(after), Key: Key(after), Number: number, Black: black}
+		if l.cur == nil {
+			n.RAV = l.rav // a variation repeating a move already there keeps that move's (0 on the mainline)
+		}
 		*siblings = append(*siblings, n)
 	}
 	if l.cur == nil && (l.before != "" || len(l.shapes) > 0) {

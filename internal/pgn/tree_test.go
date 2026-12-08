@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -695,7 +696,7 @@ func TestTreeJSON(t *testing.T) {
 	if got := strings.Join(keys(e5), " "); got != "black fen n san uci" || e5["black"] != true || e5["san"] != "e5" {
 		t.Errorf("e5 = %v", e5)
 	}
-	if got := strings.Join(keys(c5), " "); got != "black fen n san uci" || c5["uci"] != "c7c5" {
+	if got := strings.Join(keys(c5), " "); got != "black fen n rav san uci" || c5["uci"] != "c7c5" || c5["rav"] != 1.0 {
 		t.Errorf("c5 = %v", c5)
 	}
 	if strings.Contains(string(b), `"key"`) {
@@ -705,5 +706,47 @@ func TestTreeJSON(t *testing.T) {
 	arrow := Shape{From: "e2", To: "e4", Colour: "red"}
 	if b, _ := json.Marshal(arrow); string(b) != `{"from":"e2","to":"e4","colour":"red"}` {
 		t.Errorf("arrow = %s", b)
+	}
+}
+
+// Every variation Parse finds (M7's saved variations) is the tree's node with the same RAV number, leaving from the
+// same mainline move, so a view of the tree can offer Remove on it (RemoveVariation takes Variation.N).
+func TestTreeRAVMatchesParseVariations(t *testing.T) {
+	for _, name := range []string{"rav.pgn", "variations.pgn", "study.pgn"} {
+		text := readFixture(t, name)
+		games, _ := Parse(text)
+		trees, _ := ParseTree(text)
+		if len(games) != len(trees) {
+			t.Fatalf("%s: %d games, %d trees", name, len(games), len(trees))
+		}
+		for gi, g := range games {
+			tr := trees[gi]
+			for _, v := range g.Variations {
+				siblings := tr.Moves
+				if v.At > 0 {
+					n, ok := tr.At(strconv.Itoa(v.At))
+					if !ok || n == nil {
+						t.Fatalf("%s game %d: no mainline move %d", name, g.Number, v.At)
+					}
+					siblings = n.Children
+				}
+				var found *Node
+				for _, s := range siblings {
+					if s.RAV == v.N {
+						found = s
+					}
+				}
+				if found == nil || found.UCI != v.Plies[0].UCI {
+					t.Errorf("%s game %d: variation %d (at %d, %s): no node with RAV %d there", name, g.Number, v.N, v.At, v.Plies[0].SAN, v.N)
+				}
+			}
+			seen := map[int]bool{}
+			tr.Walk(func(path string, n, _ *Node) {
+				if n.RAV > 0 && seen[n.RAV] {
+					t.Errorf("%s game %d: RAV %d twice (at %s)", name, g.Number, n.RAV, path)
+				}
+				seen[n.RAV] = true
+			})
+		}
 	}
 }
