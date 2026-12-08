@@ -144,7 +144,7 @@ export default {
   "app.guide.step.bring": "Partien hereinholen",
   "app.guide.step.bringText": "Synchronisiere dein Lichess- oder Chess.com-Konto, oder importiere PGN-Dateien.",
   "app.guide.step.review": "Eine Partie durchgehen",
-  "app.guide.step.reviewText": "Öffne eine beliebige Partie. <kbd>E</kbd> schaltet die Engine ein; <kbd>A</kbd> analysiert die ganze Partie.",
+  "app.guide.step.reviewText": "Öffne eine beliebige Partie. Im Tab <b>Engine</b> schaltest du die Engine ein; <b>Partie analysieren</b> analysiert die ganze Partie.",
   "app.guide.step.play": "Spielen",
   "app.guide.step.playText": "Gegen jemanden an diesem Bildschirm, gegen den Bot in jeder Stärke oder auf Lichess.",
   "app.guide.step.progress": "Sehen, wie es läuft",

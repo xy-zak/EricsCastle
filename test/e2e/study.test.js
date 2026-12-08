@@ -100,12 +100,10 @@ const LI = 'https://lichess.org/study/FkStudy1';
   ok(/^1 study was already on the shelf/.test(rep2) && !/added/.test(rep2.split('\n')[0]), 'again: already on the shelf (' + rep2.slice(0, 50) + ')');
   ok(await page.locator('dialog[open] .st-had a').count() === 1 && (await page.getAttribute('dialog[open] .st-had a', 'href')) === '#/study/' + imported.id, 'with a link to it');
   ok(await page.locator('dialog[open] .st-errs li').count() === 1, 'and its unreadable game is reported again');
-  await page.click('dialog[open] .st-report .ask-row .do');
-  await page.waitForSelector('dialog[open]', { state: 'detached' });
-  ok(await rowCount() === 1, 'still one study on the shelf');
-
-  // a file dropped on the shelf opens the dialog with it; pasted text is a study with a title of its own
+  // a file dropped on the shelf opens the dialog with it, even in the moment the last one is closing (before its close
+  // event has run: the drop once joined that dialog and was lost); pasted text is a study with a title of its own
   await page.evaluate(() => {
+    document.querySelector('dialog[open] .st-report .ask-row .do').click();
     const dt = new DataTransfer();
     dt.items.add(new File(['[Event "Dropped"]\n\n1. e4 e5 *\n'], 'dropped.pgn', { type: 'application/x-chess-pgn' }));
     for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
@@ -115,6 +113,7 @@ const LI = 'https://lichess.org/study/FkStudy1';
     throw e;
   });
   ok((await page.textContent('dialog[open] .st-files')).includes('dropped.pgn'), 'a dropped file is in the Import dialog');
+  ok(await page.locator('dialog[open]').count() === 1 && await rowCount() === 1, 'one dialog open, the one closing gone; still one study on the shelf');
   await page.fill('dialog[open] #st-imp-title', 'Dropped and named');
   await page.fill('dialog[open] #st-imp-author', 'Eric');
   await page.click('dialog[open] [data-go]');

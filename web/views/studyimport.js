@@ -31,7 +31,8 @@ export function pgnFiles(list) {
 // dropFiles(files, changed): .pgn files dropped on the shelf: they join the open Import dialog, or open one with them
 export async function dropFiles(files, changed) {
   const items = await readFiles(files);
-  if (current) current.add(items);
+  // a dialog closing is still `current` until its close event has run: a drop in that moment opens a new one
+  if (current?.open()) current.add(items);
   else importDialog(changed, items);
 }
 
@@ -49,7 +50,7 @@ export function importDialog(changed, files = []) {
   const body = el("div", "st-imp");
   let items = [...files];  // [{ name, text }]: the files chosen
   let report = null;
-  const handle = { add(more) { items.push(...more); if (!report) form.refresh(); else again(); } };
+  const handle = { open: () => !!body.closest("dialog[open]"), add(more) { items.push(...more); if (!report) form.refresh(); else again(); } };
 
   // ── the form ──
   const form = el("form", "st-form");

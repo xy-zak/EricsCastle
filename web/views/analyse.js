@@ -1,6 +1,6 @@
 // Analyse: one game, move by move (#/analyse/<id>, or #/analyse/<id>/<ply> at a move), or a free board (#/analyse, #/analyse/fen/<FEN>). The board
 // steps through the mainline; a move made on it starts a variation in memory, shown faint under the move it replaces.
-// The live engine (e, remembered) analyses whatever is on the board: the eval bar beside it, the top three lines in
+// The live engine (on or off, remembered) analyses whatever is on the board: the eval bar beside it, the top three lines in
 // the Engine tab (a move in a line previews that position), the best move as a green arrow and the second as a faint
 // one. The Book tab has the offline opening name and, under it, Lichess's explorer (M6): the games that reached the
 // position, with each move's record, from the masters database or Lichess's own (signed in, filtered by speed and
@@ -19,12 +19,15 @@
 // label (the move list's marks and the board's badge), the eval graph shows the game (hovering previews a position, a
 // click jumps), the summary under it sums each side up (accuracy, accuracy per phase, an estimated performance, label
 // counts), and on a slip (an inaccuracy, mistake, miss or blunder) the better move is an arrow in the label's colour,
-// wavy like every engine arrow (h previews its line). n / p go to the next and previous slip, v changes the graph's
-// axis, d downloads and c copies the annotated PGN.
+// wavy like every engine arrow. The summary's label counts go to the next slip of each kind; the PGN with the
+// analysis can be downloaded or copied. The keys: ← → step, ↑ ↓ (Home, End) go to the start and the end, F flips the
+// board, Esc ends a preview.
 //
 // This file is the view: the board and the cursor, the variation, previewing a line, the players' strips, the opening
-// and the Book tab, the game's actions and the keys. The live engine is analyselive.js (LiveEngine), game analysis
-// analysereview.js (Review); each is drawn into its part of the page and reads the cursor from the view.
+// and the Book tab, the game's actions and the keys. Its helpers, each drawn into its part of the page and reading
+// the cursor from the view: game analysis is analysereview.js (Review), the Book tab's studies and Wikibooks page
+// analysestudy.js (BookStudy), an imported game's own tree in place of the move list analysetree.js (TreeMoves). The
+// live engine is web/liveengine.js (LiveEngine), shared with the Study reader.
 import { S, app, ANALYSE_PLACE, fairLocked, fairSentence } from "../state.js";
 import { api, esc, motion, toast, ask, key, withKey, stored } from "../ui.js";
 import { Chess } from "../vendor/chess.js";

@@ -127,8 +127,10 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await toastIs("1 added · 1 couldn't be read");
   ok(!(await page.evaluate(() => document.querySelector('.lib-drop').classList.contains('on'))), 'drop: the outline goes');
   ok((await toast()) === "1 added · 1 couldn't be read", 'drop: toast "1 added · 1 couldn\'t be read" (got "' + (await toast()) + '")');
-  const errText = await page.innerText('dialog.imp-dlg');
-  ok(/malformed\.pgn/.test(errText) && /\b2\b/.test(errText) && /\b16\b/.test(errText) && /Qxh7 isn't a legal move/.test(errText), 'error dialog: file, game 2, line 16 and the message');
+  // the dialog opens with the toast; wait for its message (an earlier import dialog may still be closing)
+  await page.waitForFunction(() => /Qxh7/.test(document.querySelector('dialog.imp-dlg[open]')?.innerText || ''), null, { timeout: 5000 }).catch(() => {});
+  const errText = await page.innerText('dialog.imp-dlg[open]');  // a closed one lingers 300 ms before it is removed
+  ok(/malformed\.pgn/.test(errText) && /\b2\b/.test(errText) && /\b16\b/.test(errText) && /Qxh7 isn't a legal move/.test(errText), 'error dialog: file, game 2, line 16 and the message (got ' + JSON.stringify(errText.slice(0, 160)) + ')');
   await shot('import-errors');
   await page.keyboard.press('Escape');
   await page.waitForSelector('dialog.imp-dlg', { state: 'hidden' });

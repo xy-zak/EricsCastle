@@ -151,7 +151,7 @@ export default {
   "app.guide.step.bring": "Bring your games in",
   "app.guide.step.bringText": "Sync your Lichess or Chess.com account, or import PGN files.",
   "app.guide.step.review": "Go through a game",
-  "app.guide.step.reviewText": "Open any game. <kbd>E</kbd> turns the engine on; <kbd>A</kbd> analyses the whole game.",
+  "app.guide.step.reviewText": "Open any game. The <b>Engine</b> tab turns the engine on; <b>Analyse game</b> analyses the whole game.",
   "app.guide.step.play": "Play",
   "app.guide.step.playText": "A friend on this screen, the bot at any strength, or a game on Lichess.",
   "app.guide.step.progress": "See how you're doing",
