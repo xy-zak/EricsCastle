@@ -2,7 +2,7 @@
 // Like Analyse, the board (with the eval bar, when the engine is on) is on the left and a side column on the right: the
 // header (back to the study, the chapter's name, Chapter n of m, previous and next, a picker), the chapter's tree of moves
 // (analysis/movetree.js: comments, variations, glyphs) in a box of its own, and under it two tools in tabs, Engine
-// (liveengine.js, off until switched on, remembered under its own key) and Tablebase.
+// (liveengine.js, off until switched on, remembered under its own key), Tablebase and Wikibooks (studywiki.js).
 //
 // Where the reader stands is a path (the Go tree's, movetree.js's helpers): the board shows that node's position with its
 // move marked and its shapes drawn (green, red, yellow and blue arrows and squares), the address follows it (a reload
@@ -13,7 +13,9 @@
 // otherwise it starts an explored line: a short strip under the tree, not saved, that Back to the study (or Esc) leaves
 // for the node it started from. The engine and the tablebase follow the board, the explored line's positions included.
 // The tablebase is asked (≤ 7 pieces, no castling) only when its tab is shown and the position has stood still for a
-// moment; answers are kept per position while the reader is open.
+// moment; answers are kept per position while the reader is open. The Wikibooks pane works the same way: it asks
+// (GET /api/wikibooks) only while its tab is shown, and says what Wikibooks' Chess Opening Theory has on the position,
+// with the attribution and licence, or that it has no page; its moves play on the board like the tablebase's.
 //
 // The fair-play lock: while a Lichess game is in progress the reader shows the lock's sentence instead of the chapter,
 // with a link to the game; when it lifts the chapter loads again where it was.
@@ -40,11 +42,12 @@ import { checkSquare, pinned, replayLine } from "../position.js";
 import { t, th, has, num } from "../i18n/i18n.js";
 import { boardKeysBack } from "./playkit.js";
 import { studyTitle, chapterName } from "./studykit.js";
+import { wikiPane } from "./studywiki.js";
 
 const TAB = "ericscastle.study.tab";            // the tool on show, remembered by this browser
 const ENGINE_ON = "ericscastle.study.engine";   // the engine on or off, remembered apart from Analyse's
 const PLACE_AFTER = 1500;                       // ms the reader stands still before its place is saved
-const TB_AFTER = 300;                           // ms a position stays put before the tablebase is asked about it
+const TB_AFTER = 300;                           // ms a position stays put before the tablebase (or Wikibooks) is asked about it
 const NOTE_AFTER = 800;                         // ms after the last key before a note is saved
 const NOTE_MAX = 20000;                         // characters in a note (the server's limit)
 const MAX_PIECES = 7;
@@ -87,6 +90,8 @@ class Reader {
     this.tbT = 0;
     this.tbSeq = 0;
     this.tbMemo = new Map();  // FEN → the tablebase's answer, for this view's life
+    this.wbT = 0;
+    this.wbMemo = new Map();  // the position's key → Wikibooks' answer, for this view's life
     this.notes = new Map();   // "<key>|<uci>" → Eric's note, for the chapter on show
     this.nk = new Map();      // path → the "<key>|<uci>" of the node's note ("" the start's)
     this.nb = null;           // the note box's state: { id, text, open, dirty, timer, failed }
@@ -216,6 +221,7 @@ class Reader {
             <div class="rd-tabs" role="tablist" aria-label="${esc(t("study.rd.tools"))}">
               <button class="rd-tab" type="button" role="tab" aria-selected="false" aria-controls="rd-engine" id="rd-tab-engine" data-tab="engine" data-tip="${esc(t("study.rd.tab.engineTip"))}">${th("study.rd.tab.engine")}</button>
               <button class="rd-tab" type="button" role="tab" aria-selected="false" aria-controls="rd-tb" id="rd-tab-tablebase" data-tab="tablebase" data-tip="${esc(t("study.rd.tab.tablebaseTip"))}">${th("study.rd.tab.tablebase")}</button>
+              <button class="rd-tab" type="button" role="tab" aria-selected="false" aria-controls="rd-wb" id="rd-tab-wikibooks" data-tab="wikibooks" data-tip="${esc(t("study.rd.tab.wikibooksTip"))}">${th("study.rd.tab.wikibooks")}</button>
             </div>
           </div>
           <div class="rd-engine" id="rd-engine" role="tabpanel" aria-labelledby="rd-tab-engine" data-engine>
@@ -223,6 +229,7 @@ class Reader {
             <div data-ep></div>
           </div>
           <div class="rd-tb" id="rd-tb" role="tabpanel" aria-labelledby="rd-tab-tablebase" data-tb hidden></div>
+          <div class="rd-wb" id="rd-wb" role="tabpanel" aria-labelledby="rd-tab-wikibooks" data-wb hidden></div>
         </div>
       </section>`;
     this.mode = "ready";
@@ -332,6 +339,7 @@ class Reader {
     this.address();
     this.live.here();
     this.tbShow();
+    this.wbShow();
   }
 
   // the node's shapes as marks and arrows (the explored line's moves have none), then the engine's arrows
@@ -636,16 +644,19 @@ class Reader {
     } catch { /* the place is as it was last saved */ }
   }
 
-  // ── the tools: Engine | Tablebase (remembered) ──
+  // ── the tools: Engine | Tablebase | Wikibooks (remembered) ──
   tab(name, save = true) {
-    if (name !== "tablebase") name = "engine";
+    if (name !== "tablebase" && name !== "wikibooks") name = "engine";
     for (const b of this.root.querySelectorAll("[data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
     this.$("[data-engine]").hidden = name !== "engine";
     this.$("[data-tb]").hidden = name !== "tablebase";
+    this.$("[data-wb]").hidden = name !== "wikibooks";
     this.tabName = name;
     if (save) stored.setText(TAB, name);
     if (name === "tablebase") this.tbShow();
     else clearTimeout(this.tbT);
+    if (name === "wikibooks") this.wbShow();
+    else clearTimeout(this.wbT);
   }
 
   // ── the tablebase: only while its tab is shown; the position has to stand still for TB_AFTER ms before it is asked ──
@@ -735,6 +746,65 @@ class Reader {
     box.innerHTML = h + list;
   }
 
+  // ── Wikibooks: only while its tab is shown; the position has to stand still for TB_AFTER ms before it is asked ──
+  wbKey(fen) { return fen.split(" ").slice(0, 4).join(" "); }
+  wbShow() {
+    clearTimeout(this.wbT);
+    if (this.dead || this.mode !== "ready" || this.tabName !== "wikibooks") return;
+    const box = this.$("[data-wb]"), fen = this.fen;
+    const hit = this.wbMemo.get(this.wbKey(fen));
+    if (hit) return this.wbDraw(hit);
+    // the last answer stays, faint, while the next is on its way
+    box.classList.add("is-loading");
+    if (!box.children.length || box.querySelector(".rd-wb-say")) box.replaceChildren(el("p", "rd-wb-say faint", t("study.wb.loading")));
+    this.wbT = setTimeout(() => this.wbAsk(fen), TB_AFTER);
+  }
+  async wbAsk(fen) {
+    if (this.dead || fen !== this.fen || this.tabName !== "wikibooks") return;
+    let res;
+    try {
+      res = await api("/api/wikibooks?fen=" + enc(fen), { signal: this.ac.signal });
+    } catch (err) {
+      if (this.ac.signal.aborted || this.dead || fen !== this.fen || this.tabName !== "wikibooks") return;
+      return this.wbFail(err);
+    }
+    this.wbMemo.set(this.wbKey(fen), res);
+    if (this.dead || this.mode !== "ready" || fen !== this.fen || this.tabName !== "wikibooks") return;
+    this.wbDraw(res);
+  }
+  wbFail(err) {
+    const box = this.$("[data-wb]");
+    box.classList.remove("is-loading");
+    const say = (text, retry) => {
+      const kids = [el("p", "rd-wb-say", text)];
+      if (retry) {
+        const b = el("button", "bk", t("study.wb.retry"));
+        b.type = "button";
+        b.dataset.retry = "";
+        b.addEventListener("click", () => this.wbShow());
+        const row = el("p", "row");
+        row.appendChild(b);
+        kids.push(row);
+      }
+      box.replaceChildren(...kids);
+    };
+    if (err.status === 429 || err.status === 503) say(t("study.wb.busy"), true);
+    else if (err.status === 502) say(t("study.wb.unreachable"), true);
+    else if (err.status === 403) say(err.message || fairSentence());
+    else say(err.message);
+  }
+  wbDraw(res) {
+    const box = this.$("[data-wb]");
+    box.classList.remove("is-loading");
+    if (!res.page) {
+      box.replaceChildren(el("p", "rd-wb-say faint", t("study.wb.none")));
+      box.dataset.wbNone = "";
+      return;
+    }
+    delete box.dataset.wbNone;
+    box.replaceChildren(wikiPane(res.page));
+  }
+
   // ── events ──
   bind() {
     this.onClick = (e) => {
@@ -753,6 +823,8 @@ class Reader {
         this.explore.i = +ei.dataset.ei;
         return this.draw();
       }
+      const line = e.target.closest("[data-ucis]");
+      if (line) return this.playUcis(line.dataset.ucis.split(" "));
       const row = e.target.closest("[data-uci]");
       if (row) this.playUcis([row.dataset.uci]);
     };
@@ -782,6 +854,7 @@ class Reader {
       this.savePlace();
     }
     clearTimeout(this.tbT);
+    clearTimeout(this.wbT);
     this.tbSeq++;
     if (this.live) {
       this.$("[data-eng-toggle]")?.removeEventListener("change", this.onToggle);

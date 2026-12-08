@@ -244,7 +244,13 @@ let menuFor = null, menuAll = [], menuItems = [], menuAt = -1, menuPick = null, 
 // is a space); start: the choice highlighted at first (-1 none), when none is the owner's value; role: "menu" for an
 // action menu ("listbox", the default, for one that picks a value)
 function menuOpen(owner, opts, pick, { typed = false, start = 0, role = "listbox" } = {}) {
-  if (!menuEl.isConnected) document.body.appendChild(menuEl);
+  // the list lives in the owner's modal dialog when it has one: a modal dialog makes everything outside it inert,
+  // the top layer included, so a list on the body would show over the dialog and take no click
+  const host = owner.closest("dialog[open]") || document.body;
+  if (menuEl.parentNode !== host) {
+    if (menuEl.matches(":popover-open")) menuEl.hidePopover();
+    host.appendChild(menuEl);
+  }
   if (menuFor && menuFor !== owner) menuClose();
   if (menuFor !== owner) menuQ = "";
   menuFor = owner; menuAll = opts; menuPick = pick; menuTyped = typed; menuStart = start; menuRole = role;

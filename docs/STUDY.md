@@ -130,7 +130,7 @@ A note on any position in any chapter, saved as he types (as the contact field i
 - **Your Lichess studies:** the signed-in account's studies, private ones included, once the sign-in has `study:read` (added to the scopes; an older sign-in is asked to sign in again).
 - **Refresh:** a study from Lichess says when its source has changed (`Last-Modified`), and can be fetched again.
 
-### 10. Wikibooks
+### 10. Wikibooks *(done; see AS-BUILT, "Step 10")*
 The client (the MediaWiki API, cached 30 days, the User-Agent), wikitext to plain paragraphs and responses, and an index of every page by position key (made once by a script under `scripts/`, embedded), so transpositions find their page. Shown as a Wikibooks pane for the position in the reader, with attribution and the licence. "Add as a study": an opening's page and the pages under it, to a chosen depth, as chapters. German Wikibooks checked for what it has.
 
 ### 11. Analyse links

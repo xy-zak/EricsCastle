@@ -141,6 +141,10 @@ const SUITES = {
     web: ["web/views/studyreader.js", "web/views/study.js", "web/analysis/movetree.js"],
     paths: ["web/analysis/movetree.css", "web/views/study.css", "internal/study/", "internal/pgn/", "internal/server/study.go", "internal/store/studies.go", "internal/engine/", "test/e2e/fixtures/studynotes.pgn"],
   },
+  studywiki: {
+    web: ["web/views/studyreader.js", "web/views/studywiki.js", "web/views/studyimport.js", "web/views/studyshelf.js", "web/views/study.js", "web/analysis/movetree.js", "web/liveengine.js"],
+    paths: ["web/analysis/movetree.css", "web/views/study.css", "internal/wikibooks/", "internal/study/", "internal/pgn/", "internal/server/wikibooks.go", "internal/server/study.go", "internal/store/studies.go", "internal/engine/", "test/e2e/fakesites.js"],
+  },
 };
 
 // ── matching ──

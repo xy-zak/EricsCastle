@@ -18,6 +18,7 @@ import (
 	"ericscastle/internal/study"
 	"ericscastle/internal/syncer"
 	"ericscastle/internal/tablebase"
+	"ericscastle/internal/wikibooks"
 	"ericscastle/web"
 )
 
@@ -67,6 +68,8 @@ type Server struct {
 	shelf *study.Shelf // the Study tab's shelf, loaded on its first use (study.go)
 
 	tablebase *tablebase.Cache // the endgame tablebase's answers, in memory and on disk for good (tablebase.go)
+
+	wikibooks *wikibooks.Cache // Wikibooks' Chess Opening Theory pages, in memory and on disk for 30 days (wikibooks.go)
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
@@ -88,6 +91,7 @@ func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string)
 	s.shelf.Catalogue = study.Catalogue()
 	s.explorer = explorer.NewCache(st)
 	s.tablebase = tablebase.NewCache(st)
+	s.wikibooks = wikibooks.NewCache(st)
 	go func() { _, _ = st.PruneExplorerCache(explorer.MaxAge) }() // old answers are misses anyway; the folder would grow for ever
 	idx.OnAdded(s.autoAnalyseFound)                               // games the watcher finds
 	s.handler = s.guard(s.routes())
@@ -172,6 +176,8 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("GET /api/studies/at", s.unlessLocked(s.apiStudiesAt))
 	m.HandleFunc("POST /api/studies/import", s.apiStudyImport)
 	m.HandleFunc("POST /api/studies/lichess", s.apiStudyLichess)
+	m.HandleFunc("POST /api/studies/wikibooks", s.apiStudyWikibooks)
+	m.HandleFunc("GET /api/studies/wikibooks/preview", s.apiWikibooksPreview)
 	m.HandleFunc("POST /api/studies/restore", s.apiStudyRestore)
 	m.HandleFunc("POST /api/studies/{head}/{tail}", s.apiStudyPost2) // /catalogue/{entry} or /{id}/refresh (studylichess.go)
 	m.HandleFunc("GET /api/studies/lichess/by/{user}", s.apiStudiesByUser)
@@ -189,6 +195,7 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("GET /api/openings/suggest", s.apiOpeningsSuggest)
 	m.HandleFunc("GET /api/explorer", s.apiExplorer)
 	m.HandleFunc("GET /api/tablebase", s.unlessLocked(s.apiTablebase))
+	m.HandleFunc("GET /api/wikibooks", s.unlessLocked(s.apiWikibooks))
 	m.HandleFunc("GET /api/fairplay", s.apiFairplay)
 	m.HandleFunc("POST /api/lichess/handoff", s.apiLichessHandoff)
 	m.HandleFunc("DELETE /api/lichess/handoff", s.apiLichessHandoffOff)

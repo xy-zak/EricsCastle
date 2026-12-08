@@ -1,5 +1,5 @@
 // Adding studies to the shelf (study.js's own helper): the Import dialog (PGN files chosen, dropped on the shelf or the
-// dialog, or text pasted; one file is one study) with its report, and the Add from Lichess dialog. Each dialog is the
+// dialog, or text pasted; one file is one study) with its report, the Add from Lichess dialog, and Add from Wikibooks. Each dialog is the
 // app's own (ui.js dialog) around a form of its own, so the answer stays in the dialog: the report of an import, a
 // refusal from Lichess in place; it also lists a player's studies to pick from, and the signed-in account's own (step 9).
 // changed(): the shelf on screen, drawn again after studies were added.
@@ -9,6 +9,9 @@ import { app } from "../state.js";
 import { isoDate } from "../words.js";
 import { loadAccount, signedIn } from "../lichess.js";
 import { langPicker, topicBoxes, studyTitle } from "./studykit.js";
+
+// "+ Add from Wikibooks" (the dialog is in studywiki.js, with the reader's "Add this opening as a study")
+export { wikibooksDialog } from "./studywiki.js";
 
 // the Import dialog open now, so a file dropped while it is open joins it
 let current = null;

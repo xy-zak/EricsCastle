@@ -235,7 +235,7 @@
 
 /* the Engine tab: the on/off box and the status on one line, then the lines (analysis/enginepanel.js; its .ep-* rules are in library.css) */
 .rd-engine { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0.25rem 1rem; min-height: 5.5rem; align-content: start; font-size: 0.9375rem; }
-.rd-engine[hidden], .rd-tb[hidden] { display: none; }
+.rd-engine[hidden], .rd-tb[hidden], .rd-wb[hidden] { display: none; }
 .rd-engine .ep { display: contents; }
 .rd-eng-on { align-self: center; }
 
@@ -255,6 +255,32 @@
 .rd-tbm-san { font-weight: 600; }
 .rd-tbm-res { color: var(--ink-2); }
 .rd-tbm-dist { display: inline-flex; gap: 0.5rem; }
+
+/* the Wikibooks tab: the page's text in a box that scrolls, the moves it offers, its theory table, the licence line */
+.rd-wb { min-height: 5.5rem; font-size: 0.9375rem; transition: opacity .2s var(--ease); }
+.rd-wb.is-loading { opacity: 0.55; }
+.rd-wb p { margin: 0 0 0.5rem; }
+.rd-wb-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
+.rd-wb-eco { font-size: 0.8125rem; font-feature-settings: "tnum"; }
+.rd-wb-text { max-height: 16rem; overflow-y: auto; padding-right: 0.5rem; margin-bottom: 0.5rem; overscroll-behavior: contain; }
+.rd-wb-text:focus-visible { outline: 0.0625rem solid var(--ink); outline-offset: 0.125rem; }
+.rd-wb-li { padding-left: 1rem; text-indent: -0.75rem; }
+.rd-wb-h { margin: 0.75rem 0 0.25rem; font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.02em; color: var(--ink-2); }
+summary.rd-wb-h { cursor: pointer; }
+.rd-wb-moves, .rd-wb-lines { margin: 0; padding: 0; list-style: none; }
+.rd-wbm, .rd-wbl { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.75rem; width: 100%; padding: 0.25rem 0.25rem; border: 0; border-top: 0.0625rem solid var(--line); background: none;
+  font: inherit; color: var(--ink); text-align: left; cursor: pointer; transition: background .15s; }
+.rd-wbm:hover, .rd-wbm:focus-visible, .rd-wbl:hover, .rd-wbl:focus-visible { background: var(--fill); }
+.rd-wbm:focus-visible, .rd-wbl:focus-visible { outline: 0.0625rem solid var(--ink); outline-offset: -0.0625rem; }
+.rd-wbm-san, .rd-wbl-name { font-weight: 600; }
+.rd-wbm-san { min-width: 3.5rem; }
+.rd-wbm-name { color: var(--ink-2); }
+.rd-wbl-text { color: var(--ink-2); font-feature-settings: "tnum"; }
+.rd-wb-attr { margin-top: 0.75rem; font-size: 0.8125rem; }
+.rd-wb-add { margin-top: 0.5rem; }
+.rd-wb-form { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 0.0625rem solid var(--line); }
+.st-wb-page { margin-top: 0.75rem; }
+.st-wb-lic { margin-top: 1rem; font-size: 0.8125rem; }
 
 @media (max-width: 900px) {
   .rd { --bw: min(100%, calc(100svh - var(--top-h, 3.5rem) - 9rem), 40rem); grid-template-columns: minmax(0, 1fr); }

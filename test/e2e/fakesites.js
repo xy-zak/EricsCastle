@@ -1,6 +1,6 @@
-// A fake Lichess, Chess.com, Lichess explorer and endgame tablebase for the sync, sign-in, search, book and study suites:
+// A fake Lichess, Chess.com, Lichess explorer, endgame tablebase and Wikibooks for the sync, sign-in, search, book and study suites:
 // run.js starts it and points the app at it (ERICSCASTLE_LICHESS_URL = <url>lichess, ERICSCASTLE_CHESSCOM_URL =
-// <url>chesscom/pub, ERICSCASTLE_EXPLORER_URL = <url>explorer, ERICSCASTLE_TABLEBASE_URL = <url>tablebase), so no test
+// <url>chesscom/pub, ERICSCASTLE_EXPLORER_URL = <url>explorer, ERICSCASTLE_TABLEBASE_URL = <url>tablebase, ERICSCASTLE_WIKIBOOKS_URL = <url>wikibooks), so no test
 // ever asks the real sites. The answers are shaped like the
 // real ones, made from the clients' own test data (internal/lichess/testdata, internal/chesscom/testdata).
 //
@@ -62,6 +62,13 @@
 //                                            1.Qc6 it is Black to move, a loss), two knights against a king (a draw) and
 //                                            a stalemate. Any other position: "unknown", no moves. The halfmove clock
 //                                            is part of the key, as the 50-move rule makes it matter
+//   Wikibooks  GET /wikibooks/w/api.php     a MediaWiki: action=parse (page=: the wikitext and revid) and
+//                                            action=query&list=allpages (apprefix, apcontinue, apfilterredir: the titles
+//                                            below, three to a page) for Chess Opening Theory pages written for the tests: the
+//                                            root, 1. e4, 1. e4 e5, 1. e4 e5 2. Nf3, 1. e4 c5 and 1. e4 e5 2. Nf3 Nc6 3. Bb5
+//                                            (a header, responses, a theory table, a reference, a diagram). Any other
+//                                            title under "Chess Opening Theory/" is a small generic page, except …/1. e4/1...g6 and
+//                                            …/1. e4/1...d6 (missingtitle); other titles: missingtitle
 //   Lichess    POST /api/games/export/_ids  the top and recent games' records by id, and finished live games', in a
 //                                            shuffled order (NDJSON)
 //   Chess.com  GET /pub/player/{name}        erik; anyone else 404 (as do its stats and archives)
@@ -71,6 +78,8 @@
 //              GET /_fake/oauth-deny        the next consent is denied
 //              POST /_fake/tablebase/fail   {status, count}: the next `count` tablebase requests (default 1) answer `status`
 //                                            (429 busy, 500 broken); {status: 0} stops it
+//              POST /_fake/wikibooks/fail   {status, count}: the next `count` Wikibooks requests answer `status` (429 busy, with
+//                                            Retry-After: 1; 500 broken; "maxlag" is a 200 with the maxlag error); {status: 0} stops it
 //              POST /_fake/lichess/game/start   a game in progress: its fields (gameId, compat, clock, color,
 //                                            opponent, replies…), sent on the event stream as gameStart
 //              POST /_fake/lichess/game/finish  {gameId}: it ends, sent as gameFinish
@@ -357,6 +366,112 @@ function tablebase(req, res, url, log) {
   }
   const key = (url.searchParams.get("fen") || "").split(/\s+/).slice(0, 5).join(" ");
   return json(res, 200, TABLEBASE[key] || tbAnswer("unknown", null, null, []), log);
+}
+
+// ── Wikibooks' Chess Opening Theory: a MediaWiki with a few pages written for the tests (nothing of the real book) ──
+const WB = "Chess Opening Theory";
+const WIKI = {
+  [WB]: { revid: 9001, text: `{{Chess Opening Theory/Position|Starting position
+|responses=<br>
+* [[/1. e4|1. e4 · King's Pawn opening]]
+* [[/1. d4|1. d4 · Queen's Pawn opening]]
+}}
+== Starting position ==
+The fake book's first page. White has twenty possible first moves.
+{{Chess/board|moves=|caption=Start}}
+== References ==
+{{reflist}}` },
+  [WB + "/1. e4"]: { revid: 9002, text: `{{Chess Opening Theory/Position
+|name=King's Pawn opening
+|eco=[[Chess/ECOB|B00–B99]], [[Chess/ECOC|C00–99]]
+|parent=[[../|Starting position]]
+|responses=<br>
+* [[/1...c5|1...c5 · Sicilian Defence]]
+* [[/1...e5|1...e5 · Open Game]]
+}}
+== 1. e4 · King's Pawn opening ==
+'''1. e4''', the '''King's Pawn Opening''', is the most popular first move: it opens lines for the queen and the king's bishop.<ref name="x">{{cite book |title=Fake}}</ref>
+
+=== Control the centre ===
+[[/1...e5|'''1...e5''']] and [[/1...c5|1...c5]] are the main replies.
+{{Chess/board|moves=1. e4 e5|caption=Open game}}
+
+== Theory table ==
+{{Chess/theory table
+|line1=1. e4 c5 2. Nf3 d6
+|name1=Sicilian Defence
+|eval1=+=
+}}
+== References ==
+{{reflist}}` },
+  [WB + "/1. e4/1...e5"]: { revid: 9003, text: `{{Chess Opening Theory/Position
+|name=Open Game
+|eco=[[Chess/ECOC|C20–C99]]
+|responses=<br>
+* [[/2. Nf3|2. Nf3 · King's Knight Opening]]
+}}
+== 1...e5 · Open Game ==
+Black takes a share of the centre at once and keeps the position symmetrical.` },
+  [WB + "/1. e4/1...e5/2. Nf3"]: { revid: 9004, text: `{{Chess Opening Theory/Position
+|name=King's Knight Opening
+|eco=[[Chess/ECOC|C40]]
+|responses=<br>
+* [[/2...Nc6|2...Nc6 · Normal]]
+* [[/2...Nf6|2...Nf6 · Petrov's Defence]]
+}}
+== 2. Nf3 · King's Knight Opening ==
+White develops a piece and attacks e5.
+
+== Theory table ==
+<table border="0">
+ <tr><th></th><th>2</th><th>3</th><th>Eval</th></tr>
+ <tr><th align="right">Normal</th><td>...<br>[[/2...Nc6|Nc6]]</td><td>Bb5<br>a6</td><td>=</td></tr>
+</table>
+{{ChessMid}}` },
+  [WB + "/1. e4/1...c5"]: { revid: 9005, text: `{{Chess Opening Theory/Position
+|name=Sicilian Defence
+|eco=[[Chess/ECOB|B20–B99]]
+|responses=<br>
+* [[/2. Nf3|2. Nf3 · Open Sicilian]]
+}}
+== 1...c5 · Sicilian Defence ==
+Black fights for d4 with a flank pawn.` },
+  [WB + "/1. e4/1...e5/2. Nf3/2...Nc6/3. Bb5"]: { revid: 9006, text: `{{Chess Opening Theory/Position
+|name=Ruy López
+|eco=[[Chess/ECOC|C60—99]]
+|responses=<br>
+* [[/3...a6|3...a6 · Morphy defence]]
+}}
+== 3. Bb5 · Ruy López ==
+The Ruy López pins the knight that defends e5, '''a fake page''' with {braces} in it.` },
+};
+const WB_MISSING = new Set([WB + "/1. e4/1...g6", WB + "/1. e4/1...d6"]);
+let wbFail = { status: 0, count: 0 };  // POST /_fake/wikibooks/fail
+
+function wikibooks(req, res, url, log) {
+  if (url.pathname !== "/w/api.php") return json(res, 404, { error: "Not found" }, log);
+  if (wbFail.count > 0 && wbFail.status) {
+    wbFail.count--;
+    if (wbFail.status === "maxlag") return json(res, 200, { error: { code: "maxlag", info: "Waiting for a database server: 5 seconds lagged" } }, log);
+    res.setHeader("Retry-After", "1");
+    return json(res, wbFail.status, { error: "Wikibooks says no." }, log);
+  }
+  const q = url.searchParams, action = q.get("action");
+  if (action === "parse") {
+    const title = q.get("page") || "";
+    const page = WIKI[title] || (title.startsWith(WB + "/") && !WB_MISSING.has(title)
+      ? { revid: 9100, text: `{{Chess Opening Theory/Position|Generic page\n|eco=[[Chess/ECOB|B01]]\n}}\n== ${title.split("/").pop()} ==\nFake text for ${title}.` } : null);
+    if (!page) return json(res, 200, { error: { code: "missingtitle", info: "The page you specified doesn't exist." } }, log);
+    return json(res, 200, { parse: { title, pageid: 1, revid: page.revid, wikitext: page.text } }, log);
+  }
+  if (action === "query" && q.get("list") === "allpages") {
+    const prefix = q.get("apprefix") || "", from = q.get("apcontinue") || "";
+    const all = Object.keys(WIKI).filter((t) => t.startsWith(prefix) && t.replace(/ /g, "_") >= from).sort();
+    const first = all.slice(0, 3), rest = all.slice(3);
+    return json(res, 200, { batchcomplete: true, ...(rest.length ? { continue: { apcontinue: rest[0].replace(/ /g, "_"), continue: "-||" } } : {}),
+      query: { allpages: q.get("apfilterredir") === "redirects" ? [] : first.map((title, i) => ({ pageid: 100 + i, ns: 0, title })) } }, log);
+  }
+  return json(res, 200, { error: { code: "badvalue", info: "Unrecognized value for parameter action." } }, log);
 }
 
 // ── Lichess sign-in (OAuth PKCE) ──
@@ -1013,7 +1128,7 @@ function chesscom(req, res, url, log) {
 
 function json(res, status, body, log) {
   log.status = status;
-  res.writeHead(status, { "Content-Type": "application/json", ...(status === 429 ? { "Retry-After": "60" } : {}) });
+  res.writeHead(status, { "Content-Type": "application/json", ...(status === 429 && !res.getHeader("Retry-After") ? { "Retry-After": "60" } : {}) });  // a fake that set its own wait keeps it
   res.end(JSON.stringify(body));
 }
 
@@ -1022,6 +1137,7 @@ function json(res, status, body, log) {
 // progress by the group before, which would hold the next one's fair-play lock, and no seek or challenge either.
 function liReset() {
   tbFail = { status: 0, count: 0 };
+  wbFail = { status: 0, count: 0 };
   studyChanges.clear();
   liCodes.clear();
   liSeq = 0;
@@ -1047,8 +1163,8 @@ function start(port = 0) {
       const all = [...liChallenges.values()];
       return res.end(JSON.stringify({ seek: liSeek ? liSeek.form : null, in: all.filter((c) => c.direction === "in"), out: all.filter((c) => c.direction !== "in") }));
     }
-    const site = url.pathname.startsWith("/lichess/") ? "lichess" : url.pathname.startsWith("/chesscom/") ? "chesscom" : url.pathname.startsWith("/explorer/") ? "explorer" : url.pathname.startsWith("/tablebase/") ? "tablebase" : "";
-    const log = { site, method: req.method, path: url.pathname.replace(/^\/(lichess|chesscom|explorer|tablebase)/, ""), query: Object.fromEntries(url.searchParams), ua: req.headers["user-agent"] || "", auth: !!req.headers.authorization, status: 0 };
+    const site = url.pathname.startsWith("/lichess/") ? "lichess" : url.pathname.startsWith("/chesscom/") ? "chesscom" : url.pathname.startsWith("/explorer/") ? "explorer" : url.pathname.startsWith("/tablebase/") ? "tablebase" : url.pathname.startsWith("/wikibooks/") ? "wikibooks" : "";
+    const log = { site, method: req.method, path: url.pathname.replace(/^\/(lichess|chesscom|explorer|tablebase|wikibooks)/, ""), query: Object.fromEntries(url.searchParams), ua: req.headers["user-agent"] || "", auth: !!req.headers.authorization, status: 0 };
     requests.push(log);
     url.pathname = log.path;
     if (req.method === "GET" || req.method === "HEAD" && site === "lichess") {
@@ -1056,6 +1172,7 @@ function start(port = 0) {
       if (site === "chesscom") return chesscom(req, res, url, log);
       if (site === "explorer") return explorer(req, res, url, log);
       if (site === "tablebase") return tablebase(req, res, url, log);
+      if (site === "wikibooks") return wikibooks(req, res, url, log);
       return json(res, 404, { error: "Not found" }, log);
     }
     // a body (the token exchange): read it, then answer
@@ -1076,6 +1193,13 @@ function start(port = 0) {
         let fields = {};
         try { fields = JSON.parse(body || "{}"); } catch { /* none then */ }
         tbFail = { status: +fields.status || 0, count: fields.count ?? 1 };
+        return res.end("ok");
+      }
+      // the Wikibooks suite's control: the next requests fail
+      if (url.pathname === "/_fake/wikibooks/fail" && req.method === "POST") {
+        let fields = {};
+        try { fields = JSON.parse(body || "{}"); } catch { /* none then */ }
+        wbFail = { status: fields.status || 0, count: fields.count ?? 1 };
         return res.end("ok");
       }
       // the autosync suite's control: the player has played one more game
@@ -1178,7 +1302,7 @@ function start(port = 0) {
       const url = `http://127.0.0.1:${server.address().port}/`;
       resolve({
         url,
-        env: { ERICSCASTLE_LICHESS_URL: url + "lichess", ERICSCASTLE_CHESSCOM_URL: url + "chesscom/pub" },
+        env: { ERICSCASTLE_LICHESS_URL: url + "lichess", ERICSCASTLE_CHESSCOM_URL: url + "chesscom/pub", ERICSCASTLE_WIKIBOOKS_URL: url + "wikibooks" },
         stop: () => new Promise((done) => { server.closeAllConnections?.(); server.close(() => done()); }),
       });
     });

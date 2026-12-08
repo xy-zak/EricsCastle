@@ -8,7 +8,7 @@ import { api, el, esc, button, dropdown, toast } from "../ui.js";
 import { isoDate } from "../words.js";
 import { t, th, num } from "../i18n/i18n.js";
 import { TOPICS, SOURCES, topicName, sourceName, sourceCell, langName, studyTitle, deleteStudy, levelName, lichessURL } from "./studykit.js";
-import { importDialog, lichessDialog, dropFiles, pgnFiles } from "./studyimport.js";
+import { importDialog, lichessDialog, wikibooksDialog, dropFiles, pgnFiles } from "./studyimport.js";
 
 const FILTERS = ["q", "language", "topic", "source"];
 
@@ -56,6 +56,7 @@ class Shelf {
         <p class="row st-act">
           <button class="do go" type="button" data-import data-tip="${esc(t("study.importTip"))}">${th("study.import")}</button>
           <button class="do go" type="button" data-lichess data-tip="${esc(t("study.addLichessTip"))}">${th("study.addLichess")}</button>
+          <button class="do go" type="button" data-wikibooks data-tip="${esc(t("study.addWikibooksTip"))}">${th("study.addWikibooks")}</button>
         </p>
       </section>
       <section class="pad st-shelf" data-shelf>
@@ -69,6 +70,7 @@ class Shelf {
       <section class="st-catalogue" data-catalogue hidden></section>`;
     this.$("[data-import]").addEventListener("click", () => importDialog(() => this.fresh()));
     this.$("[data-lichess]").addEventListener("click", () => lichessDialog(() => this.fresh()));
+    this.$("[data-wikibooks]").addEventListener("click", () => wikibooksDialog(() => this.fresh()));
     this.search();
     this.dropZone();
     document.addEventListener("studies", () => this.fresh(), { signal: this.ac.signal });
@@ -331,7 +333,8 @@ class Shelf {
     const row = el("p", "row");
     const imp = button(t("study.import"), () => importDialog(() => this.fresh()), "do go");
     const li = button(t("study.addLichess"), () => lichessDialog(() => this.fresh()), "do go");
-    row.append(imp, li);
+    const wb = button(t("study.addWikibooks"), () => wikibooksDialog(() => this.fresh()), "do go");
+    row.append(imp, li, wb);
     box.appendChild(row);
     return box;
   }
