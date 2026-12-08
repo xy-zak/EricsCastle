@@ -159,6 +159,7 @@ func orphansOf(side json.RawMessage) []Orphan {
 // chapter back moves them to it. Nothing else in the side file changes. It wraps store.ErrNotFound for a study that
 // isn't there and store.ErrInvalid for a bad id.
 func (s *Shelf) ClearOrphans(id string) error {
+	defer s.lockStudy(id)() // like every write to a study's side file, one after another with a Refresh or a Delete
 	return s.st.UpdateStudySide(id, func(side map[string]json.RawMessage) error {
 		delete(side, orphansKey)
 		return nil

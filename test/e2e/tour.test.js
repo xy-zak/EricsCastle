@@ -106,7 +106,7 @@ const OUT = __dirname + '/shots/';  // gitignored
   };
   // Analyse (variation is lost on reload: show the game at a ply)
   await page.goto(BASE + '#/analyse/li-Qw3rTy12');
-  await shoot('analyse', '.an-board .board');
+  await shoot('analyse', '.bp-board .board');
   // put the analyse view mid-game with a variation for the dark shot again (no reload)
   for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
   await settled();
@@ -133,7 +133,7 @@ const OUT = __dirname + '/shots/';  // gitignored
   await shoot('settings', '.view-settings');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(BASE + '#/analyse/li-Qw3rTy12');
-  await page.waitForSelector('.an-board .board');
+  await page.waitForSelector('.bp-board .board');
   await settled();
   await snap(page, OUT + 'analyse-390-dark.png', { fullPage: true });
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '390 px: no sideways scroll on Analyse');

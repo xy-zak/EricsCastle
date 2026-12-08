@@ -29,7 +29,7 @@ import (
 // when asked for and kept 30 days in cache/wikibooks. Nothing of the person but the User-Agent goes to the site.
 // The page for a position is an aid, so GET /api/wikibooks is behind the fair-play lock (403 while a Lichess game is
 // in progress); the shelf's routes (preview, add) are a library and stay open. Errors: no or bad FEN: 400; the
-// site's 429 or maxlag: 429 (the cache then leaves it alone); unreachable: 502.
+// site's 429 or maxlag: 503 with Retry-After (the cache then leaves it alone); unreachable: 502.
 //
 // A study's id is study.WikibooksID of the first page's title: the same opening again is the study already there, whatever
 // the depth. Making one fetches up to 64 pages, one at a time, a few a second, so POST waits up to studyWikiTimeout;
@@ -54,7 +54,7 @@ func (s *Server) wikiSource() wikibooks.Source {
 func (s *Server) wikiFailed(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, wikibooks.ErrBusy):
-		s.fail(w, http.StatusTooManyRequests, err)
+		s.failBusy(w, err, s.wikibooks.RetryAfter())
 	case errors.Is(err, wikibooks.ErrMissing):
 		s.fail(w, http.StatusNotFound, err)
 	case errors.Is(err, wikibooks.ErrNotPosition):

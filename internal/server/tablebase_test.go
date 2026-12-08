@@ -161,11 +161,12 @@ func TestTablebaseBusyAndUnreachable(t *testing.T) {
 	f := &fakeTablebase{status: http.StatusTooManyRequests}
 	withTablebase(t, s, f)
 	w := tbGet(s, tbKQK)
-	if w.Code != http.StatusTooManyRequests || errorOf(t, w.Body) != "The tablebase is busy: try again in a minute." || f.count() != 1 {
+	if w.Code != http.StatusServiceUnavailable || errorOf(t, w.Body) != "The tablebase is busy: try again in a minute." || f.count() != 1 {
 		t.Fatalf("429: %d %s, %d requests", w.Code, w.Body, f.count())
 	}
+	wantRetryAfter(t, w)
 	// a minute's silence: another position isn't asked for
-	if w := tbGet(s, "8/8/8/4k3/8/8/3Q4/4K3 w - - 0 1"); w.Code != http.StatusTooManyRequests || f.count() != 1 {
+	if w := tbGet(s, "8/8/8/4k3/8/8/3Q4/4K3 w - - 0 1"); w.Code != http.StatusServiceUnavailable || f.count() != 1 {
 		t.Errorf("during the silence: %d, %d requests", w.Code, f.count())
 	}
 

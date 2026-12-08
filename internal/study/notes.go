@@ -107,6 +107,9 @@ func (s *Shelf) SetNote(id string, chapter int, key, uci, text string) (Note, er
 	if err := s.load(); err != nil {
 		return Note{}, err
 	}
+	// Under the study's lock, so that the chapter checked below is still the chapter when the note is written: a
+	// Refresh in between would renumber the chapters (and the notes) or drop this one.
+	defer s.lockStudy(id)()
 	s.mu.RLock()
 	e, err := s.find(id)
 	if err == nil && (chapter < 1 || chapter > len(e.chapters)) {

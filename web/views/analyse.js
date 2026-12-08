@@ -96,7 +96,7 @@ export default {
 
 // open(): the analysis for the address; #/analyse alone is the place kept (else the free board at the start)
 function open(root, args, reloaded) {
-  root.innerHTML = `<section class="pad an-wait"><p class="lede faint">${th("analyse.opening")}</p></section>`;
+  root.innerHTML = `<section class="pad bp-wait"><p class="lede faint">${th("analyse.opening")}</p></section>`;
   const a = new Analysis(root);
   view = a;
   const k = kept;
@@ -250,7 +250,7 @@ class Analysis {
   }
 
   missing(msg) {
-    this.root.innerHTML = `<section class="pad an-wait"><p class="empty-big">${esc(msg)}</p>
+    this.root.innerHTML = `<section class="pad bp-wait"><p class="empty-big">${esc(msg)}</p>
       <p class="row"><a class="bk" href="#/library" data-tip="${esc(t("app.view.library"))}">${th("app.view.library")}</a><button class="bk" type="button" data-new data-tip="${esc(t("analyse.freeTip"))}">${th("analyse.freeBoard")}</button></p></section>`;
     this.root.querySelector("[data-new]").addEventListener("click", () => newAnalysis(this.root));  // #/analyse would be the place kept
   }
@@ -259,13 +259,13 @@ class Analysis {
   build(orientation = "white") {
     const g = this.game;
     this.root.innerHTML = `
-      <section class="an">
-        <div class="an-left">
-          <div class="an-col">
+      <section class="bp">
+        <div class="bp-left">
+          <div class="bp-col">
             <div class="an-strip" data-strip="top"></div>
-            <div class="an-bwrap"><div class="an-eval" data-evalbar data-tip="${esc(t("analyse.evalTip"))}"></div><div class="an-board" data-board></div></div>
+            <div class="bp-bwrap"><div class="bp-eval" data-evalbar data-tip="${esc(t("analyse.evalTip"))}"></div><div class="bp-board" data-board></div></div>
             <div class="an-strip" data-strip="bottom"></div>
-            <p class="row an-ctl">
+            <p class="row bp-ctl">
               <button class="bk" type="button" data-go="start" data-tip="${esc(t("analyse.start"))}" aria-label="${esc(t("analyse.start"))}">⇤</button>
               <button class="bk" type="button" data-go="prev" data-tip="${esc(t("analyse.prev"))}" aria-label="${esc(t("analyse.prev"))}">←</button>
               <button class="bk" type="button" data-go="next" data-tip="${esc(t("analyse.next"))}" aria-label="${esc(t("analyse.next"))}">→</button>
@@ -275,7 +275,7 @@ class Analysis {
             </p>
           </div>
         </div>
-        <div class="an-side">
+        <div class="bp-side an-side">
           <p class="an-new-row" data-newrow></p>
           <div class="an-h-moves"><h2 class="an-h">${th("analyse.moves")}</h2>${g ? this.starHTML() : ""}</div>
           <p class="an-open" data-open aria-live="polite">&nbsp;</p>
@@ -285,14 +285,14 @@ class Analysis {
           <p class="row an-var-row" data-pvrow hidden><span class="faint" data-pvtext></span>
             <button class="bk" type="button" data-go="pvback" data-tip="${esc(t("analyse.pvBackTip"))}">${th("analyse.pvBack")}</button></p>
           <p class="an-note" data-note hidden></p>
-          <div class="an-tools">
-            <div class="an-tabs" role="tablist" aria-label="${esc(t("analyse.tabs"))}">
-              <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-engine" id="an-tab-engine" data-tab="engine" data-tip="${esc(t("analyse.tab.engineTip"))}">${th("analyse.tab.engine")}</button>
-              <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-book" id="an-tab-book" data-tab="book" data-tip="${esc(t("analyse.tab.bookTip"))}">${th("analyse.tab.book")}</button>
+          <div class="bp-tools">
+            <div class="bp-tabs" role="tablist" aria-label="${esc(t("analyse.tabs"))}">
+              <button class="bp-tab" type="button" role="tab" aria-selected="false" aria-controls="an-engine" id="an-tab-engine" data-tab="engine" data-tip="${esc(t("analyse.tab.engineTip"))}">${th("analyse.tab.engine")}</button>
+              <button class="bp-tab" type="button" role="tab" aria-selected="false" aria-controls="an-book" id="an-tab-book" data-tab="book" data-tip="${esc(t("analyse.tab.bookTip"))}">${th("analyse.tab.book")}</button>
             </div>
           </div>
-          <div class="an-engine" id="an-engine" role="tabpanel" aria-labelledby="an-tab-engine" data-engine>
-            <label class="check an-eng-on" data-tip="${esc(t("analyse.eng.toggle"))}"><input type="checkbox" data-eng-toggle> <span data-eng-name>Stockfish</span></label>
+          <div class="bp-engine" id="an-engine" role="tabpanel" aria-labelledby="an-tab-engine" data-engine>
+            <label class="check bp-eng-on" data-tip="${esc(t("analyse.eng.toggle"))}"><input type="checkbox" data-eng-toggle> <span data-eng-name>Stockfish</span></label>
             <div data-ep></div>
           </div>
           <div class="an-book" id="an-book" role="tabpanel" aria-labelledby="an-tab-book" data-book hidden></div>

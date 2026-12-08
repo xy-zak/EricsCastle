@@ -161,25 +161,16 @@
   .st-chapters { min-width: 0; }
 }
 
-/* ── the reader (studyreader.js): the board on the left with the eval bar, the chapter on the right (its header, the tree
-   of moves in a box of its own, the Engine | Tablebase tools), as Analyse is laid out; one column at phone width ── */
-.rd { --ebw: 1.375rem; --ebg: 0.625rem;  /* the eval bar's width, and its gap to the board */
-  --bw: min(46rem, calc(100svh - var(--top-h, 3.5rem) - 8.5rem), calc(100vw - 2 * var(--gutter) - 25.75rem));
-  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; gap: 1.5rem 2.5rem; padding: 1.25rem var(--gutter) 1rem; }
-.rd-wait { min-height: 40svh; }
+/* ── the reader (studyreader.js): the page's frame (the board on the left with the eval bar, the side on the right, the
+   Engine | Tablebase | Wikibooks tabs, one column at phone width) is Analyse's, in boardpage.css (.bp-*); these are the
+   reader's own: the side as tall as the board, so that the tree takes what the tools leave, and its header ── */
+.rd { align-items: stretch; }
 .rd-msg { padding-top: 2rem; padding-bottom: 2rem; }
 .rd-msg .row { gap: 0.5rem 1.25rem; }
-.rd-left { display: flex; padding-left: calc(var(--ebw) + var(--ebg)); }  /* room for the eval bar */
-.rd-col { width: max(var(--bw), 16rem); }
-.rd-bwrap { position: relative; }
-.rd-board { width: 100%; }
-.rd-eval { position: absolute; top: 0; bottom: 0; right: calc(100% + var(--ebg)); width: var(--ebw); }  /* the eval bar's place (its look: board.css) */
-.rd-eval[hidden] { display: none; }
-.rd-ctl { gap: 0.5rem 1.25rem; margin-top: 0.75rem; }
-.rd-ctl .bk { font-size: 0.875rem; }
+.rd-ctl { margin-top: 0.75rem; }  /* the board has no player strips under it here */
 .rd-ctl .bk:disabled { opacity: .35; cursor: default; }
 
-.rd-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+.rd-side { min-height: 0; }
 .rd-head { display: grid; gap: 0.375rem; }
 .rd-crumb { margin: 0; font-size: 0.875rem; }
 .rd-back { color: var(--ink-2); text-decoration: none; border-bottom: 0.0625rem solid var(--line-2); overflow-wrap: anywhere; transition: border-color .2s, color .2s; }
@@ -221,20 +212,8 @@
 .rd-note-s { min-height: 1.25rem; margin: 0.25rem 0 0; font-size: 0.8125rem; }
 .rd-note-s.is-bad { color: var(--del); }
 
-/* the tools: two tabs (as Analyse's), a hairline under them */
-.rd-tools { display: flex; margin-top: 0.25rem; border-bottom: 0.0625rem solid var(--line); }
-.rd-tabs { display: flex; gap: 1.5rem; }
-.rd-tab { position: relative; padding: 0.375rem 0; border: 0; background: none; font: inherit; font-size: 1.0625rem; color: var(--faint); cursor: pointer; transition: color .25s, --rond .35s var(--ease); }
-.rd-tab::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 0.0625rem; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform .5s var(--ease); }
-.rd-tab:hover { color: var(--ink-2); }
-.rd-tab[aria-selected="true"] { color: var(--ink); --rond: 100; }
-.rd-tab[aria-selected="true"]::after { transform: none; }
-
-/* the Engine tab: the on/off box and the status on one line, then the lines (analysis/enginepanel.js; its .ep-* rules are in library.css) */
-.rd-engine { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0.25rem 1rem; min-height: 5.5rem; align-content: start; font-size: 0.9375rem; }
-.rd-engine[hidden], .rd-tb[hidden], .rd-wb[hidden] { display: none; }
-.rd-engine .ep { display: contents; }
-.rd-eng-on { align-self: center; }
+/* the tools: the tabs are the board page's; the row is a little closer to the tree (the Engine tab: boardpage.css) */
+.rd-tools { margin-top: 0.25rem; }
 
 /* the Tablebase tab: the result in words, its distances, then the moves, best first */
 .rd-tb { min-height: 5.5rem; font-size: 0.9375rem; transition: opacity .2s var(--ease); }
@@ -280,16 +259,12 @@ summary.rd-wb-h { cursor: pointer; }
 .st-wb-lic { margin-top: 1rem; font-size: 0.8125rem; }
 
 @media (max-width: 900px) {
-  .rd { --bw: min(100%, calc(100svh - var(--top-h, 3.5rem) - 9rem), 40rem); grid-template-columns: minmax(0, 1fr); }
-  .rd-left { justify-content: center; }
-  .rd-col { width: var(--bw); max-width: calc(100vw - 2 * var(--gutter) - var(--ebw) - var(--ebg)); }
   /* one column: the board, then the chapter's tree, then the tools */
   .rd-tree { flex: none; height: 18rem; min-height: 0; }
 }
 @media (max-width: 560px) {
   .rd { padding-top: 0.75rem; }
   .rd-h { font-size: 1.25rem; }
-  .rd-ctl { gap: 0.5rem 0.875rem; }
   .rd-tbm { grid-template-columns: 3.5rem minmax(0, 1fr); }
   .rd-tbm-dist { grid-column: 2; }
 }

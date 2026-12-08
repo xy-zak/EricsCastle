@@ -92,8 +92,12 @@ func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string)
 	s.explorer = explorer.NewCache(st)
 	s.tablebase = tablebase.NewCache(st)
 	s.wikibooks = wikibooks.NewCache(st)
-	go func() { _, _ = st.PruneExplorerCache(explorer.MaxAge) }() // old answers are misses anyway; the folder would grow for ever
-	idx.OnAdded(s.autoAnalyseFound)                               // games the watcher finds
+	go func() { // old answers are misses anyway; the folders would grow for ever
+		_, _ = st.PruneCache("explorer", explorer.MaxAge, "pgn-") // a masters game's PGN never goes stale
+		_, _ = st.PruneCache("tablebase", tablebase.PruneAge)
+		_, _ = st.PruneCache("wikibooks", wikibooks.PruneAge)
+	}()
+	idx.OnAdded(s.autoAnalyseFound) // games the watcher finds
 	s.handler = s.guard(s.routes())
 	return s
 }

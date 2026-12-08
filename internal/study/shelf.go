@@ -101,19 +101,70 @@ type Shelf struct {
 	// parses counts the texts read with pgn.ParseTree (a test hook: a shelf started from the cache parses none)
 	parses atomic.Int64
 
+	// Locking. Three locks, always taken in this order (a later one is never held while waiting for an earlier one):
+	//
+	//   1. a study's own lock (lockStudy): held for the whole of anything that changes that study, its file, its side
+	//      file or its entry, so such changes happen one after another and each sees the result of the one before.
+	//      The slow work (reading and writing files, parsing a PGN, mapping chapters) happens under this lock only.
+	//   2. cacheMu: one writer of cache/studies.json at a time, so an older snapshot is never written over a newer one.
+	//   3. mu, the shelf-wide lock: guards byID, index and the entries. It is held only to look an entry up or to swap
+	//      memory (never across a disk read or write, a parse or a store call), so reading one study never waits for a
+	//      slow change to another.
 	mu     sync.RWMutex
 	loaded bool
 	byID   map[string]*entry
 	index  map[uint64][]hit // position key (hashed) → the chapters that reach it
+
+	locksMu sync.Mutex
+	locks   map[string]*studyLock // the studies something is changing now, or waiting to
+	cacheMu sync.Mutex
+}
+
+// studyLock is one study's lock, counted so that it leaves the map when nobody holds or wants it.
+type studyLock struct {
+	mu sync.Mutex
+	n  int
+}
+
+// lockStudy takes study id's own lock and returns the function that releases it. The study need not exist (a lock is
+// only a place in line). The caller doesn't hold mu or cacheMu.
+//
+// Why a per-study lock rather than a version check before the commit: the changes to one study are few, short of the
+// parse and the writes, and each needs the state it started from to still be true when it commits (Refresh maps the
+// side file's chapter numbers by the entry's chapters, a note is checked against them, Delete must not be followed by
+// a Refresh that puts the study back in memory). Taking the lock first makes that true by construction, with nothing
+// to retry; a version check would have to redo the parse and the mapping whenever it failed.
+func (s *Shelf) lockStudy(id string) (unlock func()) {
+	s.locksMu.Lock()
+	if s.locks == nil {
+		s.locks = map[string]*studyLock{}
+	}
+	l := s.locks[id]
+	if l == nil {
+		l = &studyLock{}
+		s.locks[id] = l
+	}
+	l.n++
+	s.locksMu.Unlock()
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		s.locksMu.Lock()
+		if l.n--; l.n == 0 {
+			delete(s.locks, id)
+		}
+		s.locksMu.Unlock()
+	}
 }
 
 type entry struct {
 	id       string
 	meta     store.StudyMeta
 	chapters []ChapterInfo
-	hay      string // title, author and chapter names, folded, for List's Q
-	place    *Place // from the side file: where the reader stands
-	done     []int  // from the side file: the numbers of the chapters read, sorted
+	hay      string   // title, author and chapter names, folded, for List's Q
+	keys     []uint64 // the position keys the chapters reach (distinct), so that remove visits only those buckets
+	place    *Place   // from the side file: where the reader stands
+	done     []int    // from the side file: the numbers of the chapters read, sorted
 
 	stat    fileStat // the study's file as it was read: what the cache is checked against
 	hasStat bool     // stat is set, and the study is in the cache file
@@ -132,14 +183,25 @@ func (s *Shelf) load() error {
 	if done {
 		return nil
 	}
+	// The first load reads every study under the write lock: nothing can be answered before it is done, so there is
+	// nothing for the lock to hold up. The cache file is written after it is released.
+	write, err := s.loadAll()
+	if write {
+		s.writeCache()
+	}
+	return err
+}
+
+// loadAll is the body of load, under the write lock. It says whether the cache file should be written.
+func (s *Shelf) loadAll() (write bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.loaded {
-		return nil
+		return false, nil
 	}
 	all, err := s.st.Studies()
 	if err != nil {
-		return err
+		return false, err
 	}
 	cached := s.readCache()
 	changed := false
@@ -165,10 +227,7 @@ func (s *Shelf) load() error {
 	}
 	s.loaded = true
 	// written once, when anything differs: a study parsed, or one in the file that isn't on the shelf any more
-	if changed || s.persisted() != len(cached.Studies) {
-		s.writeCache()
-	}
-	return nil
+	return changed || s.persisted() != len(cached.Studies), nil
 }
 
 // persisted is how many studies the cache file should hold.
@@ -185,17 +244,37 @@ func (s *Shelf) persisted() int {
 // insert puts a study (read as p, nil when its file couldn't be read; st is the file's stat from before it was read)
 // into memory, replacing any of that id. The caller holds the write lock.
 func (s *Shelf) insert(id string, meta store.StudyMeta, p *parsed, st fileStat) *entry {
-	s.remove(id)
+	e, hits := newEntry(id, meta, p, st)
+	s.swap(e, hits)
+	return e
+}
+
+// newEntry makes a study's entry and the hits to put in the index for it, touching no shelf: it is the part of insert
+// that can run without the lock.
+func newEntry(id string, meta store.StudyMeta, p *parsed, st fileStat) (*entry, []rawHit) {
 	e := &entry{id: id, meta: meta, stat: st}
+	var hits []rawHit
 	if p != nil {
-		e.chapters = p.chapters
-		for _, h := range p.hits {
-			s.index[h.key] = append(s.index[h.key], hit{e: e, chapter: h.chapter, path: h.path})
+		e.chapters, hits = p.chapters, p.hits
+		e.keys = make([]uint64, len(hits))
+		for i, h := range hits {
+			e.keys[i] = h.key
 		}
+		slices.Sort(e.keys)
+		e.keys = slices.Compact(e.keys)
 	}
 	e.hay = haystack(meta, e.chapters)
-	s.byID[id] = e
-	return e
+	return e, hits
+}
+
+// swap puts e in memory in place of any entry of its id, with hits in the index. It is the part of insert that needs
+// the lock, and does only memory work. The caller holds the write lock.
+func (s *Shelf) swap(e *entry, hits []rawHit) {
+	s.remove(e.id)
+	for _, h := range hits {
+		s.index[h.key] = append(s.index[h.key], hit{e: e, chapter: h.chapter, path: h.path})
+	}
+	s.byID[e.id] = e
 }
 
 // remove forgets a study and the positions it reached. The caller holds the write lock.
@@ -205,8 +284,8 @@ func (s *Shelf) remove(id string) {
 		return
 	}
 	delete(s.byID, id)
-	for k, hits := range s.index {
-		hits = slices.DeleteFunc(hits, func(h hit) bool { return h.e == e })
+	for _, k := range e.keys {
+		hits := slices.DeleteFunc(s.index[k], func(h hit) bool { return h.e == e })
 		if len(hits) == 0 {
 			delete(s.index, k)
 		} else {
@@ -363,8 +442,7 @@ func (s *Shelf) Patch(id string, title, language *string, topics *[]string) (Inf
 	if err := s.load(); err != nil {
 		return Info{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockStudy(id)() // so that a Refresh can't swap in an entry made from the metadata as it was before this
 	m, err := s.st.UpdateStudyMeta(id, func(m *store.StudyMeta) {
 		if title != nil {
 			m.Title = *title
@@ -379,6 +457,8 @@ func (s *Shelf) Patch(id string, title, language *string, topics *[]string) (Inf
 	if err != nil {
 		return Info{}, err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	e, ok := s.byID[id]
 	if !ok { // on the shelf, but loaded without it: put it in
 		e = &entry{id: id}
@@ -394,13 +474,16 @@ func (s *Shelf) Delete(id string) (string, error) {
 	if err := s.load(); err != nil {
 		return "", err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// under the study's lock, so that a Refresh (or a note) in flight finishes first and nothing of it is put in
+	// memory after the study is gone
+	defer s.lockStudy(id)()
 	key, err := s.st.DeleteStudy(id)
 	if err != nil {
 		return "", err
 	}
+	s.mu.Lock()
 	s.remove(id)
+	s.mu.Unlock()
 	s.writeCache()
 	return key, nil
 }
@@ -411,12 +494,13 @@ func (s *Shelf) Restore(key string) (Info, error) {
 	if err := s.load(); err != nil {
 		return Info{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	id, err := s.st.RestoreStudy(key)
 	if err != nil {
 		return Info{}, err
 	}
+	// The id is known only now, so the study's lock is taken now. In the gap a Delete may trash the study again, which
+	// Study then says (and nothing is put in memory); nothing else changes a study that isn't in memory yet.
+	defer s.lockStudy(id)()
 	meta, err := s.st.Study(id)
 	if err != nil {
 		return Info{}, err
@@ -426,11 +510,15 @@ func (s *Shelf) Restore(key string) (Info, error) {
 	if text, err := s.st.ReadStudyPGN(id); err == nil {
 		p = s.read(string(text))
 	}
-	e := s.insert(id, meta, p, st)
+	e, hits := newEntry(id, meta, p, st)
 	e.hasStat = p != nil && haveStat
 	s.readSide(e)
+	s.mu.Lock()
+	s.swap(e, hits)
+	in := info(e)
+	s.mu.Unlock()
 	s.writeCache()
-	return info(e), nil
+	return in, nil
 }
 
 // Result is what Import and AddLichess answer.
@@ -506,14 +594,15 @@ func (s *Shelf) newMeta(p *parsed, title, author string, source store.StudySourc
 }
 
 // add puts a new study in the store (text as stored) and, when the shelf is loaded, in memory. A study that is
-// there already is answered as it is.
+// there already is answered as it is. The file is written under the study's own lock and not the shelf's, so adding
+// one study never holds up reading another; the lock is what keeps a Delete of this study from falling between the
+// store's write and the entry going into memory (which would leave an entry for a study that is gone).
 func (s *Shelf) add(id string, meta store.StudyMeta, p *parsed, text string, words msg.Words) (Result, error) {
 	if err := store.CheckStudyMeta(&meta); err != nil {
 		return Result{}, err
 	}
 	res := Result{Problems: report(p.problems, words)}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockStudy(id)()
 	switch err := s.st.AddStudy(id, meta, []byte(stored(text))); {
 	case errors.Is(err, store.ErrExists):
 		res.Existing = true
@@ -526,9 +615,16 @@ func (s *Shelf) add(id string, meta store.StudyMeta, p *parsed, text string, wor
 		return Result{}, err
 	default:
 		res.Study = Info{ID: id, StudyMeta: meta, Local: true}
-		if s.loaded { // an unloaded shelf finds the study, and parses it, when it loads
-			st, haveStat := s.statOf(id)
-			s.insert(id, meta, p, st).hasStat = haveStat
+		st, haveStat := s.statOf(id)
+		e, hits := newEntry(id, meta, p, st)
+		e.hasStat = haveStat
+		s.mu.Lock()
+		loaded := s.loaded // an unloaded shelf finds the study, and parses it, when it loads
+		if loaded {
+			s.swap(e, hits)
+		}
+		s.mu.Unlock()
+		if loaded {
 			s.writeCache()
 		}
 	}

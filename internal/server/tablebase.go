@@ -16,8 +16,8 @@ import (
 //
 // Everything is from the side to move's point of view, the moves' values too (the tablebase gives those from the
 // opponent's: tablebase.Result says how they are turned), best move first. dtz and dtm are null when the tablebase
-// has none. Errors: no or bad FEN, more than 7 pieces, castling rights: 400; the tablebase's 429: 429 (the cache
-// then leaves it alone for a minute); unreachable: 502; a Lichess game in progress: 403 (fairPlay).
+// has none. Errors: no or bad FEN, more than 7 pieces, castling rights: 400; the tablebase's 429: 503 with
+// Retry-After (the cache then leaves it alone for a minute); unreachable: 502; a Lichess game in progress: 403 (fairPlay).
 //
 // The tablebase's answers are public data; nothing of the person but the User-Agent goes to the site.
 
@@ -58,7 +58,7 @@ func (s *Server) apiTablebase(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, tablebase.ErrCastling):
 		s.fail(w, http.StatusBadRequest, errTablebaseCastling.With())
 	case errors.Is(err, tablebase.ErrBusy):
-		s.fail(w, http.StatusTooManyRequests, errTablebaseBusy.With())
+		s.failBusy(w, errTablebaseBusy.With(), s.tablebase.RetryAfter())
 	default:
 		s.fail(w, http.StatusBadGateway, errTablebaseFailed.With())
 	}

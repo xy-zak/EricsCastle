@@ -24,9 +24,9 @@ if (!FAKE) {
 
 (async () => {
   const { browser, page } = await launch();
-  // refusals asked for below: the tablebase's busy (429), broken (502) and locked (403) answers, a chapter that isn't
+  // refusals asked for below: the tablebase's busy (503), broken (502) and locked (403) answers, a chapter that isn't
   // there (404) and one refused by the lock (403)
-  const expected = (status, url) => /\/api\/tablebase\?/.test(url) && [429, 502, 403].includes(status)
+  const expected = (status, url) => /\/api\/tablebase\?/.test(url) && [503, 502, 403].includes(status)
     || /\/api\/studies\/[^/]+\/chapters\//.test(url) && [403, 404].includes(status)
     || /\/api\/studies\/[^/]+$/.test(url) && status === 404;
   const errors = watch(page, {
@@ -115,7 +115,7 @@ if (!FAKE) {
   ok((await page.textContent('.movetree')).includes('A note before the first move'), 'the chapter\'s note is the first thing in the tree');
   ok(await page.locator('.mt-m').count() === 9 && await cur() === null, 'the tree has all nine moves (a side line\'s two among them) and none is current at the start');
   ok(!(await page.isVisible('[data-evalbar]')) && !(await page.isChecked('[data-eng-toggle]')), 'the engine is off the first time: no eval bar');
-  ok(await page.locator('.rd-tab[aria-selected="true"]').textContent() === 'Engine', 'the Engine tab is first');
+  ok(await page.locator('.bp-tab[aria-selected="true"]').textContent() === 'Engine', 'the Engine tab is first');
 
   // ── shapes at the start: two squares and two arrows, in the board's colours ──
   ok(JSON.stringify(await marks()) === JSON.stringify(['d5:c-del', 'e4:c-green']), 'the chapter\'s squares: green e4, red d5: ' + await marks());
@@ -334,8 +334,8 @@ if (!FAKE) {
   await tab('engine');
   ok(!(await page.isChecked('[data-eng-toggle]')) && /off/i.test(await page.textContent('[data-ep]')), 'the engine is off: its panel says so');
   await page.check('[data-eng-toggle]');
-  await page.waitForSelector('.rd-eval:not([hidden])');
-  ok(await page.isVisible('.rd-eval'), 'switched on: the eval bar is there');
+  await page.waitForSelector('.bp-eval:not([hidden])');
+  ok(await page.isVisible('.bp-eval'), 'switched on: the eval bar is there');
   await page.waitForFunction(() => document.querySelectorAll('.ep-line:not(.ep-none) .ep-mv').length > 0, null, { timeout: 30000 });
   ok(await page.locator('.ep-line:not(.ep-none)').count() >= 1, 'the engine shows lines for the position');
   await page.waitForFunction(() => document.querySelectorAll('.b-arrows .ar.c-green').length > 0, null, { timeout: 15000 }).catch(() => {});
@@ -350,15 +350,15 @@ if (!FAKE) {
   await key('Escape');
   await page.reload();
   await page.waitForSelector('.rd .board');
-  ok(await page.isChecked('[data-eng-toggle]') && await page.isVisible('.rd-eval'), 'a reload keeps it on');
+  ok(await page.isChecked('[data-eng-toggle]') && await page.isVisible('.bp-eval'), 'a reload keeps it on');
   await page.uncheck('[data-eng-toggle]');
   await frames(page);
-  ok(!(await page.isVisible('.rd-eval')) && await page.evaluate(() => localStorage.getItem('ericscastle.study.engine')) === 'off', 'switched off: no eval bar');
+  ok(!(await page.isVisible('.bp-eval')) && await page.evaluate(() => localStorage.getItem('ericscastle.study.engine')) === 'off', 'switched off: no eval bar');
 
   // ── Analyse this position ──
   await open(ID + '/1/3');
   await page.click('[data-go="analyse"]');
-  await page.waitForSelector('.an-board');
+  await page.waitForSelector('.view-analyse .bp-board');
   await still(page);
   const h = decodeURIComponent(await hash());
   ok(h === '#/analyse/fen/rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2', 'Analyse opens at the position\'s FEN: ' + h);
@@ -420,7 +420,7 @@ if (!FAKE) {
   ok(await noOverflow(), 'no sideways scroll at 390 px');
   const lay = await page.evaluate(() => {
     const r = (s) => document.querySelector(s).getBoundingClientRect();
-    return { board: r('.rd-board'), tree: r('.rd-tree'), tools: r('.rd-tools'), vw: innerWidth };
+    return { board: r('.bp-board'), tree: r('.rd-tree'), tools: r('.rd-tools'), vw: innerWidth };
   });
   ok(lay.board.bottom <= lay.tree.top + 1 && lay.tree.bottom <= lay.tools.top + 1, 'the board is above the tree, the tree above the tools');
   ok(lay.board.left >= 0 && lay.board.right <= lay.vw && lay.tree.right <= lay.vw, 'board and tree fit the width');

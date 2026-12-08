@@ -85,7 +85,7 @@ const BOOK_GAME = `[Event "Test"]
   const id = imported.body?.added?.[0];
   ok(!!id, 'a game with book moves is imported');
   await pageB.goto(BASE + '#/analyse/' + id);
-  await pageB.waitForSelector('.an-board');
+  await pageB.waitForSelector('.bp-board');
   const sentence = 'Your Lichess game against Rival is in progress: the engine, hints, the explorer and the book are off until it ends.';
   await until(async () => (await pageB.textContent('[data-ep]').catch(() => '')).includes(sentence), 10000);
   ok((await pageB.textContent('[data-ep]')).includes(sentence), 'the Engine tab says why');

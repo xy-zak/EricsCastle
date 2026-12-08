@@ -93,7 +93,7 @@ class Reader {
     this.wb = positionPane({ prefix: "wb", key: fenKey, live: live("wikibooks"), draw: (page, fen, box) => this.wbDraw(page, box), ask: wikiPage });
     document.addEventListener("fairplay", () => this.fairChanged(), { signal: this.ac.signal });
     addEventListener("pagehide", () => this.leaving(), { signal: this.ac.signal });
-    root.replaceChildren(el("p", "pad faint rd-wait", t("study.rd.loading")));
+    root.replaceChildren(el("p", "pad faint bp-wait", t("study.rd.loading")));
     this.load();
   }
 
@@ -180,11 +180,11 @@ class Reader {
     const orientation = ch.orientation === "black" ? "black" : "white";
     document.title = `${chapterName({ number: ch.number, name: ch.name })} · ${studyTitle(s)} · Eric's Castle`;
     this.root.innerHTML = `
-      <section class="rd">
-        <div class="rd-left">
-          <div class="rd-col">
-            <div class="rd-bwrap"><div class="rd-eval" data-evalbar hidden data-tip="${esc(t("study.rd.evalTip"))}"></div><div class="rd-board" data-board></div></div>
-            <p class="row rd-ctl">
+      <section class="bp rd">
+        <div class="bp-left">
+          <div class="bp-col">
+            <div class="bp-bwrap"><div class="bp-eval" data-evalbar hidden data-tip="${esc(t("study.rd.evalTip"))}"></div><div class="bp-board" data-board></div></div>
+            <p class="row bp-ctl rd-ctl">
               <button class="bk" type="button" data-go="first" data-tip="${esc(withKey(t("study.rd.first"), "Home"))}" aria-label="${esc(t("study.rd.first"))}">⇤</button>
               <button class="bk" type="button" data-go="prev" data-tip="${esc(withKey(t("study.rd.prev"), "ArrowLeft"))}" aria-label="${esc(t("study.rd.prev"))}">←</button>
               <button class="bk" type="button" data-go="next" data-tip="${esc(withKey(t("study.rd.next"), "ArrowRight"))}" aria-label="${esc(t("study.rd.next"))}">→</button>
@@ -194,7 +194,7 @@ class Reader {
             </p>
           </div>
         </div>
-        <div class="rd-side">
+        <div class="bp-side rd-side">
           <header class="rd-head">
             <p class="rd-crumb"><a class="rd-back" href="${esc(app.href("study", id))}" data-back data-tip="${esc(t("study.rd.toStudy"))}"><span aria-hidden="true">← </span>${esc(studyTitle(s))}</a></p>
             <h1 class="rd-h" data-title>${esc(chapterName({ number: ch.number, name: ch.name }))}</h1>
@@ -208,15 +208,15 @@ class Reader {
           <div class="rd-tree" data-tree></div>
           <div class="rd-note" data-notebox hidden></div>
           <p class="rd-line" data-line hidden></p>
-          <div class="rd-tools">
-            <div class="rd-tabs" role="tablist" aria-label="${esc(t("study.rd.tools"))}">
-              <button class="rd-tab" type="button" role="tab" aria-selected="false" aria-controls="rd-engine" id="rd-tab-engine" data-tab="engine" data-tip="${esc(t("study.rd.tab.engineTip"))}">${th("study.rd.tab.engine")}</button>
-              <button class="rd-tab" type="button" role="tab" aria-selected="false" aria-controls="rd-tb" id="rd-tab-tablebase" data-tab="tablebase" data-tip="${esc(t("study.rd.tab.tablebaseTip"))}">${th("study.rd.tab.tablebase")}</button>
-              <button class="rd-tab" type="button" role="tab" aria-selected="false" aria-controls="rd-wb" id="rd-tab-wikibooks" data-tab="wikibooks" data-tip="${esc(t("study.rd.tab.wikibooksTip"))}">${th("study.rd.tab.wikibooks")}</button>
+          <div class="bp-tools rd-tools">
+            <div class="bp-tabs" role="tablist" aria-label="${esc(t("study.rd.tools"))}">
+              <button class="bp-tab" type="button" role="tab" aria-selected="false" aria-controls="rd-engine" id="rd-tab-engine" data-tab="engine" data-tip="${esc(t("study.rd.tab.engineTip"))}">${th("study.rd.tab.engine")}</button>
+              <button class="bp-tab" type="button" role="tab" aria-selected="false" aria-controls="rd-tb" id="rd-tab-tablebase" data-tab="tablebase" data-tip="${esc(t("study.rd.tab.tablebaseTip"))}">${th("study.rd.tab.tablebase")}</button>
+              <button class="bp-tab" type="button" role="tab" aria-selected="false" aria-controls="rd-wb" id="rd-tab-wikibooks" data-tab="wikibooks" data-tip="${esc(t("study.rd.tab.wikibooksTip"))}">${th("study.rd.tab.wikibooks")}</button>
             </div>
           </div>
-          <div class="rd-engine" id="rd-engine" role="tabpanel" aria-labelledby="rd-tab-engine" data-engine>
-            <label class="check rd-eng-on" data-tip="${esc(t("analyse.eng.toggle"))}"><input type="checkbox" data-eng-toggle> <span data-eng-name>Stockfish</span></label>
+          <div class="bp-engine" id="rd-engine" role="tabpanel" aria-labelledby="rd-tab-engine" data-engine>
+            <label class="check bp-eng-on" data-tip="${esc(t("analyse.eng.toggle"))}"><input type="checkbox" data-eng-toggle> <span data-eng-name>Stockfish</span></label>
             <div data-ep></div>
           </div>
           <div class="rd-tb" id="rd-tb" role="tabpanel" aria-labelledby="rd-tab-tablebase" data-tb hidden></div>

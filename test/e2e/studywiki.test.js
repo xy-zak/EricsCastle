@@ -35,8 +35,8 @@ const PGN = `[Event "Wiki test: Open game"]
 
 (async () => {
   const { browser, page } = await launch();
-  // refusals asked for below: Wikibooks busy (429), broken (502) and locked (403), a wrong move (400), the chapter's lock (403)
-  const expected = (status, url) => /\/api\/wikibooks\?/.test(url) && [429, 502, 403].includes(status)
+  // refusals asked for below: Wikibooks busy (503), broken (502) and locked (403), a wrong move (400), the chapter's lock (403)
+  const expected = (status, url) => /\/api\/wikibooks\?/.test(url) && [503, 502, 403].includes(status)
     || /\/api\/studies\/wikibooks\/preview/.test(url) && [400, 404, 403].includes(status)
     || /\/api\/studies\/[^/]+\/chapters\//.test(url) && status === 403;
   const errors = watch(page, {
@@ -78,7 +78,7 @@ const PGN = `[Event "Wiki test: Open game"]
 
   // ── off until opened: the Engine tab is first, and no request goes to Wikibooks ──
   await open(ID + '/1/1');
-  ok(await page.locator('.rd-tab[aria-selected="true"]').textContent() === 'Engine' && await page.locator('[data-tab="wikibooks"]').textContent() === 'Wikibooks', 'the Wikibooks tab is third, the Engine tab first');
+  ok(await page.locator('.bp-tab[aria-selected="true"]').textContent() === 'Engine' && await page.locator('[data-tab="wikibooks"]').textContent() === 'Wikibooks', 'the Wikibooks tab is third, the Engine tab first');
   ok(await page.isHidden('[data-wb]') && (await log()).length === 0, 'the pane is hidden and Wikibooks has not been asked');
 
   // ── the pane for 1. e4 ──
@@ -131,7 +131,7 @@ const PGN = `[Event "Wiki test: Open game"]
   await page.waitForSelector('[data-wb] [data-wb-page]');
   await shows('King\'s Pawn opening');
   ok((await pages()).length === before, 'after a reload: the server has it, no new request');
-  ok(await page.locator('.rd-tab[aria-selected="true"]').textContent() === 'Wikibooks', 'the tab is remembered, like the engine\'s');
+  ok(await page.locator('.bp-tab[aria-selected="true"]').textContent() === 'Wikibooks', 'the tab is remembered, like the engine\'s');
 
   // ── the start of the chapter: the book's first page ──
   await page.click('[data-go="first"]');
@@ -277,7 +277,7 @@ const PGN = `[Event "Wiki test: Open game"]
   await page.waitForSelector('.rd .board', { timeout: 15000 });
   await still(page);
   await page.waitForSelector('[data-wb] [data-wb-page]');
-  ok(await page.locator('.rd-tab[aria-selected="true"]').textContent() === 'Wikibooks' && (await api('/api/wikibooks?fen=' + encodeURIComponent(fen))).status === 200, 'the game ends: the pane and the route are back');
+  ok(await page.locator('.bp-tab[aria-selected="true"]').textContent() === 'Wikibooks' && (await api('/api/wikibooks?fen=' + encodeURIComponent(fen))).status === 200, 'the game ends: the pane and the route are back');
 
   // ── the German words ──
   await api('/api/settings', { method: 'PATCH', body: { lang: 'de' } });

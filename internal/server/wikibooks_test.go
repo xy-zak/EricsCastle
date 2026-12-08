@@ -169,12 +169,14 @@ func TestWikibooksRouteBusyAndDown(t *testing.T) {
 	withWikibooks(t, s, f)
 
 	f.setStatus(http.StatusTooManyRequests)
-	if w := wikiGet(s, wikiRuyFEN); w.Code != http.StatusTooManyRequests || errorOf(t, w.Body) != "Wikibooks is busy: try again in a minute." {
+	if w := wikiGet(s, wikiRuyFEN); w.Code != http.StatusServiceUnavailable || errorOf(t, w.Body) != "Wikibooks is busy: try again in a minute." {
 		t.Errorf("429: %d %s", w.Code, w.Body)
+	} else {
+		wantRetryAfter(t, w)
 	}
 	// left alone for a while: the next request doesn't go out
 	f.setStatus(0)
-	if w := wikiGet(s, wikiRuyFEN); w.Code != http.StatusTooManyRequests || f.count() != 1 {
+	if w := wikiGet(s, wikiRuyFEN); w.Code != http.StatusServiceUnavailable || f.count() != 1 {
 		t.Errorf("during the wait: %d, %d requests", w.Code, f.count())
 	}
 
@@ -282,7 +284,7 @@ func TestWikibooksAddWhenTheSiteIsDown(t *testing.T) {
 		t.Errorf("down: %d %s", w.Code, w.Body)
 	}
 	f.setStatus(http.StatusTooManyRequests)
-	if w := do(s, "POST", "/api/studies/wikibooks", `{"moves":"1. d4","depth":1}`, jsonHdr); w.Code != http.StatusTooManyRequests {
+	if w := do(s, "POST", "/api/studies/wikibooks", `{"moves":"1. d4","depth":1}`, jsonHdr); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("busy: %d %s", w.Code, w.Body)
 	}
 	if got := do(s, "GET", "/api/studies", "", nil).Body.String(); strings.Contains(got, "st-wb-") {

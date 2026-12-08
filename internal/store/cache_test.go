@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestPruneExplorerCache(t *testing.T) {
+func TestPruneCache(t *testing.T) {
 	s, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -28,8 +28,9 @@ func TestPruneExplorerCache(t *testing.T) {
 	fresh := write("explorer/fresh", time.Hour)
 	pgn := write("explorer/pgn-abc123", 60*24*time.Hour) // a masters game's PGN never goes stale
 	other := write("index", 60*24*time.Hour)             // another part of the cache is left alone
+	tb := write("tablebase/old", 31*24*time.Hour)        // another folder isn't touched by explorer's prune
 
-	n, err := s.PruneExplorerCache(30 * 24 * time.Hour)
+	n, err := s.PruneCache("explorer", 30*24*time.Hour, "pgn-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,13 +42,24 @@ func TestPruneExplorerCache(t *testing.T) {
 			t.Errorf("%s is still there", p)
 		}
 	}
-	for _, p := range []string{fresh, pgn, other} {
+	for _, p := range []string{fresh, pgn, other, tb} {
 		if _, err := os.Stat(p); err != nil {
 			t.Errorf("%s went: %v", p, err)
 		}
 	}
 	// nothing there is no error
-	if n, err := s.PruneExplorerCache(30 * 24 * time.Hour); err != nil || n != 0 {
+	if n, err := s.PruneCache("explorer", 30*24*time.Hour, "pgn-"); err != nil || n != 0 {
 		t.Errorf("again: %d, %v", n, err)
+	}
+
+	// each folder has its own age; no keep list prunes everything old, and a folder that isn't there is no error
+	if n, err := s.PruneCache("tablebase", 180*24*time.Hour); err != nil || n != 0 {
+		t.Errorf("tablebase, 180 days: %d, %v", n, err)
+	}
+	if n, err := s.PruneCache("tablebase", 30*24*time.Hour); err != nil || n != 1 {
+		t.Errorf("tablebase, 30 days: %d, %v", n, err)
+	}
+	if n, err := s.PruneCache("nothing-here", time.Hour); err != nil || n != 0 {
+		t.Errorf("no folder: %d, %v", n, err)
 	}
 }

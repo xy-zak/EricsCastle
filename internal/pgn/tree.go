@@ -1,6 +1,7 @@
 package pgn
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 
@@ -68,9 +69,13 @@ func ParseTree(text string) ([]*Tree, []*Error) {
 	games, errs := Parse(text)
 	trees := make([]*Tree, 0, len(games))
 	for _, g := range games {
-		t, err := buildTree(g)
+		t, err := TreeOf(g)
 		if err != nil {
-			errs = append(errs, err) // not expected: Parse has replayed the mainline already
+			var e *Error
+			if !errors.As(err, &e) {
+				e = &Error{Game: g.Number, Line: g.Line, Message: err.Error(), Err: err}
+			}
+			errs = append(errs, e) // not expected: Parse has replayed the mainline already
 			continue
 		}
 		trees = append(trees, t)
@@ -90,7 +95,9 @@ type level struct {
 	shapes []Shape         // shapes in them
 }
 
-func buildTree(g *Game) (*Tree, *Error) {
+// TreeOf reads one parsed game as a tree of moves: every variation to any depth, the comments, NAGs and shapes (see
+// ParseTree, which reads the same). The tree's warnings say which variations were cut short. The error is an *Error.
+func TreeOf(g *Game) (*Tree, error) {
 	pos, err := Position(g.Start)
 	if err != nil {
 		return nil, &Error{Game: g.Number, Line: g.Line, Message: err.Error(), Err: err}
@@ -162,49 +169,32 @@ func buildTree(g *Game) (*Tree, *Error) {
 				l.before = joinParagraphs(l.before, c.text)
 				l.shapes = append(l.shapes, c.shapes...)
 			}
-		case tNAG:
-			if n, err := strconv.Atoi(tok.val); err == nil && l.cur != nil {
-				l.cur.addNAG(n)
-			}
-		case tSymbol:
-			s := tok.val
-			if moveNumber.MatchString(s) {
-				continue
-			}
-			if m := numberedMove.FindStringSubmatch(s); m != nil {
-				s = m[1]
-			}
-			if len(levels) == 1 && isResult(s) {
-				return t, nil // the game's result ends it, as in Parse
-			}
-			if isResult(s) {
-				continue
-			}
-			if s == "--" || s == "Z0" {
-				cut(line, moveLabel(l.pos), errNullMove.With())
-				continue
-			}
-			if annotation.MatchString(s) {
-				if n, ok := glyphNAG[s]; ok && l.cur != nil {
-					l.cur.addNAG(n)
-				}
-				continue
-			}
-			if s == "e.p." || s == "ep" {
-				continue
-			}
-			san := strings.TrimRight(s, "!?")
-			m, err := DecodeSAN(l.pos, san)
-			if err != nil {
+		case tNAG, tSymbol:
+			c := classify(tok)
+			switch c.kind {
+			case clsResult:
 				if len(levels) == 1 {
-					return nil, &Error{Game: g.Number, Line: line, Message: err.Error(), Err: err}
+					return t, nil // the game's result ends it, as in Parse
 				}
-				cut(line, moveLabel(l.pos), err)
-				continue
-			}
-			n := t.play(l, m)
-			if nag, ok := glyphNAG[s[len(san):]]; ok {
-				n.addNAG(nag)
+			case clsNull:
+				cut(line, moveLabel(l.pos), errNullMove.With())
+			case clsGlyph:
+				if c.isNAG && l.cur != nil {
+					l.cur.addNAG(c.nag)
+				}
+			case clsMove:
+				m, err := DecodeSAN(l.pos, c.san)
+				if err != nil {
+					if len(levels) == 1 {
+						return nil, &Error{Game: g.Number, Line: line, Message: err.Error(), Err: err}
+					}
+					cut(line, moveLabel(l.pos), err)
+					continue
+				}
+				n := t.play(l, m)
+				if c.isNAG {
+					n.addNAG(c.nag)
+				}
 			}
 		}
 	}
@@ -283,13 +273,6 @@ func (n *Node) addNote(c note) {
 	if c.eval != "" {
 		n.Eval = c.eval
 	}
-}
-
-// glyphNAG maps the annotation marks to their NAG numbers.
-var glyphNAG = map[string]int{
-	"!": 1, "?": 2, "!!": 3, "??": 4, "!?": 5, "?!": 6, "□": 7, "=": 10, "∞": 13,
-	"+=": 14, "⩲": 14, "+/=": 14, "=+": 15, "⩱": 15, "=/+": 15,
-	"±": 16, "+/-": 16, "∓": 17, "-/+": 17, "+-": 18, "-+": 19,
 }
 
 // note is what a comment holds besides its text.

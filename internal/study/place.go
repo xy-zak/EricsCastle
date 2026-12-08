@@ -30,7 +30,7 @@ var (
 )
 
 // readSide takes the place and the read count of e from its side file. A side that can't be read, or has neither,
-// leaves them empty. The caller holds the write lock (or owns e).
+// leaves them empty. The caller holds the write lock or the study's lock (readSide before the entry is swapped in), or owns e.
 func (s *Shelf) readSide(e *entry) {
 	e.place, e.done = nil, nil
 	raw, err := s.st.StudySide(e.id)
@@ -57,13 +57,18 @@ func (s *Shelf) SetPlace(id string, chapter int, path string) (Info, error) {
 	if err := s.load(); err != nil {
 		return Info{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockStudy(id)() // as SetNote: the chapter checked is the chapter the place is written for
+	s.mu.RLock()
 	e, err := s.find(id)
+	nch := 0
+	if err == nil {
+		nch = len(e.chapters)
+	}
+	s.mu.RUnlock()
 	if err != nil {
 		return Info{}, err
 	}
-	if chapter < 1 || chapter > len(e.chapters) {
+	if chapter < 1 || chapter > nch {
 		return Info{}, errNoChapter.Wrap(store.ErrInvalid, "n", chapter)
 	}
 	if !pgn.ValidPath(path) || len(path) > maxPath {
@@ -94,6 +99,8 @@ func (s *Shelf) SetPlace(id string, chapter int, path string) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	e.place, e.done = place, read
 	return info(e), nil
 }

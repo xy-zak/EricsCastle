@@ -187,7 +187,7 @@ function seed() {
   await page.goBack();
   await page.waitForSelector('.pg-gallery .pg-gal');
   await page.locator('.pg-gallery .pg-gal').first().click();
-  await page.waitForSelector('.an-wait, .board', { timeout: 10000 });
+  await page.waitForSelector('.bp-wait, .board', { timeout: 10000 });
   await page.waitForFunction(() => /^#\/analyse\/li-zk\d+$/.test(location.hash));
   ok(/^#\/analyse\/li-zk\d+$/.test(await hash()), `a mate opens its game in Analyse (${await hash()})`);
   await page.goto(BASE + '#/progress');

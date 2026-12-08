@@ -37,7 +37,7 @@ const PGN = fs.readFileSync(__dirname + '/fixtures/analysetree.pgn', 'utf8');
   const installT = () => page.evaluate(() => {
     // what the board shows (square → piece), against a FEN; the stepping checks use it
     window.T = {
-      board: () => document.querySelector('.an-board .board'),
+      board: () => document.querySelector('.bp-board .board'),
       shown() {
         const b = this.board(), black = b.dataset.orientation === 'black', out = {};
         for (const el of b.querySelectorAll('.b-pieces .pc:not(.out)')) {

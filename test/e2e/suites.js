@@ -66,7 +66,7 @@ const SUITES = {
   library: {
     timeout: 220,
     web: ["web/views/library.js", "web/views/analyse.js", "web/views/import.js", "web/views/home.js"],
-    paths: ["web/views/library.css", "web/views/analyse.css", "internal/index/", "internal/pgn/", "internal/openings/", "internal/store/games.go", "internal/store/library.go", "internal/store/trash.go",
+    paths: ["web/boardpage.css", "web/views/library.css", "web/views/analyse.css", "internal/index/", "internal/pgn/", "internal/openings/", "internal/store/games.go", "internal/store/library.go", "internal/store/trash.go",
       "internal/server/games.go", "internal/server/trash.go", "internal/server/variations.go", "internal/server/pages.go", "test/e2e/fixtures/*.pgn"],
   },
   // runs on library's server and games; changes to either select both
@@ -98,7 +98,7 @@ const SUITES = {
   fairplay: {
     engine: true, sites: true, timeout: 60,
     web: ["web/views/analyse.js", "web/views/play.js", "web/views/playlive.js", "web/lichess.js", "web/liveengine.js", "web/challenges.js"],
-    paths: ["internal/lichess/", "internal/engine/", "internal/server/live.go", "internal/server/auth.go", "internal/server/engine.go", "internal/server/explorer.go", "internal/store/auth.go", "internal/explorer/"],
+    paths: ["internal/lichess/", "internal/engine/", "internal/server/live.go", "internal/server/auth.go", "internal/server/engine.go", "internal/server/explorer.go", "internal/store/auth.go", "internal/explorer/", "internal/fetchcache/"],
   },
   livegame: {
     sites: true, timeout: 190,
@@ -113,22 +113,22 @@ const SUITES = {
   search: {
     sites: true, timeout: 90,
     web: ["web/views/sync.js", "web/views/search.js", "web/views/analyse.js", "web/accounts.js"],
-    paths: ["web/views/sync.css", "internal/search/", "internal/lichess/", "internal/chesscom/", "internal/syncer/", "internal/server/search.go", "internal/server/sync.go", "internal/index/"],
+    paths: ["web/boardpage.css", "web/views/sync.css", "internal/search/", "internal/lichess/", "internal/chesscom/", "internal/syncer/", "internal/server/search.go", "internal/server/sync.go", "internal/index/"],
   },
   book: {
     sites: true, timeout: 60,
     web: ["web/views/analyse.js", "web/views/analysestudy.js", "web/views/sync.js", "web/lichess.js"],
-    paths: ["internal/explorer/", "internal/lichess/", "internal/server/explorer.go", "internal/server/auth.go", "internal/store/auth.go", "internal/openings/"],
+    paths: ["internal/explorer/", "internal/fetchcache/", "internal/lichess/", "internal/server/explorer.go", "internal/server/auth.go", "internal/store/auth.go", "internal/openings/"],
   },
   topgames: {
     sites: true, timeout: 60,
     web: ["web/views/analyse.js", "web/views/sync.js", "web/views/search.js", "web/lichess.js"],
-    paths: ["internal/explorer/", "internal/lichess/", "internal/search/", "internal/server/explorer.go", "internal/server/search.go", "internal/server/auth.go", "internal/store/auth.go"],
+    paths: ["internal/explorer/", "internal/fetchcache/", "internal/lichess/", "internal/search/", "internal/server/explorer.go", "internal/server/search.go", "internal/server/auth.go", "internal/store/auth.go"],
   },
   engine: {
     engine: true, timeout: 160,
     web: ["web/views/analyse.js", "web/liveengine.js", "web/engine.js", "web/analysis/enginepanel.js", "web/analysis/evalbar.js"],
-    paths: ["internal/engine/", "internal/server/engine.go", "internal/server/analysis.go", "internal/store/settings.go"],
+    paths: ["web/boardpage.css", "internal/engine/", "internal/server/engine.go", "internal/server/analysis.go", "internal/store/settings.go"],
   },
   bot: {
     engine: true, timeout: 190,
@@ -143,7 +143,7 @@ const SUITES = {
   analysis: {
     engine: true, timeout: 230,
     web: ["web/views/analyse.js", "web/views/analysereview.js", "web/analysis/evalgraph.js", "web/analysis/movelist.js", "web/queue.js", "web/board/keysback.js"],
-    paths: ["internal/analysis/", "internal/engine/", "internal/server/analysis.go", "internal/store/analysis.go", "internal/store/settings.go"],
+    paths: ["web/boardpage.css", "internal/analysis/", "internal/engine/", "internal/server/analysis.go", "internal/store/analysis.go", "internal/store/settings.go"],
   },
   progress: {
     timeout: 70,
@@ -168,7 +168,7 @@ const SUITES = {
   studyreader: {
     engine: true, sites: true, timeout: 190,
     web: ["web/views/studyreader.js", "web/views/studynotes.js", "web/views/studypane.js", "web/wikibooks.js", "web/board/keysback.js", "web/views/study.js", "web/analysis/movetree.js", "web/liveengine.js", "web/analysis/enginepanel.js"],
-    paths: ["web/analysis/movetree.css", "web/views/study.css", "internal/study/", "internal/tablebase/", "internal/engine/", "internal/pgn/", "internal/server/study.go", "internal/server/tablebase.go", "internal/server/engine.go", "internal/store/studies.go", "internal/store/settings.go", "internal/lichess/", "test/e2e/fixtures/studyreader.pgn"],
+    paths: ["web/boardpage.css", "web/analysis/movetree.css", "web/views/study.css", "internal/study/", "internal/tablebase/", "internal/fetchcache/", "internal/engine/", "internal/pgn/", "internal/server/study.go", "internal/server/tablebase.go", "internal/server/engine.go", "internal/store/studies.go", "internal/store/settings.go", "internal/lichess/", "test/e2e/fixtures/studyreader.pgn"],
   },
   studynotes: {
     // the suite reads no fake address itself, but its reader asks for the tablebase: the fakes keep that off the real site
@@ -180,13 +180,13 @@ const SUITES = {
   studywiki: {
     engine: true, sites: true, timeout: 120,
     web: ["web/views/studyreader.js", "web/views/studywiki.js", "web/views/studypane.js", "web/wikibooks.js", "web/views/studyimport.js", "web/views/studyshelf.js", "web/views/study.js", "web/analysis/movetree.js", "web/liveengine.js"],
-    paths: ["web/analysis/movetree.css", "web/views/study.css", "internal/wikibooks/", "internal/study/", "internal/pgn/", "internal/server/wikibooks.go", "internal/server/study.go", "internal/store/studies.go", "internal/engine/", "test/e2e/fakesites.js"],
+    paths: ["web/boardpage.css", "web/analysis/movetree.css", "web/views/study.css", "internal/wikibooks/", "internal/fetchcache/", "internal/study/", "internal/pgn/", "internal/server/wikibooks.go", "internal/server/study.go", "internal/store/studies.go", "internal/engine/", "test/e2e/fakesites.js"],
   },
   // Analyse's Book tab lists the studies and the Wikibooks page for the position
   analysestudy: {
     sites: true, timeout: 100,
     web: ["web/views/analyse.js", "web/views/analysestudy.js", "web/wikibooks.js"],
-    paths: ["web/views/analyse.css", "internal/study/", "internal/pgn/", "internal/wikibooks/", "internal/server/wikibooks.go", "internal/server/study.go", "internal/store/studies.go", "internal/explorer/", "internal/lichess/", "internal/server/explorer.go", "internal/server/auth.go", "internal/store/auth.go", "test/e2e/fakesites.js"],
+    paths: ["web/views/analyse.css", "internal/study/", "internal/pgn/", "internal/wikibooks/", "internal/fetchcache/", "internal/server/wikibooks.go", "internal/server/study.go", "internal/store/studies.go", "internal/explorer/", "internal/fetchcache/", "internal/lichess/", "internal/server/explorer.go", "internal/server/auth.go", "internal/store/auth.go", "test/e2e/fakesites.js"],
   },
   // Analyse's move panel for a game with its own variations and comments (the game payload's tree, drawn with MoveTree)
   analysetree: {

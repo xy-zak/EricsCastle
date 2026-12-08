@@ -102,10 +102,23 @@ func (c *cacheStudy) parsed(now fileStat) *parsed {
 	return p
 }
 
-// writeCache rebuilds cache/studies.json from what is in memory: the studies whose file's stat is known (hasStat),
-// their chapters, and their entries in the index. A failure is ignored: the cache can always be rebuilt, and a
-// study added or deleted is not a failure because it couldn't be noted. The caller holds the write lock.
+// writeCache writes cache/studies.json from what is in memory: the studies whose file's stat is known (hasStat), their
+// chapters, and their entries in the index. A failure is ignored: the cache can always be rebuilt, and a study added
+// or deleted is not a failure because it couldn't be noted. The caller doesn't hold mu: the snapshot is taken under
+// the read lock and the file written without it, and cacheMu makes the snapshots go to disk in the order they were
+// taken, so a slow write never lets an older one overwrite a newer.
 func (s *Shelf) writeCache() {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	s.mu.RLock()
+	cf := s.cacheSnapshot()
+	s.mu.RUnlock()
+	_ = s.st.WriteCache(cacheName, cf)
+}
+
+// cacheSnapshot is the cache file for what is in memory. The caller holds mu (read is enough); the result shares
+// nothing with the shelf that a change could touch (an entry's chapters are never changed once made).
+func (s *Shelf) cacheSnapshot() cacheFile {
 	cf := cacheFile{Version: cacheVersion, Studies: make(map[string]*cacheStudy, len(s.byID))}
 	by := make(map[*entry]*cacheStudy, len(s.byID))
 	for id, e := range s.byID {
@@ -130,7 +143,7 @@ func (s *Shelf) writeCache() {
 	for _, cs := range cf.Studies { // [] rather than null, for anyone who reads the file
 		cs.Hashes, cs.Hits, cs.Paths = nonNil(cs.Hashes), nonNil(cs.Hits), nonNil(cs.Paths)
 	}
-	_ = s.st.WriteCache(cacheName, cf)
+	return cf
 }
 
 func nonNil[T any](s []T) []T {

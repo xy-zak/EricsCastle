@@ -132,8 +132,8 @@ func afterMove(text string, at int) (int, bool) {
 			if isResult(t.val) {
 				return end(t.start)
 			}
-			if moveText(t.val) == "" {
-				if moveNumber.MatchString(t.val) || numberedMove.MatchString(t.val) {
+			if c := classify(t); c.kind != clsMove {
+				if c.kind == clsNumber || c.numbered {
 					num = t.start // a move number: it goes with the move after it
 				}
 				continue

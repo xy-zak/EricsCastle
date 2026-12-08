@@ -141,7 +141,7 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
 
   // ── on: lines, the bar, arrows ──
   for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');  // after 3… Nf6: White to move, move 4
-  await page.click('.an-eng-on');
+  await page.click('.bp-eng-on');
   ok(await page.isChecked('[data-eng-toggle]'), 'the engine\'s box turns it on (ticked)');
   ok(await waitLines(), 'lines appear');
   ok(await waitDepth(8), 'the engine reaches depth 8');
@@ -169,9 +169,9 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
 
   // stepping: Black to move now, numbers "4…"; the lines follow the cursor. The panel keeps its height while the
   // lines go and come back (sampled every frame through the step)
-  const panelH = () => page.evaluate(() => document.querySelector('.an-engine').getBoundingClientRect().height);
+  const panelH = () => page.evaluate(() => document.querySelector('.bp-engine').getBoundingClientRect().height);
   const h0 = await panelH();
-  await page.evaluate(() => { window.__eh = new Set(); const f = () => { window.__eh.add(Math.round(document.querySelector('.an-engine').getBoundingClientRect().height)); window.__ehRaf = requestAnimationFrame(f); }; f(); });
+  await page.evaluate(() => { window.__eh = new Set(); const f = () => { window.__eh.add(Math.round(document.querySelector('.bp-engine').getBoundingClientRect().height)); window.__ehRaf = requestAnimationFrame(f); }; f(); });
   await page.keyboard.press('ArrowRight');  // 4. Ng5
   const fenNg5 = plies[6].fen;
   ok(!!(await infoFor(fenNg5)), 'stepping: a live.start and lines for the new position');
@@ -397,7 +397,7 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
 
   // ── off: live.stop, no more live.info; leaving the view stops it too ──
   const offAt = Date.now();  // before the click: the stop can go out while press() is still returning
-  await page.click('.an-eng-on');
+  await page.click('.bp-eng-on');
   await until(() => sent('live.stop').some((f) => f.at >= offAt - 50), 5000);
   ok(sent('live.stop').some((f) => f.at >= offAt - 50), 'turning off sends live.stop');
   const nOff = await infoSettled();
@@ -405,7 +405,7 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   ok(got('live.info').length === nOff, 'no more live.info after turning off');
   ok((await bar()).off && (await arrows()).length === 0 && (await lines()).length === 0, 'off: no bar, no arrows, no lines');
   ok(await page.evaluate(() => localStorage.getItem('ericscastle.analyse.engine')) === 'off', 'off is remembered');
-  await page.click('.an-eng-on');  // the box turns it on again
+  await page.click('.bp-eng-on');  // the box turns it on again
   ok(await waitLines(), 'ticking the box turns it on again');
   await page.goto(BASE + '#/library');
   await page.waitForSelector('.lib-table, .lib-empty, .empty-big');
@@ -435,9 +435,9 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await page.keyboard.press('Escape');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
   ok(!(await page.$('dialog[open]')), 'Esc closes it (nothing downloaded)');
-  await page.click('.an-eng-on');  // off (it was on)
+  await page.click('.bp-eng-on');  // off (it was on)
   await page.waitForSelector('dialog[open] .eng-dlg', { timeout: 5000 }).catch(() => {});
-  await page.click('.an-eng-on');  // on again: missing, so the dialog
+  await page.click('.bp-eng-on');  // on again: missing, so the dialog
   await paint(page);
   ok(!!(await page.$('dialog[open] .eng-dlg')), 'turning it on while missing opens the dialog once');
   await page.keyboard.press('Escape');
@@ -485,7 +485,7 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   });
   ok(geo.ew >= 12 && Math.abs(geo.eh - geo.bh) < 2 && geo.gap >= 0 && geo.left >= 0, `390 px: the bar sits beside the board, as tall (${JSON.stringify(geo)})`);
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.evaluate(() => document.querySelector('.an-tools').scrollIntoView());
+  await page.evaluate(() => document.querySelector('.bp-tools').scrollIntoView());
   await paint(page);
   await shot('engine-390-light');
   await page.click('.ep-line:first-child .ep-mv[data-p="3"]');
@@ -502,7 +502,7 @@ const BLACK_UP_BLACK_TO_MOVE = 'q3k3/8/8/8/8/8/8/4K3 b - - 0 1'; // Black a quee
   await page.click('[data-tab="engine"]');
   await page.waitForSelector('[data-engine]', { state: 'visible' });
   ok(await page.isVisible('[data-engine]'), 'the Engine tab again');
-  await page.click('.an-eng-on');  // leave it off for whoever comes next
+  await page.click('.bp-eng-on');  // leave it off for whoever comes next
   await page.waitForFunction(() => !document.querySelector('[data-eng-toggle]')?.checked);
 
   ok(errors.length === 0, 'no console errors or failed requests' + (errors.length ? ':\n  ' + errors.join('\n  ') : ''));
