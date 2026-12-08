@@ -103,6 +103,8 @@ function seed() {
   await settle();
   ok((await page.locator('.pg-results .pg-wdl i').count()) >= 2, 'the W/D/L bar');
   ok((await page.locator('.pg-rate').count()) === 2, 'a tile per rating (blitz, rapid)');
+  // the coverage line only counts: how many are analysed, how many have Lichess's evals, and no button to analyse the rest
+  ok(/\d+ of 44 games analysed/.test(await page.textContent('[data-cover]')) && /with Lichess's own evaluations/.test(await page.textContent('[data-cover]')) && !(await page.$('[data-cover] button, [data-rest]')), 'the coverage line counts the analysed games, with no Analyse the rest button: ' + await page.textContent('[data-cover]'));
   // the accounts
   const tabs = await page.locator('[data-account]').allTextContents();
   ok(tabs.length === 3 && /All your games/.test(tabs[0]) && /zak · Lichess/i.test(tabs[1]), `the accounts' tabs: ${tabs.join(' | ')}`);

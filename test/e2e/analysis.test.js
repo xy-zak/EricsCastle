@@ -9,7 +9,7 @@
 // setting itself: Settings shows it, q goes round it, the Analyse button asks at it), Analyse remembering its place
 // (another view and back, a reload, the free board's moves and variation, New analysis and z, a game deleted
 // meanwhile), Explore other games from this position (w: app.go's address, in a variation, on the free board, the
-// site), the keys in ? and the tooltips, Stop, the engine missing (409 → the install dialog → asked again), a stale
+// site), the keys in ? and the tooltips, Stop, Analyse now (a game waiting behind another starts at once, the other goes back in the line), the engine missing (409 → the install dialog → asked again), a stale
 // analysis after a hand edit, motion off, and screenshots light, dark, 900 and 390 px. Views are reached by their
 // address, not their tab keys. ONLY=… is not supported: the steps build on each other. Fails on any console error or
 // unexpected failed request.
@@ -472,6 +472,39 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   await page.click('.an-dep[data-preset="quick"]');
   await until(async () => (await preset()) === 'quick');
   ok(await preset() === 'quick', 'back to Quick');
+
+  // ── Analyse now: a game waiting behind another shows it; pressing it starts this one and puts the other back ──
+  // GAME runs (Extensive, so it takes a while) and CANCEL waits behind it (queued in bulk, as Analyse all selected does)
+  await call('POST', 'api/games/' + GAME + '/analyse', { preset: 'deep' });
+  await until(async () => (await call('GET', 'api/analysis/queue')).running?.id === GAME);
+  await call('POST', 'api/analyse-all', { ids: [CANCEL], preset: 'quick' });
+  await page.goto(BASE + '#/analyse/' + CANCEL);
+  await page.waitForSelector('[data-r-go] [data-go="now"]', { timeout: 10000 });
+  ok(/Waiting for 1 other game/.test(await page.textContent('.an-prog')) && !(await page.$('[data-r-go] [data-go="analyse"]')), 'a game waiting behind another: "Waiting for 1 other game", no Analyse game button');
+  const nowTip = await page.getAttribute('[data-r-go] [data-go="now"]', 'data-tip');
+  ok(/^Analyse this game now: the game being analysed goes back to the queue, next in line, and starts over later$/.test(nowTip) && /^Analyse now$/.test((await page.textContent('[data-r-go] [data-go="now"]')).trim()), '[ Analyse now ] beside [ Stop ], its tip says what happens to the other game: ' + nowTip);
+  ok(await page.getAttribute('[data-r-go] [data-go="now"]', 'class') === 'do go' && !!(await page.$('[data-r-go] [data-go="stop"]')), '[ Analyse now ] is a green action; [ Stop ] stays');
+  await shot('analysis-now');
+  await page.click('.an-dep[data-preset="deep"]');
+  await page.waitForFunction(() => document.querySelector('.an-depth [aria-checked="true"]')?.textContent === 'Extensive');
+  const [nowAsked] = await Promise.all([page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/games/' + CANCEL + '/analyse')), page.click('[data-r-go] [data-go="now"]')]);
+  ok(nowAsked.postDataJSON()?.preset === 'deep', 'Analyse now asks at the depth shown: ' + nowAsked.postData());
+  const swapped = await until(async () => { const x = await call('GET', 'api/analysis/queue'); return x.running?.id === CANCEL && x.queued[0] === GAME ? x : null; }, 15000);
+  ok(!!swapped && swapped.left === 2, 'the queue: CANCEL runs now, GAME is back right behind it: ' + JSON.stringify(swapped));
+  await page.waitForFunction(() => /Extensive/.test(document.querySelector('[data-prog-t]')?.textContent || '') && !document.querySelector('[data-go="now"]'), null, { timeout: 15000 }).catch(() => {});
+  ok(!(await page.$('[data-go="now"]')) && /half-moves|of \d+/.test(await page.textContent('[data-prog-t]').catch(() => '')), 'its page shows it running; [ Analyse now ] is gone: ' + (await page.textContent('[data-prog-t]').catch(() => '')));
+  // the game put back waits (not stopped): its page says so and has [ Analyse now ] too
+  await page.goto(BASE + '#/analyse/' + GAME);
+  await page.waitForSelector('[data-r-go] [data-go="now"]', { timeout: 10000 });
+  ok(/Waiting for 1 other game/.test(await page.textContent('.an-prog')), 'the game that was put back: "Waiting for 1 other game"');
+  await call('DELETE', 'api/analysis/queue');
+  await until(async () => { const x = await call('GET', 'api/analysis/queue'); return !x.running && !x.queued.length; });
+  await page.waitForSelector('.an-review .do[data-go="analyse"]', { timeout: 10000 });
+  ok(!!(await call('GET', 'api/games/' + GAME)).analysis && !(await call('GET', 'api/games/' + CANCEL)).analysis, 'and nothing was saved over (GAME keeps its analysis, CANCEL has none)');
+  await page.goto(BASE + '#/analyse/' + CANCEL);
+  await page.waitForSelector('.an-review .do[data-go="analyse"]');
+  await page.click('.an-dep[data-preset="quick"]');
+  await until(async () => (await preset()) === 'quick');
 
   // ── the engine missing: Analyse game → 409 → the install dialog; the engine back → asked again by itself ──
   await page.goto(BASE + '#/analyse/' + SHORT);

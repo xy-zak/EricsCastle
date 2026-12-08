@@ -3,6 +3,7 @@ package analysis
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"sync"
 	"time"
@@ -12,9 +13,11 @@ import (
 
 // The queue: one serial queue of passes on the work engine. Each position is its own search, so a bot move (which
 // the server's Gate lets go first) waits at most one position's search; the server's Engine also stops the search in
-// flight for it and searches that position again (internal/server's gate), so the bot doesn't wait even that long. A game asked for on its own (Analyse game)
-// goes to the front; Analyse all and auto-analyse go to the back. Cancelling, a game deleted or changed, an engine
-// that goes away and Close all end jobs cleanly.
+// flight for it and searches that position again (internal/server's gate), so the bot doesn't wait even that long. A game asked for on its own (Analyse
+// game, Analyse now) starts at once: the game being analysed is put back in the queue, right behind it, and starts
+// over later (Now); Analyse all selected and auto-analyse go to the back. Cancelling, a game deleted or changed, an
+// engine that goes away and Close all end jobs cleanly. The queue also keeps the engine's speed (seconds per node, from
+// the searches it runs) and says how many games are left and about how long they take (State.Left, State.ETA).
 
 // Job states, as the WebSocket's analysis message says them.
 const (
@@ -30,6 +33,9 @@ var ErrGone = errors.New("analysis: the game is gone")
 
 // errReplaced cancels a running job that a new request for the same game (another preset) replaces.
 var errReplaced = errors.New("analysis: replaced")
+
+// errBumped interrupts the running job when another game is asked for to start now: it is already back in the line.
+var errBumped = errors.New("analysis: bumped")
 
 // errEngineGone: the engine stopped being usable, so the whole queue ends.
 var errEngineGone = errors.New("analysis: the engine can't be used")
@@ -61,12 +67,15 @@ type Running struct {
 }
 
 // State is the queue: the running job, the waiting games in order, whether the running job is an auto job, and why
-// it waits (Paused: "fairplay" while a Lichess game is in progress).
+// it waits (Paused: "fairplay" while a Lichess game is in progress). Left is the games still to do (the running one
+// and the queued ones), ETA about how many seconds that takes (0 until the engine's speed is known).
 type State struct {
 	Running *Running `json:"running"`
 	Queued  []string `json:"queued"`
 	Auto    bool     `json:"auto"`
 	Paused  string   `json:"paused,omitempty"`
+	Left    int      `json:"left"`
+	ETA     int      `json:"eta,omitempty"`
 }
 
 // QueueOptions connect the queue to the app. The callbacks OnEvent and OnQueue are called with the queue's lock held
@@ -84,7 +93,10 @@ type QueueOptions struct {
 	OnQueue func(State)
 	// Throttle is how often a running job reports its progress at most (default 250 ms: about 4 a second).
 	Throttle time.Duration
-	// Now is the clock for Analysis.Created (tests); nil is time.Now.
+	// Plies is a game's half-moves (the index's), 0 when unknown. It is called with the queue's lock held, so it must
+	// not call the queue; nil: all unknown.
+	Plies func(id string) int
+	// Now is the clock for Analysis.Created and the engine's speed (tests); nil is time.Now.
 	Now func() time.Time
 }
 
@@ -93,6 +105,7 @@ type job struct {
 	preset string
 	auto   bool // auto-analyse: dropped when it's turned off
 	notify bool // added on its own (Add, not auto): gets queued and cancelled events (bulk adds send one queue message)
+	plies  int  // the game's half-moves when it was added, 0 when unknown (for the time left)
 }
 
 type current struct {
@@ -102,6 +115,11 @@ type current struct {
 	plies    int
 	points   []Point // the positions searched so far in this pass: points[k] is the one after k moves
 	lastSent time.Time
+	started  bool      // the pass has loaded the game: plies is its own
+	searched int       // the positions searched so far in this pass
+	lastDone time.Time // when the pass started, or its last search ended: the engine's speed is measured from it
+	skip     bool      // the queue was paused since lastDone: the next search's time says nothing about the engine
+	bumped   bool      // interrupted by Now: its job is already back in q.jobs, and it is not the running one any more
 }
 
 // Queue runs analysis jobs one at a time.
@@ -116,6 +134,7 @@ type Queue struct {
 	cur    *current
 	paused string // why searches wait ("fairplay": a Lichess game in progress), or ""
 	closed bool
+	rate   float64 // seconds the engine takes per node (a moving average over searches), 0 until measured
 }
 
 // NewQueue starts the queue's worker.
@@ -129,17 +148,17 @@ func NewQueue(opts QueueOptions) *Queue {
 	return q
 }
 
-// Add queues one game. front puts it first (Analyse game); otherwise it goes last. A game already running or
-// queued with the same preset stays where it is (moved to the front when front), and added is false. A game
-// running with another preset is restarted with the new one when front. position is how many jobs are ahead of
-// it (0: running, or next).
+// Add queues one game. front puts it first, waiting for the game being analysed to end (Now is the one that starts it
+// at once); otherwise it goes last. A game already running or queued with the same preset stays where it is (moved
+// to the front when front), and added is false. A game running with another preset is restarted with the new one
+// when front. position is how many jobs are ahead of it (0: running, or next).
 func (q *Queue) Add(id, preset string, front, auto bool) (position int, added bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.closed {
 		return 0, false
 	}
-	if c := q.cur; c != nil && c.id == id {
+	if c := q.active(); c != nil && c.id == id {
 		if c.preset == preset || !front {
 			c.notify = c.notify || front
 			return 0, false
@@ -147,10 +166,10 @@ func (q *Queue) Add(id, preset string, front, auto bool) (position int, added bo
 		c.cancel(errReplaced)
 	}
 	ahead := 0
-	if q.cur != nil && q.cur.id != id {
+	if c := q.active(); c != nil && c.id != id {
 		ahead = 1
 	}
-	if i := slices.IndexFunc(q.jobs, func(j job) bool { return j.id == id }); i >= 0 {
+	if i := q.indexOf(id); i >= 0 {
 		j := q.jobs[i]
 		if !front {
 			return ahead + i, false
@@ -162,7 +181,7 @@ func (q *Queue) Add(id, preset string, front, auto bool) (position int, added bo
 		q.changed()
 		return ahead, !same
 	}
-	j := job{id: id, preset: preset, auto: auto, notify: !auto}
+	j := job{id: id, preset: preset, auto: auto, notify: !auto, plies: q.pliesOf(id)}
 	if front {
 		q.jobs = slices.Insert(q.jobs, 0, j)
 		position = ahead
@@ -178,8 +197,52 @@ func (q *Queue) Add(id, preset string, front, auto bool) (position int, added bo
 	return position, true
 }
 
-// AddMany queues games at the back (Analyse all, auto-analyse), skipping those already queued or running, and
-// returns how many it added. It sends one queue message, not one per game. Added by hand (auto false), a game
+// Now starts one game at once (Analyse game, Analyse now): it goes first with the preset given, and the game being
+// analysed, if another, is interrupted and put back right behind it with its own preset, to start over later (what it
+// had found is dropped). The same game already running with the same preset is left alone (added is false); with
+// another preset it starts again with it. position is 0: it is running, or about to be.
+func (q *Queue) Now(id, preset string) (position int, added bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		return 0, false
+	}
+	c := q.active()
+	if c != nil && c.id == id {
+		c.notify = true
+		if c.preset == preset {
+			return 0, false
+		}
+		c.cancel(errReplaced)
+	}
+	j := job{id: id, preset: preset, notify: true}
+	queued := false
+	if i := q.indexOf(id); i >= 0 {
+		j.plies, queued = q.jobs[i].plies, true
+		q.jobs = slices.Delete(q.jobs, i, i+1)
+	} else {
+		j.plies = q.pliesOf(id)
+	}
+	q.jobs = slices.Insert(q.jobs, 0, j)
+	if c != nil && c.id != id {
+		// the game being analysed waits behind this one; it hears so, and nothing is said when its pass ends
+		c.bumped = true
+		c.cancel(errBumped)
+		q.jobs = slices.Insert(q.jobs, 1, c.job)
+		if c.notify {
+			q.event(Event{ID: c.id, State: StateQueued, Preset: c.preset})
+		}
+	}
+	if !queued {
+		q.event(Event{ID: id, State: StateQueued, Preset: preset})
+	}
+	q.changed()
+	q.poke()
+	return 0, true
+}
+
+// AddMany queues games at the back (Analyse all selected, auto-analyse), skipping those already queued or running,
+// and returns how many it added. It sends one queue message, not one per game. Added by hand (auto false), a game
 // already there as an auto job stops being one, so turning auto-analyse off doesn't drop it.
 func (q *Queue) AddMany(ids []string, preset string, auto bool) int {
 	q.mu.Lock()
@@ -191,15 +254,16 @@ func (q *Queue) AddMany(ids []string, preset string, auto bool) int {
 	for i, j := range q.jobs {
 		have[j.id] = i
 	}
-	if q.cur != nil {
-		have[q.cur.id] = -1
+	cur := q.active()
+	if cur != nil {
+		have[cur.id] = -1
 	}
 	n, changed := 0, false
 	for _, id := range ids {
 		if i, ok := have[id]; ok {
 			if !auto {
-				if i < 0 && q.cur.auto {
-					q.cur.auto, changed = false, true
+				if i < 0 && cur.auto {
+					cur.auto, changed = false, true
 				} else if i >= 0 && q.jobs[i].auto {
 					q.jobs[i].auto, changed = false, true
 				}
@@ -207,7 +271,7 @@ func (q *Queue) AddMany(ids []string, preset string, auto bool) int {
 			continue
 		}
 		have[id] = len(q.jobs)
-		q.jobs = append(q.jobs, job{id: id, preset: preset, auto: auto})
+		q.jobs = append(q.jobs, job{id: id, preset: preset, auto: auto, plies: q.pliesOf(id)})
 		n++
 	}
 	if n > 0 || changed {
@@ -267,7 +331,7 @@ func (q *Queue) cancelLocked(match func(job) bool) bool {
 	}
 	clear(q.jobs[len(kept):])
 	q.jobs = kept
-	if c := q.cur; c != nil && match(c.job) {
+	if c := q.active(); c != nil && match(c.job) {
 		found = true
 		c.cancel(context.Canceled) // the worker sends its cancelled event
 	}
@@ -286,6 +350,9 @@ func (q *Queue) SetPaused(reason string) {
 		return
 	}
 	q.paused = reason
+	if reason != "" && q.cur != nil {
+		q.cur.skip = true // the search in flight is waiting, not searching
+	}
 	q.changed()
 }
 
@@ -300,7 +367,35 @@ func (q *Queue) State() State {
 func (q *Queue) Has(id string) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.cur != nil && q.cur.id == id || slices.ContainsFunc(q.jobs, func(j job) bool { return j.id == id })
+	return q.active() != nil && q.cur.id == id || q.indexOf(id) >= 0
+}
+
+// active is the running job, nil when none: one being bumped is already back in q.jobs, and its pass is only ending.
+func (q *Queue) active() *current {
+	if c := q.cur; c != nil && !c.bumped {
+		return c
+	}
+	return nil
+}
+
+func (q *Queue) indexOf(id string) int {
+	return slices.IndexFunc(q.jobs, func(j job) bool { return j.id == id })
+}
+
+// pliesOf is a game's half-moves as the app knows them, 0 when unknown.
+func (q *Queue) pliesOf(id string) int {
+	if q.opts.Plies == nil {
+		return 0
+	}
+	return max(0, q.opts.Plies(id))
+}
+
+// now is the clock.
+func (q *Queue) now() time.Time {
+	if q.opts.Now != nil {
+		return q.opts.Now()
+	}
+	return time.Now()
 }
 
 func (q *Queue) stateLocked() State {
@@ -308,11 +403,86 @@ func (q *Queue) stateLocked() State {
 	for _, j := range q.jobs {
 		s.Queued = append(s.Queued, j.id)
 	}
-	if c := q.cur; c != nil {
+	if c := q.active(); c != nil {
 		s.Running = &Running{ID: c.id, Ply: c.ply, Plies: c.plies, Preset: c.preset, Points: slices.Clone(c.points)}
 		s.Auto = c.auto
+		s.Left = 1
 	}
+	s.Left += len(q.jobs)
+	s.ETA = q.etaLocked()
 	return s
+}
+
+// etaLocked is about how many seconds the running job and the queued ones still need, 0 when the engine's speed isn't
+// known yet. A game whose half-moves are unknown counts as the average of the known ones (80 when none is).
+func (q *Queue) etaLocked() int {
+	if q.rate <= 0 {
+		return 0
+	}
+	c := q.active()
+	sum, n := 0, 0
+	for _, j := range q.jobs {
+		if j.plies > 0 {
+			sum, n = sum+j.plies, n+1
+		}
+	}
+	if c != nil && c.started {
+		sum, n = sum+c.plies, n+1
+	}
+	avg := 80
+	if n > 0 {
+		avg = (sum + n/2) / n
+	}
+	var todo []work
+	if c != nil {
+		left := positionsOf(c.job.plies, avg)
+		if c.started {
+			left = max(0, positionsOf(c.plies, avg)-c.searched)
+		}
+		todo = append(todo, work{left, Presets[c.preset]})
+	}
+	for _, j := range q.jobs {
+		todo = append(todo, work{positionsOf(j.plies, avg), Presets[j.preset]})
+	}
+	return etaSeconds(q.rate, todo)
+}
+
+// work is the positions a game still has to search and the nodes each search takes.
+type work struct {
+	positions int
+	nodes     int64
+}
+
+// positionsOf is how many positions a game of plies half-moves has (the start and one after each move); avg stands in
+// when plies is unknown (0).
+func positionsOf(plies, avg int) int {
+	if plies <= 0 {
+		plies = avg
+	}
+	return plies + 1
+}
+
+// etaSeconds is how long todo takes at rate seconds per node, rounded up; 0 when the rate is unknown.
+func etaSeconds(rate float64, todo []work) int {
+	if rate <= 0 {
+		return 0
+	}
+	nodes := 0.0
+	for _, w := range todo {
+		nodes += float64(w.positions) * float64(w.nodes)
+	}
+	return int(math.Ceil(rate * nodes))
+}
+
+// rateWeight is how much a new search's speed counts in the moving average.
+const rateWeight = 0.2
+
+// addRate folds one search's speed (seconds per node) into the average; the first sample is the average.
+func addRate(rate, sample float64) float64 {
+	if rate <= 0 {
+		return sample
+	}
+	return rate + rateWeight*(sample-rate)
 }
 
 // Close ends the running job and the worker, and waits for it. Nothing is sent after it.
@@ -374,10 +544,16 @@ func (q *Queue) work() {
 		q.cur = &current{job: j, cancel: cancel}
 		q.mu.Unlock()
 
-		err := q.run(ctx, j)
+		saved, err := q.run(ctx, j)
 		cancel(nil)
 
 		q.mu.Lock()
+		if saved && q.cur.bumped {
+			// its pass ended and was saved just as it was bumped: the copy waiting behind would analyse it twice
+			if i := q.indexOf(j.id); i >= 0 {
+				q.jobs = slices.Delete(q.jobs, i, i+1)
+			}
+		}
 		q.cur = nil
 		if errors.Is(err, errEngineGone) {
 			// Nothing else can run: the rest of the queue ends too.
@@ -393,8 +569,9 @@ func (q *Queue) work() {
 	}
 }
 
-// run is one job. It sends the job's events; its error is errEngineGone when the queue should end.
-func (q *Queue) run(ctx context.Context, j job) error {
+// run is one job. It sends the job's events; its error is errEngineGone when the queue should end, and its bool says
+// the analysis was kept (the done event is sent).
+func (q *Queue) run(ctx context.Context, j job) (bool, error) {
 	end := func(state string, why error) {
 		q.mu.Lock()
 		defer q.mu.Unlock()
@@ -410,17 +587,17 @@ func (q *Queue) run(ctx context.Context, j job) error {
 	name, err := q.opts.Ready()
 	if err != nil {
 		end(StateError, err)
-		return errEngineGone
+		return false, errEngineGone
 	}
 	for attempt := 0; ; attempt++ {
 		g, err := q.opts.Load(j.id)
 		if err != nil {
 			if errors.Is(err, ErrGone) {
 				end(StateCancelled, nil)
-				return nil
+				return false, nil
 			}
 			end(StateError, err)
-			return nil
+			return false, nil
 		}
 		q.progress(j, 0, len(g.Moves), nil, true)
 		pass := Pass{
@@ -428,7 +605,8 @@ func (q *Queue) run(ctx context.Context, j job) error {
 			Progress: func(ply, plies int, pt Point) { q.progress(j, ply, plies, &pt, false) },
 		}
 		cancelled := func() error {
-			if !errors.Is(context.Cause(ctx), errReplaced) && q.ctx.Err() == nil {
+			// replaced or bumped: the game goes on under another job, so there is nothing to say
+			if cause := context.Cause(ctx); !errors.Is(cause, errReplaced) && !errors.Is(cause, errBumped) && q.ctx.Err() == nil {
 				end(StateCancelled, nil)
 			}
 			return nil
@@ -436,35 +614,35 @@ func (q *Queue) run(ctx context.Context, j job) error {
 		a, err := pass.Run(ctx, g)
 		if err != nil {
 			if ctx.Err() != nil {
-				return cancelled()
+				return false, cancelled()
 			}
 			if _, rerr := q.opts.Ready(); rerr != nil {
 				end(StateError, rerr)
-				return errEngineGone
+				return false, errEngineGone
 			}
 			end(StateError, err)
-			return nil
+			return false, nil
 		}
 		// Cancelled (or closed) as the pass ended: nothing is saved.
 		if ctx.Err() != nil {
-			return cancelled()
+			return false, cancelled()
 		}
 		// The game's file may have changed during the pass: analyse it again from the start (a few times at most;
 		// then the job ends in an error, saving nothing, as an analysis of an older version would be stale).
 		now, err := q.opts.Load(j.id)
 		if errors.Is(err, ErrGone) {
 			end(StateCancelled, nil)
-			return nil
+			return false, nil
 		}
 		if err == nil && MovesHash(now) != a.Moves {
 			if attempt+1 < maxPasses {
 				continue
 			}
 			end(StateError, errKeptChanging.With())
-			return nil
+			return false, nil
 		}
 		if ctx.Err() != nil {
-			return cancelled()
+			return false, cancelled()
 		}
 		if err := q.opts.Save(j.id, a); err != nil {
 			if errors.Is(err, ErrGone) {
@@ -472,27 +650,40 @@ func (q *Queue) run(ctx context.Context, j job) error {
 			} else {
 				end(StateError, err)
 			}
-			return nil
+			return false, nil
 		}
 		end(StateDone, nil)
-		return nil
+		return true, nil
 	}
 }
 
 // progress records the running job's ply and the position just searched (pt, none when first: a pass starts again
 // from nothing) and reports them, at most every Throttle (and always when first). Every event carries all the points
-// so far, so a throttled one loses nothing and a window that comes in late sees the graph as far as it has grown.
+// so far, so a throttled one loses nothing and a window that comes in late sees the graph as far as it has grown. Each
+// search that ends also adds to the engine's speed: the time since the one before it (or the pass's start) over the
+// preset's nodes. A job being bumped says nothing: it is already waiting in the line.
 func (q *Queue) progress(j job, ply, plies int, pt *Point, first bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	c := q.cur
-	if c == nil || c.id != j.id {
+	if c == nil || c.id != j.id || c.bumped {
 		return
 	}
 	c.ply, c.plies = ply, plies
+	now := q.now()
 	if first {
 		c.points = nil
+		c.started, c.searched, c.skip = true, 0, false
+	} else {
+		c.searched++
+		if nodes := Presets[j.preset]; nodes > 0 && q.paused == "" && !c.skip && !c.lastDone.IsZero() {
+			if d := now.Sub(c.lastDone); d > 0 {
+				q.rate = addRate(q.rate, d.Seconds()/float64(nodes))
+			}
+		}
+		c.skip = false
 	}
+	c.lastDone = now
 	if pt != nil && ply == len(c.points) {
 		c.points = append(c.points, *pt)
 	}

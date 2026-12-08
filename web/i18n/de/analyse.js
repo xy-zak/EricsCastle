@@ -253,6 +253,9 @@ export default {
   "analyse.review.queued.one": "Erst wird {n} andere Partie analysiert.",
   "analyse.review.queued.other": "Erst werden {n} andere Partien analysiert.",
   "analyse.review.running": "Analysiere… {ply} von {plies} Zügen · {preset}",
+  // solange diese Partie hinter anderen wartet: sie jetzt beginnen; die laufende Partie geht zurück in die Warteschlange
+  "analyse.review.now": "Jetzt analysieren",
+  "analyse.review.nowTip": "Diese Partie jetzt analysieren: Die Partie, die gerade analysiert wird, geht zurück in die Warteschlange, als Nächste, und beginnt später von vorn",
   "analyse.review.stop": "Abbrechen",
   "analyse.review.stopTip": "Die Analyse dieser Partie abbrechen",
   "analyse.review.stopped": "Analyse abgebrochen.",

@@ -102,6 +102,11 @@ export default {
   "app.ago.d.one": "gestern",
   "app.ago.d.other": "vor {count} Tagen",
   "app.ago.on": "am {date}",
+  // wie lange eine bevorstehende Zeit dauert (words.js duration), gerundet: „unter einer Minute“, „etwa 25 Min.“, „etwa 1 Std. 15 Min.“
+  "app.dur.under": "unter einer Minute",
+  "app.dur.min": "etwa {n} Min.",
+  "app.dur.h": "etwa {h} Std.",
+  "app.dur.hmin": "etwa {h} Std. {m} Min.",
 
   // ── der Installationsdialog der Engine (engine.js) ──
   "app.engine.title": "Stockfish",
@@ -299,7 +304,7 @@ export default {
   "app.set.autoAnalyseBox": "Neue Partien von selbst analysieren",
   "app.set.autoAnalyseNote": "Partien, die du importierst, hier spielst oder in den Datenordner legst, werden im Hintergrund analysiert, eine nach der anderen, sobald die Engine installiert ist (dafür wird sie nie heruntergeladen); jede noch nicht analysierte Partie kommt beim Start der App in die Warteschlange. Der Bot wartet nie darauf. Ausschalten beendet die Partien, die es eingereiht hat.",
   "app.set.depth": "Tiefe",
-  "app.set.depthNote": "Wie gründlich die Engine jede Stellung ansieht, für Partie analysieren, Alle analysieren und das automatische Analysieren. Je gründlicher, desto genauer und langsamer.",
+  "app.set.depthNote": "Wie gründlich die Engine jede Stellung ansieht, für Partie analysieren, Alle ausgewählten analysieren und das automatische Analysieren. Je gründlicher, desto genauer und langsamer.",
   "app.set.depthTip": "Wie gründlich Partien analysiert werden",
   "app.preset.quick": "Schnell",
   "app.preset.quickNote": "am schnellsten",

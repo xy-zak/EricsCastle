@@ -25,7 +25,7 @@ Eric's Castle is one program with nothing to install, and it runs the way Mother
 | **Lichess** | Sign in once (OAuth, no password stored). Then sync the games of **any** username, e.g. Eric's own or an opponent's you want to study. A re-sync pulls only new games. |
 | **Chess.com** | Link any Chess.com username through its public API (no sign-in): its games are synced alongside Lichess's, a month at a time. |
 | **Import** | Paste PGN, drop `.pgn` files anywhere (multi-game files too), or paste a FEN. Duplicates are recognised. |
-| **Analyse** | Step through a game with an animated board. You get an eval bar, the engine's top lines as arrows, opening names and book moves (offline), and the Lichess explorer's move statistics (online). Move labels run from **Brilliant** to **Blunder**, with an accuracy score per player and an eval graph. Analysis runs **on demand** (Analyse game / Analyse all). |
+| **Analyse** | Step through a game with an animated board. You get an eval bar, the engine's top lines as arrows, opening names and book moves (offline), and the Lichess explorer's move statistics (online). Move labels run from **Brilliant** to **Blunder**, with an accuracy score per player and an eval graph. Analysis runs **on demand** (Analyse game / Analyse all selected). |
 
 ## Decisions (from the Q&A)
 
@@ -38,7 +38,7 @@ Eric's Castle is one program with nothing to install, and it runs the way Mother
 | Bot | Stockfish's own strength limiter only (`UCI_LimitStrength` + `UCI_Elo`, **1320–3190**). |
 | Storage | **PGN files + JSON**, with no database. An in-memory index is rebuilt from a cached index file at start. |
 | Move labels | **Full set**: Brilliant, Great, Best, Excellent, Good, Book, Inaccuracy, Mistake, Miss, Blunder, plus accuracy %. Built on Lichess's open win-% and accuracy formulas, with our own documented Brilliant, Great and Miss rules. The thresholds are fixed constants. |
-| Analysis | **On demand.** Per game (Analyse), across the library (Analyse all, queued) and live (the engine panel on any position). |
+| Analysis | **On demand.** Per game (Analyse), across the library (Analyse all selected, queued) and live (the engine panel on any position). |
 | Sources | Lichess with OAuth sign-in; a username list for any player. Chess.com through its public API, a username list too (changed from "no Chess.com": both can be linked, side by side). PGN, FEN and file import. |
 | Book theory | Offline names and Book labels from Lichess's CC0 `chess-openings` list, **plus** the Lichess opening explorer (masters + Lichess games) when online and signed in. The explorer requires a token now. |
 | Theme | Light **and** dark, following the OS, switchable in Settings. |
@@ -82,7 +82,7 @@ Each milestone ends with something usable.
 | M1 ✓ | **Board + local play** (done) | Animated board with drag and click to move, the motion settings, arrows, hotseat play with clocks, takebacks, auto-flip and the position editor. Finished games are saved as PGN. |
 | M2 ✓ | **Library + import** (done) | Paste/drop/file import, a dedupe-aware store, the library table with search and filters, a game viewer without engine, opening names and Book labels. |
 | M3 ✓ | **Engine** (done) | First-run download with a progress bar, the UCI process manager, the live engine panel (eval bar, top 3 lines, arrows), the bot at any Elo, hints. |
-| M4 ✓ | **Game analysis** (done) | Analyse game / Analyse all, move labels, accuracy, the eval graph, labels on the board and in the move list, saved analysis. |
+| M4 ✓ | **Game analysis** (done) | Analyse game / Analyse all selected, move labels, accuracy, the eval graph, labels on the board and in the move list, saved analysis. |
 | M5 ✓ | **Lichess + Chess.com sync** (done) | The Explorer tab (first named Sync): Live sync (the accounts kept in step, Lichess and Chess.com side by side, each optionally synced when the app starts) with incremental, resumable syncs and their progress; Other games, a search of any player's games (dates, speeds, rated, opponent, opening, a position, both ratings) to pick games from and add; favourites, ticking and bulk delete in the Library. No sign-in. |
 | M6 ✓ | **Lichess account + live play** (done) | OAuth sign-in (the Explorer tab's first section), the explorer's top games as a second way to search Other games, playing rated and casual Lichess games live in the app through the Board API (seeks from 8+0, blitz by challenge or against the Lichess AI), bullet handed off to lichess.org, finished games saved and synced on their own, the explorer and the Book tab. See [Lichess account and live play](#lichess-account-and-live-play-m6). |
 | M7 ✓ | **Polish + release** (done) | The keys list, `/` searching the games from any view, the Guide tab redesigned, empty and error states (a bar when the program has stopped), trash with undo and restore, saved variations, the README and licences, a smoke test of each binary, a GitHub release. See [AS-BUILT.md](AS-BUILT.md#m7-polish-and-release). |
@@ -221,7 +221,7 @@ As in MotherGoose:
 | PATCH | `/api/games/{id}` | starred, tags, collections, comment edits |
 | DELETE | `/api/games/{id}` | to trash; `POST /api/trash/{stamp}/restore` puts back |
 | POST | `/api/games/{id}/analyse` | `{preset: quick/standard/deep}` → job id; progress over WS |
-| POST | `/api/analyse-all` | queue every unanalysed game in the current filter |
+| POST | `/api/analyse-all` | queue the unanalysed games of the current filter, or of the ticked ones (`ids`, at most 100) |
 | DELETE | `/api/jobs/{id}` | cancel |
 | GET | `/api/openings?fen=` | name/ECO/book for a position (the game payload already includes them) |
 | GET | `/api/explorer?db=masters\|lichess&fen=&speeds=&ratings=` | Lichess explorer proxy (token added server-side, cached) |

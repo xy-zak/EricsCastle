@@ -132,6 +132,8 @@
 .lib-sel-n { font-weight: 600; }
 .lib-sel .inl { color: color-mix(in srgb, var(--bg) 72%, var(--ink)); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--bg) 40%, var(--ink)); text-underline-offset: 0.2em; }
 .lib-sel .inl:hover, .lib-sel .inl:focus-visible { color: var(--bg); }
+.lib-sel .inl.off { opacity: 0.55; cursor: default; text-decoration-style: dashed; }  /* Analyse all selected over its limit: the tip says why */
+.lib-sel .inl.off:hover { color: color-mix(in srgb, var(--bg) 72%, var(--ink)); }
 .lib-sel-do { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; margin-left: auto; }
 .lib-sel .bk { color: var(--bg); }
 .lib-sel .bk::before, .lib-sel .bk::after { color: color-mix(in srgb, var(--bg) 50%, var(--ink)); }
@@ -143,7 +145,7 @@
 .lib-fav-s { line-height: 1; }
 .lib-none .empty-big { margin-top: 0.5rem; }
 
-/* ── analysis: the Accuracy cell, the queue's line with Analyse all, the accuracy chart ── */
+/* ── analysis: the Accuracy cell, the queue's line, the accuracy chart ── */
 /* the cell: both accuracies (the side it speaks for inked and bold, like the names), then the notable labels as dots
    (labels.js labelMark), a count after any but one. The row hovered or under the cursor opens them into their
    rounded squares with the glyph (board.css .lab-mark.open), so a dot is never colour alone for long; the cell's
@@ -163,8 +165,8 @@
 .acc-bar, .lib-q-bar { flex: none; display: inline-block; width: 2.5rem; height: 0.375rem; border: 0.0625rem solid var(--ink); }
 .acc-bar i, .lib-q-bar i { display: block; height: 100%; width: 0; background: var(--ink); transition: width .25s var(--ease); }
 .acc-q { font-size: 0.8125rem; }
-/* under the filters: the queue's line (what's analysed now, how far, how many wait) and Analyse all */
-.lib-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; padding: 0.875rem 0; }
+/* under the filters: the queue's line (what's analysed now, how far, how many wait, about how long they take) */
+.lib-act { padding: 0.875rem 0; }
 .lib-queue { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.875rem; min-height: 1.5rem; margin: 0; font-size: 0.875rem; }
 .lib-queue .inl { font-size: 0.875rem; }
 .lib-q-game { border-bottom: 0.0625rem solid var(--line-2); transition: border-color .2s; }

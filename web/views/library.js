@@ -8,11 +8,12 @@
 // (Stockfish), its strength in the rating.
 //
 // Analysis (M4): the Accuracy column (both sides' accuracy, yours or the player's bold, and the notable labels as
-// marks), the Analysed and Label filters, the accuracy sort, Analyse all and the queue's line (live from the
-// socket's "queue" messages). Your accuracy over time is the Progress tab's now.
+// marks), the Analysed and Label filters, the accuracy sort, Analyse all selected (the selection bar's, at most
+// MAX_ANALYSE games) and the queue's line (live from the socket's "queue" messages: how far it is, how many wait and
+// about how long they take). Your accuracy over time is the Progress tab's now.
 import { S, app, analysing } from "../state.js";
 import { api, el, esc, motion, toast, ask, dropdown, menuButton, combobox, key, withKey } from "../ui.js";
-import { movesOf, resultText, scoreBox, shortDate, speedName, tcText, typedDate } from "../words.js";
+import { duration, movesOf, resultText, scoreBox, shortDate, speedName, tcText, typedDate } from "../words.js";
 import { rangeSlider, nowMonth, dayISO, nowDay } from "../range.js";
 import { socket } from "../socket.js";
 import { queueShape } from "../queue.js";
@@ -23,6 +24,7 @@ import { ENDED, keyOf, syncedWords } from "../accounts.js";
 import { t, th, num } from "../i18n/i18n.js";
 
 const PAGE = 100;  // rows a page shows (the pager's step)
+const MAX_ANALYSE = 100;  // ticked games Analyse all selected takes at a time (the server refuses more: analysis.go maxAnalyseIDs)
 const FILTERS = ["q", "owner", "player", "result", "opening", "speed", "source", "analysed", "label", "favourite", "from", "to"];
 const OWNERS = ["", "mine", "others"];
 const SPEEDS = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence", "untimed"];
@@ -74,7 +76,6 @@ export default {
         </div>
         <div class="lib-act">
           <p class="lib-queue" data-queue role="status" aria-live="polite"></p>
-          <button class="do go" type="button" data-analyse-all data-tip="${esc(t("library.analyseAllTip"))}">${th("library.analyseAll")}</button>
         </div>
         <div class="lib-sel" data-sel role="region" aria-label="${esc(t("library.sel.label"))}" hidden></div>
         <div data-body></div>
@@ -162,7 +163,7 @@ class Library {
     this.ac = new AbortController();
     this.$ = (s) => root.querySelector(s);
     // the analysis queue as the socket tells it: the running job, how many wait (and which, from GET), auto or not
-    this.queue = { running: null, queued: 0, ids: new Set(), auto: false };
+    this.queue = { running: null, queued: 0, ids: new Set(), auto: false, left: 0, eta: 0 };
     this.queueSeq = 0;   // the newest queue answer: older ones are dropped
     this.games = new Map();  // id → "White – Black", for the queue's line
     this.timers = {};        // the debounced reloads: rows, queue
@@ -696,7 +697,7 @@ class Library {
       if (t.matches("[data-tick-page]")) return this.tickPage(t.checked);
       if (t.closest("[data-star]")) return this.star(+t.closest("tr").dataset.i);
       if (t.closest("[data-sel-all]")) return this.selectAll();
-      if (t.closest("[data-sel-analyse]")) return this.analyseAll(false, [...this.sel]);
+      if (t.closest("[data-sel-analyse]")) return this.analyseSelected();
       if (t.closest("[data-sel-fav]")) return this.favourite(true);
       if (t.closest("[data-sel-unfav]")) return this.favourite(false);
       if (t.closest("[data-sel-del]")) return this.deleteSel();
@@ -707,7 +708,6 @@ class Library {
       if (t.closest("[data-page]")) return this.goPage(+t.closest("[data-page]").dataset.page);
       if (t.closest("[data-page-prev]")) return this.goPage(this.page - 1);
       if (t.closest("[data-page-next]")) return this.goPage(this.page + 1);
-      if (t.closest("[data-analyse-all]")) return this.analyseAll();
       if (t.closest("[data-cancel-queue]")) return this.cancelQueue();
       if (t.closest("[data-paste]")) return pastePGN(this);
       if (t.closest("[data-choose]")) return this.$("[data-files]").click();
@@ -760,24 +760,25 @@ class Library {
     this.ac.signal.addEventListener("abort", () => veil.remove());
   }
 
-  // ── analysis: Analyse all, Analyse selected, the queue's line, and the rows it changes ──
-  // Analyse all: every game the filters show that has no analysis, in the table's order, to the back of the queue;
-  // ids (Analyse selected): only the ticked ones of them. Without an engine (409) the install dialog opens, and once
-  // it's ready it asks again, once.
-  async analyseAll(again = false, ids = null) {
-    const body = {};
+  // ── analysis: Analyse all selected, the queue's line, and the rows it changes ──
+  // Analyse all selected: the ticked games that have no analysis, in the table's order, to the back of the queue (the
+  // filters and the sort go with the ids, for the order). At most MAX_ANALYSE ticked games, analysed or not: more
+  // only says so. Without an engine (409) the install dialog opens, and once it's ready it asks again, once.
+  async analyseSelected(again = false, ids = [...this.sel]) {
+    if (!ids.length) return;
+    if (ids.length > MAX_ANALYSE) return toast(t("library.sel.analyseMax", { max: MAX_ANALYSE }));
+    const body = { ids };
     for (const k of FILTERS) if (this.f[k]) body[k] = this.f[k];
     body.sort = this.f.sort;
-    if (ids) body.ids = ids;
     try {
       const res = await api("/api/analyse-all", { method: "POST", body });
       if (this.ac.signal.aborted) return;
-      toast(res.queued ? t("library.queue.queued", { n: res.queued, count: num(res.queued) }) : t(ids ? "library.sel.analyseNone" : "library.queue.nothing"));
+      toast(res.queued ? t("library.queue.queued", { n: res.queued, count: num(res.queued) }) : t("library.sel.analyseNone"));
       this.loadQueue();
     } catch (err) {
       if (this.ac.signal.aborted) return;
       if (err.status === 409 && !again) {
-        if (await ensureEngine("analyse")) this.analyseAll(true, ids);
+        if (await ensureEngine("analyse")) this.analyseSelected(true, ids);
         return;
       }
       toast(err.message);
@@ -818,12 +819,12 @@ class Library {
     }
     if (seq !== this.queueSeq || this.ac.signal.aborted) return;
     const was = this.queue;
-    this.queue = { running: st.running, queued: st.queued.length, ids: new Set(st.queued), auto: st.auto };
+    this.queue = { running: st.running, queued: st.queued.length, ids: new Set(st.queued), auto: st.auto, left: st.left || 0, eta: st.eta || 0 };
     this.queueChanged(was, true);
   }
   onQueue(m) {
     const was = this.queue;
-    this.queue = { running: m.running, queued: m.queuedCount, ids: was.ids, auto: m.auto };
+    this.queue = { running: m.running, queued: m.queuedCount, ids: was.ids, auto: m.auto, left: m.left || 0, eta: m.eta || 0 };
     // which games wait isn't in the message: ask when the queue's shape changes
     if (queueShape(this.queue) !== queueShape(was)) this.later("queue", () => this.loadQueue(), 300);
     this.queueChanged(was, false);
@@ -858,23 +859,25 @@ class Library {
     const run_ = tr?.querySelector(".acc-run");
     if (run_) run_.dataset.tip = t("library.acc.runningTip", { ply: run.ply, plies: run.plies });
   }
-  // the line under the filters: what's being analysed (and how far it's got), how many wait, and Cancel; with
-  // nothing to do, how many of the games here are analysed
+  // the line under the filters: what's being analysed (and how far it's got), how many wait and about how long the
+  // whole queue takes, and Cancel; with nothing to do, how many of the games here are analysed. The progress and the
+  // time have elements of their own, which the socket's messages (4 a second) change without drawing the line again.
   drawQueue() {
     const p = this.$("[data-queue]"), q = this.queue, run = q.running;
     // the analysed facet leaves out its own filter: with that filter set, the table's total is the one that counts
     const an = this.facets.analysed || [], fa = this.f.analysed;
     const yes = fa ? (fa === "yes" ? this.total : 0) : an.find((x) => x.value === "yes")?.count || 0;
     const no = fa ? (fa === "no" ? this.total : 0) : an.find((x) => x.value === "no")?.count || 0;
-    const btn = this.$("[data-analyse-all]");
-    btn.dataset.tip = no ? t("library.analyseAllTipN", { n: no, count: num(no) }) : t("library.analyseAllNone");
-    const shape = run ? `run ${run.id} ${q.auto} ${q.queued}` : q.queued ? `wait ${q.queued}` : `idle ${yes} ${no} ${S.settings.autoAnalyse}`;
+    const eta = q.eta > 0;
+    const shape = run ? `run ${run.id} ${q.auto} ${q.queued} ${eta}` : q.queued ? `wait ${q.queued} ${eta}` : `idle ${yes} ${no} ${S.settings.autoAnalyse}`;
     if (p.dataset.shape === shape) {
       if (run) this.queueProgress(p, run);
+      this.queueEta(p);
       return;
     }
     p.dataset.shape = shape;
     p.classList.toggle("on", !!(run || q.queued));
+    const left = eta ? `<span class="faint lib-q-eta"></span>` : "";
     const cancel = `<button class="bk" type="button" data-cancel-queue data-tip="${esc(t("library.queue.cancelTip"))}">${th("library.queue.cancel")}</button>`;
     if (run) {
       const name = this.games.get(run.id);
@@ -882,10 +885,10 @@ class Library {
       const game = { html: `<a class="lib-q-game" href="#/analyse/${encodeURIComponent(run.id)}">${esc(name || t("library.queue.aGame"))}</a>` };
       p.innerHTML = `<span class="lib-q-what">${th(q.auto ? "library.queue.auto" : "library.queue.running", { game })}</span>` +
         `<span class="lib-q-bar" aria-hidden="true"><i></i></span><span class="num faint lib-q-n"></span>` +
-        (q.queued ? `<span class="faint">${th("library.queue.more", { n: q.queued, count: num(q.queued) })}</span>` : "") + cancel;
+        (q.queued ? `<span class="faint">${th("library.queue.more", { n: q.queued, count: num(q.queued) })}</span>` : "") + left + cancel;
       this.queueProgress(p, run);
     } else if (q.queued) {
-      p.innerHTML = `<span class="lib-q-what">${th("library.queue.waiting", { n: q.queued, count: num(q.queued) })}</span>${cancel}`;
+      p.innerHTML = `<span class="lib-q-what">${th("library.queue.waiting", { n: q.queued, count: num(q.queued) })}</span>${left}${cancel}`;
     } else {
       p.innerHTML = `<span class="faint">${th("library.queue.idle", { n: yes + no, done: num(yes), count: num(yes + no) })}</span>` +
         (S.settings.autoAnalyse === false ? `<a class="inl" href="#/settings" data-tip="${esc(t("app.view.settings"))}">${th("library.queue.autoOff")}</a>` : "");
@@ -896,6 +899,14 @@ class Library {
     const bar = p.querySelector(".lib-q-bar i"), n = p.querySelector(".lib-q-n");
     if (bar) bar.style.width = pct.toFixed(1) + "%";
     if (n) n.textContent = t("library.queue.progress", { ply: run.ply, plies: run.plies });
+    this.queueEta(p);
+  }
+  // "about 25 min left" (the element is there while the time is known)
+  queueEta(p) {
+    const e = p.querySelector(".lib-q-eta");
+    if (!e || !(this.queue.eta > 0)) return;
+    const text = t("library.queue.eta", { time: duration(this.queue.eta) });
+    if (e.textContent !== text) e.textContent = text;
   }
   // a running game that isn't in the rows shown: its players, once
   async nameOf(id) {
@@ -974,16 +985,23 @@ class Library {
     const bar = this.$("[data-sel]"), n = this.sel.size;
     bar.hidden = !n;
     if (!n) return void (bar.dataset.shape = "");
-    const shape = `${n} ${this.total}`;
+    const shape = `${n} ${this.total}`;  // (n says too many to analyse, too)
     if (bar.dataset.shape === shape) return;
     bar.dataset.shape = shape;
     bar.innerHTML = `<span class="lib-sel-n num">${th("library.sel.count", { n, count: num(n) })}</span>` +
       (this.total > n ? `<button class="inl add" type="button" data-sel-all data-tip="${esc(t("library.sel.allTip"))}">${th("library.sel.all", { n: this.total, count: num(this.total) })}</button>` : "") +
-      `<span class="lib-sel-do"><button class="inl" type="button" data-sel-analyse data-tip="${esc(t("library.sel.analyseTip"))}">${th("library.sel.analyse")}</button>` +
+      `<span class="lib-sel-do">${this.analyseButton(n)}` +
       `<button class="inl" type="button" data-sel-fav data-tip="${esc(t("library.sel.favTip"))}">${th("library.sel.fav")}</button>` +
       `<button class="inl" type="button" data-sel-unfav data-tip="${esc(t("library.sel.unfavTip"))}">${th("library.sel.unfav")}</button>` +
       `<button class="inl" type="button" data-sel-clear data-tip="${esc(t("library.sel.clearTip"))}">${th("library.sel.clear")}</button>` +
       `<button class="do stop" type="button" data-sel-del data-tip="${esc(t("library.sel.deleteTip"))}">${th("library.sel.delete")}</button></span>`;
+  }
+
+  // Analyse all selected: unavailable (aria-disabled, so its tip still shows, and a click only says why) over MAX_ANALYSE
+  analyseButton(n) {
+    const over = n > MAX_ANALYSE, max = MAX_ANALYSE;
+    return `<button class="inl${over ? " off" : ""}" type="button" data-sel-analyse${over ? ` aria-disabled="true"` : ""} ` +
+      `data-tip="${esc(over ? t("library.sel.analyseMax", { max }) : t("library.sel.analyseTip", { max }))}">${th("library.sel.analyse")}</button>`;
   }
 
   // ── favourites: the ticked games (or one, its star) ──

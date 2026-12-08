@@ -711,15 +711,17 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.click('.lib-table tbody tr:nth-child(5) [data-tick]', { modifiers: ['Shift'] });
   ok(await ticked() === 5 && /^5 selected/.test(await selText()), 'shift-click: the range, 5 ticked');
   ok((await page.$$('.lib-table tbody tr.sel')).length === 5, 'the ticked rows are marked');
-  // Analyse selected (and a with games ticked): the ticked games' ids, with the filters and the sort, to Analyse all
+  // Analyse all selected (and a with games ticked): the ticked games' ids, with the filters and the sort, to the analyse route
   {
     const sent = [];
     await page.route('**/api/analyse-all', (r) => { sent.push(r.request().postDataJSON()); r.fulfill({ status: 200, contentType: 'application/json', body: '{"queued":3}' }); });
     const five = await page.$$eval('.lib-table tbody tr.sel', (trs) => trs.map((tr) => tr.dataset.id));
-    ok(/Analyse selected/.test(await selText()) && /Analyse the ticked games/.test(await page.getAttribute('[data-sel-analyse]', 'data-tip')), 'the bar: Analyse selected, with its tip');
+    ok(/Analyse all selected/.test(await selText()) && !/Analyse selected/.test(await selText()) && /Analyse the ticked games/.test(await page.getAttribute('[data-sel-analyse]', 'data-tip')), 'the bar: Analyse all selected, with its tip');
+    ok(!(await page.getAttribute('[data-sel-analyse]', 'aria-disabled')) && !(await page.locator('[data-sel-analyse]').evaluate((b) => b.classList.contains('off'))), 'the bar: Analyse all selected is available with 5 ticked');
+    ok(await page.locator('[data-analyse-all]').count() === 0 && !/Analyse all\b(?! selected)/.test(await page.textContent('.lib-act')), 'the big Analyse all button is gone: the queue\'s line stands alone');
     await page.click('[data-sel-analyse]');
     await until(() => sent.length === 1);
-    ok(sent.length === 1 && [...sent[0].ids].sort().join() === [...five].sort().join() && sent[0].sort, 'Analyse selected: the 5 ticked games\' ids and the sort: ' + JSON.stringify(sent[0]));
+    ok(sent.length === 1 && [...sent[0].ids].sort().join() === [...five].sort().join() && sent[0].sort, 'Analyse all selected: the 5 ticked games\' ids and the sort: ' + JSON.stringify(sent[0]));
     await page.waitForFunction(() => document.querySelector('.toast')?.textContent.trim() === '3 games queued for analysis.');
     ok((await toast()) === '3 games queued for analysis.', 'its toast: ' + await toast());
     await page.unroute('**/api/analyse-all');
@@ -731,6 +733,7 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   ok(await ticked() === 0 && await page.isHidden('[data-sel]'), 'Untick: none ticked, the bar goes');
   await page.click('[data-tick-page]');
   ok(await ticked() === 100 && /^100 selected/.test(await selText()), 'the header\'s box: every row on screen (100)');
+  ok(!(await page.getAttribute('[data-sel-analyse]', 'aria-disabled')), 'exactly 100 ticked: Analyse all selected is still available');
   ok(new RegExp(`Select all ${all} matching`).test(await selText()), `the bar offers "Select all ${all} matching"`);
   await page.locator('[data-sel]').scrollIntoViewIfNeeded();
   await frames();
@@ -738,6 +741,19 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.click('[data-sel-all]');
   await page.waitForFunction((n) => new RegExp('^' + n.toLocaleString('en') + ' selected').test(document.querySelector('[data-sel]')?.textContent || ''), all);
   ok(new RegExp(`^${all.toLocaleString('en')} selected`).test(await selText()) && !(await page.$('[data-sel-all]')), `Select all matching: ${all} selected`);
+  // over 100 ticked, Analyse all selected is unavailable: aria-disabled (not disabled, so the tip shows), dimmed, the
+  // tip says why, and a click only says so
+  {
+    let posted = 0;
+    await page.route('**/api/analyse-all', (r) => { posted++; r.fulfill({ status: 200, contentType: 'application/json', body: '{"queued":0}' }); });
+    const btn = page.locator('[data-sel-analyse]');
+    ok(all > 100 && (await btn.getAttribute('aria-disabled')) === 'true' && !(await btn.evaluate((b) => b.disabled)) && await btn.evaluate((b) => b.classList.contains('off')), `over 100 ticked (${all}): Analyse all selected is aria-disabled and dimmed, not disabled`);
+    ok((await btn.getAttribute('data-tip')) === 'Analyse at most 100 games at a time: untick some', 'its tip says why: ' + await btn.getAttribute('data-tip'));
+    await btn.click({ force: true });  // (Playwright waits for a button that isn't aria-disabled: this one stays clickable on purpose)
+    await page.waitForFunction(() => /^Analyse at most 100 games at a time: untick some/.test(document.querySelector('.toast')?.textContent || ''));
+    ok(posted === 0 && /^Analyse at most 100 games at a time: untick some\.?$/.test((await toast()).trim()), 'a click only toasts the sentence, no request: ' + await toast());
+    await page.unroute('**/api/analyse-all');
+  }
   await page.click('[data-sel-clear]');
   ok(await page.isHidden('[data-sel]'), 'Clear: none');
   // a filter clears the ticks

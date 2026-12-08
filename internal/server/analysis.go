@@ -21,15 +21,22 @@ import (
 // and the bot's priority. The queue reads games and writes analyses through the store, then tells the index.
 //
 //	server → client  {t:"analysis", id, state: queued|running|done|error|cancelled, ply, plies, preset, error?}
-//	                 {t:"queue", running: {id, ply, plies, preset} | null, queuedCount: n, auto}
+//	                 {t:"queue", running: {id, ply, plies, preset} | null, queuedCount: n, auto, left: n, eta?: seconds}
+//
+// left is the games still to do (the running one and the queued ones); eta is about how many seconds they take, left
+// out until the engine's speed is known.
 
 var (
 	errStale        = msg.New("server.analysis.stale", "This game's analysis is out of date: analyse it again.")
 	errWantAnalyse  = errExpected.With("example", `{"preset": "standard"}`)
-	errWantAll      = errExpected.With("example", `{"owner": "mine", "preset": "standard"}`)
+	errWantAll      = errExpected.With("example", `{"ids": ["game-id"], "preset": "standard"}`)
 	errAllParameter = msg.New("server.analysis.parameter", "{name} must be a word or a number.")
 	errAllIDs       = msg.New("server.analysis.ids", "The ticked games must be a list of game ids.")
+	errTooMany      = msg.New("server.analysis.tooMany", "Analyse at most {max} games at a time.")
 )
+
+// maxAnalyseIDs is how many ticked games one request may name (the Library's limit for Analyse all selected).
+const maxAnalyseIDs = 100
 
 // newQueue makes the server's analysis queue.
 func (s *Server) newQueue() *analysis.Queue {
@@ -41,7 +48,17 @@ func (s *Server) newQueue() *analysis.Queue {
 		Gate:    s.bot.wait,
 		OnEvent: s.analysisEvent,
 		OnQueue: s.queueEvent,
+		Plies:   s.pliesOf,
 	})
+}
+
+// pliesOf is a game's half-moves from the index, 0 when it isn't there. The queue calls it with its lock held: the
+// index never calls the queue (its callbacks run without its lock).
+func (s *Server) pliesOf(id string) int {
+	if row, ok := s.index.Get(id); ok {
+		return row.Plies
+	}
+	return 0
 }
 
 // workEngine is the engine's work process as the analysis package sees it. Each search gives way to the bot and to a
@@ -89,7 +106,7 @@ func (s *Server) analysisReady() (string, error) {
 
 // loadForAnalysis is a game's start and mainline, checked as the engine's positions are (rule 34). A file that
 // can't be read as a game to analyse (its moves or its start refused) is marked in the index, so auto-analyse and
-// Analyse all leave it alone until it changes.
+// Analyse all selected leave it alone until it changes.
 func (s *Server) loadForAnalysis(id string) (analysis.Game, error) {
 	gone := func(err error) error {
 		if errors.Is(err, store.ErrNotFound) {
@@ -163,7 +180,10 @@ func (s *Server) analysisEvent(e analysis.Event) {
 }
 
 func (s *Server) queueEvent(st analysis.State) {
-	m := map[string]any{"t": "queue", "running": st.Running, "queuedCount": len(st.Queued), "auto": st.Auto}
+	m := map[string]any{"t": "queue", "running": st.Running, "queuedCount": len(st.Queued), "auto": st.Auto, "left": st.Left}
+	if st.ETA > 0 {
+		m["eta"] = st.ETA
+	}
 	if st.Paused != "" {
 		m["paused"] = st.Paused // why the queue waits (fairplay: a Lichess game in progress)
 	}
@@ -268,7 +288,8 @@ func (s *Server) preset(p string) (string, bool) {
 	return p, ok
 }
 
-// apiAnalyse queues one game at the front (Analyse game): 202 {queued, position}.
+// apiAnalyse starts one game now (Analyse game, Analyse now): the game being analysed goes back in the queue, behind
+// it. 202 {queued, position}.
 func (s *Server) apiAnalyse(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var body struct {
@@ -290,7 +311,7 @@ func (s *Server) apiAnalyse(w http.ResponseWriter, r *http.Request) {
 	if !s.engineReady(w) {
 		return
 	}
-	pos, _ := s.queue.Add(id, preset, true, false)
+	pos, _ := s.queue.Now(id, preset)
 	writeJSON(w, http.StatusAccepted, map[string]any{"queued": true, "position": pos})
 }
 
@@ -313,9 +334,10 @@ var analyseAllKeys = map[string]bool{
 	"preset": true, "ids": true,
 }
 
-// apiAnalyseAll queues every game matching the library's filters (the body's, as GET /api/library takes them) that
-// has no analysis, or a stale one, in the table's order, leaving out games that can't be analysed: {queued: n}.
-// With ids (the games ticked in the table, a list of game ids), only those of them.
+// apiAnalyseAll queues the games ticked in the table (ids: a list of game ids, at least one and at most
+// maxAnalyseIDs) that match the library's filters (the body's, as GET /api/library takes them) and have no analysis,
+// or a stale one, in the table's order, leaving out games that can't be analysed: {queued: n}. The ids are required:
+// nothing queues a whole filter in one go.
 func (s *Server) apiAnalyseAll(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	if err := decodeBody(w, r, &body); err != nil {
@@ -324,7 +346,7 @@ func (s *Server) apiAnalyseAll(w http.ResponseWriter, r *http.Request) {
 	}
 	v := url.Values{}
 	preset := ""
-	var only map[string]bool // the ticked games, when the body names them
+	var only map[string]bool // the ticked games
 	for k, val := range body {
 		if !analyseAllKeys[k] {
 			s.fail(w, http.StatusBadRequest, errAllParameter.With("name", k))
@@ -334,6 +356,10 @@ func (s *Server) apiAnalyseAll(w http.ResponseWriter, r *http.Request) {
 			list, ok := val.([]any)
 			if !ok {
 				s.fail(w, http.StatusBadRequest, errAllIDs.With())
+				return
+			}
+			if len(list) > maxAnalyseIDs {
+				s.fail(w, http.StatusBadRequest, errTooMany.With("max", maxAnalyseIDs))
 				return
 			}
 			only = make(map[string]bool, len(list))
@@ -375,13 +401,17 @@ func (s *Server) apiAnalyseAll(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusBadRequest, err)
 		return
 	}
+	if len(only) == 0 {
+		s.fail(w, http.StatusBadRequest, errAllIDs.With())
+		return
+	}
 	if !s.engineReady(w) {
 		return
 	}
 	q.Names = s.store.Settings().Names
 	var ids []string
 	for _, row := range s.index.Match(q) {
-		if !row.Analysed && !row.Unanalysable && (only == nil || only[row.ID]) {
+		if !row.Analysed && !row.Unanalysable && only[row.ID] {
 			ids = append(ids, row.ID)
 		}
 	}
@@ -463,7 +493,7 @@ func (s *Server) autoAnalyse(ids []string) int {
 // unanalysable), newest first, when auto-analyse is on and the engine
 // is ready: at start-up, when the engine becomes ready and when auto-analyse is turned on. Synced games are left
 // out: a synced account can bring 10k+ games, days of work for the engine. A sync queues its own newest few, and
-// Analyse all (with the Source filter) does the rest when asked.
+// Analyse all selected (with the Source filter, 100 at a time) does the rest when asked.
 func (s *Server) AutoAnalyseAll() {
 	preset, ok := s.autoReady()
 	if !ok {

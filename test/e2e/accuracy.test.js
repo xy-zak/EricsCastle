@@ -1,6 +1,6 @@
 // Library analysis browser test (M4): the Accuracy column, the Analysed and Label filters with their facets, the
-// accuracy sort, Analyse all and the queue's line (live from the socket), Cancel, the install dialog on a 409, the
-// accuracy chart's absence (Progress has it now), the Settings' Analysis section, and console errors.
+// accuracy sort, Analyse all selected and the queue's line (live from the socket), Cancel, the install dialog on a 409,
+// the accuracy chart's absence (Progress has it now), the Settings' Analysis section, and console errors.
 //
 // It needs a real engine: run.js gives its server the dev Stockfish (1 thread, 32 MB), and the suite does the same
 // itself when run directly (node accuracy.test.js <baseURL>). Most games get their analysis written straight into the
@@ -135,11 +135,9 @@ function analysisFor(game, s) {
   ok(page.url().includes('analysed=no') && await page.locator('.lib-table tbody tr').count() === 5, 'Analysed: Not analysed → the 5 without, in the address');
   ok((await page.locator('[data-filter="analysed"]').getAttribute('class')).includes('on'), 'Analysed: in use, it is bold');
   // the facet ignores its own filter, so with the filter set the counts come from the table
-  ok((await page.getAttribute('[data-analyse-all]', 'data-tip')) === 'Analyse the 5 games here that aren\'t analysed yet' &&
-    /0 of 5 games here analysed/.test(await page.textContent('[data-queue]')), 'Analysed: Not analysed → Analyse all and the line count the 5: ' + await page.textContent('[data-queue]'));
+  ok(/0 of 5 games here analysed/.test(await page.textContent('[data-queue]')), 'Analysed: Not analysed → the line counts the 5: ' + await page.textContent('[data-queue]'));
   await pick('analysed', /^Analysed/);
-  ok(page.url().includes('analysed=yes') && (await page.getAttribute('[data-analyse-all]', 'data-tip')) === 'Every game here is analysed' &&
-    /9 of 9 games here analysed/.test(await page.textContent('[data-queue]')), 'Analysed: Analysed → nothing to analyse, 9 of 9: ' + await page.getAttribute('[data-analyse-all]', 'data-tip') + ' / ' + await page.textContent('[data-queue]'));
+  ok(page.url().includes('analysed=yes') && /9 of 9 games here analysed/.test(await page.textContent('[data-queue]')), 'Analysed: Analysed → 9 of 9: ' + await page.textContent('[data-queue]'));
   await pick('analysed', 'Any');
   // Label: on your side in your games, on either side in the others'
   const yourBlunders = SEED.filter((s) => (s.white === 'Zak' ? s.wc : s.bc).blunder).length + (OTHER.bc.blunder || OTHER.wc.blunder ? 1 : 0);
@@ -185,14 +183,17 @@ function analysisFor(game, s) {
   await still(page);
   ok((await page.locator('[data-chart], .ac-chart').count()) === 0, 'no accuracy chart on the Your games tab (Progress has it)');
 
-  // ── Analyse all: the filter's unanalysed games; the queue's line live; the rows fill in ──
+  // ── Analyse all selected: the ticked games; the queue's line live; the rows fill in ──
+  // the games in view ticked (the header's box), unless they are still ticked from before
+  const tickAll = async () => { if (await page.isHidden('[data-sel]')) await page.click('[data-tick-page]'); await page.waitForSelector('[data-sel]:not([hidden])'); };
   await page.goto(BASE + '#/library/player=Quick1');
   await page.waitForSelector('.lib-table tbody tr');
-  await until(async () => (await page.getAttribute('[data-analyse-all]', 'data-tip')) === 'Analyse the 2 games here that aren\'t analysed yet');
-  ok((await page.getAttribute('[data-analyse-all]', 'data-tip')) === 'Analyse the 2 games here that aren\'t analysed yet', 'Analyse all: its tooltip says how many');
-  await page.click('[data-analyse-all]');
+  ok(await page.locator('[data-analyse-all]').count() === 0, 'no Analyse all button: the line has the queue alone');
+  await tickAll();
+  ok(/Analyse all selected/.test(await page.textContent('[data-sel]')) && /^Analyse the ticked games/.test(await page.getAttribute('[data-sel-analyse]', 'data-tip')), 'the selection bar: Analyse all selected, with its tip');
+  await page.click('[data-sel-analyse]');
   await until(async () => (await toast()) === '2 games queued for analysis.');
-  ok((await toast()) === '2 games queued for analysis.', 'Analyse all: "2 games queued for analysis." (got "' + await toast() + '")');
+  ok((await toast()) === '2 games queued for analysis.', 'Analyse all selected: "2 games queued for analysis." (got "' + await toast() + '")');
   let sawRun = false, sawCell = false, line = '';
   await until(async () => {
     line = await page.textContent('[data-queue]');
@@ -201,6 +202,10 @@ function analysisFor(game, s) {
     return sawRun && sawCell;
   }, 30000);
   ok(sawRun, 'queue line: "Analysing White – Black", n of 20 half-moves');
+  // the second game waits: "1 more queued" and, once the engine has timed a search, the time left
+  let eta = '';
+  await until(async () => /left/.test(eta = await page.textContent('[data-queue]')) || !/more queued/.test(eta), 60000);
+  ok(/1 more queued.*(under a minute|about \d+ min|about \d+ h( \d+ min)?) left/.test(eta), 'queue line: "1 more queued" and the time left: ' + eta);
   ok(sawCell, 'column: the running game shows its bar');
   await page.evaluate(() => document.querySelector('.lib-act').scrollIntoView({ block: 'center', behavior: 'instant' }));
   await shot('acc-running');
@@ -209,15 +214,17 @@ function analysisFor(game, s) {
   ok(analysedRows === 2, 'Analyse all: both games get their accuracy in the table (live, no reload)');
   await until(async () => /2 of 2 games here analysed/.test(await page.textContent('[data-queue]')));
   ok(/2 of 2 games here analysed/.test(await page.textContent('[data-queue]')), 'queue line: back to quiet when done: ' + await page.textContent('[data-queue]'));
-  await page.click('[data-analyse-all]');
-  await until(async () => /^Nothing to analyse here/.test(await toast()));
-  ok(/^Nothing to analyse here/.test(await toast()), 'Analyse all with nothing left: says so');
+  await tickAll();
+  await page.click('[data-sel-analyse]');
+  await until(async () => /^Nothing to analyse: every ticked game/.test(await toast()));
+  ok(/^Nothing to analyse: every ticked game/.test(await toast()), 'Analyse all selected with nothing left: says so');
 
   // ── Cancel: three games queued, the first running, x cancels them all ──
   await page.goto(BASE + '#/library/player=Slow1');
   await page.waitForSelector('.lib-table tbody tr');
   await still(page);
-  await page.click('[data-analyse-all]');
+  await tickAll();
+  await page.click('[data-sel-analyse]');
   let running = false;
   await until(async () => (running = /Analysing/.test(await page.textContent('[data-queue]'))), 15000);
   const queuedLine = await page.textContent('[data-queue]');
@@ -231,11 +238,12 @@ function analysisFor(game, s) {
   await until(async () => /games here analysed/.test(await page.textContent('[data-queue]')) && await page.locator('.acc-q, .acc-run').count() === 0);
   ok(/games here analysed/.test(await page.textContent('[data-queue]')) && await page.locator('.acc-q, .acc-run').count() === 0, 'Cancel: the line and the rows go quiet');
 
-  // ── no engine: Analyse all opens the install dialog (409 → ensureEngine) ──
+  // ── no engine: Analyse all selected opens the install dialog (409 → ensureEngine) ──
   await api('/api/engine/custom', { method: 'DELETE' });
-  await page.click('[data-analyse-all]');
+  await tickAll();
+  await page.click('[data-sel-analyse]');
   await page.waitForSelector('dialog.eng-ask', { timeout: 5000 }).catch(() => {});
-  ok(await page.isVisible('dialog.eng-ask'), 'no engine: Analyse all opens the install dialog');
+  ok(await page.isVisible('dialog.eng-ask'), 'no engine: Analyse all selected opens the install dialog');
   await page.keyboard.press('Escape');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
   await api('/api/engine/custom', { method: 'POST', body: { path: STOCKFISH } });

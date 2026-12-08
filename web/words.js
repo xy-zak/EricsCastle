@@ -52,6 +52,17 @@ export function ago(iso) {
   return t("app.ago.on", { date: isoDate(iso) });
 }
 
+// a time still to come in words, rounded: under a minute → "under a minute"; under an hour → "about 25 min"; else
+// minutes to the nearest 5, "about 1 h 15 min" ("about 2 h" on the hour). Each already says "about": a sentence
+// puts it in a hole ("{time} left").
+export function duration(seconds) {
+  const s = Math.max(0, +seconds || 0), min = Math.round(s / 60);
+  if (s < 60) return t("app.dur.under");
+  if (min < 60) return t("app.dur.min", { n: min });
+  const total = Math.round(s / 300) * 5, h = Math.floor(total / 60), m = total % 60;
+  return m ? t("app.dur.hmin", { h, m }) : t("app.dur.h", { h });
+}
+
 // "1/2-1/2" → "½–½", with real dashes; anything unfinished → "*"
 export function resultText(r) {
   return r === "1/2-1/2" ? "½–½" : r === "1-0" ? "1–0" : r === "0-1" ? "0–1" : "*";

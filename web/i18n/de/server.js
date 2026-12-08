@@ -13,6 +13,7 @@ export default {
   "server.analysis.pgnSlip": "{label}. Besser war {move}.",
   "server.analysis.preset": "Die Analysetiefe muss quick, standard oder deep sein.",
   "server.analysis.stale": "Die Analyse dieser Partie ist veraltet: Analysiere sie neu.",
+  "server.analysis.tooMany": "Analysiere höchstens {max} Partien auf einmal.",
   "server.auth.origin": "Die Adresse, unter der diese Seite offen ist, ist keine, die die App beantwortet.",
   "server.auth.signIn": "Die Anmeldung bei Lichess ließ sich nicht starten.",
   "server.body.expected": "erwartet: {example}",

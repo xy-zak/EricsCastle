@@ -1,6 +1,6 @@
 package index
 
-// Match is every row matching q's filters, in q's order (no paging), with Mine and You set: what Analyse all queues.
+// Match is every row matching q's filters, in q's order (no paging), with Mine and You set: what Analyse all selected queues from.
 func (x *Index) Match(q Query) []Row {
 	m := newMatcher(q)
 	var hits []hit

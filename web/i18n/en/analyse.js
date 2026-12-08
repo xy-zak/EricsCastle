@@ -272,6 +272,9 @@ export default {
   "analyse.review.queued.other": "Waiting for {n} other games to be analysed first.",
   // {ply} of {plies}: how many moves are analysed so far; {preset}: its depth
   "analyse.review.running": "Analysing… {ply} of {plies} moves · {preset}",
+  // while this game waits behind others: start it now; the game being analysed goes back to the queue
+  "analyse.review.now": "Analyse now",
+  "analyse.review.nowTip": "Analyse this game now: the game being analysed goes back to the queue, next in line, and starts over later",
   "analyse.review.stop": "Stop",
   "analyse.review.stopTip": "Stop analysing this game",
   "analyse.review.stopped": "Analysis stopped.",
@@ -298,7 +301,7 @@ export default {
   "analyse.review.cantCopy": "The browser didn't allow copying.",
   // {file}: "li-abcdEFGH.pgn"
   "analyse.review.downloaded": "Downloading {file}.",
-  // the depth switch in the section's head: it is the Settings' analysis depth, so Analyse all and auto-analyse use it
+  // the depth switch in the section's head: it is the Settings' analysis depth, so Analyse all selected and auto-analyse use it
   "analyse.depth": "Analysis depth",
   // {preset}: Quick, Standard or Extensive; {note}: its app.preset.*Note ("fastest")
   "analyse.depthTip": "{preset}: {note}. The depth for every analysis, in Settings too",

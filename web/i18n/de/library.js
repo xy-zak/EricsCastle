@@ -123,7 +123,7 @@ export default {
   // der Name des Suchfelds
   "library.key.search": "Partien durchsuchen",
 
-  // ── Analyse (M4): die Spalte Genauigkeit, ihre Filter und Sortierung, Alle analysieren und die Zeile der Warteschlange ──
+  // ── Analyse (M4): die Spalte Genauigkeit, ihre Filter und Sortierung, Alle ausgewählten analysieren und die Zeile der Warteschlange ──
   "library.sortBy.accuracy": "Nach Genauigkeit sortieren",
   "library.filter.analysed": "Analysiert",
   "library.filter.label": "Bewertung",
@@ -140,16 +140,13 @@ export default {
   "library.acc.tip": "Genauigkeit: Weiß {white}, Schwarz {black}. Gespielt wie {wperf} und {bperf} (geschätzt).",
   "library.acc.tipLabels": "{side}: {list}.",
   "library.acc.count": "{label} {n}",
-  "library.analyseAll": "Alle analysieren",
-  "library.analyseAllTip": "Jede Partie hier analysieren, die noch nicht analysiert ist",
-  "library.analyseAllTipN.one": "Die {count} Partie hier analysieren, die noch nicht analysiert ist",
-  "library.analyseAllTipN.other": "Die {count} Partien hier analysieren, die noch nicht analysiert sind",
-  "library.analyseAllNone": "Jede Partie hier ist analysiert",
   "library.queue.game": "{white} – {black}",
   "library.queue.aGame": "eine Partie",
   "library.queue.running": "Analysiere {game}",
   "library.queue.auto": "Analysiere automatisch {game}",
   "library.queue.progress": "{ply} von {plies} Halbzügen",
+  // {time} ist das von app.dur: „etwa 25 Min.“, „unter einer Minute“
+  "library.queue.eta": "noch {time}",
   "library.queue.more.one": "{count} weitere wartet",
   "library.queue.more.other": "{count} weitere warten",
   "library.queue.waiting.one": "{count} Partie wartet auf die Analyse",
@@ -201,8 +198,10 @@ export default {
   "library.sel.all.one": "Die {count} passende auswählen",
   "library.sel.all.other": "Alle {count} passenden auswählen",
   "library.sel.allTip": "Jede Partie, die zu den Filtern passt, nicht nur die gezeigten",
-  "library.sel.analyse": "Ausgewählte analysieren",
-  "library.sel.analyseTip": "Die angekreuzten Partien analysieren, die noch nicht analysiert sind, in der Reihenfolge der Tabelle",
+  "library.sel.analyse": "Alle ausgewählten analysieren",
+  "library.sel.analyseTip": "Die angekreuzten Partien analysieren, die noch nicht analysiert sind, in der Reihenfolge der Tabelle (höchstens {max} auf einmal)",
+  // der Tipp des Knopfs über der Grenze, und was ein Klick darauf sagt
+  "library.sel.analyseMax": "Analysiere höchstens {max} Partien auf einmal: Wähle weniger aus",
   "library.sel.analyseNone": "Nichts zu analysieren: jede angekreuzte Partie ist analysiert oder wartet schon.",
   "library.sel.fav": "★ Favorit",
   "library.sel.favTip": "Die angekreuzten Partien zu Favoriten machen",
