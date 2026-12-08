@@ -316,6 +316,7 @@ export default {
   "play.live.card.loss.one": "{count} Niederlage",
   "play.live.card.loss.other": "{count} Niederlagen",
   "play.live.card.profile": "Profil auf lichess.org",
+  "play.live.gameLink": "Partie auf lichess.org ↗",
   "play.live.card.flag.england": "England",
   "play.live.card.flag.scotland": "Schottland",
   "play.live.card.flag.wales": "Wales",

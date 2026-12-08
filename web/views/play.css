@@ -138,6 +138,8 @@
 /* the live game's head: where it comes from, and its speed, time control and mode */
 .pl-live-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; font-size: 0.8125rem; color: var(--ink-2); }
 .pl-live-meta .label { color: var(--ink); }
+.pl-live-link { margin-left: auto; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: .2em; }
+.pl-live-link:hover, .pl-live-link:focus-visible { color: var(--ink); text-decoration-color: var(--ink); }
 .pl-strip.on .pl-name { font-weight: 600; --rond: 100; }
 /* the side to move: a ruled "to move" chip as well as the inked clock, so it's never shown by colour alone */
 .pl-turn { display: none; flex: none; padding: 0 0.35em; border: 0.0625rem solid var(--ink); font-size: 0.6875rem; }

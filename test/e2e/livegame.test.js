@@ -150,6 +150,8 @@ const PGN = `[Event "Live game"]
   })));
   const fakeAsked = async (path, vs) => (await log()).filter((r) => r.path === path && (!vs || r.query.vs === vs) && (vs ? r.query.moves === 'false' : true)).length;
   ok(await page.locator('.pl-strip .pl-name a').count() === 0, 'no name is a link to the game any more');
+  const gameLink = page.locator('.pl-live-meta .pl-live-link');
+  ok(await gameLink.isVisible() && /^https:\/\/lichess\.org\/\w{8}/.test(await gameLink.getAttribute('href') || '') && (await gameLink.getAttribute('target')) === '_blank', 'the game link to lichess.org sits on the Lichess line: ' + await gameLink.getAttribute('href'));
   ok(await topName.evaluate((b) => b.tagName === 'BUTTON' && b.type === 'button') && /^Rival 1800$/.test(await topName.textContent()), "the opponent's name is a button with the same text");
   ok(await topName.getAttribute('aria-expanded') === 'false' && await topName.getAttribute('aria-haspopup') === 'dialog', 'collapsed, and it says it opens a dialog');
   ok(!(await cardOpen()), 'no card is open yet');

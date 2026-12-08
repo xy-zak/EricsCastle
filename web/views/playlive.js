@@ -88,7 +88,7 @@ class LiveGame {
       <section class="pl pl-game">
         <div class="pl-main">${stripHTML("top")}<div class="pl-board"></div>${stripHTML("bottom")}</div>
         <aside class="pl-side">
-          <p class="pl-live-meta"><span class="label">Lichess</span><span class="pl-live-speed"></span></p>
+          <p class="pl-live-meta"><span class="label">Lichess</span><span class="pl-live-speed"></span><a class="pl-live-link" target="_blank" rel="noopener noreferrer" hidden>${th("play.live.gameLink")}</a></p>
           <div class="pl-head">
             <p class="pl-status" role="status"></p>
             <button class="bk" type="button" data-act="flip" data-tip="${esc(withKey(t("play.flipBoard"), "f"))}">${th("play.flip")}</button>
@@ -294,6 +294,11 @@ class LiveGame {
     this.premove.draw();
     const meta = this.root.querySelector(".pl-live-speed");
     if (meta) meta.textContent = this.metaText();
+    const link = this.root.querySelector(".pl-live-link");  // the game on lichess.org (the names open the player cards)
+    if (link) {
+      link.hidden = !this.v.url;
+      if (this.v.url && link.getAttribute("href") !== this.v.url) link.href = this.v.url;
+    }
     const bottom = this.board.orientation === "white" ? "w" : "b";
     const mat = material(this.caught, this.startTurn, this.fens[ply], ply);  // what each side has taken by the position on show
     for (const [pos, c] of [["bottom", bottom], ["top", other(bottom)]]) this.paintStrip(pos, c, turn, mat[c]);
