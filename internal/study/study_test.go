@@ -278,7 +278,8 @@ func TestChapterNames(t *testing.T) {
 		game("1. e4 *", "Event", "?", "White", "Anderssen", "Black", "?") +
 		game("1. e4 *", "Event", "?", "White", "Anderssen", "Black", "Dufresne") +
 		game("1. e4 *") +
-		game("1. e4 *", "Event", "Book: ", "StudyName", "Book", "White", "A", "Black", "B")
+		game("1. e4 *", "Event", "Book: ", "StudyName", "Book", "White", "A", "Black", "B") +
+		game("1. e4 *", "Event", "Book: ", "StudyName", "Book")
 	s, _ := newShelf(t)
 	res := mustImport(t, s, ImportRequest{PGN: text})
 	d, _ := s.Get(res.Study.ID)
@@ -286,7 +287,7 @@ func TestChapterNames(t *testing.T) {
 	for _, c := range d.Chapters {
 		got = append(got, c.Name)
 	}
-	want := []string{"Named", "Event name", "Anderssen – Kieseritzky", "Casual", "", "Anderssen – Dufresne", "", "A – B"}
+	want := []string{"Named", "Event name", "Anderssen – Kieseritzky", "Casual", "", "Anderssen – Dufresne", "", "A – B", ""}
 	if !slices.Equal(got, want) {
 		t.Errorf("names = %q\nwant    %q", got, want)
 	}

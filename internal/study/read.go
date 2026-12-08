@@ -135,7 +135,8 @@ func chapterName(t *pgn.Tree, studyName string) string {
 		players = white + " – " + black
 	}
 	if ev := usable(t.Tags.Get("Event")); ev != "" {
-		if rest, ok := strings.CutPrefix(ev, studyName+": "); ok && studyName != "" {
+		// "<study>: <chapter>"; an Event tag trimmed to "<study>:" names no chapter, and falls through to the players
+		if rest, ok := strings.CutPrefix(ev, studyName+":"); ok && studyName != "" {
 			if rest = strings.TrimSpace(rest); rest != "" {
 				return rest
 			}

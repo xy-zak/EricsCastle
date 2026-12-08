@@ -19,7 +19,7 @@ const cacheName = "studies" // cache/studies.json
 
 // cacheVersion is bumped when anything the file holds changes its meaning: ChapterInfo's fields, hashKey, or which
 // positions a chapter reaches. A file of another version is thrown away.
-const cacheVersion = 1
+const cacheVersion = 2 // 2: chapter names no longer keep a bare "<study>:" event
 
 // fileStat is a study's file as the cache knows it: its size and its modification time (Unix nanoseconds).
 type fileStat struct {
