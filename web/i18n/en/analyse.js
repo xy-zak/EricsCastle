@@ -323,5 +323,4 @@ export default {
   // {move}: the engine's move instead ("Nf3"); {eval}: its score from White's side ("+1.20")
   "analyse.slip.notYet": "This game hasn't been analysed yet.",
   // {move} is the move with its number: "12. Nf3", "12… Nf6"
-  "analyse.previewingBest": "Previewing the better line, after {move}. Move a piece to explore from here.",
 };

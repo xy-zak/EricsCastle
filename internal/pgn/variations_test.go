@@ -63,6 +63,11 @@ func TestVariationThatDoesNotReplayIsSkipped(t *testing.T) {
 	if g, _ := Parse("1. e4 e5 (1... c5 Kxh8) 2. Nf3 *"); len(g[0].Variations) != 0 {
 		t.Errorf("an illegal RAV was kept: %+v", g[0].Variations)
 	}
+	for _, null := range []string{"--", "Z0"} { // a null move drops the RAV in either form
+		if g, _ := Parse("1. e4 e5 (1... c5 " + null + " 2. d4) 2. Nf3 *"); len(g[0].Variations) != 0 {
+			t.Errorf("a RAV with %s was kept: %+v", null, g[0].Variations)
+		}
+	}
 	if g, _ := Parse("1. e4 e5 (1... Kxh8) (1... c5 2. Nf3) *"); len(g[0].Variations) != 1 || g[0].Variations[0].Plies[0].SAN != "c5" {
 		t.Errorf("the good RAV after a bad one: %+v", g[0].Variations)
 	}

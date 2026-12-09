@@ -327,11 +327,8 @@ func (p *parser) variationMove(t token) {
 	c := classify(t)
 	switch c.kind {
 	case clsMove:
-	case clsNull:
-		// "Z0" drops the variation; "--" is passed over, as it always was here (a null move in the tree cuts the variation).
-		if c.text == "Z0" {
-			p.varBad = true
-		}
+	case clsNull: // a null move ("--" or "Z0") drops the variation, as a move that doesn't replay does
+		p.varBad = true
 		return
 	default:
 		return

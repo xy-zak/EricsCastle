@@ -296,5 +296,4 @@ export default {
 
   // ── ein Fehlzug (Ungenauigkeit, Fehler, Verpasst, Patzer): der bessere Zug unter der Zugliste ──
   "analyse.slip.notYet": "Diese Partie ist noch nicht analysiert.",
-  "analyse.previewingBest": "Vorschau auf die bessere Variante, nach {move}. Zieh eine Figur, um von hier aus zu erkunden.",
 };

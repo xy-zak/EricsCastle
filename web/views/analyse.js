@@ -161,7 +161,7 @@ class Analysis {
     this.account = null;      // the Lichess account view (GET /api/lichess/account), once per view
     this.accountOff = null;   // the socket's account handler
     this.accountLoading = false;
-    this.pv = null;       // previewing a line: { src: "engine" | "best", fen, at, line, ply, moves: [same shape as main] }; the cursor stays
+    this.pv = null;       // previewing an engine line: { fen, line, ply, moves: [same shape as main] }; the cursor stays
     this.peeking = false; // the graph's hovered move is on the board (the cursor stays)
     this.live = null;     // the live engine (LiveEngine), once the page is drawn
     this.review = null;   // game analysis (Review), a game only
@@ -549,10 +549,6 @@ class Analysis {
       return false;  // not legal: the board puts the piece back
     }
     const before = this.pv ? this.pv.moves.slice(0, this.pv.ply) : [];
-    if (this.pv?.src === "best") {  // the better line leaves the game before the slip
-      this.vi = 0;
-      this.ply = this.pv.at;
-    }
     let changed = false;
     for (const p of before) changed = this.addMove(p) || changed;
     changed = this.addMove({ san: mv.san, uci: from + to + (mv.promotion || ""), fen: this.pos.fen(), from, to }) || changed;
@@ -648,30 +644,20 @@ class Analysis {
     if (this.live.at !== this.fen) return;  // the lines on show are for another position
     const moves = lineMoves(this.fen, line.uci.slice(0, this.live.panel.plies));  // as far as the panel shows the line
     if (!moves.length) return;
-    this.pv = { src: "engine", fen: this.fen, line: i, ply: Math.max(1, Math.min(ply, moves.length)), moves };
-    this.drawPreview();
-  }
-  // previewing the better move's line on a slip: from the position before the slip (at: its mainline ply), so a move
-  // made from it explores from there
-  previewBest(ply) {
-    const s = this.review?.slipAt();
-    if (!s) return;
-    const fen = this.fenAt(s.ply - 1), moves = lineMoves(fen, s.best.uci);
-    if (!moves.length) return;
-    this.pv = { src: "best", fen, at: s.ply - 1, line: 0, ply: Math.max(1, Math.min(ply, moves.length)), moves };
+    this.pv = { fen: this.fen, line: i, ply: Math.max(1, Math.min(ply, moves.length)), moves };
     this.drawPreview();
   }
   drawPreview() {
-    const { src, line, ply, moves } = this.pv, m = moves[ply - 1];
+    const { line, ply, moves } = this.pv, m = moves[ply - 1];
     this.peeking = false;
     this.pos = new Chess(m.fen);
     this.b.set(m.fen, { lastMove: [m.from, m.to], check: checkSquare(this.pos), animate: true });
     this.b.arrows([]);  // the engine's arrows are about the position, not the preview
     this.b.setOptions({ movable: this.pos.turn() === "w" ? "white" : "black" });
-    this.live.panel.preview(src === "engine" ? line : null, ply);
+    this.live.panel.preview(line, ply);
     const fen = this.pv.fen.split(" "), first = fen[1] === "b", n = (+fen[5] || 1) + Math.floor((ply - 1 + (first ? 1 : 0)) / 2);
     const white = (ply % 2 === 1) !== first, move = `${n}${white ? "." : "…"} ${m.san}`;
-    this.$("[data-pvtext]").textContent = src === "engine" ? t("analyse.previewing", { line: line + 1, move }) : t("analyse.previewingBest", { move });
+    this.$("[data-pvtext]").textContent = t("analyse.previewing", { line: line + 1, move });
     this.$("[data-pvrow]").hidden = false;
     this.strips();
   }
