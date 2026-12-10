@@ -104,16 +104,26 @@ function seed() {
   const before = await hash();
   const at = (sel) => page.evaluate((s) => ({ top: document.querySelector(s).getBoundingClientRect().top, focus: document.activeElement?.id }), sel);
   await page.locator('.pg-toc-h').nth(2).click();
+  const t0 = Date.now();
+  await page.waitForFunction(() => { const t = document.querySelector('#pg-part-how').getBoundingClientRect().top; return t > -4 && t < 120; });
+  const took = Date.now() - t0;
   const jumped = await at('#pg-part-how');
-  ok(jumped.top > -4 && jumped.top < 120 && jumped.focus === 'pg-part-how-h' && (await hash()) === before, `a part's button scrolls to it, focuses its heading and leaves the address (${Math.round(jumped.top)} px from the top, focus ${jumped.focus})`);
+  ok(took < 1200 && jumped.top > -4 && jumped.top < 120 && jumped.focus === 'pg-part-how-h' && (await hash()) === before, `a part's button scrolls to it quickly (${took} ms), focuses its heading and leaves the address (${Math.round(jumped.top)} px from the top, focus ${jumped.focus})`);
   await page.evaluate(() => scrollTo(0, 0));
   await page.locator('.pg-toc-list button', { hasText: 'The clock' }).click();
+  await page.waitForFunction(() => { const t = document.querySelector('#pg-clock-h').getBoundingClientRect().top; return t > -4 && t < 120; });
   const sectioned = await at('#pg-clock-h');
   ok(sectioned.top > -4 && sectioned.top < 120 && sectioned.focus === 'pg-clock-h' && (await hash()) === before, `a section's button does the same (${Math.round(sectioned.top)} px, focus ${sectioned.focus})`);
   await page.evaluate(() => scrollTo(0, 0));
   await page.locator('.pg-toc-part').nth(3).locator('.pg-toc-list button').first().focus();
   await page.keyboard.press('Enter');
   ok(await page.evaluate(() => document.activeElement?.id === 'pg-highlights-h'), 'Enter on a contents button does the same');
+  // the reader's wheel takes over a scroll in progress
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await page.locator('.pg-toc-list button', { hasText: 'Then and now' }).click();
+  await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(500);
+  ok(await page.evaluate(() => document.querySelector('#pg-cmp-h').getBoundingClientRect().top > 150 || scrollY < 200), 'a wheel stops the quick scroll where it is');
   await page.evaluate(() => scrollTo(0, 0));
   // one chart a row, at the page's width: each chart's drawing takes (nearly) all of its section's inner width, and is no taller than 400 px
   const wide = await page.evaluate(() => {

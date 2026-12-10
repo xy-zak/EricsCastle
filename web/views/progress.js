@@ -548,8 +548,8 @@ class Progress {
     return q.toString().replace(/%3A/gi, ":").replace(/\+/g, "%20");
   }
 
-  // ── the contents under the filters: each part, and under it the sections it has. A button scrolls to its heading and
-  //    gives it focus (a link's #anchor would leave the route, which holds the filters) ──
+  // ── the contents under the filters: each part, and under it the sections it has. A button scrolls to its heading (fast)
+  //    and gives it focus (a link's #anchor would leave the route, which holds the filters) ──
   jumpBar() {
     const nav = this.$("[data-jump]");
     nav.innerHTML = `<p class="label faint pg-toc-l">${esc(t("progress.jump"))}</p><ol class="pg-toc">` + PARTS.map((id, i) => {
@@ -563,8 +563,33 @@ class Progress {
   jump(id, focus) {
     const to = this.$(`#${id}`);
     if (!to) return;
-    to.scrollIntoView({ block: "start", behavior: "instant" });
     this.$(`#${focus}`)?.focus({ preventScroll: true });
+    this.scrollTo(to);
+  }
+  // a quick scroll to an element, its top under the top bar (the page's scroll-padding): 120–300 ms by distance, eased out;
+  // the reader's own wheel, touch or key takes over at once, and with motion off it is a jump
+  scrollTo(to) {
+    this.scrolling?.();
+    const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    const from = scrollY, max = document.documentElement.scrollHeight - innerHeight;
+    const goal = Math.max(0, Math.min(max, from + to.getBoundingClientRect().top - pad));
+    const dist = Math.abs(goal - from);
+    const dur = motion() === "off" ? 0 : Math.min(300, 120 + dist * 0.06);
+    const go = (y) => scrollTo({ top: y, behavior: "instant" });  // (the page's CSS says smooth: that would be slow)
+    if (!dur || dist < 2) return go(goal);
+    const ac = new AbortController();
+    let raf = 0;
+    const stop = () => { cancelAnimationFrame(raf); ac.abort(); if (this.scrolling === stop) this.scrolling = null; };
+    this.scrolling = stop;
+    for (const ev of ["wheel", "touchstart", "keydown", "pointerdown"]) addEventListener(ev, stop, { once: true, passive: true, signal: ac.signal });
+    this.signal.addEventListener("abort", stop, { once: true });
+    const t0 = performance.now();
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / dur);
+      go(from + (goal - from) * (1 - (1 - k) ** 3));
+      if (k < 1) raf = requestAnimationFrame(step); else stop();
+    };
+    raf = requestAnimationFrame(step);
   }
 
   // ── the controls inside the sections ──
@@ -721,6 +746,7 @@ class Progress {
     this.ac.abort();
     this.req?.abort();
     this.cmpReq?.abort();
+    this.scrolling?.();
     this.ro.disconnect();
     this.io?.disconnect();
     for (const pn of this.panels.values()) pn.ac?.abort();
