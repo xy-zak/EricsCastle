@@ -4,7 +4,7 @@ export default {
   "progress.title": "Wie dein Spiel läuft",
   "progress.lede": "Jede Partie, die du hier gespielt oder synchronisiert hast, auseinandergenommen: deine Wertungen und ihre Phasen, wann du am besten spielst, deine Eröffnungen, deine Gegner, wie du gewinnst und verlierst, deine Genauigkeit, die Uhr und die Höhepunkte.",
   "progress.loading": "Deine Partien werden gezählt …",
-  "progress.jump": "Zu einem Teil springen",
+  "progress.jump": "Springe zu",
   "progress.part.stand.h": "Wo du stehst",
   "progress.part.stand.line": "Deine Partien, Ergebnisse und Wertungen und wie sie sich entwickelt haben.",
   "progress.part.people.h": "Wann und gegen wen du spielst",

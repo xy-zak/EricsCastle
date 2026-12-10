@@ -97,16 +97,23 @@ function seed() {
   ok(await page.evaluate(() => [...document.querySelectorAll('.pg-subh:not(.pg-subh-in)')].every((h) => h.tagName === 'H4') && [...document.querySelectorAll('.pg-subh-in')].every((h) => h.tagName === 'H5')), 'a sub-section is an h4 and the upsets\' two lists under one are h5');
   // what was cut stays cut
   ok(await page.evaluate(() => ['exits', 'endings', 'lengths', 'labels', 'tilt', 'bots', 'habits'].every((n) => !document.querySelector(`[data-panel="${n}"]`)) && !/tilt meter|Leaving the book|How games end|How long games last|The engines|The move you castle on/i.test(document.querySelector('.pg-body').textContent)), 'the tilt meter, leaving the book, how games end, how long they last, the labels, the castling move and the engines are gone');
-  // the jump buttons: one for each part, real buttons; a click scrolls the part under the top bar and puts focus on its heading, and the address stays
-  const jumps = await page.locator('nav.pg-jump button').allTextContents();
-  ok(jumps.length === 4 && /How you play/.test(jumps[2]) && (await page.getAttribute('nav.pg-jump', 'aria-label')) === 'Jump to a part', `a jump button for each part (${jumps.map((j) => j.trim()).join(' | ')})`);
+  // the contents under the filters: each part with the sections it has, as real buttons; a click scrolls to the heading and
+  // puts focus on it, and the address stays
+  const toc = await page.evaluate(() => [...document.querySelectorAll('.pg-toc-part')].map((li) => [li.querySelector('.pg-toc-h').textContent.trim(), [...li.querySelectorAll('.pg-toc-list button')].map((b) => b.textContent.trim())]));
+  ok(toc.length === 4 && /How you play/.test(toc[2][0]) && toc[2][1].join('|') === 'Openings|How games are decided|Accuracy and errors|The clock|Style' && toc[0][1].join() === 'Rating' && toc[3][1].join('|') === 'Highlights|Then and now' && (await page.getAttribute('nav.pg-jump', 'aria-label')) === 'Jump to', `the contents lists every part and its sections (${toc.map((x) => x[1].length).join('+')} sections)`);
   const before = await hash();
-  await page.locator('nav.pg-jump button').nth(2).click();
-  const jumped = await page.evaluate(() => ({ top: document.querySelector('#pg-part-how').getBoundingClientRect().top, focus: document.activeElement?.id }));
-  ok(jumped.top > -4 && jumped.top < 120 && jumped.focus === 'pg-part-how-h' && (await hash()) === before, `a jump button scrolls to its part, focuses its heading and leaves the address (${Math.round(jumped.top)} px from the top, focus ${jumped.focus})`);
-  await page.locator('nav.pg-jump button').nth(3).focus();
+  const at = (sel) => page.evaluate((s) => ({ top: document.querySelector(s).getBoundingClientRect().top, focus: document.activeElement?.id }), sel);
+  await page.locator('.pg-toc-h').nth(2).click();
+  const jumped = await at('#pg-part-how');
+  ok(jumped.top > -4 && jumped.top < 120 && jumped.focus === 'pg-part-how-h' && (await hash()) === before, `a part's button scrolls to it, focuses its heading and leaves the address (${Math.round(jumped.top)} px from the top, focus ${jumped.focus})`);
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.locator('.pg-toc-list button', { hasText: 'The clock' }).click();
+  const sectioned = await at('#pg-clock-h');
+  ok(sectioned.top > -4 && sectioned.top < 120 && sectioned.focus === 'pg-clock-h' && (await hash()) === before, `a section's button does the same (${Math.round(sectioned.top)} px, focus ${sectioned.focus})`);
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.locator('.pg-toc-part').nth(3).locator('.pg-toc-list button').first().focus();
   await page.keyboard.press('Enter');
-  ok(await page.evaluate(() => document.activeElement?.id === 'pg-part-back-h'), 'Enter on a jump button does the same');
+  ok(await page.evaluate(() => document.activeElement?.id === 'pg-highlights-h'), 'Enter on a contents button does the same');
   await page.evaluate(() => scrollTo(0, 0));
   // one chart a row, at the page's width: each chart's drawing takes (nearly) all of its section's inner width, and is no taller than 400 px
   const wide = await page.evaluate(() => {

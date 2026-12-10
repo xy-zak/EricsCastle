@@ -3,7 +3,7 @@
 // here: with more than one, tabs above the filters switch between them (y). The filters (speed, side, rated, dates)
 // live in the address, like the library's, so reload, back and forward keep them.
 //
-// Top to bottom, in four parts (a large h2 each, with a line saying what's in it; a row of buttons under the filters
+// Top to bottom, in four parts (a large h2 each, with a line saying what's in it; a contents under the filters
 // jumps to them), each with its sections (an h3 bar each):
 //   1. Where you stand: the career card; Rating (each site and speed's rating over time, its eras, peak and fall).
 //   2. When and whom you play: When you play (a calendar year, the hours, how a session goes, and when it says
@@ -43,7 +43,7 @@ const PARTS = ["stand", "people", "how", "back"];
 // bar) with its heading, a titled sub-section (h4), and the sentence for a section that needs more games
 const panel = (name, cls = "") => `<div class="pg-panel ${cls}" data-panel="${name}"></div>`;
 const part = (id, n, inner) => `<section class="pg-part" id="pg-part-${id}" aria-labelledby="pg-part-${id}-h"><header class="pg-part-head"><span class="pg-part-n num" aria-hidden="true">${n}</span><h2 class="pg-part-h" id="pg-part-${id}-h" tabindex="-1">${esc(t(`progress.part.${id}.h`))}</h2><p class="pg-part-line">${esc(t(`progress.part.${id}.line`))}</p></header>${inner}</section>`;
-const sec = (id, title, inner) => `<h3 class="bar" id="pg-${id}-h">${esc(title)}</h3><section class="pad pg-sec" aria-labelledby="pg-${id}-h">${inner}</section>`;
+const sec = (id, title, inner) => `<h3 class="bar" id="pg-${id}-h" tabindex="-1">${esc(title)}</h3><section class="pad pg-sec" aria-labelledby="pg-${id}-h">${inner}</section>`;
 const sub = (title, note, inner, cls = "") => `<div class="pg-sub-sec ${cls}"><h4 class="pg-subh">${esc(title)}</h4>${note ? `<p class="pg-note faint">${esc(note)}</p>` : ""}${inner}</div>`;
 const needs = (p, what, have) => `<p class="pg-needs faint">${esc(t(`progress.needs.${what}`, { n: num(have), of: num(p.games) }))}</p>`;
 
@@ -484,7 +484,7 @@ class Progress {
   }
   pgCompare() {
     return {
-      html: `<h3 class="bar" id="pg-cmp-h">${esc(t("progress.cmp.h"))}</h3><section class="pad pg-sec" aria-labelledby="pg-cmp-h">
+      html: `<h3 class="bar" id="pg-cmp-h" tabindex="-1">${esc(t("progress.cmp.h"))}</h3><section class="pad pg-sec" aria-labelledby="pg-cmp-h">
         <div class="pg-cmp-bar"><span class="label faint">${esc(t("progress.cmp.compare"))}</span><span data-cmp-kind></span></div><div data-cmp><p class="faint">${esc(t("progress.loading"))}</p></div></section>`,
       panels: [],
     };
@@ -548,19 +548,23 @@ class Progress {
     return q.toString().replace(/%3A/gi, ":").replace(/\+/g, "%20");
   }
 
-  // ── the row of jump buttons under the filters: a scroll to the part and its heading takes focus (a link's #anchor would
-  //    leave the route, which holds the filters) ──
+  // ── the contents under the filters: each part, and under it the sections it has. A button scrolls to its heading and
+  //    gives it focus (a link's #anchor would leave the route, which holds the filters) ──
   jumpBar() {
     const nav = this.$("[data-jump]");
-    nav.innerHTML = PARTS.map((id, i) => `<button class="bk pg-jump-b" type="button" data-part="${id}"><span class="num faint" aria-hidden="true">${i + 1}</span> ${esc(t(`progress.part.${id}.h`))}</button>`).join("");
+    nav.innerHTML = `<p class="label faint pg-toc-l">${esc(t("progress.jump"))}</p><ol class="pg-toc">` + PARTS.map((id, i) => {
+      const secs = [...this.root.querySelectorAll(`#pg-part-${id} > h3.bar`)];
+      return `<li class="pg-toc-part"><button class="inl pg-toc-h" type="button" data-jump-to="pg-part-${id}" data-focus="pg-part-${id}-h"><span class="num faint" aria-hidden="true">${i + 1}</span> ${esc(t(`progress.part.${id}.h`))}</button>` +
+        `<ul class="pg-toc-list">${secs.map((h) => `<li><button class="inl" type="button" data-jump-to="${h.id}" data-focus="${h.id}">${esc(h.textContent)}</button></li>`).join("")}</ul></li>`;
+    }).join("") + `</ol>`;
     nav.hidden = false;
-    nav.querySelectorAll("[data-part]").forEach((b) => b.addEventListener("click", () => this.jump(b.dataset.part), { signal: this.signal }));
+    nav.querySelectorAll("[data-jump-to]").forEach((b) => b.addEventListener("click", () => this.jump(b.dataset.jumpTo, b.dataset.focus), { signal: this.signal }));
   }
-  jump(id) {
-    const part = this.$(`#pg-part-${id}`);
-    if (!part) return;
-    part.scrollIntoView({ block: "start", behavior: "instant" });
-    this.$(`#pg-part-${id}-h`)?.focus({ preventScroll: true });
+  jump(id, focus) {
+    const to = this.$(`#${id}`);
+    if (!to) return;
+    to.scrollIntoView({ block: "start", behavior: "instant" });
+    this.$(`#${focus}`)?.focus({ preventScroll: true });
   }
 
   // ── the controls inside the sections ──

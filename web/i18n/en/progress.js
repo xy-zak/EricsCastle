@@ -3,7 +3,7 @@ export default {
   "progress.title": "How your play is going",
   "progress.lede": "Every game you've played here and synced, taken apart: your ratings and their eras, when you play best, your openings, your opponents, how your games are won and lost, your accuracy, the clock, and the highlights.",
   "progress.loading": "Counting your games…",
-  "progress.jump": "Jump to a part",
+  "progress.jump": "Jump to",
   "progress.part.stand.h": "Where you stand",
   "progress.part.stand.line": "Your games, results and ratings, and how they have moved.",
   "progress.part.people.h": "When and whom you play",

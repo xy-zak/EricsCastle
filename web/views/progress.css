@@ -24,10 +24,16 @@
 .pg-career-sec { padding-top: 0.5rem; padding-bottom: 2.5rem; }
 
 /* the row of jump buttons under the filters */
-.pg-jump { display: flex; flex-wrap: wrap; gap: 0.5rem 0.625rem; margin-top: 0.875rem; }
+.pg-jump { margin-top: 1rem; padding-top: 0.875rem; border-top: 0.0625rem solid var(--line); }
 .pg-jump[hidden] { display: none; }
-.pg-jump-b { display: inline-flex; align-items: baseline; gap: 0.5rem; }
-.pg-jump-b .num { font-size: 0.8125rem; }
+.pg-toc-l { margin: 0 0 0.625rem; }
+.pg-toc { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem 2rem; margin: 0; padding: 0; list-style: none; }
+.pg-toc-h { display: inline-flex; align-items: baseline; gap: 0.5rem; color: var(--ink); font-weight: 600; text-align: left; }
+.pg-toc-list { display: grid; gap: 0.25rem; margin: 0.375rem 0 0; padding: 0; list-style: none; font-size: 0.875rem; }
+.pg-toc-list .inl { text-align: left; }
+.pg-toc [data-jump-to]:focus-visible { outline: 0.0938rem solid var(--ink); outline-offset: 0.1875rem; }
+.pg-toc [data-jump-to]:hover { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 0.2em; }
+.pg-toc .num { font-size: 0.8125rem; font-weight: 450; }
 
 /* ── the four parts: a heavy rule, a numeral, a large heading and a line, apart from the sections' bars ── */
 .pg-part { margin-top: 2.25rem; scroll-margin-top: var(--top-h, 3.5rem); }
@@ -399,10 +405,13 @@
 .pg-cmp td:first-child { color: var(--ink-2); }
 
 @media (max-width: 900px) {
+  .pg-toc { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pg-two { grid-template-columns: minmax(0, 1fr); }
   .pg-career:not(.pg-rates) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
+  .pg-toc { grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+  .pg-toc-list { display: flex; flex-wrap: wrap; gap: 0.125rem 1rem; }
   .pg-sp-row { grid-template-columns: 5rem minmax(0, 1fr); }
   .pg-sp-sum { grid-column: 2; }
   .pg-castle .pg-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
