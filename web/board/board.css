@@ -28,14 +28,13 @@
 .b-drag { z-index: 5; }
 .b-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* the board wipes in diagonally from a1 when it first appears: a paper cover above everything shrinks away to the h8
-   corner. A cover, not a clip-path on the board, because a clip-path would also clip clicks. */
-.board.b-intro::before { content: ""; position: absolute; inset: 0; z-index: 7; background: var(--bg); pointer-events: none; animation: b-wipe 1s var(--ease) both; }
-@keyframes b-wipe {  /* the cover is everything above the line from (0, 100% − s) to (s, 100%): s runs 0 → 200% */
-  from { clip-path: polygon(0 100%, 0 100%, 300% 100%, 300% -300%, 0 -300%); }
-  60% { clip-path: polygon(0 -20%, 120% 100%, 300% 100%, 300% -300%, 0 -300%); }
-  to { clip-path: polygon(0 -100%, 200% 100%, 300% 100%, 300% -300%, 0 -300%); }
-}
+/* the board's first appearance (web/board/intro.js): a paper cover over everything, with a drawn grid on it; the 64
+   square covers shrink away, the lines fade, and the whole layer is removed. Pointer-events: none: the board is live
+   under it. Small boards fade a plain cover instead. */
+.b-intro { position: absolute; inset: 0; z-index: 7; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }
+.b-intro-fade { background: var(--bg); }
+.b-intro .ic { fill: var(--bg); }
+.b-intro .il { stroke: var(--ink); stroke-width: 1px; vector-effect: non-scaling-stroke; }
 
 /* ── pieces on the board: one square big, placed by transform ── */
 .pc { position: absolute; left: 0; top: 0; z-index: 1; width: 12.5%; height: 12.5%; }
