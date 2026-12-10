@@ -403,6 +403,48 @@ func TestLookupPausesSync(t *testing.T) {
 	}
 }
 
+// WithSite holds the site while fn runs (a running sync pauses, and goes on after), one fn at a time; a second one
+// waits for its turn, and gives up when its context ends.
+func TestWithSite(t *testing.T) {
+	h := newHarness(t)
+	h.add(t, store.Lichess, "Z_sl")
+	h.li.games = lichessGames(0, 3)
+	h.li.block = make(chan struct{})
+	h.m.Start(store.Lichess, "Z_sl")
+	<-h.li.block
+	in, out := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- h.m.WithSite(context.Background(), store.Lichess, func(ctx context.Context) error {
+			close(in)
+			<-out
+			return errors.New("fn's error")
+		})
+	}()
+	<-in
+	if st, _ := h.m.State(store.Lichess, "Z_sl"); st.State != StateQueued || !st.Paused {
+		t.Errorf("sync while the site is held: %+v", st)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	ran := false
+	err := h.m.WithSite(ctx, store.Lichess, func(context.Context) error { ran = true; return nil })
+	if !errors.Is(err, context.DeadlineExceeded) || ran {
+		t.Errorf("a second one while the first runs: ran %v, %v", ran, err)
+	}
+	h.li.block = nil
+	close(out)
+	if err := <-done; err == nil || err.Error() != "fn's error" {
+		t.Errorf("WithSite returned %v", err)
+	}
+	if st := h.wait(t); st.State != StateDone || st.Added != 3 {
+		t.Errorf("resumed: %+v", st)
+	}
+	if err := h.m.WithSite(context.Background(), store.Lichess, func(context.Context) error { return nil }); err != nil {
+		t.Errorf("after: %v", err)
+	}
+}
+
 // Cancelled and started again quickly: the old run's final "cancelled" must not overwrite the new "queued".
 func TestRestartAfterCancel(t *testing.T) {
 	h := newHarness(t)

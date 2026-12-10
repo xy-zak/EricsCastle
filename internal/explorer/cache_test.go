@@ -162,7 +162,8 @@ func TestCacheExpiry(t *testing.T) {
 
 func TestCacheLRU(t *testing.T) {
 	_, hs := counterExplorer(t)
-	c := NewCache(newMemStore())
+	st := newMemStore()
+	c := NewCache(st)
 	c.MaxEntries = 2
 	cl := testClient(hs.URL, "")
 	for _, n := range []int{1, 2, 3} {
@@ -170,16 +171,12 @@ func TestCacheLRU(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if len(c.items) != 2 {
-		t.Fatalf("%d answers in memory, want 2", len(c.items))
+	if n := c.results.Len(); n != 2 {
+		t.Fatalf("%d answers in memory, want 2", n)
 	}
-	if _, ok := c.items[Key(Query{DB: "masters", FEN: fen, Moves: 1})]; ok {
-		t.Error("the oldest answer is still in memory")
-	}
-	if _, ok := c.items[Key(Query{DB: "masters", FEN: fen, Moves: 3})]; !ok {
-		t.Error("the newest answer isn't in memory")
+	// which one goes is fetchcache's test; here the dropped answer is still on the disk
+	if _, ok := st.data["explorer/"+Key(Query{DB: "masters", FEN: fen, Moves: 1})]; !ok {
+		t.Error("the disk keeps the oldest answer")
 	}
 }
 

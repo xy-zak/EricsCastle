@@ -60,6 +60,7 @@ func newServerAt(t *testing.T, dir string, withEngine bool) *Server {
 		}
 	}})
 	s := New(st, index.New(st), eng, "test")
+	s.shelf.Catalogue = nil // a test server's shelf is only what the test puts on it (the catalogue's tests set their own)
 	sp.Store(s)
 	t.Cleanup(func() {
 		s.Close()

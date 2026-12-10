@@ -11,12 +11,11 @@
 // (brilliant moves, mates, milestones, the engines); Then and now. And the year in review, a card at a time (w).
 //
 // The numbers that need win % (ours, or Lichess's own evaluations) or our own analysis say how many games they rest
-// on, and the coverage line offers to analyse the rest. Each chart is drawn at its panel's width (progresskit.js) and
+// on, and the coverage line counts them. Each chart is drawn at its panel's width (progresskit.js) and
 // again when that changes; hovering a mark shows our card, and a mark for a game opens it in Analyse.
 import { S, app } from "../state.js";
-import { api, el, esc, toast, ask, dropdown, openDropdown, menuButton, motion, stored } from "../ui.js";
+import { api, el, esc, dropdown, openDropdown, menuButton, motion, stored } from "../ui.js";
 import { rangeSlider, nowMonth, nowDay, dayISO } from "../range.js";
-import { ensureEngine } from "../engine.js";
 import { t, th, num } from "../i18n/i18n.js";
 import { Cards, dayYear, moveHist } from "./progresskit.js";
 import { career, ratingJourney, ratingFacts, calendar, calendarWords, punchcard, fatigue, tilt, seriesName, speedName } from "./progresstime.js";
@@ -293,37 +292,12 @@ class Progress {
     return t(a.synced ? "progress.acct.syncedTip" : "progress.acct.goneTip", { name: a.name, site: SITES[a.site] || a.site });
   }
 
-  // the coverage line: what the numbers rest on, and Analyse the rest
+  // the coverage line: what the numbers rest on (how many games are analysed, how many have Lichess's evaluations)
   coverage() {
     const c = this.p.coverage, n = this.p.games, box = this.$("[data-cover]");
     if (!n) { box.innerHTML = ""; return; }
     box.innerHTML = `<span>${esc(t("progress.cover.analysed", { n: num(c.analysed), of: num(n) }))}</span>` +
-      (c.lichess ? `<span>${esc(t("progress.cover.lichess", { n: num(c.lichess) }))}</span>` : "") +
-      (c.unanalysed ? ` <button class="do go" type="button" data-rest data-tip="${esc(t("progress.cover.restTip"))}">${esc(t("progress.cover.rest", { n: c.unanalysed, count: num(c.unanalysed) }))}</button>` : "");
-    box.querySelector("[data-rest]")?.addEventListener("click", () => this.analyseRest(), { signal: this.signal });
-  }
-  // Analyse the rest: Analyse all with the library's filters nearest to these (your games, or the account's player on
-  // its site, or the games played here; the speed and the dates), unanalysed ones only. Many games ask first.
-  async analyseRest(again = false) {
-    const n = this.p?.coverage.unanalysed || 0;
-    if (!n) return;
-    if (!again && n > 100 && !(await ask(t("progress.cover.askTitle", { n, count: num(n) }), t("progress.cover.ask"), t("progress.cover.askYes"), "do go"))) return;
-    const body = { analysed: "no", sort: "-date" };
-    const a = this.f.account;
-    if (!a) body.owner = "mine";
-    else if (a === "local") { body.source = "local"; body.owner = "mine"; }
-    else { const [site, name] = a.split(":"); body.source = site; body.player = this.p.accounts.find((x) => x.key === a)?.name || name; if (this.f.colour) body.colour = this.f.colour; }
-    for (const k of ["speed", "from", "to"]) if (this.f[k]) body[k] = this.f[k];
-    try {
-      const res = await api("/api/analyse-all", { method: "POST", body });
-      toast(res.queued ? t("library.queue.queued", { n: res.queued, count: num(res.queued) }) : t("library.queue.nothing"), { action: res.queued ? [t("progress.cover.seeQueue"), () => app.go("library", "owner=mine")] : null });
-    } catch (err) {
-      if (err.status === 409 && !again) {
-        if (await ensureEngine("analyse")) this.analyseRest(true);
-        return;
-      }
-      toast(err.message);
-    }
+      (c.lichess ? `<span>${esc(t("progress.cover.lichess", { n: num(c.lichess) }))}</span>` : "");
   }
 
   // ── the sections: one builder per section, each its markup and the panels it registers ──

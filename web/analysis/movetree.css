@@ -1,0 +1,62 @@
+/* The move tree for reading (analysis/movetree.js): a chapter's comment, the mainline as running text with the current move
+   inked, and the variations as indented blocks of smaller, fainter type. The body font, a comfortable line height and
+   a line no longer than about 70 characters. The tree scrolls inside itself (the host gives it a height). */
+.movetree { position: relative; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; font-size: 1rem; line-height: 1.7; }
+/* more text below (above) the part in view: that edge fades out, alpha only (movetree.js sets more-end / more-start;
+   the move list's mask) */
+.movetree.more-end { mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5rem), transparent); }
+.movetree.more-start { mask-image: linear-gradient(to top, #000 calc(100% - 2.5rem), transparent); }
+.movetree.more-start.more-end { mask-image: linear-gradient(to bottom, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
+.movetree p { max-width: 70ch; margin: 0 0 0.75rem; overflow-wrap: anywhere; }
+.mt-intro { margin-bottom: 0.25rem; }
+.mt-c { color: var(--ink-2); }
+.mt-empty { margin: 0; font-size: 0.875rem; }
+
+/* the mainline: numbers faint, moves in ink; a number stays with its move */
+.mt-w { white-space: nowrap; }
+.mt-n { color: var(--faint); font-feature-settings: "tnum"; }
+.mt-m { display: inline-block; padding: 0 0.2em; margin: 0 -0.15em;  /* the box outgrows the text without moving it */
+  border: 0; background: none; color: var(--ink); font: inherit; font-weight: 500;
+  line-height: inherit; cursor: pointer; transition: background .2s, color .2s, --rond .3s var(--ease); }
+.mt-m:hover { background: var(--fill); --rond: 100; }
+.mt-m.cur { background: var(--ink); color: var(--bg); --rond: 100; }
+
+/* glyphs: a move's (! ? !! ?? !? ?!) in the move labels' colours, a position's (± = ∞ …) in the quiet ink; on the inked
+   move both take its colour, as an ink glyph would vanish */
+.mt-g { margin-left: 0.05em; font-weight: 700; color: var(--c); }
+.mt-blue { --c: var(--blue); }
+.mt-cyan { --c: var(--cyan); }
+.mt-orange { --c: var(--orange); }
+.mt-del { --c: var(--del); }
+.mt-violet { --c: var(--violet); }
+.mt-p { margin-left: 0.2em; font-family: var(--font), "Noto Sans Math", "Cambria Math", "STIX Two Math", "Segoe UI Symbol", sans-serif; font-weight: 400; color: var(--ink-2); }
+.mt-m.cur .mt-g, .mt-m.cur .mt-p { color: inherit; }
+
+/* a variation that leaves the mainline: indented under a hairline, smaller and fainter; its own variations are inline in
+   parentheses, and its comments the same type */
+.mt-var { margin: 0 0 0.75rem 0.75rem; padding-left: 0.75rem; border-left: 0.0625rem solid var(--line-2); font-size: 0.875rem; line-height: 1.6; }
+.mt-var p { margin-bottom: 0.5rem; color: var(--faint); }
+.mt-var .mt-m { color: var(--ink-2); font-weight: 400; }
+.mt-var .mt-m:hover { color: var(--ink); }
+.mt-var .mt-m.cur { color: var(--bg); }
+.mt-v { color: var(--faint); }
+.mt-ic { font-style: italic; }
+@media (max-width: 560px) { .mt-var { margin-left: 0.25rem; padding-left: 0.625rem; } }
+
+/* a note that is the reader's own (set with the notes option): a block of its own, a left border and a tint, headed by its
+   label; the border's colour is the "adds something" green. Inline, inside parentheses, the label leads the italic text. */
+.mt-note { max-width: 70ch; margin: 0 0 0.75rem; padding: 0.375rem 0.75rem 0.0625rem; border-left: 0.1875rem solid var(--add); background: var(--fill); }
+.mt-note p { margin: 0 0 0.5rem; }
+.mt-note .mt-nt, .mt-var .mt-note .mt-nt { color: var(--ink); }
+.mt-nl { font-size: 0.75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--add); }
+.mt-in .mt-nl { margin-right: 0.15em; }
+.mt-var .mt-note { margin-left: 0; }
+
+/* Analyse's two hooks (the reader has neither): Remove at the end of a top-level variation's block, and the analysis's label
+   marks after a mainline move (board.css's .ml-m rules, for this tree's moves) */
+.mt-vact { margin: 0 0 0.25rem; }
+.mt-vbtn { font-size: 0.75rem; }
+.mt-m .lab-mark { font-size: 0.75rem; margin-left: 0.25em; }
+.mt-m.cur .lab-box { scale: 1; border-radius: 16%; outline: .1em solid var(--bg); }
+.mt-m.cur .lab-outline .lab-box { box-shadow: inset 0 0 0 .12em var(--c); }
+.mt-m.cur .lab-mark b { opacity: 1; scale: 1; transition: opacity .2s .1s, scale .35s .06s var(--spring); }

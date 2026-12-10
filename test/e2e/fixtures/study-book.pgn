@@ -1,0 +1,19 @@
+[Event "Pawn structures in the Sicilian"]
+[Site "?"]
+[Date "2026.01.01"]
+[White "Study"]
+[Black "Book"]
+[Result "*"]
+[Annotator "Test Author"]
+[ECO "B20"]
+
+{ Chapter one: Black's c-pawn against White's e-pawn. } 1. e4 c5 2. Nf3 { The most common move. } d6 ( 2... Nc6 3. d4 ) 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 *
+
+[Event "A second chapter, with a slip"]
+[Site "?"]
+[Date "2026.01.01"]
+[White "Study"]
+[Black "Book"]
+[Result "*"]
+
+1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Rh3 5. e3 *

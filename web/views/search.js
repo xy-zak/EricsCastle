@@ -129,9 +129,9 @@ export class Search {
     this.box.innerHTML = `
       <p class="lede sy-note">${th("sync.find.note")}</p>
       <form class="sy-form" data-sform autocomplete="off" novalidate>
-        <div class="sy-tabs an-tabs" role="tablist" aria-label="${esc(t("sync.find.tabs"))}">
-          <button class="an-tab" type="button" role="tab" id="sy-tab-name" aria-controls="sy-panel-name" data-tab-btn="name" aria-selected="${!pos}" data-tip="${esc(t("sync.find.tabName"))}">${th("sync.find.tabName")}</button>
-          <button class="an-tab" type="button" role="tab" id="sy-tab-position" aria-controls="sy-panel-position" data-tab-btn="position" aria-selected="${pos}" data-tip="${esc(t("sync.find.tabPosition"))}">${th("sync.find.tabPosition")}</button>
+        <div class="sy-tabs bp-tabs" role="tablist" aria-label="${esc(t("sync.find.tabs"))}">
+          <button class="bp-tab" type="button" role="tab" id="sy-tab-name" aria-controls="sy-panel-name" data-tab-btn="name" aria-selected="${!pos}" data-tip="${esc(t("sync.find.tabName"))}">${th("sync.find.tabName")}</button>
+          <button class="bp-tab" type="button" role="tab" id="sy-tab-position" aria-controls="sy-panel-position" data-tab-btn="position" aria-selected="${pos}" data-tip="${esc(t("sync.find.tabPosition"))}">${th("sync.find.tabPosition")}</button>
         </div>
 
         <div class="sy-panel sy-panel-name" id="sy-panel-name" role="tabpanel" aria-labelledby="sy-tab-name" data-panel-name ${pos ? "hidden" : ""}>

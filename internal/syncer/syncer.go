@@ -127,15 +127,15 @@ var (
 type Syncer struct {
 	opt Options
 
-	mu       sync.Mutex
-	lookupMu sync.Mutex        // one look-up at a time, so two adds can't ask a site at once
-	states   map[string]*State // each player's newest state since the app started, by key
-	queue    []*job
-	running  *job
-	held     map[string]int // sites held by searches (Hold) and look-ups, and by how many
-	working  bool           // the worker goroutine is running
-	closed   bool
-	wg       sync.WaitGroup
+	mu      sync.Mutex
+	asking  chan struct{}     // one look-up (WithSite) at a time, so two can't ask a site at once; a send takes the turn
+	states  map[string]*State // each player's newest state since the app started, by key
+	queue   []*job
+	running *job
+	held    map[string]int // sites held by searches (Hold) and look-ups, and by how many
+	working bool           // the worker goroutine is running
+	closed  bool
+	wg      sync.WaitGroup
 }
 
 type job struct {
@@ -157,7 +157,7 @@ func newJob(k, site string) *job {
 
 // New makes the syncer. Nothing runs until a sync is started.
 func New(opt Options) *Syncer {
-	return &Syncer{opt: opt, states: map[string]*State{}, held: map[string]int{}}
+	return &Syncer{opt: opt, states: map[string]*State{}, held: map[string]int{}, asking: make(chan struct{}, 1)}
 }
 
 func key(site, name string) string { return site + "/" + strings.ToLower(name) }
@@ -594,32 +594,50 @@ func ratings[R any](in map[string]R, rating func(R) int) map[string]int {
 	return out
 }
 
+// WithSite runs fn, which asks site something for a person waiting on the answer (a look-up, a player card), with
+// the site held: a running sync of it pauses (saving its cursor) while fn asks, and goes on after. Only one fn runs
+// at a time, so two such questions can't be two requests at once; a second waits its turn, as long as ctx allows.
+// fn's error, or ctx's if it ended the wait, is returned.
+func (m *Syncer) WithSite(ctx context.Context, site string, fn func(ctx context.Context) error) error {
+	select {
+	case m.asking <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-m.asking }()
+	release, err := m.Hold(ctx, site)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return fn(ctx)
+}
+
 // Lookup asks site about player name, for adding them: the player as the library keeps them, with the site's
 // spelling of the name. Its errors are sentences that wrap ErrNoPlayer (no such player) or ErrUnreachable.
 func (m *Syncer) Lookup(ctx context.Context, site, name string) (store.Player, error) {
 	p := store.Player{Site: site, Name: name}
-	m.lookupMu.Lock() // two look-ups at once would be two requests to the site
-	defer m.lookupMu.Unlock()
-	release, err := m.Hold(ctx, site) // and a running sync of the site pauses (saving its cursor) while we ask
+	err := m.WithSite(ctx, site, func(ctx context.Context) error {
+		switch site {
+		case store.Lichess:
+			prof, err := m.opt.Clients.Lichess(nil).User(ctx, name)
+			if err != nil {
+				return siteError(ctx, err, site, name, false)
+			}
+			setLichess(&p, prof)
+		case store.ChessCom:
+			prof, err := m.opt.Clients.ChessCom(nil).Profile(ctx, name)
+			if err != nil {
+				return siteError(ctx, err, site, name, false)
+			}
+			setChessCom(&p, prof)
+		default:
+			return fmt.Errorf("syncer: no site %q", site)
+		}
+		return nil
+	})
 	if err != nil {
 		return p, err
-	}
-	defer release()
-	switch site {
-	case store.Lichess:
-		prof, err := m.opt.Clients.Lichess(nil).User(ctx, name)
-		if err != nil {
-			return p, siteError(ctx, err, site, name, false)
-		}
-		setLichess(&p, prof)
-	case store.ChessCom:
-		prof, err := m.opt.Clients.ChessCom(nil).Profile(ctx, name)
-		if err != nil {
-			return p, siteError(ctx, err, site, name, false)
-		}
-		setChessCom(&p, prof)
-	default:
-		return p, fmt.Errorf("syncer: no site %q", site)
 	}
 	if p.Name == "" || !strings.EqualFold(p.Name, name) {
 		p.Name = name // a profile that doesn't spell the name: the one asked for

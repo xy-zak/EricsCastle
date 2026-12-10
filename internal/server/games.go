@@ -67,11 +67,47 @@ type game struct {
 	Result  string            `json:"result"`
 	Source  string            `json:"source"`
 	Plies   []ply             `json:"plies"`
-	Opening *openings.Opening `json:"opening"` // the deepest named position reached
-	Row     index.Row         `json:"row"`
+	// The game's PGN variations (RAVs) that replay, each with the plies it leaves from and its moves.
+	Variations []variation       `json:"variations"`
+	Opening    *openings.Opening `json:"opening"` // the deepest named position reached
+	Row        index.Row         `json:"row"`
 	// The game's analysis (analysis/<id>.json) when it is of this mainline; stale when there is one of another.
 	Analysis      *analysis.Analysis `json:"analysis"`
 	AnalysisStale bool               `json:"analysisStale"`
+	// The game as a tree of moves (variations to any depth, comments, glyphs), only for an imported or local game with
+	// something the move list can't show (pgn.Game.Annotated); omitted for a plain game, one with only saved variations,
+	// and a game synced from Lichess or Chess.com (whose comments are the site's own analysis, said under the move list
+	// as before). A top-level
+	// variation's first node carries its n (the node's rav), so Remove can name it.
+	Tree *gameTree `json:"tree,omitempty"`
+}
+
+// gameTree is the part of a pgn.Tree the payload sends: the chapter route's shape (study.ChapterView's comment and
+// moves), which web/analysis/movetree.js reads.
+type gameTree struct {
+	Comment string      `json:"comment"` // before the first move, paragraphs kept
+	Moves   []*gameNode `json:"moves"`   // the alternatives for the first move; [0] is the mainline
+}
+
+// gameNode is a pgn.Node as the game payload sends it: the same fields but its position's key, which only a study's
+// notes are filed under (the chapter route sends it; Analyse reads none, and it is some 55 bytes a node). The
+// outer Key and Children shadow the node's own for encoding/json, an empty Key being left out.
+type gameNode struct {
+	*pgn.Node
+	Key      string      `json:"key,omitempty"`
+	Children []*gameNode `json:"children,omitempty"`
+}
+
+// gameNodes is nodes (a tree's alternatives) as the payload sends them.
+func gameNodes(nodes []*pgn.Node) []*gameNode {
+	if nodes == nil {
+		return nil
+	}
+	out := make([]*gameNode, len(nodes))
+	for i, n := range nodes {
+		out[i] = &gameNode{Node: n, Children: gameNodes(n.Children)}
+	}
+	return out
 }
 
 type ply struct {
@@ -86,8 +122,20 @@ type ply struct {
 	Opening *openings.Opening `json:"opening"` // the deepest named position so far
 }
 
+// variation is a saved variation in the game payload: At is the mainline ply it leaves from (0 before the first
+// move), and its plies are shaped as the mainline's, numbered from the game's start.
+type variation struct {
+	At    int   `json:"at"`
+	N     int   `json:"n"` // its place among the game's RAVs in the file, from 1: DELETE …/variations/{n}
+	Plies []ply `json:"plies"`
+}
+
 func (s *Server) apiGetGame(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	s.answerGame(w, r.PathValue("id"))
+}
+
+// answerGame sends game id's GET /api/games/{id} payload: the game as its file reads now, with its row.
+func (s *Server) answerGame(w http.ResponseWriter, id string) {
 	b, err := s.store.ReadGame(id)
 	if err != nil {
 		s.storeError(w, err)
@@ -121,7 +169,7 @@ func (s *Server) gamePayload(id string, g *pgn.Game, row index.Row) game {
 	out := game{
 		ID: id, Headers: map[string]string{}, Tags: [][2]string{},
 		Start: g.Start, Comment: g.Comment, Result: g.Result, Source: row.Source,
-		Plies: make([]ply, len(g.Plies)), Row: row,
+		Plies: make([]ply, len(g.Plies)), Variations: []variation{}, Row: row,
 	}
 	for _, t := range g.Tags {
 		if _, dup := out.Headers[t.Name]; !dup {
@@ -136,15 +184,41 @@ func (s *Server) gamePayload(id string, g *pgn.Game, row index.Row) game {
 		if named {
 			out.Opening = &o
 		}
-		out.Plies[i] = ply{
-			Ply: i + 1, SAN: p.SAN, UCI: p.UCI, FEN: p.FEN,
-			Clock: p.Clock, Comment: p.Comment, Book: inBook, Opening: out.Opening,
+		out.Plies[i] = makePly(i+1, p, inBook, out.Opening)
+	}
+	// A variation continues the mainline's book and opening from the ply it leaves from.
+	for _, v := range g.Variations {
+		inBook, opening := true, (*openings.Opening)(nil)
+		if v.At > 0 {
+			inBook, opening = out.Plies[v.At-1].Book, out.Plies[v.At-1].Opening
 		}
-		if p.Eval != "" {
-			out.Plies[i].Eval = &p.Eval
+		vp := variation{At: v.At, N: v.N, Plies: make([]ply, len(v.Plies))}
+		for i, p := range v.Plies {
+			o, named, book := openings.LookupKey(p.Key)
+			inBook = inBook && book
+			if named {
+				opening = &o
+			}
+			vp.Plies[i] = makePly(v.At+i+1, p, inBook, opening)
 		}
+		out.Variations = append(out.Variations, vp)
 	}
 	out.Analysis, out.AnalysisStale = s.gameAnalysis(id, g)
+	if row.Source != "lichess" && row.Source != "chesscom" && g.Annotated() {
+		if t, err := pgn.TreeOf(g); err == nil {
+			out.Tree = &gameTree{Comment: t.Comment, Moves: gameNodes(t.Moves)}
+		}
+	}
+	return out
+}
+
+// makePly is one ply of the payload, mainline or in a variation: n is its half-move number from the game's start.
+func makePly(n int, p pgn.Ply, book bool, opening *openings.Opening) ply {
+	out := ply{Ply: n, SAN: p.SAN, UCI: p.UCI, FEN: p.FEN, Clock: p.Clock, Comment: p.Comment, Book: book, Opening: opening}
+	if p.Eval != "" {
+		e := p.Eval
+		out.Eval = &e
+	}
 	return out
 }
 
@@ -163,7 +237,8 @@ func (s *Server) apiDeleteGame(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusConflict, errSyncedGame.With("name", p.Name, "site", store.SiteName(p.Site)))
 		return
 	}
-	if err := s.deleteGame(id); err != nil {
+	trash, err := s.deleteGame(id)
+	if err != nil {
 		s.storeError(w, err)
 		return
 	}
@@ -175,18 +250,19 @@ func (s *Server) apiDeleteGame(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, map[string]string{"trash": trash})
 }
 
-// deleteGame moves game id to the trash, and stops its analysis and drops it from the index. Its metadata in
-// library.json is the caller's (store.GamesDeleted, once for many games).
-func (s *Server) deleteGame(id string) error {
-	if err := s.store.DeleteGame(id); err != nil {
-		return err
+// deleteGame moves game id to the trash (its trash key is returned), and stops its analysis and drops it from the
+// index. Its metadata in library.json is the caller's (store.GamesDeleted, once for many games).
+func (s *Server) deleteGame(id string) (string, error) {
+	key, err := s.store.DeleteGame(id)
+	if err != nil {
+		return "", err
 	}
 	s.queue.Cancel(id) // a pass that ends anyway can't save: the store refuses an analysis without its game
 	s.index.Forget(id)
-	return nil
+	return key, nil
 }
 
 var errSyncedGame = msg.New("server.games.synced",
@@ -284,7 +360,7 @@ func (s *Server) apiDeleteGames(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	keeping := map[string]bool{}
-	var deleted []string
+	deleted, trash := []string{}, []string{}
 	kept := 0
 	var failed error
 	for _, id := range s.known(body.IDs) {
@@ -293,13 +369,15 @@ func (s *Server) apiDeleteGames(w http.ResponseWriter, r *http.Request) {
 			kept++
 			continue
 		}
-		if err := s.deleteGame(id); errors.Is(err, store.ErrNotFound) {
+		key, err := s.deleteGame(id)
+		if errors.Is(err, store.ErrNotFound) {
 			continue // gone meanwhile
 		} else if err != nil {
 			failed = err
 			break
 		}
 		deleted = append(deleted, id)
+		trash = append(trash, key)
 	}
 	if err := s.store.GamesDeleted(deleted); err != nil && failed == nil {
 		failed = err
@@ -322,7 +400,7 @@ func (s *Server) apiDeleteGames(w http.ResponseWriter, r *http.Request) {
 			out = append(out, account{p.Site, p.Name})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": len(deleted), "kept": kept, "accounts": out})
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": len(deleted), "kept": kept, "accounts": out, "trash": trash})
 }
 
 // apiFavourite marks games favourite, or not. Unknown ids are passed over; changed counts the games whose mark

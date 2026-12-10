@@ -32,7 +32,16 @@ export default {
   // ── die Zugliste, Varianten und Vorschauen ──
   "analyse.noMoves": "Noch keine Züge.",
   "analyse.variation": "Variante",
-  "analyse.exploring": "Du erkundest eine Variante. Sie wird nicht gespeichert.",
+  "analyse.variationSaved": "Gespeicherte Variante",
+  "analyse.exploring": "Du erkundest eine Variante.",
+  "analyse.var.save": "Variante speichern",
+  "analyse.var.remove": "Entfernen",
+  "analyse.var.removeTip": "Diese Variante aus der Partie entfernen",
+  "analyse.var.saved": "Variante gespeichert",
+  "analyse.var.removed": "Variante entfernt",
+  "analyse.var.removeTitle": "Die Variante entfernen?",
+  "analyse.var.removeText": "Sie wird aus dem PGN der Partie gelöscht. Die Partie bleibt.",
+  "analyse.var.atEnd": "Eine Variante ersetzt einen Zug der Partie: Diese beginnt am Ende.",
   "analyse.backToGame": "Zur Partie",
   "analyse.backToGameTip": "Zurück zur Partie",
   "analyse.backToMain": "Zur Hauptvariante",
@@ -81,6 +90,17 @@ export default {
   "analyse.book.recent": "Neueste Partien",
   "analyse.book.openTip": "In Andere Partien öffnen",
   "analyse.book.bar": "Weiß {white}%, Remis {draws}%, Schwarz {black}%",
+  // ── die Studien und die Wikibooks-Seite zur Stellung im Reiter Buch ──
+  "analyse.book.studies": "Deine Studien",
+  // {n}: die Nummer des Kapitels, wenn es keinen Namen hat
+  "analyse.book.studyChapter": "Kapitel {n}",
+  // {n}: wie viele Zeilen noch verborgen sind
+  "analyse.book.studyMore": "+ {n} weitere",
+  "analyse.book.wiki": "Wikibooks",
+  "analyse.book.wikiRead": "Auf Wikibooks lesen",
+  "analyse.book.wikiStudy": "In Studien lesen",
+  "analyse.book.wikiBusy": "Die Seite wird von Wikibooks geholt …",
+  "analyse.book.studyFailed": "Deine Studien und Wikibooks sind gerade nicht erreichbar.",
 
   // ── der Tab Engine: die Zustände der Engine ──
   "analyse.eng.toggle": "Die Engine an oder aus",
@@ -178,9 +198,10 @@ export default {
   "analyse.delete": "− Löschen",
   "analyse.deleteTip": "Diese Partie löschen",
   "analyse.deleteTitle": "Diese Partie löschen?",
-  "analyse.deleteText": "{white} – {black}, {date}. Die Datei der Partie wandert in den Ordner trash im Datenordner.",
-  "analyse.deleteTextNoDate": "{white} – {black}, ohne Datum. Die Datei der Partie wandert in den Ordner trash im Datenordner.",
-  "analyse.deleted": "Partie gelöscht. Die Datei liegt im Ordner trash im Datenordner.",
+  "analyse.deleteText": "{white} – {black}, {date}. Du kannst sie 30 Tage lang unter Einstellungen → Daten → Papierkorb wiederherstellen.",
+  "analyse.deleteTextNoDate": "{white} – {black}, ohne Datum. Du kannst sie 30 Tage lang unter Einstellungen → Daten → Papierkorb wiederherstellen.",
+  "analyse.deleted": "Partie gelöscht. Unter Einstellungen → Daten → Papierkorb wiederherstellen.",
+  "analyse.undo": "Rückgängig",
 
   // ── die Zugbewertungen (analysis/labels.js): das Wort und was es bedeutet ──
   "analyse.label.brilliant": "Brillant",
@@ -244,6 +265,9 @@ export default {
   "analyse.review.queued.one": "Erst wird {n} andere Partie analysiert.",
   "analyse.review.queued.other": "Erst werden {n} andere Partien analysiert.",
   "analyse.review.running": "Analysiere… {ply} von {plies} Zügen · {preset}",
+  // solange diese Partie hinter anderen wartet: sie jetzt beginnen; die laufende Partie geht zurück in die Warteschlange
+  "analyse.review.now": "Jetzt analysieren",
+  "analyse.review.nowTip": "Diese Partie jetzt analysieren: Die Partie, die gerade analysiert wird, geht zurück in die Warteschlange, als Nächste, und beginnt später von vorn",
   "analyse.review.stop": "Abbrechen",
   "analyse.review.stopTip": "Die Analyse dieser Partie abbrechen",
   "analyse.review.stopped": "Analyse abgebrochen.",
@@ -272,5 +296,4 @@ export default {
 
   // ── ein Fehlzug (Ungenauigkeit, Fehler, Verpasst, Patzer): der bessere Zug unter der Zugliste ──
   "analyse.slip.notYet": "Diese Partie ist noch nicht analysiert.",
-  "analyse.previewingBest": "Vorschau auf die bessere Variante, nach {move}. Zieh eine Figur, um von hier aus zu erkunden.",
 };

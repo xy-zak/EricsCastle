@@ -1,6 +1,6 @@
 // Analyse: one game, move by move (#/analyse/<id>, or #/analyse/<id>/<ply> at a move), or a free board (#/analyse, #/analyse/fen/<FEN>). The board
 // steps through the mainline; a move made on it starts a variation in memory, shown faint under the move it replaces.
-// The live engine (e, remembered) analyses whatever is on the board: the eval bar beside it, the top three lines in
+// The live engine (on or off, remembered) analyses whatever is on the board: the eval bar beside it, the top three lines in
 // the Engine tab (a move in a line previews that position), the best move as a green arrow and the second as a faint
 // one. The Book tab has the offline opening name and, under it, Lichess's explorer (M6): the games that reached the
 // position, with each move's record, from the masters database or Lichess's own (signed in, filtered by speed and
@@ -12,33 +12,39 @@
 // from this position opens the Explorer's Other games on the board's position.
 //
 // Game analysis (M4, a game only) is one section under the board. Its head has the depth (Quick / Standard /
-// Extensive: the analysisPreset setting itself) and [ Analyse game ], which queues the game on the server's
-// analysis queue; its progress comes over the socket, also when another window or the library started it, and a
+// Extensive: the analysisPreset setting itself) and [ Analyse game ], which starts the game at once on the server's
+// analysis queue (a game being analysed goes back in the line behind it; queued behind others, [ Analyse now ] does
+// the same); its progress comes over the socket, also when another window or the library started it, and a
 // finished analysis is loaded in place (the cursor, the variation and a preview stay). Analysed, every move has its
 // label (the move list's marks and the board's badge), the eval graph shows the game (hovering previews a position, a
 // click jumps), the summary under it sums each side up (accuracy, accuracy per phase, an estimated performance, label
 // counts), and on a slip (an inaccuracy, mistake, miss or blunder) the better move is an arrow in the label's colour,
-// wavy like every engine arrow (h previews its line). n / p go to the next and previous slip, v changes the graph's
-// axis, d downloads and c copies the annotated PGN.
+// wavy like every engine arrow. The summary's label counts go to the next slip of each kind; the PGN with the
+// analysis can be downloaded or copied. The keys: ← → step, ↑ ↓ (Home, End) go to the start and the end, F flips the
+// board, Esc ends a preview.
 //
 // This file is the view: the board and the cursor, the variation, previewing a line, the players' strips, the opening
-// and the Book tab, the game's actions and the keys. The live engine is analyselive.js (LiveEngine), game analysis
-// analysereview.js (Review); each is drawn into its part of the page and reads the cursor from the view.
+// and the Book tab, the game's actions and the keys. Its helpers, each drawn into its part of the page and reading
+// the cursor from the view: game analysis is analysereview.js (Review), the Book tab's studies and Wikibooks page
+// analysestudy.js (BookStudy), an imported game's own tree in place of the move list analysetree.js (TreeMoves). The
+// live engine is web/liveengine.js (LiveEngine), shared with the Study reader.
 import { S, app, ANALYSE_PLACE, fairLocked, fairSentence } from "../state.js";
 import { api, esc, motion, toast, ask, key, withKey, stored } from "../ui.js";
 import { Chess } from "../vendor/chess.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { label as labelOf } from "../analysis/labels.js";
-import { LiveEngine } from "./analyselive.js";
+import { LiveEngine } from "../liveengine.js";
 import { Review, reviewHTML } from "./analysereview.js";
+import { BookStudy } from "./analysestudy.js";
+import { TreeMoves } from "./analysetree.js";
 import { START, fullFen, startPly, checkSquare, pinned, checkPosition, replayLine } from "../position.js";
 import { longDate, resultText, tcText, clockText, colourName } from "../words.js";
 import { syncedToast } from "../accounts.js";
 import * as lichess from "../lichess.js";
 import { socket } from "../socket.js";
 import { rangeSlider } from "../range.js";
-import { boardKeysBack } from "./playkit.js";
+import { boardKeysBack } from "../board/keysback.js";
 import { t, th, has, num } from "../i18n/i18n.js";
 
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
@@ -90,7 +96,7 @@ export default {
 
 // open(): the analysis for the address; #/analyse alone is the place kept (else the free board at the start)
 function open(root, args, reloaded) {
-  root.innerHTML = `<section class="pad an-wait"><p class="lede faint">${th("analyse.opening")}</p></section>`;
+  root.innerHTML = `<section class="pad bp-wait"><p class="lede faint">${th("analyse.opening")}</p></section>`;
   const a = new Analysis(root);
   view = a;
   const k = kept;
@@ -137,6 +143,9 @@ class Analysis {
     this.ply = 0;         // the cursor on the mainline: 0 = the start position
     this.vr = null;       // the variation: { at: the mainline ply it leaves from, moves: [same shape as main] }
     this.vi = 0;          // the cursor in the variation: 0 = not in it, 1… = after vr.moves[vi - 1]
+    this.saved = [];      // the game's saved variations (the payload's), as { at, moves: [same shape as main] }
+    this.vrFrom = null;   // the saved variation the current one is (its index), or null
+    this.vrBase = [];     // its moves when it was taken, as UCI: another line is unsaved
     this.arrowsOn = true; // the user's right-button arrows shown
     this.looks = new Map();  // FEN → the openings lookup (a promise), so stepping back and forth asks once
     // the Book tab: its choices (remembered), the explorer's answers for them, and the Lichess account
@@ -146,12 +155,13 @@ class Analysis {
     this.bookSpeeds = storedList(BOOK_SPEEDS, SPEEDS_DEFAULT, SPEEDS);
     this.bookRatings = ratingSpan(storedList(BOOK_RATINGS, RATINGS_DEFAULT.map(String), RATINGS.map(String)).map(Number));
     this.bookMemo = new Map();  // (db, position, filters) → a promise of the explorer's answer
+    this.bookStudy = new BookStudy(() => !this.dead);  // the Book tab's studies and Wikibooks page (analysestudy.js)
     this.bookLast = null;      // { key, res }: the last answer shown (kept, dimmed, while the next one comes)
     this.sans = new Map();     // (fen, uci) → SAN, for the games lists
     this.account = null;      // the Lichess account view (GET /api/lichess/account), once per view
     this.accountOff = null;   // the socket's account handler
     this.accountLoading = false;
-    this.pv = null;       // previewing a line: { src: "engine" | "best", fen, at, line, ply, moves: [same shape as main] }; the cursor stays
+    this.pv = null;       // previewing an engine line: { fen, line, ply, moves: [same shape as main] }; the cursor stays
     this.peeking = false; // the graph's hovered move is on the board (the cursor stays)
     this.live = null;     // the live engine (LiveEngine), once the page is drawn
     this.review = null;   // game analysis (Review), a game only
@@ -178,6 +188,7 @@ class Analysis {
     this.game = g;
     this.start = g.start || START;
     this.main = g.plies.map((p) => ({ ...p, from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) }));
+    this.saved = savedVariations(g);
     this.place(k);
     this.build(k?.orientation === "black" ? "black" : "white");
     this.review.watch();
@@ -211,6 +222,7 @@ class Analysis {
         if (this.vi) this.ply = at;
       }
     }
+    this.followSaved();
   }
   // save(): what's on show, kept for the way back (on every draw: the cursor, a move made, a flip)
   save() {
@@ -220,8 +232,25 @@ class Analysis {
     keep(this.mode === "game" ? { kind: "game", id: this.game.id, ...at } : { kind: "free", start: this.start, main: this.main.map((m) => m.uci), ...at });
   }
 
+  // ── the game's saved variations: the current one is one of them while its moves are unchanged ──
+  followSaved() {
+    this.vrFrom = null;
+    this.vrBase = [];
+    if (!this.vr) return;
+    const uci = this.vr.moves.map((m) => m.uci);
+    const i = this.saved.findIndex((v) => v.at === this.vr.at && v.moves.length === uci.length && v.moves.every((m, j) => m.uci === uci[j]));
+    if (i >= 0) {
+      this.vrFrom = i;
+      this.vrBase = uci;
+    }
+  }
+  dirty() {
+    if (this.vrFrom == null) return true;
+    return this.vr.moves.length !== this.vrBase.length || this.vr.moves.some((m, i) => m.uci !== this.vrBase[i]);
+  }
+
   missing(msg) {
-    this.root.innerHTML = `<section class="pad an-wait"><p class="empty-big">${esc(msg)}</p>
+    this.root.innerHTML = `<section class="pad bp-wait"><p class="empty-big">${esc(msg)}</p>
       <p class="row"><a class="bk" href="#/library" data-tip="${esc(t("app.view.library"))}">${th("app.view.library")}</a><button class="bk" type="button" data-new data-tip="${esc(t("analyse.freeTip"))}">${th("analyse.freeBoard")}</button></p></section>`;
     this.root.querySelector("[data-new]").addEventListener("click", () => newAnalysis(this.root));  // #/analyse would be the place kept
   }
@@ -230,13 +259,13 @@ class Analysis {
   build(orientation = "white") {
     const g = this.game;
     this.root.innerHTML = `
-      <section class="an">
-        <div class="an-left">
-          <div class="an-col">
+      <section class="bp">
+        <div class="bp-left">
+          <div class="bp-col">
             <div class="an-strip" data-strip="top"></div>
-            <div class="an-bwrap"><div class="an-eval" data-evalbar data-tip="${esc(t("analyse.evalTip"))}"></div><div class="an-board" data-board></div></div>
+            <div class="bp-bwrap"><div class="bp-eval" data-evalbar data-tip="${esc(t("analyse.evalTip"))}"></div><div class="bp-board" data-board></div></div>
             <div class="an-strip" data-strip="bottom"></div>
-            <p class="row an-ctl">
+            <p class="row bp-ctl">
               <button class="bk" type="button" data-go="start" data-tip="${esc(t("analyse.start"))}" aria-label="${esc(t("analyse.start"))}">⇤</button>
               <button class="bk" type="button" data-go="prev" data-tip="${esc(t("analyse.prev"))}" aria-label="${esc(t("analyse.prev"))}">←</button>
               <button class="bk" type="button" data-go="next" data-tip="${esc(t("analyse.next"))}" aria-label="${esc(t("analyse.next"))}">→</button>
@@ -246,7 +275,7 @@ class Analysis {
             </p>
           </div>
         </div>
-        <div class="an-side">
+        <div class="bp-side an-side">
           <p class="an-new-row" data-newrow></p>
           <div class="an-h-moves"><h2 class="an-h">${th("analyse.moves")}</h2>${g ? this.starHTML() : ""}</div>
           <p class="an-open" data-open aria-live="polite">&nbsp;</p>
@@ -256,14 +285,14 @@ class Analysis {
           <p class="row an-var-row" data-pvrow hidden><span class="faint" data-pvtext></span>
             <button class="bk" type="button" data-go="pvback" data-tip="${esc(t("analyse.pvBackTip"))}">${th("analyse.pvBack")}</button></p>
           <p class="an-note" data-note hidden></p>
-          <div class="an-tools">
-            <div class="an-tabs" role="tablist" aria-label="${esc(t("analyse.tabs"))}">
-              <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-engine" id="an-tab-engine" data-tab="engine" data-tip="${esc(t("analyse.tab.engineTip"))}">${th("analyse.tab.engine")}</button>
-              <button class="an-tab" type="button" role="tab" aria-selected="false" aria-controls="an-book" id="an-tab-book" data-tab="book" data-tip="${esc(t("analyse.tab.bookTip"))}">${th("analyse.tab.book")}</button>
+          <div class="bp-tools">
+            <div class="bp-tabs" role="tablist" aria-label="${esc(t("analyse.tabs"))}">
+              <button class="bp-tab" type="button" role="tab" aria-selected="false" aria-controls="an-engine" id="an-tab-engine" data-tab="engine" data-tip="${esc(t("analyse.tab.engineTip"))}">${th("analyse.tab.engine")}</button>
+              <button class="bp-tab" type="button" role="tab" aria-selected="false" aria-controls="an-book" id="an-tab-book" data-tab="book" data-tip="${esc(t("analyse.tab.bookTip"))}">${th("analyse.tab.book")}</button>
             </div>
           </div>
-          <div class="an-engine" id="an-engine" role="tabpanel" aria-labelledby="an-tab-engine" data-engine>
-            <label class="check an-eng-on" data-tip="${esc(t("analyse.eng.toggle"))}"><input type="checkbox" data-eng-toggle> <span data-eng-name>Stockfish</span></label>
+          <div class="bp-engine" id="an-engine" role="tabpanel" aria-labelledby="an-tab-engine" data-engine>
+            <label class="check bp-eng-on" data-tip="${esc(t("analyse.eng.toggle"))}"><input type="checkbox" data-eng-toggle> <span data-eng-name>Stockfish</span></label>
             <div data-ep></div>
           </div>
           <div class="an-book" id="an-book" role="tabpanel" aria-labelledby="an-tab-book" data-book hidden></div>
@@ -287,7 +316,22 @@ class Analysis {
       onMove: (from, to, promotion) => this.played(from, to, promotion),
       promote: S.settings?.autoQueen ? () => "q" : undefined,
     });
-    this.ml = new MoveList(this.$("[data-moves]"), { onPick: (ply) => this.jump(ply), onPickVariation: (i) => this.jumpVar(i) });
+    this.ml = new MoveList(this.$("[data-moves]"), {
+      onPick: (ply) => this.jump(ply),
+      onPickVariation: (v, i) => this.pickVariation(v, i),
+      onVariationAction: (v, kind) => (kind === "save" ? this.saveVariation() : kind === "remove" ? this.removeVariation() : null),
+    });
+    // a game with its own variations and comments: its tree in place of the move list (analysetree.js)
+    this.tm = new TreeMoves(this.$("[data-moves]"), {
+      tree: () => (this.mode === "game" ? this.game?.tree : null),
+      cursor: () => ({ ply: this.ply, vr: this.vr, vi: this.vi, rav: this.vrFrom != null ? this.saved[this.vrFrom]?.n : 0 }),
+      saved: () => this.saved,
+      labels: () => this.main.map((_, i) => this.labelAt(i + 1) || ""),
+      jump: (k) => this.jump(k),
+      jumpSaved: (i, n) => this.jumpSaved(i, n),
+      enterLine: (at, nodes, vi) => this.enterLine(at, nodes, vi),
+      removeVariation: (i, leave) => this.removeVariation(i, leave),
+    });
     this.live = new LiveEngine(
       { bar: this.$("[data-evalbar]"), panel: this.$("[data-ep]"), toggle: this.$("[data-eng-toggle]"), name: this.$("[data-eng-name]") },
       { fen: () => this.fen, previewing: () => !!this.pv, endPreview: () => this.endPreview(), arrows: (o) => this.arrowsHere(o), showTab: () => this.tab("engine") },
@@ -366,7 +410,7 @@ class Analysis {
     this.pos = new Chess(this.fen);
     this.boardHere(animate);
     this.b.setOptions({ movable: this.pos.turn() === "w" ? "white" : "black" });
-    this.ml.current(this.vi ? this.vr.at : this.ply, this.vi);
+    this.markCursor();
     this.review?.cursor();
     this.$("[data-varrow]").hidden = !this.vi;
     this.strips();
@@ -447,6 +491,35 @@ class Analysis {
     this.vi = i;
     this.draw();
   }
+  // jumpSaved(n, i): into the game's n-th saved variation, at its move i (it becomes the current one)
+  jumpSaved(n, i) {
+    const v = this.saved[n];
+    if (!v) return;
+    this.vr = { at: v.at, moves: v.moves.slice() };
+    this.vrFrom = n;
+    this.vrBase = v.moves.map((m) => m.uci);
+    this.ply = v.at;
+    this.vi = Math.max(1, Math.min(i, v.moves.length));
+    this.renderMoves();
+    this.draw();
+  }
+  // enterLine(at, nodes, vi): the cursor into an unsaved line of tree nodes, leaving mainline ply `at`, at its vi-th move
+  enterLine(at, nodes, vi) {
+    this.vr = { at, moves: nodes.map((n) => blank({ san: n.san, uci: n.uci, fen: n.fen, from: n.uci.slice(0, 2), to: n.uci.slice(2, 4) })) };
+    this.vi = vi;
+    this.ply = at;
+    this.followSaved();
+    this.renderMoves();
+    this.draw();
+  }
+  // pickVariation(v, i): a move of the move list's v-th variation row: the current one, or a saved one (which
+  // becomes the current one)
+  pickVariation(v, i) {
+    const row = this.varRows?.[v];
+    if (!row) return;
+    if (row.current) return this.jumpVar(i);
+    if (row.n != null) this.jumpSaved(row.n, i);
+  }
   backToGame() {
     if (!this.vi) return;
     this.vi = 0;
@@ -476,10 +549,6 @@ class Analysis {
       return false;  // not legal: the board puts the piece back
     }
     const before = this.pv ? this.pv.moves.slice(0, this.pv.ply) : [];
-    if (this.pv?.src === "best") {  // the better line leaves the game before the slip
-      this.vi = 0;
-      this.ply = this.pv.at;
-    }
     let changed = false;
     for (const p of before) changed = this.addMove(p) || changed;
     changed = this.addMove({ san: mv.san, uci: from + to + (mv.promotion || ""), fen: this.pos.fen(), from, to }) || changed;
@@ -504,8 +573,70 @@ class Analysis {
       return true;
     }
     this.vr = { at: this.ply, moves: [p] };  // one variation at a time: a new one replaces the old
+    this.vrFrom = null;
+    this.vrBase = [];
     this.vi = 1;
     return true;
+  }
+
+  // ── saving the variation into the game's PGN (a game only) ──
+  async saveVariation() {
+    if (this.mode !== "game" || !this.vr) return;
+    if (this.vr.at >= this.main.length) return toast(t("analyse.var.atEnd"));
+    const id = this.game.id, at = this.vr.at, moves = this.vr.moves.map((m) => m.uci), old = this.vrFrom;
+    let g;
+    try {
+      g = await api(`/api/games/${encodeURIComponent(id)}/variations`, { method: "POST", body: { at, moves } });
+    } catch (err) {
+      return toast(err.message);
+    }
+    if (this.dead || this.game?.id !== id) return;
+    if (old != null) {
+      // a saved one grown into another line: the old one is replaced, not left beside it
+      try {
+        g = await api(`/api/games/${encodeURIComponent(id)}/variations/${this.saved[old].n}`, { method: "DELETE" });
+      } catch (err) {
+        toast(err.message);
+      }
+    }
+    if (this.dead || this.game?.id !== id) return;
+    this.applyGame(g);
+    toast(t("analyse.var.saved"));
+  }
+  // removeVariation(i): the i-th saved variation (the current one by default) out of the PGN; leave: the cursor goes
+  // back to the game (when it is in that variation, as it is by default)
+  async removeVariation(i = this.vrFrom, leave = i === this.vrFrom) {
+    if (this.mode !== "game" || i == null || !this.saved[i]) return;
+    const yes = await ask(t("analyse.var.removeTitle"), t("analyse.var.removeText"), t("analyse.var.remove"), "do stop");
+    if (!yes || this.dead) return;
+    const id = this.game.id, n = this.saved[i].n, at = this.saved[i].at;
+    let g;
+    try {
+      g = await api(`/api/games/${encodeURIComponent(id)}/variations/${n}`, { method: "DELETE" });
+    } catch (err) {
+      return toast(err.message);
+    }
+    if (this.dead || this.game?.id !== id) return;
+    if (leave) {
+      this.vr = null;
+      this.vi = 0;
+      this.vrFrom = null;
+      this.vrBase = [];
+      this.ply = Math.min(at, this.main.length);
+    }
+    this.applyGame(g);
+    this.draw(false);
+    toast(t("analyse.var.removed"));
+  }
+  // applyGame(g): the game payload after a variation was saved or removed, drawn in place: the cursor, the
+  // variation and the place kept stay.
+  applyGame(g) {
+    this.game = g;
+    this.saved = savedVariations(g);
+    this.followSaved();
+    this.renderMoves();
+    this.markCursor(true);
+    this.save();
   }
 
   // ── previewing an engine line: the board shows the line's position after move `ply`; the cursor stays ──
@@ -513,30 +644,20 @@ class Analysis {
     if (this.live.at !== this.fen) return;  // the lines on show are for another position
     const moves = lineMoves(this.fen, line.uci.slice(0, this.live.panel.plies));  // as far as the panel shows the line
     if (!moves.length) return;
-    this.pv = { src: "engine", fen: this.fen, line: i, ply: Math.max(1, Math.min(ply, moves.length)), moves };
-    this.drawPreview();
-  }
-  // previewing the better move's line on a slip: from the position before the slip (at: its mainline ply), so a move
-  // made from it explores from there
-  previewBest(ply) {
-    const s = this.review?.slipAt();
-    if (!s) return;
-    const fen = this.fenAt(s.ply - 1), moves = lineMoves(fen, s.best.uci);
-    if (!moves.length) return;
-    this.pv = { src: "best", fen, at: s.ply - 1, line: 0, ply: Math.max(1, Math.min(ply, moves.length)), moves };
+    this.pv = { fen: this.fen, line: i, ply: Math.max(1, Math.min(ply, moves.length)), moves };
     this.drawPreview();
   }
   drawPreview() {
-    const { src, line, ply, moves } = this.pv, m = moves[ply - 1];
+    const { line, ply, moves } = this.pv, m = moves[ply - 1];
     this.peeking = false;
     this.pos = new Chess(m.fen);
     this.b.set(m.fen, { lastMove: [m.from, m.to], check: checkSquare(this.pos), animate: true });
     this.b.arrows([]);  // the engine's arrows are about the position, not the preview
     this.b.setOptions({ movable: this.pos.turn() === "w" ? "white" : "black" });
-    this.live.panel.preview(src === "engine" ? line : null, ply);
+    this.live.panel.preview(line, ply);
     const fen = this.pv.fen.split(" "), first = fen[1] === "b", n = (+fen[5] || 1) + Math.floor((ply - 1 + (first ? 1 : 0)) / 2);
     const white = (ply % 2 === 1) !== first, move = `${n}${white ? "." : "…"} ${m.san}`;
-    this.$("[data-pvtext]").textContent = src === "engine" ? t("analyse.previewing", { line: line + 1, move }) : t("analyse.previewingBest", { move });
+    this.$("[data-pvtext]").textContent = t("analyse.previewing", { line: line + 1, move });
     this.$("[data-pvrow]").hidden = false;
     this.strips();
   }
@@ -556,10 +677,40 @@ class Analysis {
     this.$("[data-pvrow]").hidden = true;
   }
 
-  // ── the move list, and the variation under the move it replaces ──
+  // ── the move list, and the variations under the moves they replace ──
+  // With the game's tree on show the MoveList has no mainline and no saved variation, only the row of the line being
+  // explored (hidden when there is none).
   renderMoves() {
-    this.ml.set(this.main.map((p, i) => ({ san: p.san, label: this.labelAt(i + 1) })), this.startPly);
-    this.ml.variation(this.vr && { at: this.vr.at, plies: this.vr.moves });
+    this.tm.sync();
+    const tree = this.tm.on;
+    this.ml.set(tree ? [] : this.main.map((p, i) => ({ san: p.san, label: this.labelAt(i + 1) })), this.startPly);
+    this.varRows = this.variationRows();
+    this.ml.variations(this.varRows);
+    this.ml.root.hidden = tree && !this.varRows.length;
+  }
+  // markCursor(instant): the cursor's move inked in the tree, or in the move list. With a tree the list inks only the
+  // exploring row's move, and only when the tree doesn't have the one on show.
+  markCursor(instant = false) {
+    if (!this.tm.on) return this.ml.current(this.vi ? this.vr.at : this.ply, this.vi, instant);
+    this.ml.current(0, this.tm.cursor() ? 0 : this.vi, true);
+  }
+  // variationRows(): the saved variations, and the current one (with Save or Remove) in place of the saved one it is.
+  // The rows onPickVariation indexes into. With a tree: only the current one, and not when the tree has all of it.
+  variationRows() {
+    const list = [], tree = this.tm.on;
+    this.saved.forEach((v, i) => {
+      if (tree || (this.vr && i === this.vrFrom)) return;  // in the tree; or drawn as the current one
+      list.push({ at: v.at, plies: v.moves, saved: true, n: i });
+    });
+    if (this.vr && !(tree && this.tm.inTree(this.vr))) {
+      const actions = [];
+      if (this.mode === "game") {
+        if (this.dirty()) actions.push({ kind: "save", label: t("analyse.var.save"), tip: t("analyse.var.save") });
+        else if (this.vrFrom != null) actions.push({ kind: "remove", label: t("analyse.var.remove"), tip: t("analyse.var.remove") });
+      }
+      list.push({ at: this.vr.at, plies: this.vr.moves, current: true, saved: this.vrFrom != null && !this.dirty(), actions });
+    }
+    return list;
   }
 
   // ── the players above and below the board: name, Elo, captured material and the clock at this ply ──
@@ -597,7 +748,7 @@ class Analysis {
 
   // the comment on the move just played (game mode), under the move list
   note() {
-    const n = this.$("[data-note]"), text = this.vi ? "" : this.here?.comment || "";
+    const n = this.$("[data-note]"), text = this.vi || this.tm.on ? "" : this.here?.comment || "";  // the tree prints the comments
     n.hidden = !text;
     n.textContent = text;
   }
@@ -651,6 +802,7 @@ class Analysis {
     const key = this.bookKey(db, want);
     box.innerHTML = this.bookControlsHTML() + this.bookPanelHTML(key);
     this.mountRatings();
+    this.bookStudy.show(this.$("[data-book-study]"), want, () => seq === this.bookSeq && want === this.fen && this.tabName === "book");
     if (db === "lichess" && !this.signedIn()) return;  // the sign-in line; nothing is asked
     let res, err;
     try { res = await this.fetchExplorer(db, want); } catch (e) { err = e; }
@@ -699,6 +851,7 @@ class Analysis {
     const db = this.bookDB;
     const chip = (attr, value, on, label) => `<button class="an-bk-chip" type="button" ${attr}="${esc(value)}" aria-pressed="${on}">${esc(label)}</button>`;
     let h = `<div class="an-bk-open" data-book-open aria-live="polite"></div>
+      <div class="an-bk-study" data-book-study></div>
       <div class="an-bk-dbs" role="group" aria-label="${esc(t("analyse.book.database"))}">
       <button class="an-bk-db" type="button" data-db="masters" aria-pressed="${db === "masters"}">${th("analyse.book.masters")}</button>
       <button class="an-bk-db" type="button" data-db="lichess" aria-pressed="${db === "lichess"}">${th("analyse.book.lichess")}</button>
@@ -897,6 +1050,7 @@ class Analysis {
     const start = g.start || START;
     const same = start === this.start && g.plies.length === this.main.length && g.plies.every((p, i) => p.uci === this.main[i].uci);
     this.game = g;
+    this.saved = savedVariations(g);
     if (!same) {
       if (this.pv) this.endPreviewQuietly();
       this.start = start;
@@ -904,10 +1058,15 @@ class Analysis {
       this.main = g.plies.map((p) => ({ ...p, from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) }));
       this.vr = null;
       this.vi = 0;
+      this.vrFrom = null;
+      this.vrBase = [];
       this.ply = Math.min(this.ply, this.main.length);
       this.useAnalysis(g.analysis, g.analysisStale);
       this.draw(false);
-    } else this.useAnalysis(g.analysis, g.analysisStale);
+    } else {
+      this.followSaved();
+      this.useAnalysis(g.analysis, g.analysisStale);
+    }
     if (announce && this.review.an) toast(t("analyse.review.ready"));
   }
 
@@ -946,17 +1105,28 @@ class Analysis {
     const who = { white: h.White || t("app.white"), black: h.Black || t("app.black"), date: longDate(g.row?.date) };
     const yes = await ask(t("analyse.deleteTitle"), t(who.date ? "analyse.deleteText" : "analyse.deleteTextNoDate", who), t("analyse.delete"), "do stop");
     if (!yes || this.dead || this.game?.id !== g.id) return;
+    let res;
     try {
-      await api("/api/games/" + encodeURIComponent(g.id), { method: "DELETE" });
+      res = await api("/api/games/" + encodeURIComponent(g.id), { method: "DELETE" });
     } catch (err) {
       toast(err.message);
       return;
     }
     // the view may have moved to another game while the request was in flight
     if (this.dead || this.game?.id !== g.id) return;
-    toast(t("analyse.deleted"));
+    const id = g.id;
+    toast(t("analyse.deleted"), { action: res?.trash ? [t("analyse.undo"), () => this.undoDelete(res.trash, id)] : null });
     keep(null);
     app.go("library");
+  }
+  // Undo a delete: the game comes back from the trash, and opens in Analyse again
+  async undoDelete(key, id) {
+    try {
+      await api("/api/trash/restore", { method: "POST", body: { keys: [key] } });
+    } catch (err) {
+      return toast(err.message);
+    }
+    app.go("analyse", id);
   }
   // "lichess:z_sl" → the account as Live sync spells it (GET /api/players), in the toast
   async syncedSay(account) {
@@ -982,7 +1152,7 @@ class Analysis {
       const go = e.target.closest("[data-go]")?.dataset.go;
       const acts = { start: () => this.first(), prev: () => this.prev(), next: () => this.next(), end: () => this.last(), flip: () => this.flip(),
         arrows: () => this.toggleArrows(), back: () => this.backToGame(), delete: () => this.remove(), star: () => this.star(), play: () => this.playFromHere(), edit: () => this.editHere(),
-        pvback: () => this.endPreview(), analyse: () => this.review.analyse(), stop: () => this.review.stop(), download: () => this.review.download(),
+        pvback: () => this.endPreview(), analyse: () => this.review.analyse(), now: () => this.review.analyse(), stop: () => this.review.stop(), download: () => this.review.download(),
         copy: () => this.review.copy(), explore: () => this.explore() };
       if (go && acts[go]) return acts[go]();
       const dep = e.target.closest("[data-preset]");
@@ -1074,6 +1244,7 @@ class Analysis {
     document.removeEventListener("fairplay", this.onFairplay);
     this.b.destroy();
     this.ml.destroy();
+    this.tm.off();
     this.review?.destroy();  // the analysis and queue handlers, the graph
   }
 }
@@ -1090,6 +1261,8 @@ function terminationWord(term) {
 const lineMoves = (fen, ucis) => replayLine(new Chess(fen), ucis);
 // a move of a line made a mainline move (as the server sends a game's), for a free board's line or a variation
 const blank = (m) => ({ ...m, clock: null, comment: "", book: false, opening: null });
+// a game payload's saved variations, their plies as the mainline's
+const savedVariations = (g) => (g.variations || []).map((v) => ({ at: v.at, n: v.n, moves: v.plies.map((p) => ({ ...p, from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) })) }));
 
 // the rating bands from the lowest to the highest of a list: the slider picks a run of bands, so a stored list with
 // holes in it reads as the whole span

@@ -1,15 +1,18 @@
 // The move list: two columns (White, Black) with move numbers, the label's dot after a labelled move (it opens into a
 // square with the glyph on the current move), and the current move inked and rounded. Clicking a move picks it; the
-// current move is kept in view, clear of the fade. One variation can hang under the mainline move it replaces, in small
-// faint type, indented. Where more moves lie below (or above) the visible part, that edge fades out (board.css: the
-// root's more-end / more-start, the same alpha mask as the top bar's tabs).
+// current move is kept in view, clear of the fade. Variations hang under the mainline move they replace, in small faint
+// type, indented: the game's saved ones, and the one being explored (with its Save or Remove action). Where more moves
+// lie below (or above) the visible part, that edge fades out (board.css: the root's more-end / more-start, the same
+// alpha mask as the top bar's tabs).
 //
-//   const ml = new MoveList(el, { onPick: (ply) => …, onPickVariation: (i) => … });
+//   const ml = new MoveList(el, { onPick: (ply) => …, onPickVariation: (v, i) => …, onVariationAction: (v, kind) => … });
 //   ml.set(plies, startPly)   plies: [{ san, label? }]; startPly: the game's ply count at the start position
 //                             (0 normally; odd when Black moves first, which shows "12… e5")
-//   ml.variation(v)           v: { at, plies: [{ san }] }: a line leaving the mainline after ply `at`; null: none
+//   ml.variations(list)      list: [{ at, plies: [{ san }], current?, saved?, actions?: [{ kind, label, tip }] }]:
+//                             each a line leaving the mainline after ply `at` (0 = before the first move); current
+//                             is the one the cursor may be in; an action is a small button in its row
 //   ml.current(ply, vi = 0)   ply: 1 = after plies[0], 0 = the start position (nothing inked). vi > 0: the cursor is
-//                             on the variation's move vi (1-based), and mainline ply `ply` keeps a hairline frame
+//                             on the current variation's move vi (1-based), and mainline ply `ply` keeps a hairline frame
 //   ml.destroy()
 import { esc, motion } from "../ui.js";
 import { labelMark } from "./labels.js";
@@ -18,12 +21,14 @@ import { t } from "../i18n/i18n.js";
 const FADE = 2.5;  // rem: the depth of the fade at an edge with more beyond it (board.css)
 
 export class MoveList {
-  constructor(el, { onPick, onPickVariation } = {}) {
+  constructor(el, { onPick, onPickVariation, onVariationAction } = {}) {
     this.onPick = onPick;
     this.onPickVariation = onPickVariation;
+    this.onVariationAction = onVariationAction;
     this.plies = [];
     this.start = 0;
-    this.vr = null;
+    this.vrs = [];
+    this.cv = -1;  // the current variation's row
     this.cur = 0;
     this.vi = 0;
     this.root = document.createElement("div");
@@ -31,8 +36,10 @@ export class MoveList {
     el.appendChild(this.root);
     // one delegated listener for every move
     this.click = (e) => {
+      const act = e.target.closest("[data-vact]");
+      if (act && this.root.contains(act)) return this.onVariationAction?.(+act.dataset.v, act.dataset.vact);
       const v = e.target.closest("[data-vi]");
-      if (v && this.root.contains(v)) return this.onPickVariation?.(+v.dataset.vi);
+      if (v && this.root.contains(v)) return this.onPickVariation?.(+v.dataset.v, +v.dataset.vi);
       const b = e.target.closest("[data-ply]");
       if (b && this.root.contains(b)) this.onPick?.(+b.dataset.ply);
     };
@@ -53,8 +60,11 @@ export class MoveList {
     this.render();
   }
 
-  variation(v) {
-    this.vr = v && v.plies?.length ? { at: Math.max(0, v.at | 0), plies: v.plies } : null;
+  variations(list) {
+    this.vrs = (Array.isArray(list) ? list : [])
+      .filter((v) => v && v.plies?.length)
+      .map((v) => ({ ...v, at: Math.max(0, v.at | 0) }));
+    this.cv = this.vrs.findIndex((v) => v.current);
     this.render();
   }
 
@@ -67,44 +77,66 @@ export class MoveList {
       if (!white && i === 0) h += `<span class="ml-m ml-skip" aria-hidden="true">…</span>`;
       h += `<button class="ml-m" type="button" tabindex="-1" data-ply="${i + 1}"><span class="ml-san">${esc(m.san)}</span>${m.label ? labelMark(m.label) : ""}</button>`;
     });
-    this.root.innerHTML = this.plies.length ? `<div class="ml-grid" role="list">${h}</div>` : this.vr ? "" : `<p class="ml-empty faint">${esc(t("analyse.noMoves"))}</p>`;
-    if (this.vr) this.renderVariation();
+    this.root.innerHTML = this.plies.length ? `<div class="ml-grid" role="list">${h}</div>` : this.vrs.length ? "" : `<p class="ml-empty faint">${esc(t("analyse.noMoves"))}</p>`;
+    this.renderVariations();
     this.current(Math.min(this.cur, this.plies.length), this.vi, true);
     this.fade();
   }
 
-  // the variation as a row of its own, under the grid row holding the move it replaces (or at the end)
-  renderVariation() {
-    const { at, plies } = this.vr;
+  // every variation as a row of its own, under the mainline move it replaces (or at the end), in order
+  renderVariations() {
+    const grid = this.root.querySelector(".ml-grid");
+    const last = new Map();  // at → the last row put under that move
+    const rows = this.vrs.map((v, i) => [v, this.variationRow(v, i)]);
+    rows.sort((a, b) => a[0].at - b[0].at);
+    for (const [v, row] of rows) {
+      const before = last.get(v.at);
+      if (before) {
+        before.after(row);
+      } else {
+        const alt = grid?.querySelector(`[data-ply="${v.at + 1}"]`);
+        if (!alt) {
+          (grid || this.root).appendChild(row);
+        } else {
+          // a White move's row ends with Black's reply, if there is one
+          const partner = (this.start + v.at + 1) % 2 === 1 ? grid.querySelector(`[data-ply="${v.at + 2}"]`) : null;
+          (partner || alt).after(row);
+        }
+      }
+      last.set(v.at, row);
+    }
+  }
+
+  variationRow(v, i) {
     const row = document.createElement("div");
     row.className = "ml-var";
+    row.dataset.v = i;
+    if (v.current) row.dataset.cur = "1";
     row.setAttribute("role", "group");
-    row.setAttribute("aria-label", t("analyse.variation"));
+    row.setAttribute("aria-label", t(v.saved ? "analyse.variationSaved" : "analyse.variation"));
     let h = "";
-    plies.forEach((m, i) => {
-      const abs = this.start + at + i + 1, white = abs % 2 === 1;
-      if (white || i === 0) h += `<span class="ml-vn">${Math.ceil(abs / 2)}${white ? "." : "…"}</span>`;
-      h += `<button class="ml-vm" type="button" data-vi="${i + 1}">${esc(m.san)}</button>`;
+    v.plies.forEach((m, j) => {
+      const abs = this.start + v.at + j + 1, white = abs % 2 === 1;
+      if (white || j === 0) h += `<span class="ml-vn">${Math.ceil(abs / 2)}${white ? "." : "…"}</span>`;
+      h += `<button class="ml-vm" type="button" data-v="${i}" data-vi="${j + 1}">${esc(m.san)}</button>`;
     });
+    for (const a of v.actions || []) {
+      h += `<button class="bk ml-vact" type="button" data-v="${i}" data-vact="${esc(a.kind)}" data-tip="${esc(a.tip || a.label)}">${esc(a.label)}</button>`;
+    }
     row.innerHTML = h;
-    const grid = this.root.querySelector(".ml-grid");
-    const alt = grid?.querySelector(`[data-ply="${at + 1}"]`);
-    if (!alt) return (grid || this.root).appendChild(row);
-    // a White move's row ends with Black's reply, if there is one
-    const partner = (this.start + at + 1) % 2 === 1 ? grid.querySelector(`[data-ply="${at + 2}"]`) : null;
-    (partner || alt).after(row);
+    return row;
   }
 
   current(ply, vi = 0, instant = false) {
     this.cur = Math.max(0, ply | 0);
-    this.vi = this.vr ? Math.max(0, Math.min(vi | 0, this.vr.plies.length)) : 0;
+    this.vi = this.vrs.length ? Math.max(0, Math.min(vi | 0, this.vrs[this.cv]?.plies.length || 0)) : 0;
     this.root.querySelectorAll(".cur, .from").forEach((e) => e.classList.remove("cur", "from"));
     this.root.querySelector("[aria-current]")?.removeAttribute("aria-current");
     const main = this.cur ? this.root.querySelector(`[data-ply="${this.cur}"]`) : null;
     let b = main;
     if (this.vi) {
       main?.classList.add("from");  // where the variation leaves the mainline: a hairline frame
-      b = this.root.querySelector(`[data-vi="${this.vi}"]`);
+      b = this.root.querySelector(`[data-v="${this.cv}"][data-vi="${this.vi}"]`) || this.root.querySelector(`[data-vi="${this.vi}"]`);
     }
     const behavior = instant || motion() === "off" ? "instant" : "smooth";
     // The mainline is one tab stop: the move on show (the view's ← → move it). A variation's moves are each a stop,

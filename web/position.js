@@ -16,6 +16,10 @@ export function fullFen(fen) {
   return t.join(" ");
 }
 
+// A position without its counters: the first four FEN fields (the board, the side to move, castling, en passant). It is
+// how a position is asked about and looked up wherever the counters don't matter (the explorer, studies, Wikibooks).
+export const fenKey = (fen) => String(fen || "").trim().split(/\s+/).slice(0, 4).join(" ");
+
 // The game's ply count at a position, for move numbers: 0 at the start, odd when Black is to move.
 export function startPly(fen) {
   const [, turn, , , , full] = String(fen).split(" ");

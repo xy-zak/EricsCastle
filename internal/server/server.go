@@ -15,7 +15,10 @@ import (
 	"ericscastle/internal/msg"
 	"ericscastle/internal/search"
 	"ericscastle/internal/store"
+	"ericscastle/internal/study"
 	"ericscastle/internal/syncer"
+	"ericscastle/internal/tablebase"
+	"ericscastle/internal/wikibooks"
 	"ericscastle/web"
 )
 
@@ -59,6 +62,14 @@ type Server struct {
 	boards *boards // the live games: their streams, states and actions (board.go)
 
 	challenges *challenges // the challenge lobby: challenges, the seek, open challenges (challenge.go)
+
+	cards *cardCache // what the player cards were told, for a while (playercard.go)
+
+	shelf *study.Shelf // the Study tab's shelf, loaded on its first use (study.go)
+
+	tablebase *tablebase.Cache // the endgame tablebase's answers, in memory and on disk for good (tablebase.go)
+
+	wikibooks *wikibooks.Cache // Wikibooks' Chess Opening Theory pages, in memory and on disk for 30 days (wikibooks.go)
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
@@ -75,9 +86,18 @@ func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string)
 	s.boards = newBoards(s)
 	s.live = newLive(s)
 	s.challenges = newChallenges(s)
+	s.cards = newCardCache()
+	s.shelf = study.New(st)
+	s.shelf.Catalogue = study.Catalogue()
 	s.explorer = explorer.NewCache(st)
-	go func() { _, _ = st.PruneExplorerCache(explorer.MaxAge) }() // old answers are misses anyway; the folder would grow for ever
-	idx.OnAdded(s.autoAnalyseFound)                               // games the watcher finds
+	s.tablebase = tablebase.NewCache(st)
+	s.wikibooks = wikibooks.NewCache(st)
+	go func() { // old answers are misses anyway; the folders would grow for ever
+		_, _ = st.PruneCache("explorer", explorer.MaxAge, "pgn-") // a masters game's PGN never goes stale
+		_, _ = st.PruneCache("tablebase", tablebase.PruneAge)
+		_, _ = st.PruneCache("wikibooks", wikibooks.PruneAge)
+	}()
+	idx.OnAdded(s.autoAnalyseFound) // games the watcher finds
 	s.handler = s.guard(s.routes())
 	return s
 }
@@ -141,18 +161,47 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("POST /api/games/import", s.apiImport)
 	m.HandleFunc("POST /api/games/favourite", s.apiFavourite)
 	m.HandleFunc("POST /api/games/delete", s.apiDeleteGames)
+	m.HandleFunc("GET /api/trash", s.apiTrash)
+	m.HandleFunc("POST /api/trash/restore", s.apiRestoreTrash)
+	m.HandleFunc("DELETE /api/trash", s.apiEmptyTrash)
+	m.HandleFunc("DELETE /api/trash/{key}", s.apiDeleteTrash)
 	m.HandleFunc("GET /api/games/{id}", s.apiGetGame)
 	m.HandleFunc("DELETE /api/games/{id}", s.apiDeleteGame)
 	m.HandleFunc("GET /api/games/{id}/pgn", s.apiGamePGN)
+	m.HandleFunc("POST /api/games/{id}/variations", s.apiAddVariation)
+	m.HandleFunc("DELETE /api/games/{id}/variations/{n}", s.apiRemoveVariation)
 	m.HandleFunc("POST /api/games/{id}/analyse", s.apiAnalyse)
 	m.HandleFunc("DELETE /api/games/{id}/analyse", s.apiCancelAnalyse)
 	m.HandleFunc("POST /api/analyse-all", s.apiAnalyseAll)
 	m.HandleFunc("GET /api/analysis/queue", s.apiQueue)
 	m.HandleFunc("DELETE /api/analysis/queue", s.apiCancelQueue)
+
+	m.HandleFunc("GET /api/studies", s.apiStudies)
+	m.HandleFunc("GET /api/studies/at", s.unlessLocked(s.apiStudiesAt))
+	m.HandleFunc("POST /api/studies/import", s.apiStudyImport)
+	m.HandleFunc("POST /api/studies/lichess", s.apiStudyLichess)
+	m.HandleFunc("POST /api/studies/wikibooks", s.unlessLocked(s.apiStudyWikibooks))          // looks the position up by its moves
+	m.HandleFunc("GET /api/studies/wikibooks/preview", s.unlessLocked(s.apiWikibooksPreview)) // says whether a position is theory
+	m.HandleFunc("POST /api/studies/restore", s.apiStudyRestore)
+	m.HandleFunc("POST /api/studies/catalogue", s.apiStudyCatalogue)
+	m.HandleFunc("POST /api/studies/{id}/refresh", s.apiStudyRefresh)
+	m.HandleFunc("GET /api/studies/lichess/by/{user}", s.apiStudiesByUser)
+	m.HandleFunc("GET /api/studies/{id}/source", s.apiStudySource)
+	m.HandleFunc("GET /api/studies/{id}", s.apiStudy)
+	m.HandleFunc("PATCH /api/studies/{id}", s.apiStudyPatch)
+	m.HandleFunc("DELETE /api/studies/{id}", s.apiStudyDelete)
+	m.HandleFunc("GET /api/studies/{id}/chapters/{n}", s.unlessLocked(s.apiStudyChapter))
+	m.HandleFunc("GET /api/studies/{id}/pgn", s.unlessLocked(s.apiStudyPGN))
+	m.HandleFunc("PUT /api/studies/{id}/place", s.apiStudyPlace)
+	m.HandleFunc("PUT /api/studies/{id}/notes", s.apiStudyNote)
+	m.HandleFunc("DELETE /api/studies/{id}/orphans", s.apiStudyOrphans)
+
 	m.HandleFunc("GET /api/stats/progress", s.apiProgress)
 	m.HandleFunc("GET /api/openings", s.apiOpenings)
 	m.HandleFunc("GET /api/openings/suggest", s.apiOpeningsSuggest)
 	m.HandleFunc("GET /api/explorer", s.apiExplorer)
+	m.HandleFunc("GET /api/tablebase", s.unlessLocked(s.apiTablebase))
+	m.HandleFunc("GET /api/wikibooks", s.unlessLocked(s.apiWikibooks))
 	m.HandleFunc("GET /api/fairplay", s.apiFairplay)
 	m.HandleFunc("POST /api/lichess/handoff", s.apiLichessHandoff)
 	m.HandleFunc("DELETE /api/lichess/handoff", s.apiLichessHandoffOff)
@@ -173,6 +222,8 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("POST /api/lichess/challenges/{id}/accept", s.apiLichessChallengeAccept)
 	m.HandleFunc("POST /api/lichess/challenges/{id}/decline", s.apiLichessChallengeDecline)
 	m.HandleFunc("POST /api/lichess/challenges/{id}/cancel", s.apiLichessChallengeCancel)
+	m.HandleFunc("GET /api/lichess/players/{name}", s.apiLichessPlayer)
+	m.HandleFunc("GET /api/lichess/players/{name}/record", s.apiLichessRecord)
 
 	m.HandleFunc("GET /api/players", s.apiPlayers)
 	m.HandleFunc("POST /api/players", s.apiAddPlayer)

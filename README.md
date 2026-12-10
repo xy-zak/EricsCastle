@@ -1,14 +1,15 @@
 # Eric's Castle
 
-Eric's Castle is a chess library and analysis tool for Eric Bohlmann, made by Zak Silver-Lennard. It runs on your own computer: bring in your games from Lichess, Chess.com or any PGN file, go through each one with the Stockfish engine, and play a friend, the bot or a game on Lichess. One program, nothing to install, and everything kept as plain files.
+Eric's Castle is a chess library and analysis tool for Eric Bohlmann, made by Zak Silver-Lennard. It runs on your own computer: bring in your games from Lichess, Chess.com or any PGN file, go through each one with the Stockfish engine, read annotated studies, and play a friend, the bot or a game on Lichess. One program, nothing to install, and everything kept as plain files.
 
-**Status:** M0–M7 are done: every milestone in [the plan](docs/PLAN.md).
+**Status:** M0–M8 are done: every milestone in [the plan](docs/PLAN.md).
 
 | Tab | What you can do |
 |---|---|
 | **Explorer** | Keep your Lichess and Chess.com accounts in sync: Lichess accounts with Auto-sync on are checked for new games every minute while the app runs, as well as when it starts. Search anyone's games, by name or by position, and add the good ones. (Sign in to Lichess under Settings.) |
 | **Library** | Every game in one table: search, filter, sort, favourite, analyse or delete (with undo, and a trash kept 30 days). |
 | **Analyse** | Step through a game with opening names, Book moves, the engine's best lines and an eval bar. Analyse the whole game to label every move from Brilliant to Blunder, with accuracy and an eval graph. Save the variations you explore. |
+| **Study** | A shelf of annotated studies, read chapter by chapter with their side lines, the engine, the endgame tablebase and the Wikibooks page for the position. Add studies from a catalogue, a Lichess link or player, Wikibooks' *Chess Opening Theory*, or your own PGN books; they are kept on your computer. Write your own notes beside the book's. Analyse's Book tab shows which studies cover a position. |
 | **Play** | A friend on one screen, the bot (1320–3190 Elo), or a rated or casual game on Lichess. Clocks, takebacks, hints and any start position. Every finished game goes into the library. |
 | **Progress** | How your play changes over time: ratings, openings, opponents, accuracy, the clock, and a year in review. |
 
@@ -112,3 +113,5 @@ The two Go modules' licence texts are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_
 The chess pieces are our own.
 
 **Stockfish** isn't part of this repository or the program. The first time the engine is needed, Eric's Castle downloads Stockfish 19 unchanged from its [official release](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19), checks it against a pinned SHA-256, and keeps it in the data folder (`engine/stockfish-19/`, with its licence text, `Copying.txt`). Stockfish is free software by the Stockfish developers under the GNU General Public License version 3; its source is at [github.com/official-stockfish/Stockfish](https://github.com/official-stockfish/Stockfish). Settings links to both, and can use any other UCI engine you have instead.
+
+**Studies** you fetch are their authors' work, kept in your data folder (`studies/`) for your own use and never part of the program: a Lichess study is fetched from lichess.org when you ask for it, and the catalogue only points to studies there. Pages of [Wikibooks' *Chess Opening Theory*](https://en.wikibooks.org/wiki/Chess_Opening_Theory) are CC BY-SA 4.0 and fetched the same way, with their attribution kept in the text; only the list of page titles is built in.

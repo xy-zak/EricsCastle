@@ -21,7 +21,7 @@ import (
 // The server fixes the list sizes (12 moves; 15 top games for masters, 4 top
 // and 4 recent games for Lichess). The token is the sign-in's, read per
 // request; the Lichess database is refused while signed out, and a 401 marks
-// that token invalid. A 429 is a minute's back-off (the Cache does it).
+// that token invalid. A 429 is a minute's back-off (the Cache does it): 503 with Retry-After.
 //
 // Explorer's answers are public data; nothing of the person but the
 // User-Agent goes to the site.
@@ -93,7 +93,7 @@ func (s *Server) apiExplorer(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, explorer.ErrSignIn):
 		s.fail(w, http.StatusForbidden, errExplorerSignIn.With())
 	case errors.Is(err, explorer.ErrBusy):
-		s.fail(w, http.StatusServiceUnavailable, errExplorerBusy.With())
+		s.failBusy(w, errExplorerBusy.With(), s.explorer.RetryAfter())
 	default:
 		s.fail(w, http.StatusBadGateway, errExplorerFailed.With())
 	}

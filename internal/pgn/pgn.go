@@ -10,7 +10,9 @@
 //     depth, %escape lines, and Lichess's [%clk] and [%eval] commands;
 //   - errors that name the game (1-based) and the line.
 //
-// Only the mainline is replayed. Variations and comments stay in Game.Raw,
+// The mainline is replayed, and so is each top-level variation, into
+// Game.Variations (one that doesn't replay is skipped, never an error; the
+// variations inside it are left alone). Everything else stays in Game.Raw,
 // the game's own text, which is what the store keeps on disk.
 package pgn
 
@@ -51,14 +53,23 @@ type Ply struct {
 
 // Game is one parsed game.
 type Game struct {
-	Number  int    // 1-based position in the text it came from
-	Line    int    // the line it starts on
-	Tags    Tags   // in file order
-	Start   string // the start position's FEN (StartFEN unless there is a FEN tag)
-	Comment string // a comment before the first move
-	Plies   []Ply  // the mainline
-	Result  string // "1-0", "0-1", "1/2-1/2" or "*"
-	Raw     string // the game's own text with LF line endings: tags, movetext, variations, comments
+	Number     int         // 1-based position in the text it came from
+	Line       int         // the line it starts on
+	Tags       Tags        // in file order
+	Start      string      // the start position's FEN (StartFEN unless there is a FEN tag)
+	Comment    string      // a comment before the first move
+	Plies      []Ply       // the mainline
+	Variations []Variation // the top-level variations that replay, in file order
+	Result     string      // "1-0", "0-1", "1/2-1/2" or "*"
+	Raw        string      // the game's own text with LF line endings: tags, movetext, variations, comments
+}
+
+// Variation is a line of the game's own, an alternative to mainline move At+1: the RAV ( … ) a PGN file keeps
+// beside the mainline.
+type Variation struct {
+	At    int   // the mainline ply it leaves from: 0 is before the first move
+	N     int   // its place among the game's top-level RAVs in the file, from 1 (one that didn't replay counts too)
+	Plies []Ply // its moves, replayed from that position
 }
 
 // Error is a game that couldn't be read.

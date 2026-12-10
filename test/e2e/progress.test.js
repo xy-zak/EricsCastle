@@ -6,7 +6,7 @@
 // and console errors; screenshots in both themes and at 390 px. No engine: the analysis comes as Lichess's evals.
 const fs = require('fs');
 const path = require('path');
-const { ok, done, until, still, launch, watch, request } = require('./lib.js');
+const { ok, done, until, still, launch, watch, request, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';
 
@@ -103,6 +103,8 @@ function seed() {
   await settle();
   ok((await page.locator('.pg-results .pg-wdl i').count()) >= 2, 'the W/D/L bar');
   ok((await page.locator('.pg-rate').count()) === 2, 'a tile per rating (blitz, rapid)');
+  // the coverage line only counts: how many are analysed, how many have Lichess's evals, and no button to analyse the rest
+  ok(/\d+ of 44 games analysed/.test(await page.textContent('[data-cover]')) && /with Lichess's own evaluations/.test(await page.textContent('[data-cover]')) && !(await page.$('[data-cover] button, [data-rest]')), 'the coverage line counts the analysed games, with no Analyse the rest button: ' + await page.textContent('[data-cover]'));
   // the accounts
   const tabs = await page.locator('[data-account]').allTextContents();
   ok(tabs.length === 3 && /All your games/.test(tabs[0]) && /zak · Lichess/i.test(tabs[1]), `the accounts' tabs: ${tabs.join(' | ')}`);
@@ -185,7 +187,7 @@ function seed() {
   await page.goBack();
   await page.waitForSelector('.pg-gallery .pg-gal');
   await page.locator('.pg-gallery .pg-gal').first().click();
-  await page.waitForSelector('.an-wait, .board', { timeout: 10000 });
+  await page.waitForSelector('.bp-wait, .board', { timeout: 10000 });
   await page.waitForFunction(() => /^#\/analyse\/li-zk\d+$/.test(location.hash));
   ok(/^#\/analyse\/li-zk\d+$/.test(await hash()), `a mate opens its game in Analyse (${await hash()})`);
   await page.goto(BASE + '#/progress');
@@ -201,7 +203,7 @@ function seed() {
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction((first) => document.querySelector('.pg-yir-card .label')?.textContent !== first && document.querySelector('.pg-yir-dots i:nth-child(2)')?.className === 'on', first);
   ok((await page.textContent('.pg-yir-card .label')) !== first && (await page.locator('.pg-yir-dots i').nth(1).getAttribute('class')) === 'on', 'the year in review steps through its cards');
-  await page.screenshot({ path: OUT + 'progress-review.png' });
+  await snap(page, OUT + 'progress-review.png');
   await page.keyboard.press('Escape');
   await page.waitForSelector('dialog[open]', { state: 'hidden' });
 
@@ -220,12 +222,12 @@ function seed() {
     await page.evaluate((th) => { document.documentElement.dataset.theme = th; }, theme);
     await page.evaluate(() => scrollTo(0, 0));
     await still(page);
-    await page.screenshot({ path: OUT + `progress-${theme}.png`, fullPage: true });
+    await snap(page, OUT + `progress-${theme}.png`, { fullPage: true });
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'nothing runs off the side at 390 px');
-  await page.screenshot({ path: OUT + 'progress-390.png', fullPage: true });
+  await snap(page, OUT + 'progress-390.png', { fullPage: true });
   await page.setViewportSize({ width: 1280, height: 900 });
 
   // nothing matches: the empty state, and Clear filters brings everything back

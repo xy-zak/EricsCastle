@@ -155,6 +155,7 @@ func TestExplorerBusy(t *testing.T) {
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(errorOf(t, w.Body), "busy") {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
+	wantRetryAfter(t, w)
 }
 
 func TestExplorerBadParams(t *testing.T) {

@@ -341,6 +341,13 @@ td:first-child { font-weight: 600; }
 @keyframes ink-in { to { transform: none; } }
 .bar .bar-end { margin-left: auto; display: flex; align-items: center; gap: 1rem; }
 
+/* ── dropping files: a dashed teal outline over the page while files are dragged over it (ui.js pgnDropZone; Vopus's .step.drop) ── */
+.drop-veil { position: fixed; inset: 0.625rem; z-index: var(--z-toast); display: grid; place-items: center; border: 0.125rem dashed var(--add); background: color-mix(in srgb, var(--bg) 82%, transparent);
+  pointer-events: none; opacity: 0; transform: scale(1.01); transition: opacity .2s var(--ease), transform .3s var(--spring); }
+.drop-veil.on { opacity: 1; transform: none; }
+.drop-veil p { display: grid; gap: 0.25rem; justify-items: center; margin: 0; padding: 1rem 1.5rem; background: var(--bg); }
+.drop-veil .label { color: var(--add); font-size: 1.1875rem; font-weight: 650; }
+
 /* ── a progress hairline (Analyse, players, search, the Explorer): a thin rule that fills with ink (--p, 0–1) ── */
 .an-pbar { position: relative; height: 0.125rem; background: var(--line); overflow: hidden; }
 .an-pbar i { position: absolute; inset: 0; background: var(--ink); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform .35s var(--ease); }

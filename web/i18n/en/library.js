@@ -44,10 +44,7 @@ export default {
   "library.pasteFEN": "Paste FEN",
   "library.pasteFENNote": "a position to analyse",
   "library.choose": "Choose files",
-  "library.drop": "Drop to import",
   "library.dropNote": ".pgn files, one game or many each",
-  "library.onlyPGN": "Only .pgn files can be imported.",
-  "library.nothingThere": "Nothing to import there.",
 
   // ── the table: its columns, and the sort tooltips ("Sort by date · S next column, R reverse") ──
   "library.col.date": "Date",
@@ -136,7 +133,7 @@ export default {
   // the search field's name
   "library.key.search": "Search the games",
 
-  // ── analysis (M4): the Accuracy column, its filters and sort, Analyse all and the queue's line ──
+  // ── analysis (M4): the Accuracy column, its filters and sort, Analyse all selected and the queue's line ──
   "library.sortBy.accuracy": "Sort by accuracy",
   "library.filter.analysed": "Analysed",
   "library.filter.label": "Label",
@@ -155,18 +152,14 @@ export default {
   "library.acc.tip": "Accuracy: White {white}, Black {black}. Played like {wperf} and {bperf} (an estimate).",
   "library.acc.tipLabels": "{side}: {list}.",
   "library.acc.count": "{label} {n}",
-  // Analyse all, beside the queue's line
-  "library.analyseAll": "Analyse all",
-  "library.analyseAllTip": "Analyse every game here that isn't analysed yet",
-  "library.analyseAllTipN.one": "Analyse the {count} game here that isn't analysed yet",
-  "library.analyseAllTipN.other": "Analyse the {count} games here that aren't analysed yet",
-  "library.analyseAllNone": "Every game here is analysed",
-  // the queue's line: "Analysing Zak – Bob ▬ 12 of 80 half-moves · 14 more queued [ Cancel ]"; idle: "112 of 139 analysed"
+  // the queue's line: "Analysing Zak – Bob ▬ 12 of 80 half-moves · 14 more queued · about 25 min left [ Cancel ]"; idle: "112 of 139 analysed"
   "library.queue.game": "{white} – {black}",
   "library.queue.aGame": "a game",
   "library.queue.running": "Analysing {game}",
   "library.queue.auto": "Auto-analysing {game}",
   "library.queue.progress": "{ply} of {plies} half-moves",
+  // {time} is app.dur's: "about 25 min", "under a minute"
+  "library.queue.eta": "{time} left",
   "library.queue.more.one": "{count} more queued",
   "library.queue.more.other": "{count} more queued",
   "library.queue.waiting.one": "{count} game queued for analysis",
@@ -225,8 +218,10 @@ export default {
   "library.sel.all.one": "Select the {count} matching",
   "library.sel.all.other": "Select all {count} matching",
   "library.sel.allTip": "Every game the filters match, not only the ones shown",
-  "library.sel.analyse": "Analyse selected",
-  "library.sel.analyseTip": "Analyse the ticked games that aren't analysed yet, in the table's order",
+  "library.sel.analyse": "Analyse all selected",
+  "library.sel.analyseTip": "Analyse the ticked games that aren't analysed yet, in the table's order (at most {max} at a time)",
+  // the button's tip over the limit, and what pressing it says
+  "library.sel.analyseMax": "Analyse at most {max} games at a time: untick some",
   "library.sel.analyseNone": "Nothing to analyse: every ticked game is analysed or already waiting.",
   "library.sel.fav": "★ Favourite",
   "library.sel.favTip": "Make the ticked games favourites",
@@ -243,12 +238,15 @@ export default {
   // deleting: asks first; games of an account in Live sync stay (protected)
   "library.del.title.one": "Delete {count} game?",
   "library.del.title.other": "Delete {count} games?",
-  "library.del.text": "Their files and analysis go. This can't be undone from here (a deleted game's file is in the data folder's trash).",
-  "library.del.textKept.one": "Their files and analysis go. This can't be undone from here (a deleted game's file is in the data folder's trash). {count} synced game will stay.",
-  "library.del.textKept.other": "Their files and analysis go. This can't be undone from here (a deleted game's file is in the data folder's trash). {count} synced games will stay.",
+  "library.del.text": "Their files and analysis go. You can restore them from Settings → Data → Trash for 30 days.",
+  "library.del.textKept.one": "Their files and analysis go. You can restore them from Settings → Data → Trash for 30 days. {count} synced game will stay.",
+  "library.del.textKept.other": "Their files and analysis go. You can restore them from Settings → Data → Trash for 30 days. {count} synced games will stay.",
   "library.del.button": "− Delete",
   "library.del.done.one": "{count} game deleted.",
   "library.del.done.other": "{count} games deleted.",
+  "library.del.undo": "Undo",
+  "library.restore.one": "Restored {count} game.",
+  "library.restore.other": "Restored {count} games.",
   // {names}: "Z_sl", "Z_sl and erik", "Z_sl, erik and Bob"
   "library.del.synced": "Synced games can't be deleted. Remove {names} from Live sync on the Explorer tab first: their games stay, and can then be deleted.",
   "library.del.and": "{list} and {last}",

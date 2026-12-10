@@ -16,7 +16,8 @@ import { START, startPly, checkSquare, pinned, replayLine } from "../position.js
 import { clockText, colourName } from "../words.js";
 import { setupScreen } from "./playsetup.js";
 import { liveScreen } from "./playlive.js";
-import { LOW, other, side, stripHTML, material, paintCaps, statusButton, lookingBack, premoveDests, Premove, boardKeysBack } from "./playkit.js";
+import { LOW, other, side, stripHTML, material, paintCaps, statusButton, lookingBack, premoveDests, Premove } from "./playkit.js";
+import { boardKeysBack } from "../board/keysback.js";
 import { t, th } from "../i18n/i18n.js";
 
 // the bot's feel comes from the server (/api/info): the wait before its move shows, and the share of its clock that

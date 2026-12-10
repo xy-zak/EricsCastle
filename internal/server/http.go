@@ -9,9 +9,12 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"math"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -61,6 +64,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // any other error keeps its own words.
 func (s *Server) fail(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, map[string]string{"error": s.say(err)})
+}
+
+// failBusy answers 503 Service Unavailable for a public site (the explorer, the tablebase, Wikibooks) that is being
+// left alone after a busy answer, with Retry-After the seconds of the wait that are left (rounded up, at least 1).
+func (s *Server) failBusy(w http.ResponseWriter, err error, left time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(left.Seconds())))))
+	s.fail(w, http.StatusServiceUnavailable, err)
 }
 
 // storeError answers with a store error's sentence: 404, 400 or 409 for the store's sentinels, 500 for anything

@@ -36,14 +36,16 @@ func (s *Store) WriteCache(name string, v any) error {
 	return fsutil.WriteAtomic(s.cachePath(name), b)
 }
 
-// PruneExplorerCache removes the explorer's cached answers
-// (cache/explorer/*.json) older than maxAge, and returns how many it removed.
-// It runs once when the server starts: an old answer is a miss anyway, and the
-// folder would otherwise grow for ever. A masters game's PGN (pgn-<id>.json) is
-// kept: a past game never changes, so it never goes stale.
-func (s *Store) PruneExplorerCache(maxAge time.Duration) (int, error) {
-	dir := filepath.Join(s.root, cacheDir, "explorer")
-	entries, err := os.ReadDir(dir)
+// PruneCache removes the files in cache/<dir> (name.json) that were written
+// more than maxAge ago, and returns how many it removed. A name that starts
+// with one of keep is left alone. The caches of the public sites (explorer,
+// tablebase, Wikibooks) run it once when the server starts: an old file is a
+// miss anyway (or, for the tablebase, a position nobody asks about), and the
+// folder would otherwise grow for ever. The age is the file's last write, not
+// its last read.
+func (s *Store) PruneCache(dir string, maxAge time.Duration, keep ...string) (int, error) {
+	path := filepath.Join(s.root, cacheDir, dir)
+	entries, err := os.ReadDir(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
 	}
@@ -53,19 +55,28 @@ func (s *Store) PruneExplorerCache(maxAge time.Duration) (int, error) {
 	cutoff := time.Now().Add(-maxAge)
 	removed := 0
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), "pgn-") {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || hasPrefix(e.Name(), keep) {
 			continue
 		}
 		info, err := e.Info()
 		if err != nil || !info.ModTime().Before(cutoff) {
 			continue
 		}
-		if err := os.Remove(filepath.Join(dir, e.Name())); err == nil {
+		if err := os.Remove(filepath.Join(path, e.Name())); err == nil {
 			removed++
 		}
 	}
 	if removed > 0 {
-		fsutil.SyncDir(dir)
+		fsutil.SyncDir(path)
 	}
 	return removed, nil
+}
+
+func hasPrefix(name string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
 }

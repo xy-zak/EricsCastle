@@ -1,7 +1,9 @@
-// LiveEngine: Analyse's live engine. It owns the eval bar beside the board, the Engine tab's panel and its on/off box,
-// and its own state machine over the socket: each position the cursor stops on is asked about (DEBOUNCE ms), the
-// answers fill the bar, the panel and the green arrows, and a stop, a missing engine, an install or another window
-// taking the engine are said in the panel. A window out of sight stops its analysis until it's back.
+// LiveEngine: the live engine of a board view (Analyse's and the Study reader's). It owns the eval bar beside the
+// board, the Engine tab's panel and its on/off box, and its own state machine over the socket: each position the
+// cursor stops on is asked about (DEBOUNCE ms), the answers fill the bar, the panel and the green arrows, and a stop,
+// a missing engine, an install or another window taking the engine are said in the panel. A window out of sight stops
+// its analysis until it's back. On or off is remembered under a key each view gives (options.key; Analyse's is the
+// default). Its words are the catalog's analyse.eng.* ones, which any view may look up.
 //
 // The view tells it where the cursor is (here()) and gives it what it can't know:
 //   fen()         the cursor's position (not a previewed line's)
@@ -9,28 +11,30 @@
 //   endPreview()  leave that preview, drawing the cursor again (which calls here())
 //   arrows(opts)  draw the board's program arrows again; { engine: false } leaves the engine's out
 //   showTab()     show the Engine tab
-import { t } from "../i18n/i18n.js";
-import { fairLocked, fairSentence } from "../state.js";
-import { stored } from "../ui.js";
-import { Chess } from "../vendor/chess.js";
-import { socket } from "../socket.js";
-import { engine, onEngine, ensureEngine, mb } from "../engine.js";
-import { EvalBar, winPct, evalScore } from "../analysis/evalbar.js";
-import { EnginePanel } from "../analysis/enginepanel.js";
+import { t } from "./i18n/i18n.js";
+import { fairLocked, fairSentence } from "./state.js";
+import { stored } from "./ui.js";
+import { Chess } from "./vendor/chess.js";
+import { socket } from "./socket.js";
+import { engine, onEngine, ensureEngine, mb } from "./engine.js";
+import { EvalBar, winPct, evalScore } from "./analysis/evalbar.js";
+import { EnginePanel } from "./analysis/enginepanel.js";
 
 const DEBOUNCE = 120;  // ms on a position before the live engine is asked about it, so stepping fast asks once
 const REPLACED = t("analyse.eng.replaced");
 
-// on or off is remembered by this browser (off the very first time)
+// on or off is remembered by this browser (off the very first time), under the view's own key
 const ENGINE_ON = "ericscastle.analyse.engine";
 
 export class LiveEngine {
   // els: { bar, panel, toggle, name } (the eval bar's host, the panel's host, the on/off checkbox, the engine's name)
-  constructor(els, host, { orientation = "white", onPreview } = {}) {
+  // options: orientation, onPreview(line, ply, …) (a move of a line was picked), key (where on or off is remembered)
+  constructor(els, host, { orientation = "white", onPreview, key = ENGINE_ON } = {}) {
     this.host = host;
     this.els = els;
+    this.key = key;
     this.dead = false;
-    this.on = stored.text(ENGINE_ON, "off") === "on";
+    this.on = stored.text(key, "off") === "on";
     this.bar = new EvalBar(els.bar, { orientation });
     this.panel = new EnginePanel(els.panel, { onPreview });
     els.toggle.checked = this.on;
@@ -77,7 +81,7 @@ export class LiveEngine {
     if (fairLocked()) { this.fairplay(); return; }
     if (on === this.on) return;
     this.on = on;
-    stored.setText(ENGINE_ON, on ? "on" : "off");
+    stored.setText(this.key, on ? "on" : "off");
     this.els.toggle.checked = on;
     if (on) {
       this.host.showTab();

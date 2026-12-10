@@ -1,0 +1,27 @@
+[Event "Notes test: The Spanish"]
+[StudyName "Notes test"]
+[ChapterName "The Spanish"]
+[Orientation "white"]
+[Result "*"]
+
+{ The chapter's own opening words. } 1. e4 { The king's pawn. } ( 1. Nf3 e5 2. e4 Nc6 3. Bb5 ( 3. Bc4 Bc5 ) ) 1... e5 2. Nf3 Nc6 3. Bb5 { The Ruy Lopez. } 3... a6 ( 3... Nf6 { The Berlin. } 4. O-O ) 4. Ba4 *
+
+
+[Event "Notes test: Queen ending"]
+[StudyName "Notes test"]
+[ChapterName "Queen ending"]
+[Orientation "white"]
+[SetUp "1"]
+[FEN "8/8/8/4k3/8/8/2Q5/4K3 w - - 0 1"]
+[Result "*"]
+
+{ A queen and a king against a king: a win. } *
+
+
+[Event "Notes test: Short"]
+[StudyName "Notes test"]
+[ChapterName "Short"]
+[Orientation "black"]
+[Result "*"]
+
+1. d4 d5 2. c4 e6 *

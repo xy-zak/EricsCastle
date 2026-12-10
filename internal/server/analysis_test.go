@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -68,6 +69,8 @@ type queueJSON struct {
 	} `json:"running"`
 	Queued []string `json:"queued"`
 	Auto   bool     `json:"auto"`
+	Left   int      `json:"left"`
+	ETA    int      `json:"eta"`
 }
 
 func queueOf(t *testing.T, s *Server) queueJSON {
@@ -98,7 +101,7 @@ func TestAnalyseNeedsEngine(t *testing.T) {
 	if w.Code != http.StatusConflict || errorOf(t, w.Body) != "The engine isn't installed yet." {
 		t.Errorf("no engine: %d %s", w.Code, w.Body)
 	}
-	if w := do(s, "POST", "/api/analyse-all", `{}`, jsonHdr); w.Code != http.StatusConflict {
+	if w := do(s, "POST", "/api/analyse-all", `{"ids":["`+id+`"]}`, jsonHdr); w.Code != http.StatusConflict {
 		t.Errorf("analyse all without an engine: %d %s", w.Code, w.Body)
 	}
 	// Auto-analyse never installs the engine: an import with it on leaves the engine missing and the queue empty.
@@ -133,6 +136,9 @@ func TestAnalyseBadRequests(t *testing.T) {
 		{"POST", "/api/analyse-all", `{"q":["x"]}`, 400, "Q must be a word or a number."},
 		{"POST", "/api/analyse-all", `{"ids":"x"}`, 400, "The ticked games must be a list of game ids."},
 		{"POST", "/api/analyse-all", `{"ids":[1]}`, 400, "The ticked games must be a list of game ids."},
+		{"POST", "/api/analyse-all", `{}`, 400, "The ticked games must be a list of game ids."},
+		{"POST", "/api/analyse-all", `{"ids":[]}`, 400, "The ticked games must be a list of game ids."},
+		{"POST", "/api/analyse-all", `{"ids":null}`, 400, "The ticked games must be a list of game ids."},
 		{"POST", "/api/analyse-all", `{"preset":"huge"}`, 400, "The analysis depth must be quick, standard or deep."},
 		{"POST", "/api/analyse-all", `{"presett":"deep"}`, 400, "Presett must be a word or a number."},
 		{"GET", "/api/games/" + id + "/pgn?annotated=1", ``, 404, "Game " + id + " hasn't been analysed yet."},
@@ -257,14 +263,15 @@ func TestAnalyseGame(t *testing.T) {
 	if w := do(s, "GET", "/api/games/"+id+"/pgn?annotated=1", "", nil); w.Code != http.StatusConflict {
 		t.Errorf("stale annotated: %d %s", w.Code, w.Body)
 	}
-	// Analyse all queues it again (it counts as not analysed).
-	if w := do(s, "POST", "/api/analyse-all", `{"preset":"quick"}`, jsonHdr); w.Body.String() != `{"queued":1}`+"\n" {
+	// Analyse all selected queues it again (it counts as not analysed).
+	if w := do(s, "POST", "/api/analyse-all", `{"preset":"quick","ids":["`+id+`"]}`, jsonHdr); w.Body.String() != `{"queued":1}`+"\n" {
 		t.Errorf("analyse all: %s", w.Body)
 	}
 	until(t, "analysed again", func() bool { return gameOf(t, s, id).Analysis != nil })
 }
 
-// The queue: a game asked for on its own goes first; Analyse all in the table's order; cancelling one and all.
+// The queue: a game asked for on its own starts at once (the running one waits behind it); Analyse all selected in
+// the table's order; cancelling one and all.
 func TestAnalysisQueueRoutes(t *testing.T) {
 	t.Setenv(enginetest.EnvDelay, "15ms") // each position takes a while
 	s := newEngineServer(t)
@@ -273,8 +280,8 @@ func TestAnalysisQueueRoutes(t *testing.T) {
 	for i, d := range []string{"2026.01.01", "2026.01.02", "2026.01.03", "2026.01.04"} {
 		ids = append(ids, importOne(t, s, strings.Replace(strings.Replace(longGame, "2026.12.02", d, 1), "Long", "P"+string(rune('a'+i)), 1)))
 	}
-	// Analyse all, oldest first by the table's sort: a, b, c, d.
-	w := do(s, "POST", "/api/analyse-all", `{"sort":"date","preset":"quick"}`, jsonHdr)
+	// Analyse all selected, oldest first by the table's sort: a, b, c, d (ticked in any order).
+	w := do(s, "POST", "/api/analyse-all", `{"sort":"date","preset":"quick","ids":["`+strings.Join([]string{ids[3], ids[1], ids[0], ids[2]}, `","`)+`"]}`, jsonHdr)
 	if w.Body.String() != `{"queued":4}`+"\n" {
 		t.Fatalf("analyse all: %s", w.Body)
 	}
@@ -283,24 +290,27 @@ func TestAnalysisQueueRoutes(t *testing.T) {
 	if !slices.Equal(q.Queued, ids[1:]) || q.Auto || q.Running.Plies != 40 || q.Running.Preset != "quick" {
 		t.Errorf("queue %+v", q)
 	}
-	// d asked for on its own: to the front (one job ahead of it, the running one).
+	// d asked for on its own: it starts now, and a, which was running, waits right behind it.
 	w = do(s, "POST", "/api/games/"+ids[3]+"/analyse", `{"preset":"quick"}`, jsonHdr)
-	if w.Code != 202 || w.Body.String() != `{"position":1,"queued":true}`+"\n" {
+	if w.Code != 202 || w.Body.String() != `{"position":0,"queued":true}`+"\n" {
 		t.Errorf("analyse d: %d %s", w.Code, w.Body)
 	}
-	if q := queueOf(t, s); !slices.Equal(q.Queued, []string{ids[3], ids[1], ids[2]}) {
-		t.Errorf("after d: %v", q.Queued)
+	until(t, "d running", func() bool { q := queueOf(t, s); return q.Running != nil && q.Running.ID == ids[3] })
+	if q := queueOf(t, s); !slices.Equal(q.Queued, []string{ids[0], ids[1], ids[2]}) || q.Left != 4 {
+		t.Errorf("after d: %+v", q)
 	}
 	// Asked again: nothing new.
-	if w := do(s, "POST", "/api/games/"+ids[3]+"/analyse", `{"preset":"quick"}`, jsonHdr); w.Body.String() != `{"position":1,"queued":true}`+"\n" {
+	if w := do(s, "POST", "/api/games/"+ids[3]+"/analyse", `{"preset":"quick"}`, jsonHdr); w.Body.String() != `{"position":0,"queued":true}`+"\n" {
 		t.Errorf("d again: %s", w.Body)
 	}
-	// Cancel b (queued) and a (running).
+	if q := queueOf(t, s); q.Running == nil || q.Running.ID != ids[3] || len(q.Queued) != 3 {
+		t.Errorf("after d again: %+v", q)
+	}
+	// Cancel b and a (both queued).
 	if w := do(s, "DELETE", "/api/games/"+ids[1]+"/analyse", "", nil); w.Code != 204 {
 		t.Errorf("cancel b: %d", w.Code)
 	}
 	do(s, "DELETE", "/api/games/"+ids[0]+"/analyse", "", nil)
-	until(t, "d running", func() bool { q := queueOf(t, s); return q.Running != nil && q.Running.ID == ids[3] })
 	if q := queueOf(t, s); !slices.Equal(q.Queued, []string{ids[2]}) {
 		t.Errorf("after cancels: %+v", q)
 	}
@@ -327,6 +337,53 @@ func TestAnalysisQueueRoutes(t *testing.T) {
 	until(t, "idle again", func() bool { return idle(s) })
 }
 
+// Analyse all selected takes 1 to 100 ticked games (400 over it, with the sentence; 400 without ids: nothing queues a
+// whole filter at once).
+func TestAnalyseAllLimit(t *testing.T) {
+	s := newEngineServer(t)
+	autoOff(t, s)
+	list := func(n int) string {
+		ids := make([]string, n)
+		for i := range ids {
+			ids[i] = fmt.Sprintf(`"g%d"`, i)
+		}
+		return `{"preset":"quick","ids":[` + strings.Join(ids, ",") + `]}`
+	}
+	w := do(s, "POST", "/api/analyse-all", list(101), jsonHdr)
+	if w.Code != http.StatusBadRequest || errorOf(t, w.Body) != "Analyse at most 100 games at a time." {
+		t.Errorf("101 ids: %d %s", w.Code, w.Body)
+	}
+	if w := do(s, "POST", "/api/analyse-all", list(100), jsonHdr); w.Code != http.StatusOK || w.Body.String() != `{"queued":0}`+"\n" {
+		t.Errorf("100 ids: %d %s", w.Code, w.Body)
+	}
+	if w := do(s, "POST", "/api/analyse-all", `{"preset":"quick"}`, jsonHdr); w.Code != http.StatusBadRequest || errorOf(t, w.Body) != "The ticked games must be a list of game ids." {
+		t.Errorf("no ids: %d %s", w.Code, w.Body)
+	}
+}
+
+// Analyse game with another game running interrupts it: the asked game runs at once, the other starts over behind it
+// and is analysed after it.
+func TestAnalyseNowInterrupts(t *testing.T) {
+	t.Setenv(enginetest.EnvDelay, "15ms")
+	s := newEngineServer(t)
+	autoOff(t, s)
+	a := importOne(t, s, strings.Replace(longGame, "Long", "Aa", 1))
+	b := importOne(t, s, strings.Replace(longGame, "Long", "Bb", 1))
+	do(s, "POST", "/api/games/"+a+"/analyse", `{"preset":"quick"}`, jsonHdr)
+	until(t, "a half done", func() bool { q := queueOf(t, s); return q.Running != nil && q.Running.ID == a && q.Running.Ply > 5 })
+	do(s, "POST", "/api/games/"+b+"/analyse", `{"preset":"quick"}`, jsonHdr)
+	until(t, "b running", func() bool { q := queueOf(t, s); return q.Running != nil && q.Running.ID == b })
+	if q := queueOf(t, s); !slices.Equal(q.Queued, []string{a}) || q.Left != 2 {
+		t.Errorf("queue %+v", q)
+	}
+	until(t, "idle", func() bool { return idle(s) })
+	for _, id := range []string{a, b} {
+		if an, err := s.store.ReadAnalysis(id); err != nil || len(an.Plies) != 40 {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+}
+
 // A game deleted during its pass: the pass ends and nothing is saved, in analysis/ or anywhere.
 func TestDeleteDuringPass(t *testing.T) {
 	t.Setenv(enginetest.EnvDelay, "15ms")
@@ -335,7 +392,7 @@ func TestDeleteDuringPass(t *testing.T) {
 	id := importOne(t, s, longGame)
 	do(s, "POST", "/api/games/"+id+"/analyse", `{"preset":"quick"}`, jsonHdr)
 	until(t, "running", func() bool { q := queueOf(t, s); return q.Running != nil && q.Running.Ply > 2 })
-	if w := do(s, "DELETE", "/api/games/"+id, "", nil); w.Code != 204 {
+	if w := do(s, "DELETE", "/api/games/"+id, "", nil); w.Code != 200 {
 		t.Fatalf("delete: %d", w.Code)
 	}
 	until(t, "idle", func() bool { return idle(s) })
@@ -603,7 +660,7 @@ func TestBotMoveStopsAnalysisSearch(t *testing.T) {
 }
 
 // A game that can't be analysed (a hand-made file whose moves the full reader refuses) fails once, then is left
-// alone: auto-analyse and Analyse all skip it and the analysed filter counts it on neither side, until its file
+// alone: auto-analyse and Analyse all selected skip it and the analysed filter counts it on neither side, until its file
 // changes.
 func TestUnanalysableGame(t *testing.T) {
 	s := newEngineServer(t)
@@ -618,7 +675,7 @@ func TestUnanalysableGame(t *testing.T) {
 	if !idle(s) {
 		t.Errorf("start-up queued it again: %+v", s.queue.State())
 	}
-	if w := do(s, "POST", "/api/analyse-all", `{}`, jsonHdr); w.Body.String() != `{"queued":0}`+"\n" {
+	if w := do(s, "POST", "/api/analyse-all", `{"ids":["bad-moves"]}`, jsonHdr); w.Body.String() != `{"queued":0}`+"\n" {
 		t.Errorf("analyse all: %s", w.Body)
 	}
 	var page struct {
@@ -639,7 +696,7 @@ func TestUnanalysableGame(t *testing.T) {
 		t.Errorf("analyse: %d %s", w.Code, w.Body)
 	}
 	until(t, "idle", func() bool { return idle(s) })
-	// Mended by hand: the mark goes and Analyse all queues it.
+	// Mended by hand: the mark goes and Analyse all selected queues it.
 	os.WriteFile(path, []byte("[White \"Bad\"]\n[Black \"Moves\"]\n\n1. e4 e5 2. Ke2 *\n"), 0o644)
 	later := time.Now().Add(time.Second)
 	os.Chtimes(path, later, later)
@@ -647,7 +704,7 @@ func TestUnanalysableGame(t *testing.T) {
 	if r, _ := s.index.Get("bad-moves"); r.Unanalysable {
 		t.Error("still marked after the file changed")
 	}
-	if w := do(s, "POST", "/api/analyse-all", `{}`, jsonHdr); w.Body.String() != `{"queued":1}`+"\n" {
+	if w := do(s, "POST", "/api/analyse-all", `{"ids":["bad-moves"]}`, jsonHdr); w.Body.String() != `{"queued":1}`+"\n" {
 		t.Errorf("analyse all after mending: %s", w.Body)
 	}
 	until(t, "analysed", func() bool { _, err := s.store.ReadAnalysis("bad-moves"); return err == nil })

@@ -123,6 +123,13 @@
 .set-link { white-space: nowrap; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 0.2em; }
 /* the contact email (Lichess and Chess.com): the field, and a refusal under it */
 .set-contact { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+/* the trash under the data folder: its buttons, the count, and the list of deleted games */
+.set-trash .set-acts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; margin: 0 !important; }
+.trash-list { grid-column: 1 / -1; display: flex; flex-direction: column; min-width: 0; }
+.trash-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; padding: 0.4375rem 0; border-top: 0.0625rem solid var(--line); font-size: 0.875rem; }
+.trash-line:first-child { border-top: 0; }
+.trash-line > span:first-child { min-width: 7rem; }
+.trash-line [data-trash-restore] { margin-left: auto; }
 /* the Lichess account row: the name (or the button) and Sign out, then what signing in brings or how long it lasts */
 .set-li { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
 .set-li-note p + p { margin-top: 0.25rem; }

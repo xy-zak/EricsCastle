@@ -548,3 +548,22 @@ func TestChessComID(t *testing.T) {
 		}
 	}
 }
+
+// GameAt reads one game of a file by Parse's number, with the file's number and line, and leaves the rest unread.
+func TestGameAt(t *testing.T) {
+	text := "[Event \"one\"]\n\n1. e4 e5 *\n\n[Event \"two\"]\n\n1. e4 Qxh7 *\n\n[Event \"three\"]\n\n1. d4 d5 2. c4 *\n"
+	g := GameAt(text, 3)
+	if g == nil || g.Number != 3 || g.Line != 9 || len(g.Plies) != 3 || g.Tags.Get("Event") != "three" || g.Plies[2].UCI != "c2c4" {
+		t.Fatalf("game 3 = %+v", g)
+	}
+	if GameAt(text, 2) != nil { // its mainline doesn't replay: Parse refuses it too
+		t.Error("game 2, which can't be read, came back")
+	}
+	if GameAt(text, 4) != nil || GameAt(text, 0) != nil {
+		t.Error("a game the text doesn't have came back")
+	}
+	all, _ := Parse(text)
+	if len(all) != 2 || all[1].Number != g.Number || all[1].Line != g.Line {
+		t.Errorf("Parse numbers them otherwise: %+v", all)
+	}
+}

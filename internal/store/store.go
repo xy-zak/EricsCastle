@@ -5,7 +5,10 @@
 // metadata: the players synced from Lichess and Chess.com), auth.json (the
 // Lichess sign-in: a secret token, mode 0600), games/<id>.pgn (one game per
 // file), trash/ (deleted games and their analysis), analysis/<id>.json (a
-// game's engine analysis), play/current.json (the game in progress) and
+// game's engine analysis), studies.json (the Study tab's shelf: each study's
+// metadata), studies/<id>.pgn (a study's chapters) and studies/<id>.json (the
+// reader's own side of it), trash/studies/ (deleted studies, kept apart from
+// the games' trash), play/current.json (the game in progress) and
 // cache/ (files the app can rebuild, such as the library index). engine/ is
 // the engine package's (see EngineDir).
 package store
@@ -34,10 +37,11 @@ type Store struct {
 	mu       sync.Mutex // guards settings and config.json
 	settings Settings
 
-	libMu   sync.Mutex // guards library.json (updateLibrary)
-	authMu  sync.Mutex // guards auth.json
-	gamesMu sync.Mutex // serialises adding and deleting games
-	playMu  sync.Mutex // guards play/current.json and finished
+	libMu     sync.Mutex // guards library.json (updateLibrary)
+	studiesMu sync.Mutex // guards studies.json and the study files that move with it (updateStudies)
+	authMu    sync.Mutex // guards auth.json
+	gamesMu   sync.Mutex // serialises adding and deleting games
+	playMu    sync.Mutex // guards play/current.json and finished
 
 	// finished remembers the ids of the games FinishPlay saved, by key, so a
 	// second request to finish the same game (a double click, two tabs, or a

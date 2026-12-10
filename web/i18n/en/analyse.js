@@ -37,7 +37,16 @@ export default {
   // ── the move list, variations and previews ──
   "analyse.noMoves": "No moves yet.",
   "analyse.variation": "Variation",
-  "analyse.exploring": "Exploring a variation. It isn't saved.",
+  "analyse.variationSaved": "Saved variation",
+  "analyse.exploring": "Exploring a variation.",
+  "analyse.var.save": "Save variation",
+  "analyse.var.remove": "Remove",
+  "analyse.var.removeTip": "Remove this variation from the game",
+  "analyse.var.saved": "Variation saved",
+  "analyse.var.removed": "Variation removed",
+  "analyse.var.removeTitle": "Remove the variation?",
+  "analyse.var.removeText": "It is deleted from the game's PGN. The game stays.",
+  "analyse.var.atEnd": "A variation replaces a move of the game: this one starts at its end.",
   "analyse.backToGame": "Back to game",
   "analyse.backToGameTip": "Back to the game",
   "analyse.backToMain": "Back to main line",
@@ -86,6 +95,17 @@ export default {
   "analyse.book.recent": "Recent games",
   "analyse.book.openTip": "Open in Other games",
   "analyse.book.bar": "White {white}%, draws {draws}%, Black {black}%",
+  // ── the Book tab's studies and Wikibooks page for the position ──
+  "analyse.book.studies": "Your studies",
+  // {n}: the chapter's number, for a chapter with no name
+  "analyse.book.studyChapter": "Chapter {n}",
+  // {n}: how many rows are hidden
+  "analyse.book.studyMore": "+ {n} more",
+  "analyse.book.wiki": "Wikibooks",
+  "analyse.book.wikiRead": "Read on Wikibooks",
+  "analyse.book.wikiStudy": "Read in Study",
+  "analyse.book.wikiBusy": "Fetching the page from Wikibooks…",
+  "analyse.book.studyFailed": "Your studies and Wikibooks can't be reached right now.",
 
   // ── the Engine tab: the live engine's states ──
   "analyse.eng.toggle": "The engine on or off",
@@ -187,9 +207,10 @@ export default {
   "analyse.delete": "− Delete",
   "analyse.deleteTip": "Delete this game",
   "analyse.deleteTitle": "Delete this game?",
-  "analyse.deleteText": "{white} – {black}, {date}. Its file moves to the trash folder in the data folder.",
-  "analyse.deleteTextNoDate": "{white} – {black}, no date. Its file moves to the trash folder in the data folder.",
-  "analyse.deleted": "Game deleted. Its file is in the data folder's trash.",
+  "analyse.deleteText": "{white} – {black}, {date}. You can restore it from Settings → Data → Trash for 30 days.",
+  "analyse.deleteTextNoDate": "{white} – {black}, no date. You can restore it from Settings → Data → Trash for 30 days.",
+  "analyse.deleted": "Game deleted. Restore it from Settings → Data → Trash.",
+  "analyse.undo": "Undo",
 
   // ── the move labels (analysis/labels.js): the word, and what it means ──
   "analyse.label.brilliant": "Brilliant",
@@ -263,6 +284,9 @@ export default {
   "analyse.review.queued.other": "Waiting for {n} other games to be analysed first.",
   // {ply} of {plies}: how many moves are analysed so far; {preset}: its depth
   "analyse.review.running": "Analysing… {ply} of {plies} moves · {preset}",
+  // while this game waits behind others: start it now; the game being analysed goes back to the queue
+  "analyse.review.now": "Analyse now",
+  "analyse.review.nowTip": "Analyse this game now: the game being analysed goes back to the queue, next in line, and starts over later",
   "analyse.review.stop": "Stop",
   "analyse.review.stopTip": "Stop analysing this game",
   "analyse.review.stopped": "Analysis stopped.",
@@ -289,7 +313,7 @@ export default {
   "analyse.review.cantCopy": "The browser didn't allow copying.",
   // {file}: "li-abcdEFGH.pgn"
   "analyse.review.downloaded": "Downloading {file}.",
-  // the depth switch in the section's head: it is the Settings' analysis depth, so Analyse all and auto-analyse use it
+  // the depth switch in the section's head: it is the Settings' analysis depth, so Analyse all selected and auto-analyse use it
   "analyse.depth": "Analysis depth",
   // {preset}: Quick, Standard or Extensive; {note}: its app.preset.*Note ("fastest")
   "analyse.depthTip": "{preset}: {note}. The depth for every analysis, in Settings too",
@@ -299,5 +323,4 @@ export default {
   // {move}: the engine's move instead ("Nf3"); {eval}: its score from White's side ("+1.20")
   "analyse.slip.notYet": "This game hasn't been analysed yet.",
   // {move} is the move with its number: "12. Nf3", "12… Nf6"
-  "analyse.previewingBest": "Previewing the better line, after {move}. Move a piece to explore from here.",
 };

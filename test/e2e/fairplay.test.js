@@ -85,7 +85,7 @@ const BOOK_GAME = `[Event "Test"]
   const id = imported.body?.added?.[0];
   ok(!!id, 'a game with book moves is imported');
   await pageB.goto(BASE + '#/analyse/' + id);
-  await pageB.waitForSelector('.an-board');
+  await pageB.waitForSelector('.bp-board');
   const sentence = 'Your Lichess game against Rival is in progress: the engine, hints, the explorer and the book are off until it ends.';
   await until(async () => (await pageB.textContent('[data-ep]').catch(() => '')).includes(sentence), 10000);
   ok((await pageB.textContent('[data-ep]')).includes(sentence), 'the Engine tab says why');
@@ -178,7 +178,8 @@ const BOOK_GAME = `[Event "Test"]
 
   // finishing it saves it: a toast with Open to its analysis
   await control('_fake/lichess/game/finish', { gameId: 'webBul01', status: 'resign', winner: 'white' });
-  const inLibrary = await until(async () => (await pageApi(pageD, '/api/games/li-webBul01')).status === 200, 20000);
+  // asked from node, not the page: each try before the game is saved is a 404, which the page's watcher would count
+  const inLibrary = await until(async () => (await request(BASE, 'api/games/li-webBul01')).status === 200, 20000);
   ok(inLibrary, 'the finished website game is in the library');
   await until(async () => /saved/.test(await toast(pageD)), 20000);
   const savedToast = await toast(pageD);

@@ -70,7 +70,7 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   const openImport = async () => { await toGames(); await inGames(); await page.click('[data-import]'); await page.waitForSelector('#menu .mi'); };
   const toastIs = (t) => page.waitForFunction((t) => document.querySelector('.toast')?.textContent.trim() === t, t);
   const countIs = (n) => page.waitForFunction((n) => document.querySelector('[data-count]')?.textContent.trim() === n, n);
-  const anSettled = () => page.waitForFunction(() => !document.querySelector('.an-board .board')?.getAnimations({ subtree: true }).length);
+  const anSettled = () => page.waitForFunction(() => !document.querySelector('.bp-board .board')?.getAnimations({ subtree: true }).length);
 
   // ── empty library ──
   await lib();
@@ -119,16 +119,18 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
     return d;
   }, read('malformed.pgn'));
   await page.dispatchEvent('main', 'dragenter', { dataTransfer: dt });
-  await page.waitForFunction(() => document.querySelector('.lib-drop').classList.contains('on'));
-  ok(await page.evaluate(() => document.querySelector('.lib-drop').classList.contains('on')), 'drag over: the dashed teal outline shows');
+  await page.waitForFunction(() => document.querySelector('.drop-veil').classList.contains('on'));
+  ok(await page.evaluate(() => document.querySelector('.drop-veil').classList.contains('on')), 'drag over: the dashed teal outline shows');
   await shot('drop-outline');
   await page.dispatchEvent('main', 'drop', { dataTransfer: dt });
-  await page.waitForFunction(() => !document.querySelector('.lib-drop').classList.contains('on'));
+  await page.waitForFunction(() => !document.querySelector('.drop-veil').classList.contains('on'));
   await toastIs("1 added · 1 couldn't be read");
-  ok(!(await page.evaluate(() => document.querySelector('.lib-drop').classList.contains('on'))), 'drop: the outline goes');
+  ok(!(await page.evaluate(() => document.querySelector('.drop-veil').classList.contains('on'))), 'drop: the outline goes');
   ok((await toast()) === "1 added · 1 couldn't be read", 'drop: toast "1 added · 1 couldn\'t be read" (got "' + (await toast()) + '")');
-  const errText = await page.innerText('dialog.imp-dlg');
-  ok(/malformed\.pgn/.test(errText) && /\b2\b/.test(errText) && /\b16\b/.test(errText) && /Qxh7 isn't a legal move/.test(errText), 'error dialog: file, game 2, line 16 and the message');
+  // the dialog opens with the toast; wait for its message (an earlier import dialog may still be closing)
+  await page.waitForFunction(() => /Qxh7/.test(document.querySelector('dialog.imp-dlg[open]')?.innerText || ''), null, { timeout: 5000 }).catch(() => {});
+  const errText = await page.innerText('dialog.imp-dlg[open]');  // a closed one lingers 300 ms before it is removed
+  ok(/malformed\.pgn/.test(errText) && /\b2\b/.test(errText) && /\b16\b/.test(errText) && /Qxh7 isn't a legal move/.test(errText), 'error dialog: file, game 2, line 16 and the message (got ' + JSON.stringify(errText.slice(0, 160)) + ')');
   await shot('import-errors');
   await page.keyboard.press('Escape');
   await page.waitForSelector('dialog.imp-dlg', { state: 'hidden' });
@@ -366,12 +368,12 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.evaluate(() => document.activeElement.blur());
   const curHref = await page.getAttribute('.lib-table tbody tr:nth-child(2) a', 'href');
   await page.click('.lib-table tbody tr:nth-child(2) td:nth-child(4)');
-  await page.waitForSelector('.an-board .board');
+  await page.waitForSelector('.bp-board .board');
   ok(page.url().endsWith(curHref), 'a click on a row opens its game');
   await page.goBack();
   await page.waitForSelector('.view-library .lib-table tbody tr');
   await page.click('.lib-table tbody tr:nth-child(3) td:nth-child(4)');
-  await page.waitForSelector('.an-board .board');
+  await page.waitForSelector('.bp-board .board');
   ok(page.url().includes('#/analyse/'), 'a click on a row opens its game');
   ok(await page.evaluate(() => !document.querySelector('.lib-q')), 'the search is the library\'s alone');
 
@@ -469,11 +471,11 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   // ── the game viewer ──
   const G = await page.evaluate(() => fetch('/api/games/li-Qw3rTy12').then((r) => r.json()));
   await page.goto(BASE + '#/analyse/li-Qw3rTy12');
-  await page.waitForSelector('.an-board .board .b-pieces .pc');
+  await page.waitForSelector('.bp-board .board .b-pieces .pc');
   await page.evaluate(() => {
     // what the board shows (once still): square → piece, from each piece's transform, for either orientation
     window.T = {
-      board: () => document.querySelector('.an-board .board'),
+      board: () => document.querySelector('.bp-board .board'),
       shown() {
         const b = this.board(), black = b.dataset.orientation === 'black', out = {};
         for (const el of b.querySelectorAll('.b-pieces .pc:not(.out)')) {
@@ -529,9 +531,9 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   // one step: the book badge on the destination square
   await page.keyboard.press('ArrowRight');
   await settle();
-  await page.waitForSelector('.an-board .b-badge .lab-mark');
-  ok(await page.evaluate(() => !!document.querySelector('.an-board .b-badge .lab-mark')), 'step 1: a book badge on e4');
-  ok(await page.getAttribute('.an-board .b-badge', 'data-sq') === 'e4', 'the badge sits on the destination square');
+  await page.waitForSelector('.bp-board .b-badge .lab-mark');
+  ok(await page.evaluate(() => !!document.querySelector('.bp-board .b-badge .lab-mark')), 'step 1: a book badge on e4');
+  ok(await page.getAttribute('.bp-board .b-badge', 'data-sq') === 'e4', 'the badge sits on the destination square');
   // fast: → held down
   for (let i = 0; i < 18; i++) { await page.keyboard.press('ArrowRight'); await wait(35); }  // the step rate under test (→ held down)
   await settle();
@@ -581,7 +583,8 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await click('c2');
   await click('c3');
   await settle();
-  ok(await page.evaluate(() => document.querySelector('.ml-var')?.textContent.trim()) === '3.c3', 'explore: a variation "3. c3" under the move it replaces');
+  ok(await page.evaluate(() => [...document.querySelectorAll('.ml-var > :not(.ml-vact)')].map((e) => e.textContent).join('')) === '3.c3', 'explore: a variation "3. c3" under the move it replaces');
+  ok(await page.evaluate(() => document.querySelector('.ml-var .ml-vact')?.textContent.trim()) === 'Save variation', 'explore: the variation offers Save variation');
   ok(await page.isVisible('[data-varrow]'), 'explore: "Back to game" shows');
   ok(await matches('rnbqkbnr/pp2pppp/3p4/2p5/4P3/2P2N2/PP1P1PPP/RNBQKB1R b KQkq - 0 3') === 'same', 'explore: the board shows the variation');
   await click('g8');
@@ -617,11 +620,14 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.waitForFunction(() => /Annotated by hand/.test(document.querySelector('.an-info')?.textContent || ''));
   ok(/Annotated by hand/.test(await page.textContent('.an-info')), 'annotated: the pre-game comment');
   for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
-  await page.waitForFunction(() => document.querySelector('[data-note]')?.textContent === 'The Najdorf.');
-  ok((await page.textContent('[data-note]')) === 'The Najdorf.' && await page.isVisible('[data-note]'), 'annotated: the comment of the current ply under the move list');
+  // this game has comments, glyphs and a variation inside a variation, so Analyse shows its tree (the analysetree suite
+  // checks that); the comment is in the tree and the box under the move list stays empty
+  await page.waitForSelector('.an-moves .movetree .mt-m.cur');
+  ok(await page.evaluate(() => document.querySelector('.an-moves .mt-m.cur')?.firstChild?.textContent) === 'a6' && (await page.textContent('.an-moves')).includes('The Najdorf.'), 'annotated: the comment of the current ply is in the tree, at its move');
+  ok(!(await page.isVisible('[data-note]')), 'annotated: the box under the move list is empty (the tree prints the comments)');
   await page.keyboard.press('ArrowRight');
   await anSettled();
-  ok(!(await page.isVisible('[data-note]')), 'annotated: a ply without a comment shows none');
+  ok(await page.evaluate(() => document.querySelector('.an-moves .mt-m.cur')?.firstChild?.textContent) === 'Be3', 'annotated: → goes on in the tree');
   const xss = await page.evaluate(() => fetch('/api/library?q=Mallory').then((r) => r.json()).then((j) => j.rows[0].id));
   await page.goto(BASE + '#/analyse/' + xss);
   await page.waitForFunction(() => /javascript:alert/.test(document.querySelector('.an-info')?.textContent || ''));
@@ -634,7 +640,7 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.goto(BASE + '#/analyse/' + fenGame);
   await page.waitForSelector('.an-moves');
   ok(await matches(FG.start) === 'same', 'black-first FEN game: its start position');
-  ok(/^40\.…e1=Q/.test((await page.textContent('.an-moves')).replace(/\s+/g, '')), 'black-first: "40. … e1=Q" in the move list');
+  ok(/^40\.?…e1=Q/.test((await page.textContent('.an-moves')).replace(/\s+/g, '')), 'black-first: "40. … e1=Q" in the move list');
   await page.keyboard.press('End');
   await settle();
   ok(await matches(FG.plies[FG.plies.length - 1].fen) === 'same', 'black-first: End matches the last position');
@@ -652,10 +658,10 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.fill('dialog.imp-dlg input', FEN.split(' ').slice(0, 4).join(' '));  // without the counters
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => location.hash.startsWith('#/analyse/fen/'));
-  await page.waitForSelector('.an-board .board');
+  await page.waitForSelector('.bp-board .board');
   const FEN0 = FEN.replace(/ 2 3$/, ' 0 1');  // the counters it was missing are filled in
   ok(decodeURIComponent(page.url()).includes('#/analyse/fen/' + FEN0), 'Paste FEN: #/analyse/fen/<FEN> (' + decodeURIComponent(page.url()) + ')');
-  await page.evaluate(() => { window.T.board = () => document.querySelector('.an-board .board'); });
+  await page.evaluate(() => { window.T.board = () => document.querySelector('.bp-board .board'); });
   ok(await matches(FEN) === 'same', 'free board: the pasted position');
   ok(await page.isVisible('[data-go="play"]'), 'free board: [ Play from here ]');
   await click('f1');
@@ -668,7 +674,7 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.waitForFunction(() => location.hash.startsWith('#/play/fen/'));
   ok(decodeURIComponent(page.url()).includes('#/play/fen/r1bqkbnr/pppp1ppp/2n5/1B2p3'), '[ Play from here ] → #/play/fen/<FEN>');
   await page.goto(BASE + '#/analyse');
-  await page.waitForSelector('.an-board .board');
+  await page.waitForSelector('.bp-board .board');
   // Analyse keeps the board it was left with (the analysis suite checks that); New analysis starts afresh
   await page.evaluate(() => document.activeElement?.blur());
   await page.click('.an-new');
@@ -676,8 +682,8 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.waitForFunction(() => /starting position/.test(document.querySelector('[data-open]')?.textContent || ''));
   ok(await page.isVisible('.an-hint') && (await page.textContent('[data-open]')).includes('starting position'), 'New analysis: the free board at the start, with a pointer to the library');
   await page.goto(BASE + '#/analyse/no-such-game');
-  await page.waitForFunction(() => /no-such-game/.test(document.querySelector('.an-wait')?.textContent || ''));
-  ok(/no-such-game/.test(await page.textContent('.an-wait')), 'a missing game says so: ' + (await page.textContent('.an-wait')).trim().split('\n')[0]);
+  await page.waitForFunction(() => /no-such-game/.test(document.querySelector('.bp-wait')?.textContent || ''));
+  ok(/no-such-game/.test(await page.textContent('.bp-wait')), 'a missing game says so: ' + (await page.textContent('.bp-wait')).trim().split('\n')[0]);
 
   // ── a single pasted game opens directly ──
   await lib();
@@ -710,15 +716,17 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.click('.lib-table tbody tr:nth-child(5) [data-tick]', { modifiers: ['Shift'] });
   ok(await ticked() === 5 && /^5 selected/.test(await selText()), 'shift-click: the range, 5 ticked');
   ok((await page.$$('.lib-table tbody tr.sel')).length === 5, 'the ticked rows are marked');
-  // Analyse selected (and a with games ticked): the ticked games' ids, with the filters and the sort, to Analyse all
+  // Analyse all selected (and a with games ticked): the ticked games' ids, with the filters and the sort, to the analyse route
   {
     const sent = [];
     await page.route('**/api/analyse-all', (r) => { sent.push(r.request().postDataJSON()); r.fulfill({ status: 200, contentType: 'application/json', body: '{"queued":3}' }); });
     const five = await page.$$eval('.lib-table tbody tr.sel', (trs) => trs.map((tr) => tr.dataset.id));
-    ok(/Analyse selected/.test(await selText()) && /Analyse the ticked games/.test(await page.getAttribute('[data-sel-analyse]', 'data-tip')), 'the bar: Analyse selected, with its tip');
+    ok(/Analyse all selected/.test(await selText()) && !/Analyse selected/.test(await selText()) && /Analyse the ticked games/.test(await page.getAttribute('[data-sel-analyse]', 'data-tip')), 'the bar: Analyse all selected, with its tip');
+    ok(!(await page.getAttribute('[data-sel-analyse]', 'aria-disabled')) && !(await page.locator('[data-sel-analyse]').evaluate((b) => b.classList.contains('off'))), 'the bar: Analyse all selected is available with 5 ticked');
+    ok(await page.locator('[data-analyse-all]').count() === 0 && !/Analyse all\b(?! selected)/.test(await page.textContent('.lib-act')), 'the big Analyse all button is gone: the queue\'s line stands alone');
     await page.click('[data-sel-analyse]');
     await until(() => sent.length === 1);
-    ok(sent.length === 1 && [...sent[0].ids].sort().join() === [...five].sort().join() && sent[0].sort, 'Analyse selected: the 5 ticked games\' ids and the sort: ' + JSON.stringify(sent[0]));
+    ok(sent.length === 1 && [...sent[0].ids].sort().join() === [...five].sort().join() && sent[0].sort, 'Analyse all selected: the 5 ticked games\' ids and the sort: ' + JSON.stringify(sent[0]));
     await page.waitForFunction(() => document.querySelector('.toast')?.textContent.trim() === '3 games queued for analysis.');
     ok((await toast()) === '3 games queued for analysis.', 'its toast: ' + await toast());
     await page.unroute('**/api/analyse-all');
@@ -730,13 +738,27 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   ok(await ticked() === 0 && await page.isHidden('[data-sel]'), 'Untick: none ticked, the bar goes');
   await page.click('[data-tick-page]');
   ok(await ticked() === 100 && /^100 selected/.test(await selText()), 'the header\'s box: every row on screen (100)');
+  ok(!(await page.getAttribute('[data-sel-analyse]', 'aria-disabled')), 'exactly 100 ticked: Analyse all selected is still available');
   ok(new RegExp(`Select all ${all} matching`).test(await selText()), `the bar offers "Select all ${all} matching"`);
   await page.locator('[data-sel]').scrollIntoViewIfNeeded();
   await frames();
-  await page.screenshot({ path: OUT + 'lib-selection.png' });
+  await snap(page, OUT + 'lib-selection.png');
   await page.click('[data-sel-all]');
   await page.waitForFunction((n) => new RegExp('^' + n.toLocaleString('en') + ' selected').test(document.querySelector('[data-sel]')?.textContent || ''), all);
   ok(new RegExp(`^${all.toLocaleString('en')} selected`).test(await selText()) && !(await page.$('[data-sel-all]')), `Select all matching: ${all} selected`);
+  // over 100 ticked, Analyse all selected is unavailable: aria-disabled (not disabled, so the tip shows), dimmed, the
+  // tip says why, and a click only says so
+  {
+    let posted = 0;
+    await page.route('**/api/analyse-all', (r) => { posted++; r.fulfill({ status: 200, contentType: 'application/json', body: '{"queued":0}' }); });
+    const btn = page.locator('[data-sel-analyse]');
+    ok(all > 100 && (await btn.getAttribute('aria-disabled')) === 'true' && !(await btn.evaluate((b) => b.disabled)) && await btn.evaluate((b) => b.classList.contains('off')), `over 100 ticked (${all}): Analyse all selected is aria-disabled and dimmed, not disabled`);
+    ok((await btn.getAttribute('data-tip')) === 'Analyse at most 100 games at a time: untick some', 'its tip says why: ' + await btn.getAttribute('data-tip'));
+    await btn.click({ force: true });  // (Playwright waits for a button that isn't aria-disabled: this one stays clickable on purpose)
+    await page.waitForFunction(() => /^Analyse at most 100 games at a time: untick some/.test(document.querySelector('.toast')?.textContent || ''));
+    ok(posted === 0 && /^Analyse at most 100 games at a time: untick some\.?$/.test((await toast()).trim()), 'a click only toasts the sentence, no request: ' + await toast());
+    await page.unroute('**/api/analyse-all');
+  }
   await page.click('[data-sel-clear]');
   ok(await page.isHidden('[data-sel]'), 'Clear: none');
   // a filter clears the ticks
@@ -802,7 +824,7 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.click('[data-go="star"]');
   await page.waitForFunction(() => document.querySelector('[data-go="star"]')?.textContent === '★');
   ok((await page.textContent('[data-go="star"]')) === '★' && (await page.evaluate(async (id) => (await (await fetch('/api/games/' + encodeURIComponent(id))).json()).row.favourite, firstIds[1])), 'the star: a favourite again');
-  await page.screenshot({ path: OUT + 'an-star.png' });
+  await snap(page, OUT + 'an-star.png');
 
   // ── Home, the title page (a wide window): its own view, the one the app opens on. It rests as the title and its text;
   //    a click on the page, or on the name in the top bar from any view, plays the board: drawn, filled, a king and a
@@ -961,13 +983,13 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
     await p.waitForSelector('.lib-table tbody tr');
     await p.evaluate(() => document.getElementById('games').scrollIntoView());
     await p.waitForFunction(() => { const r = document.getElementById('games')?.getBoundingClientRect(); return r && r.top < innerHeight && r.bottom > 0; });
-    await p.screenshot({ path: OUT + 'lib-' + tag + '.png' });
+    await snap(p, OUT + 'lib-' + tag + '.png');
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${tag}: library has no sideways scroll`);
     await p.goto(BASE + '#/analyse/li-Qw3rTy12');
-    await p.waitForSelector('.an-board .board');
+    await p.waitForSelector('.bp-board .board');
     for (let i = 0; i < 22; i++) await p.keyboard.press('ArrowRight');
-    await p.waitForFunction(() => !document.querySelector('.an-board .board')?.getAnimations({ subtree: true }).length);
-    await p.screenshot({ path: OUT + 'an-' + tag + '.png', fullPage: width < 600 });
+    await p.waitForFunction(() => !document.querySelector('.bp-board .board')?.getAnimations({ subtree: true }).length);
+    await snap(p, OUT + 'an-' + tag + '.png', { fullPage: width < 600 });
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${tag}: analyse has no sideways scroll`);
     await c.close();
   }
@@ -980,7 +1002,7 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
     await p.waitForSelector('.lib-table tbody tr');
     const id = await p.getAttribute('.lib-table tbody tr:nth-child(2)', 'data-id');
     await p.goto(BASE + '#/analyse/' + encodeURIComponent(id));
-    await p.waitForSelector('.an-board .board');
+    await p.waitForSelector('.bp-board .board');
     await p.click('.tab[data-view="library"]');
     await p.waitForSelector('.lib-table tbody tr');
     await p.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr.r-here').length === 1);
