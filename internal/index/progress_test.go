@@ -268,8 +268,8 @@ func TestProgress(t *testing.T) {
 	if c := p.Punch[6][23]; c.G != 2 || c.S != 1 { // Sunday 23:00 in Amsterdam (22:00 UTC): a win and a loss
 		t.Errorf("punch Sunday 23h %+v", c)
 	}
-	// the session: three games, the second after a win, the third after a loss
-	if p.Sessions.After["win"].G != 1 || p.Sessions.After["loss"].G != 1 || p.Sessions.Fatigue[2].G != 1 {
+	// the session: three games, the second after a win (the tilt sentence reads only a win and two losses)
+	if p.Sessions.After["win"].G != 1 || p.Sessions.After["losses"].G != 0 || len(p.Sessions.After) > 2 || p.Sessions.Fatigue[2].G != 1 {
 		t.Errorf("sessions %+v", p.Sessions)
 	}
 	// the rating: blitz and rapid on Lichess, each its own series, the day's last rating after its game (1 March
@@ -292,15 +292,9 @@ func TestProgress(t *testing.T) {
 	if len(p.Upsets.Best) != 2 || p.Upsets.Best[0].ID != "li-g5aaaaaa" || len(p.Upsets.Worst) != 2 {
 		t.Errorf("upsets %+v", p.Upsets)
 	}
-	// decided: one game with win % (Lichess's), how games ended and how long they were
+	// decided: one game with win % (Lichess's)
 	if p.Flow.N != 1 || p.Flow.At20["winning"][0] != 1 || p.Coverage.Lichess != 1 || p.Autopsy.Unknown != 3 {
 		t.Errorf("flow %+v, coverage %+v, autopsy %+v", p.Flow, p.Coverage, p.Autopsy)
-	}
-	if p.Endings.Won["checkmate"] != 1 || p.Endings.Lost["time"] != 1 || p.Endings.Lost["resignation"] != 2 || p.Endings.Drawn["repetition"] != 1 {
-		t.Errorf("endings %+v", p.Endings)
-	}
-	if p.Lengths[0] != [3]int{2, 1, 3} {
-		t.Errorf("lengths %v", p.Lengths)
 	}
 	if p.Habits.Short != 4 || p.Habits.Mates["Q"] != 1 {
 		t.Errorf("habits %+v", p.Habits)
@@ -308,8 +302,10 @@ func TestProgress(t *testing.T) {
 	if p.Milestones[0].Kind != "first" || p.Milestones[1].Kind != "firstWin" {
 		t.Errorf("milestones %+v", p.Milestones)
 	}
-	if len(p.Bots) != 1 || p.Bots[0].Name != "Stockfish" || p.Bots[0].Elo != 1500 || p.Bots[0].L != 1 {
-		t.Errorf("bots %+v", p.Bots)
+	for _, m := range p.Milestones {
+		if m.Kind == "bot" {
+			t.Errorf("a bot milestone with no engine beaten: %+v", m)
+		}
 	}
 	if len(p.Mates) != 1 || p.Mates[0].SAN != "Qxf7#" || p.Mates[0].Piece != "Q" || !strings.HasPrefix(p.Mates[0].FEN, "r1bqkb1r/pppp1Qpp") {
 		t.Errorf("mates %+v", p.Mates)
@@ -517,5 +513,37 @@ func TestEras(t *testing.T) {
 	}
 	if d := drop(pts); d == nil || d.From.Rating != 1800 || d.To.Rating != 1500 || d.Recovered != -1 {
 		t.Errorf("drop %+v", d)
+	}
+}
+
+// The strongest engine you've beaten is one milestone: the first win against the strongest, by Elo or by level.
+func TestBotMilestone(t *testing.T) {
+	game := func(id string, day int, res int, elo, level int) *pgame {
+		return &pgame{r: &Row{ID: id}, f: &Facts{}, me: &SideFacts{}, day: day, res: res, opp: "Stockfish", oppBot: true, oppElo: elo, oppLvl: level}
+	}
+	games := []*pgame{
+		game("a", 1, 1, 1480, 0), // beaten at 1500
+		game("b", 2, -1, 2000, 0),
+		game("c", 3, 1, 1920, 0), // 1900: the strongest beaten
+		game("d", 4, 1, 1880, 0), // 1900 again: the first win keeps it
+		game("e", 5, 1, 0, 3),    // level 3 = 900
+	}
+	var got []Milestone
+	for _, m := range milestones(games) {
+		if m.Kind == "bot" {
+			got = append(got, m)
+		}
+	}
+	if len(got) != 1 || got[0].ID != "c" || got[0].N != 1900 || got[0].Level != 0 || got[0].Opp != "Stockfish" {
+		t.Errorf("by Elo: %+v", got)
+	}
+	got = nil
+	for _, m := range milestones([]*pgame{game("x", 1, 1, 0, 8), game("y", 2, 1, 2300, 0)}) {
+		if m.Kind == "bot" {
+			got = append(got, m)
+		}
+	}
+	if len(got) != 1 || got[0].ID != "x" || got[0].Level != 8 || got[0].N != 0 {
+		t.Errorf("by level: %+v", got) // level 8 is 2400 on the engines' scale: over 2300
 	}
 }

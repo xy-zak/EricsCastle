@@ -8,7 +8,7 @@ import (
 	"ericscastle/internal/analysis"
 )
 
-// Progress by play: accuracy, the clock, style, habits, milestones and bots (progressplay.js draws them).
+// Progress by play: accuracy, the clock, style, habits and milestones (progressplay.js draws them).
 
 // accuracy: your accuracy month by month, the errors' heat, and your labels then and now.
 func (p *Progress) accuracy(games []*pgame) {
@@ -235,8 +235,7 @@ func styleOf(games []*pgame) Style {
 }
 
 func habits(games []*pgame) Habits {
-	h := Habits{Moves: make([]int, CastleMoves), Mates: map[string]int{}, MatedBy: map[string]int{}}
-	var when []int
+	h := Habits{Mates: map[string]int{}, MatedBy: map[string]int{}}
 	for _, g := range games {
 		switch {
 		case g.me.Castled > 0:
@@ -245,8 +244,6 @@ func habits(games []*pgame) Habits {
 			} else {
 				h.Short++
 			}
-			when = append(when, g.me.Castled)
-			h.Moves[min(g.me.Castled, CastleMoves)-1]++
 		case g.r.Plies >= 40 && len(g.f.Open) > 0:
 			h.Never++
 		}
@@ -257,10 +254,6 @@ func habits(games []*pgame) Habits {
 				h.MatedBy[g.f.Mate]++
 			}
 		}
-	}
-	if len(when) > 0 {
-		slices.Sort(when)
-		h.Median = when[len(when)/2]
 	}
 	return h
 }
@@ -287,7 +280,8 @@ func milestones(games []*pgame) []Milestone {
 	peaks := map[series]int{}  // the highest step reached
 	played := map[series]int{} // the games so far
 	run, best := 0, 0
-	var bestEnd *pgame
+	var bestEnd, botGame *pgame // the longest streak's last game; the first win against the strongest engine
+	botBest := 0
 	ci := 0
 	for i, g := range games {
 		if i == 0 {
@@ -305,6 +299,11 @@ func milestones(games []*pgame) []Milestone {
 			if !g.oppBot && g.oppElo > 0 && g.oppElo/RatingStep > beat {
 				beat = g.oppElo / RatingStep
 				out = append(out, ms("beat", beat*RatingStep, g))
+			}
+			if g.oppBot {
+				if s := botStrength(g); botGame == nil || s > botBest {
+					botGame, botBest = g, s
+				}
 			}
 			run++
 			if run > best {
@@ -339,6 +338,15 @@ func milestones(games []*pgame) []Milestone {
 	if best >= 5 && bestEnd != nil {
 		out = append(out, ms("streak", best, bestEnd))
 	}
+	if botGame != nil {
+		m := ms("bot", 0, botGame)
+		if botGame.oppLvl > 0 {
+			m.Level = botGame.oppLvl
+		} else if botGame.oppElo > 0 {
+			m.N = (botGame.oppElo + RatingStep/2) / RatingStep * RatingStep
+		}
+		out = append(out, m)
+	}
 	slices.SortStableFunc(out, func(a, b Milestone) int { return cmp.Compare(a.Day, b.Day) })
 	if len(out) > MilestoneMost {
 		out = append(out[:1], out[len(out)-MilestoneMost+1:]...) // the first game, and the newest
@@ -346,30 +354,10 @@ func milestones(games []*pgame) []Milestone {
 	return out
 }
 
-func bots(games []*pgame) []BotTally {
-	by := map[string]*BotTally{}
-	for _, g := range games {
-		if !g.oppBot {
-			continue
-		}
-		t := BotTally{Name: g.opp, Level: g.oppLvl}
-		if g.oppLvl == 0 && g.oppElo > 0 {
-			t.Elo = (g.oppElo + RatingStep/2) / RatingStep * RatingStep
-		}
-		key := t.Name + "\x00" + string(rune(t.Elo)) + "\x00" + string(rune(t.Level))
-		b := by[key]
-		if b == nil {
-			b = &t
-			by[key] = b
-		}
-		b.add(g)
+// botStrength ranks an engine: its Elo to the nearest 100, or 300 a level (as the engines' own scale runs).
+func botStrength(g *pgame) int {
+	if g.oppLvl > 0 {
+		return g.oppLvl * 300
 	}
-	out := make([]BotTally, 0, len(by))
-	for _, b := range by {
-		out = append(out, *b)
-	}
-	slices.SortFunc(out, func(a, b BotTally) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Level, b.Level), cmp.Compare(a.Elo, b.Elo))
-	})
-	return out
+	return (g.oppElo + RatingStep/2) / RatingStep * RatingStep
 }

@@ -241,16 +241,11 @@ func sessions(games []*pgame) Sessions {
 		if prev == nil || g.at.Sub(prev.at) > duration(prev)+sessionGap {
 			s.Count++
 			place, losses = 0, 0
-			add("first", g)
 		} else {
 			switch {
 			case losses >= 2:
 				add("losses", g)
-			case prev.res < 0:
-				add("loss", g)
-			case prev.res == 0:
-				add("draw", g)
-			default:
+			case prev.res > 0:
 				add("win", g)
 			}
 		}

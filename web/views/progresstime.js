@@ -1,8 +1,8 @@
 // Progress, over time (views/progress.js only): the career card, the rating's journey with its eras, the calendar,
-// the hours you play, and how a session goes. Each chart is a function of plain data and a width in px that returns
+// the hours you play, and how a session goes (with the tilt sentence under it). Each chart is a function of plain data and a width in px that returns
 // its markup (registering hover cards with a Cards), so the view can draw it again at any width.
 import {
-  esc, t, num, svg, text, scale, ticks, curve, line, p2, pct, signed, f1, card, kv, scoreClass, scoreOf, wdlBar,
+  esc, t, num, svg, text, scale, ticks, curve, line, p2, pct, signed, f1, card, kv, scoreOf, wdlBar,
   dayText, dayYear, dayOf, dayDate, monthShort, monthOfDay,
 } from "./progresskit.js";
 import { WEEKDAYS as WD, speedName as speedWord } from "../words.js";
@@ -80,7 +80,7 @@ const ERA_GLYPH = { climb: "↗", plateau: "→", slump: "↘" };
 export function ratingJourney(list, sel, milestones, W, C) {
   const s = list.find((x) => x.key === sel) || list[0];
   if (!s) return "";
-  const narrow = W < 560, H = narrow ? 210 : 260, padL = 40, padR = narrow ? 8 : 136, padT = 26, padB = 22;
+  const narrow = W < 560, H = narrow ? 210 : W < 900 ? 260 : 300, padL = 40, padR = narrow ? 8 : 168, padT = 26, padB = 22;
   const all = list.flatMap((x) => x.points);
   const d0 = Math.min(...all.map((q) => q[0])), d1 = Math.max(...all.map((q) => q[0]));
   let lo = Math.min(...all.map((q) => q[1])), hi = Math.max(...all.map((q) => q[1]));
@@ -253,7 +253,7 @@ export function calendar(days, year, mode, today, W, C) {
   for (const parts of [1, 2, 3, 4]) {
     blocks = blocksOf(parts);
     const weeks = Math.max(...blocks.map((bl) => bl.weeks));
-    s = clamp(Math.floor((W - padL) / weeks) - gap, 4, 19);
+    s = clamp(Math.floor((W - padL) / weeks) - gap, 4, 22);
     if (s >= 9) break;
   }
   const blockH = padT + 7 * (s + gap);
@@ -302,7 +302,7 @@ export function calendarWords(days, year) {
 // ── 4. the hours: a dot for every weekday and hour, as big as the games played then; filled green when you score well
 //    then, a red ring when badly, grey between (three games at least to say) ──
 export function punchcard(punch, W, C) {
-  const narrow = W < 560, padL = 34, padT = 6, padB = 18, rowH = narrow ? 18 : 24;
+  const narrow = W < 560, padL = 34, padT = 6, padB = 18, rowH = narrow ? 18 : W < 900 ? 24 : 30;
   const cw = (W - padL) / 24, H = padT + 7 * rowH + padB;
   const max = Math.max(1, ...punch.flat().map((c) => c.g));
   const rMax = Math.min(cw, rowH) / 2 - 1;
@@ -323,10 +323,10 @@ export function punchcard(punch, W, C) {
   return svg(W, H, t("progress.punch.aria"), b, "pg-punch");
 }
 
-// ── 5. sessions: your score by the game's place in a session (a dot as big as how often you got that far), and the
-//    tilt meter: your score straight after a win, a draw, a loss, two losses or more, against the first of a session ──
+// ── 5. sessions: your score by the game's place in a session (a dot as big as how often you got that far); under it,
+//    the tilt sentence, when it says something ──
 export function fatigue(list, overall, W, C) {
-  const narrow = W < 560, padL = 40, padR = 10, padT = 12, padB = 22, H = narrow ? 150 : 170;
+  const narrow = W < 560, padL = 40, padR = 10, padT = 12, padB = 22, H = narrow ? 150 : W < 900 ? 170 : 220;
   const used = list.map((c, i) => ({ ...c, i, s: c.g ? c.s / c.g : null })).filter((c) => c.g);
   if (used.length < 2) return "";
   const vals = used.filter((c) => c.g >= 10).map((c) => c.s);
@@ -347,23 +347,13 @@ export function fatigue(list, overall, W, C) {
   return svg(W, H, t("progress.fatigue.aria", { first: pct(used[0].s), later: pct(used[used.length - 1].s) }), b, "pg-fatigue");
 }
 
-const TILT = ["first", "win", "draw", "loss", "losses"];
-export function tilt(after, overall) {
-  const rows = TILT.filter((k) => after[k]?.g).map((k) => {
-    const c = after[k], s = c.s / c.g, d = s - overall;
-    return `<div class="pg-tilt-row">
-      <span class="pg-tilt-l">${esc(t(`progress.tilt.${k}`))}</span>
-      <span class="pg-tilt-bar" role="img" aria-label="${esc(pct(s))}"><i class="${scoreClass(s)}" style="width:${(s * 100).toFixed(1)}%"></i><b style="left:${(overall * 100).toFixed(1)}%"></b></span>
-      <span class="pg-tilt-v num"><b>${esc(pct(s))}</b> <span class="faint">${esc(signed(d * 100))}</span></span>
-      <span class="pg-tilt-n faint num">${esc(t("progress.gamesN", { n: c.g, count: num(c.g) }))}</span>
-    </div>`;
-  }).join("");
-  if (!rows) return "";
+// the tilt sentence: how you score straight after two losses in a row (or, failing that, after a win) against your usual
+// score, only when it's a difference worth saying (a point and a half or more); otherwise nothing
+export function tiltWords(after, overall) {
+  const off = (c) => (c.s / c.g - overall) * 100;
   const l2 = after.losses, wn = after.win;
   let words = "";
-  if (l2?.g >= 10) {
-    const d = (l2.s / l2.g - overall) * 100;
-    words = t(Math.abs(d) < 1.5 ? "progress.tilt.steady" : d < 0 ? "progress.tilt.tilts" : "progress.tilt.fights", { n: num(Math.abs(Math.round(d))), score: pct(l2.s / l2.g) });
-  } else if (wn?.g >= 10) words = t("progress.tilt.afterWin", { score: pct(wn.s / wn.g) });
-  return `<div class="pg-tilt">${rows}</div>${words ? `<p class="pg-say">${esc(words)}</p>` : ""}`;
+  if (l2?.g >= 10 && Math.abs(off(l2)) >= 1.5) words = t(off(l2) < 0 ? "progress.tilt.tilts" : "progress.tilt.fights", { n: num(Math.abs(Math.round(off(l2)))), score: pct(l2.s / l2.g) });
+  else if (!(l2?.g >= 10) && wn?.g >= 10 && Math.abs(off(wn)) >= 1.5) words = t("progress.tilt.afterWin", { score: pct(wn.s / wn.g) });
+  return words ? `<p class="pg-say">${esc(words)}</p>` : "";
 }

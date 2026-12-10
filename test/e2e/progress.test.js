@@ -3,7 +3,10 @@
 // games"), the filters and their keys, the rating chart's hover, the calendar (its days, hover card, years, measure),
 // the sunburst (opening out a move and going back), the openings' table to the Library, the opponents' charts, the
 // flow, the galleries opening Analyse at the move, the year in review, then and now, the empty state, the keys list,
-// and console errors; screenshots in both themes and at 390 px. No engine: the analysis comes as Lichess's evals.
+// and console errors. The page's shape: four parts (h2) with sections (h3) and sub-sections (h4), the jump buttons
+// that scroll to a part and leave the address alone, one chart a row at the page's width, and what was cut staying
+// cut. Charts that need analysed games (accuracy with its tabs, the tilt sentence, the opening table's "all", the
+// milestone of the strongest engine) are drawn by their modules from made-up numbers, as this suite has no engine; screenshots in both themes and at 390 px. No engine: the analysis comes as Lichess's evals.
 const fs = require('fs');
 const path = require('path');
 const { ok, done, until, still, launch, watch, request, shot: snap } = require('./lib.js');
@@ -83,6 +86,44 @@ function seed() {
   await settle();
   // the career card
   ok((await page.textContent('.pg-games .pg-num')).trim() === '44', 'the career card has the games');
+
+  // the page's shape: four parts, each an h2 with a line, the career card the first thing in the first part
+  const partNames = await page.locator('.pg-body h2').allTextContents();
+  ok(partNames.join('|') === 'Where you stand|When and whom you play|How you play|Looking back' && (await page.locator('.pg-part-line').count()) === 4, `four parts (${partNames.join(' | ')})`);
+  ok(await page.evaluate(() => document.querySelector('.pg-part:first-child .pg-part-head + .pg-career-sec .pg-career') != null), 'the career card is in the first part, under its heading');
+  // the outline: h2 parts, h3 sections, h4 sub-sections (h5 inside), no heading level skipped on the way down, and no h2 bar
+  const outline = await page.evaluate(() => [...document.querySelectorAll('.pg-body h1, .pg-body h2, .pg-body h3, .pg-body h4, .pg-body h5')].map((h) => +h.tagName[1]));
+  ok(outline.length > 20 && outline.every((l, i) => i === 0 ? l === 2 : l <= outline[i - 1] + 1) && (await page.locator('.pg-body h2.bar').count()) === 0 && (await page.locator('.pg-body h3.bar').count()) >= 8, `the headings nest (${outline.length} of them, no skipped level)`);
+  ok(await page.evaluate(() => [...document.querySelectorAll('.pg-subh:not(.pg-subh-in)')].every((h) => h.tagName === 'H4') && [...document.querySelectorAll('.pg-subh-in')].every((h) => h.tagName === 'H5')), 'a sub-section is an h4 and the upsets\' two lists under one are h5');
+  // what was cut stays cut
+  ok(await page.evaluate(() => ['exits', 'endings', 'lengths', 'labels', 'tilt', 'bots', 'habits'].every((n) => !document.querySelector(`[data-panel="${n}"]`)) && !/tilt meter|Leaving the book|How games end|How long games last|The engines|The move you castle on/i.test(document.querySelector('.pg-body').textContent)), 'the tilt meter, leaving the book, how games end, how long they last, the labels, the castling move and the engines are gone');
+  // the jump buttons: one for each part, real buttons; a click scrolls the part under the top bar and puts focus on its heading, and the address stays
+  const jumps = await page.locator('nav.pg-jump button').allTextContents();
+  ok(jumps.length === 4 && /How you play/.test(jumps[2]) && (await page.getAttribute('nav.pg-jump', 'aria-label')) === 'Jump to a part', `a jump button for each part (${jumps.map((j) => j.trim()).join(' | ')})`);
+  const before = await hash();
+  await page.locator('nav.pg-jump button').nth(2).click();
+  const jumped = await page.evaluate(() => ({ top: document.querySelector('#pg-part-how').getBoundingClientRect().top, focus: document.activeElement?.id }));
+  ok(jumped.top > -4 && jumped.top < 120 && jumped.focus === 'pg-part-how-h' && (await hash()) === before, `a jump button scrolls to its part, focuses its heading and leaves the address (${Math.round(jumped.top)} px from the top, focus ${jumped.focus})`);
+  await page.locator('nav.pg-jump button').nth(3).focus();
+  await page.keyboard.press('Enter');
+  ok(await page.evaluate(() => document.activeElement?.id === 'pg-part-back-h'), 'Enter on a jump button does the same');
+  await page.evaluate(() => scrollTo(0, 0));
+  // one chart a row, at the page's width: each chart's drawing takes (nearly) all of its section's inner width, and is no taller than 400 px
+  const wide = await page.evaluate(() => {
+    const out = [];
+    for (const [panel, sel] of [['rating', '.pg-rating'], ['calendar', '.pg-cal'], ['punch', '.pg-punch'], ['stream', '.pg-stream'], ['expect', '.pg-expect'], ['scatter', '.pg-canvas svg'], ['flow', '.pg-flow']]) {
+      const svg = document.querySelector(`[data-panel="${panel}"] ${sel}`);
+      if (!svg) { out.push([panel, 'missing']); continue; }
+      const sec = svg.closest('.pg-sec'), cs = getComputedStyle(sec);
+      const inner = sec.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const r = svg.getBoundingClientRect();
+      out.push([panel, Math.round(r.width / inner * 100), Math.round(r.height)]);
+    }
+    return out;
+  });
+  ok(wide.every(([n, w, h]) => w !== 'missing' && w >= 94 && h <= 400), `each chart takes the page's width, none over 400 px tall (${wide.map((x) => x.join(' ')).join(', ')})`);
+  // two charts never share a row: no section lays its panels side by side
+  ok(await page.evaluate(() => [...document.querySelectorAll('.pg-sub-sec')].every((sub) => { const ps = [...sub.querySelectorAll('.pg-panel')].map((e) => e.getBoundingClientRect()); return ps.every((a, i) => ps.every((b, j) => i === j || a.bottom <= b.top + 1 || b.bottom <= a.top + 1 || a.height === 0 || b.height === 0)); })), 'no two panels of a sub-section sit side by side');
   // the date slider's domain is all the account's games (the first is on 3 Jan 2025), and setting the dates doesn't shrink it
   const rngEnds = () => page.evaluate(() => [...document.querySelectorAll('.pg-filters .rng-typed input')].map((i) => i.placeholder).join(' … '));
   const ends0 = await rngEnds();
@@ -172,6 +213,8 @@ function seed() {
   await page.click('.pg-sides [data-side="black"]');
   await page.waitForFunction(() => /As Black/.test(document.querySelector('.pg-sides .lib-own.on')?.textContent || ''));
   ok(/As Black/.test(await page.textContent('.pg-sides .lib-own.on')), 'As Black shows your moves as Black');
+  const sun = await page.evaluate(() => { const a = document.querySelector('.pg-sun').getBoundingClientRect(), b = document.querySelector('.pg-sun-aside').getBoundingClientRect(); return { w: Math.round(a.width), h: Math.round(a.height), beside: b.left >= a.right - 1 }; });
+  ok(sun.w <= 580 && Math.abs(sun.w - sun.h) < 12 && sun.beside, `the sunburst keeps its size (${sun.w} × ${sun.h}) with its key beside it`);
 
   // the opponents, the flow, the galleries
   ok((await page.locator('.pg-expect .pg-xp').count()) >= 3, 'expected and actual: the dots');
@@ -179,6 +222,35 @@ function seed() {
   ok((await page.locator('.pg-rival').count()) >= 3, 'rivals');
   ok((await page.locator('.pg-flow .pg-rib').count()) >= 1, 'the flow from move 20');
   ok((await page.locator('.pg-gallery .pg-gal').count()) >= 3, 'the mates you gave, as boards');
+
+  // what needs analysed games or an engine, drawn by the modules from made-up numbers: accuracy as one chart with a tab for
+  // each phase, the tilt sentence only when it says something, the opening table's top 8 and all, the strongest engine
+  // beaten as a milestone
+  const made = await page.evaluate(async () => {
+    const play = await import('/static/views/progressplay.js'), games = await import('/static/views/progressgames.js'), time = await import('/static/views/progresstime.js'), kit = await import('/static/views/progresskit.js');
+    const months = Array.from({ length: 30 }, (_, i) => ({ month: 2024 * 12 + i, n: 5, q: [60 + (i % 7), 70 + (i % 9), 80 + (i % 5)],
+      phases: { opening: { n: 5, q: [70, 80, 90] }, middlegame: { n: 5, q: [60, 70, 80] }, ...(i < 12 ? {} : { endgame: { n: 3, q: [50, 65, 80] } }) } }));
+    const holder = document.createElement('div');
+    const draw = (kind, w) => { holder.innerHTML = play.accuracyChart(months, kind, w, new kit.Cards()); const s = holder.querySelector('svg'); return s ? { w: +s.getAttribute('width'), h: +s.getAttribute('height'), dots: holder.querySelectorAll('circle[data-c]').length, aria: s.getAttribute('aria-label') } : null; };
+    const row = (i) => ({ name: 'Opening ' + i, eco: 'A0' + (i % 10), colour: i % 2 ? 'white' : 'black', g: 100 - i, w: 40, d: 10, l: 50 - i, acc: 70, accN: 5, out: 50, outN: 5 });
+    const rows = Array.from({ length: 12 }, (_, i) => row(i));
+    const html = (h) => { holder.innerHTML = h; return { rows: holder.querySelectorAll('tr[data-opening]').length, button: holder.querySelector('[data-open-all]')?.textContent.trim() || '' }; };
+    const ms = (list) => { holder.innerHTML = play.milestones(list, (k) => k); return holder.textContent; };
+    return {
+      kinds: play.accKinds(months), wide: draw('game', 1200), narrow: draw('endgame', 340), none: play.accuracyChart([], 'game', 800, new kit.Cards()),
+      tilts: time.tiltWords({ losses: { g: 50, s: 20 }, win: { g: 100, s: 50 } }, 0.5), fights: time.tiltWords({ losses: { g: 50, s: 30 }, win: { g: 100, s: 50 } }, 0.5),
+      steady: time.tiltWords({ losses: { g: 50, s: 25 }, win: { g: 100, s: 50 } }, 0.5), few: time.tiltWords({ losses: { g: 4, s: 0 }, win: { g: 100, s: 50 } }, 0.5), afterWin: time.tiltWords({ losses: { g: 4, s: 0 }, win: { g: 100, s: 60 } }, 0.5),
+      top: html(games.openingTable(rows)), all: html(games.openingTable(rows, true)), small: html(games.openingTable(rows.slice(0, 8))),
+      bot: ms([{ kind: 'bot', day: 20000, id: 'g1', opp: 'Lichess AI', level: 3, n: 0 }]), botElo: ms([{ kind: 'bot', day: 20000, id: 'g1', opp: 'Stockfish', n: 1500 }]),
+    };
+  });
+  ok(made.kinds.join() === 'game,opening,middlegame,endgame' && made.wide && made.wide.w === 1200 && made.wide.dots === 30 && made.wide.h <= 300, `accuracy is one chart a tab picks (${made.kinds.join('/')}, ${made.wide?.w} × ${made.wide?.h}, ${made.wide?.dots} months)`);
+  ok(made.narrow && made.narrow.w === 340 && made.narrow.dots === 18 && /Endgame/.test(made.narrow.aria) && made.none === '', 'a phase tab draws only the months that reached it, at a phone\'s width too; no months, no chart');
+  ok(/After two losses in a row you score 40%, 10 points under/.test(made.tilts) && /over your usual/.test(made.fights) && made.steady === '' && made.few === '' && /After a win you score 60%/.test(made.afterWin), 'the tilt sentence says something, or nothing');
+  ok(made.top.rows === 8 && /All 12 openings/.test(made.top.button) && made.all.rows === 12 && made.all.button === '' && made.small.rows === 8 && made.small.button === '', 'the opening table: the top 8 and a button for all of them');
+  ok(/The strongest engine you've beaten: Lichess AI level 3/.test(made.bot) && !/Against/.test(made.bot) && /Stockfish at 1,500/.test(made.botElo), 'the strongest engine beaten is a milestone');
+  const payload = (await api('/api/stats/progress?tz=UTC')).body;
+  ok(!('endings' in payload) && !('lengths' in payload) && !('bots' in payload) && !('exits' in payload.openings) && !('moves' in payload.habits) && !('median' in payload.habits) && Object.keys(payload.sessions.after).every((k) => k === 'win' || k === 'losses'), 'the numbers only the cut panels read are not sent');
 
   // the openings' table opens the library on that opening
   await page.locator('.pg-table tr[data-opening]').first().click();

@@ -5,7 +5,11 @@
    Colour is rationed, as everywhere: charts are ink tones on paper, hairline grids, Allo with tabular figures. A result
    is the library's score boxes' colours (won green, drawn grey, lost red), and never colour alone: a shape (a filled
    dot or a ring), a glyph (▲ ▼) or a word goes with it. Openings over time are the one place the palette's six
-   colours name things (each band is named in it and in the legend). */
+   colours name things (each band is named in it and in the legend).
+
+   The page is four parts (an h2 each, large, under a heavy rule) of sections (an h3 .bar each) of sub-sections (an h4
+   each). A chart is one a row at the page's full width; tiles and short lists share rows; a chart that is wrong
+   stretched (the sunburst, the radar) keeps its size with its key beside it. */
 .pg-page { padding-bottom: 0.5rem; }
 .pg-acts { gap: 0.75rem 1.75rem; }
 .pg-head { padding-top: 0; padding-bottom: 0.25rem; }
@@ -17,18 +21,34 @@
 .pg-busy .pg-body, .pg-busy-box { opacity: .45; transition: opacity .2s; }
 .pg-body { transition: opacity .25s; }
 .pg-sec { padding-top: 0.5rem; padding-bottom: 2.25rem; }
-.pg-career-sec { padding-top: 1.25rem; padding-bottom: 2.5rem; }
+.pg-career-sec { padding-top: 0.5rem; padding-bottom: 2.5rem; }
+
+/* the row of jump buttons under the filters */
+.pg-jump { display: flex; flex-wrap: wrap; gap: 0.5rem 0.625rem; margin-top: 0.875rem; }
+.pg-jump[hidden] { display: none; }
+.pg-jump-b { display: inline-flex; align-items: baseline; gap: 0.5rem; }
+.pg-jump-b .num { font-size: 0.8125rem; }
+
+/* ── the four parts: a heavy rule, a numeral, a large heading and a line, apart from the sections' bars ── */
+.pg-part { margin-top: 2.25rem; scroll-margin-top: var(--top-h, 3.5rem); }
+.pg-part:first-child { margin-top: 1.25rem; }
+.pg-part-head { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: 0.25rem 1rem; margin: 0 var(--gutter) 1.25rem; padding-top: 1rem; border-top: 0.1875rem solid var(--ink); }
+.pg-part-n { font-size: clamp(1.25rem, 2.4vw, 1.75rem); font-weight: 450; color: var(--faint); line-height: 1.1; }
+.pg-part-h { margin: 0; font-size: clamp(1.75rem, 3.4vw, 2.75rem); font-weight: 450; line-height: 1.05; letter-spacing: -.02em; }
+.pg-part-h:focus { outline: none; }
+.pg-part-h:focus-visible { outline: 0.0938rem solid var(--ink); outline-offset: 0.25rem; }
+.pg-part-line { grid-column: 2; margin: 0; max-width: 62ch; color: var(--ink-2); }
 .pg-panel { min-width: 0; position: relative; }
 .pg-panel i { font-style: normal; }
 .pg-dd-wide { max-width: none; }
 .pg-sub-sec { min-width: 0; margin-top: 1.5rem; }
 .pg-sub-sec:first-child { margin-top: 0.5rem; }
-.pg-h3 { margin: 0 0 0.125rem; font-size: 1.0625rem; font-weight: 450; letter-spacing: -.01em; }
-.pg-h4 { margin: 1rem 0 0.375rem; }
+.pg-subh { margin: 0 0 0.125rem; font-size: 1.0625rem; font-weight: 450; letter-spacing: -.01em; }
+.pg-subh-in { margin-bottom: 0.5rem; font-size: 0.9375rem; font-weight: 600; }
+.pg-more { margin-top: 0.75rem; }
 .pg-note { margin: 0 0 0.75rem; max-width: 62ch; font-size: 0.8125rem; }
 .pg-needs { margin: 0.25rem 0 0.5rem; max-width: 62ch; font-size: 0.875rem; }
 .pg-say { margin: 0.625rem 0 0; max-width: 62ch; font-size: 0.875rem; color: var(--ink-2); }
-.pg-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 3rem; }
 .pg-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 3rem; }
 .pg-scroll { overflow-x: auto; }
 .pg-empty { padding-top: 1rem; padding-bottom: 3rem; }
@@ -137,7 +157,7 @@
 .pg-bar.pg-win, .pg-wdl i.pg-win { fill: var(--green); }
 .pg-bar.pg-loss { fill: var(--del); }
 .pg-bar.pg-draw { fill: color-mix(in srgb, var(--ink) 30%, var(--bg)); }
-.pg-bar:hover, .pg-col:hover, .pg-arc:hover, .pg-band:hover, .pg-rib:hover { opacity: .8; }
+.pg-bar:hover, .pg-arc:hover, .pg-band:hover, .pg-rib:hover { opacity: .8; }
 
 /* a score's shade, from far below even (red) through grey to far above (green) */
 .pg-s-w2 { fill: color-mix(in srgb, var(--green) 85%, var(--bg)); background: color-mix(in srgb, var(--green) 85%, var(--bg)); }
@@ -189,18 +209,10 @@
 .pg-key.pg-pc-e { border-radius: 50%; }
 .pg-key.pg-pc-l { border-radius: 50%; background: none; border: 0.11rem solid var(--del); }
 
-/* ── 5. the tilt meter ── */
-.pg-tilt { display: grid; grid-template-columns: max-content minmax(6rem, 1fr) max-content max-content; align-items: center; gap: 0.5rem 1rem; max-width: 46rem; }
-.pg-tilt-row { display: contents; }
-.pg-tilt-l { font-size: 0.875rem; }
-.pg-tilt-bar { position: relative; height: 0.625rem; background: var(--line); border-radius: 2px; }
-.pg-tilt-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; }
-.pg-tilt-bar b { position: absolute; top: -0.25rem; bottom: -0.25rem; width: 0.0938rem; background: var(--ink); }  /* your usual score */
-.pg-tilt-v { font-size: 0.875rem; white-space: nowrap; }
-.pg-tilt-n { font-size: 0.75rem; white-space: nowrap; }
-
 /* ── 6. the sunburst ── */
-.pg-sun-host { display: flex; flex-direction: column; align-items: center; }
+.pg-sun-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 1rem 3rem; }
+.pg-sun-aside { flex: 0 1 24rem; min-width: 0; }
+.pg-sun-aside .pg-legend { margin-top: 0; }
 .pg-arc { stroke: var(--bg); stroke-width: 1; cursor: pointer; }
 .pg-arc-t { fill: var(--ink); font-size: 0.6875rem; font-weight: 600; text-anchor: middle; pointer-events: none; }
 .pg-sun-mid { fill: var(--fill); }
@@ -209,7 +221,7 @@
 .pg-sun-t { fill: var(--faint); font-size: 0.6875rem; text-transform: uppercase; letter-spacing: .02em; pointer-events: none; }
 .pg-sun-n { fill: var(--ink); font-size: 1.0625rem; font-weight: 600; pointer-events: none; }
 .pg-sun-b { fill: var(--ink-2); font-size: 0.625rem; pointer-events: none; }
-.pg-sun-line { margin: 0.375rem 0 0; font-size: 0.875rem; text-align: center; color: var(--ink-2); }
+.pg-sun-line { margin: 0.75rem 0 0; font-size: 0.875rem; color: var(--ink-2); }
 
 /* ── 7. the openings over time ── */
 .pg-band { fill: color-mix(in srgb, var(--c) 72%, var(--bg)); stroke: var(--bg); stroke-width: 0.75; }
@@ -224,10 +236,6 @@
 .pg-table tbody tr[data-opening]:hover, .pg-table tbody tr[data-opening]:focus-visible { background: var(--fill); outline: none; }
 .pg-op-n { font-weight: 600; }
 .pg-flagged { display: inline-block; margin-left: 0.25rem; padding: 0 0.375rem; border: 0.0625rem solid var(--ink); font-size: 0.6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; white-space: nowrap; }
-
-/* columns over moves: book exits, castling */
-.pg-col { fill: var(--ink-2); }
-.pg-med { stroke: var(--ink); stroke-width: 1; }
 
 /* ── 9. expected against actual ── */
 .pg-model { fill: none; stroke: var(--ink-2); stroke-width: 1.25; stroke-dasharray: 4 3; }
@@ -275,11 +283,11 @@
 .pg-rib-drawn { fill: var(--faint); }
 .pg-rib-lost { fill: var(--del); }
 .pg-rib:hover { opacity: .62; }
-.pg-flow-row .pg-tiles { margin-top: 0.5rem; }
 
 /* ── 14. what lost the losses: a waffle in ink tones ── */
 .pg-autopsy { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1.25rem 2.5rem; }
 .pg-waffle { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; width: min(100%, 15rem); flex: none; }
+@media (min-width: 900px) { .pg-waffle { width: 19rem; gap: 3px; } .pg-causes { gap: 0.625rem; font-size: 1rem; min-width: 18rem; } }
 .pg-waf { aspect-ratio: 1; border-radius: 2px; }
 .pg-waf:hover { outline: 0.0938rem solid var(--ink); outline-offset: 1px; }
 .pg-cause-0 { background: var(--ink); }
@@ -292,12 +300,7 @@
 .pg-causes li { display: flex; align-items: center; gap: 0.5rem; }
 .pg-causes b { margin-left: auto; padding-left: 1rem; }
 
-/* ── 17. accuracy in small multiples ── */
-.pg-multi { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 1rem 20px; }
-.pg-mini { min-width: 0; }
-.pg-mini p.label { margin: 0 0 0.125rem; }
-.pg-mini-v { margin-left: 0.375rem; color: var(--ink); font-size: 0.875rem; }
-.pg-mini-none { margin: 0.5rem 0 0; font-size: 0.8125rem; }
+/* ── 17. accuracy: one chart, a tab for each phase ── */
 .pg-iqr { fill: color-mix(in srgb, var(--ink) 9%, transparent); stroke: none; }
 
 /* ── 18. where errors come: a grid of ink cells ── */
@@ -311,16 +314,6 @@
 .pg-heat-0 { background: var(--line); }
 .pg-heat-scale { display: inline-flex; gap: 2px; }
 .pg-heat-scale i { width: 0.75rem; height: 0.75rem; border-radius: 2px; background: color-mix(in srgb, var(--ink) calc(var(--a) * 100%), var(--bg)); }
-
-/* ── 19. labels then and now ── */
-.pg-ls { display: grid; grid-template-columns: max-content minmax(5rem, 1fr) max-content max-content; align-items: center; gap: 0.4375rem 0.875rem; }
-.pg-ls-row { display: contents; }
-.pg-ls-l { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; }
-.pg-ls-bars { display: grid; gap: 2px; }
-.pg-ls-bars i { display: block; height: 0.375rem; min-width: 1px; border-radius: 2px; }
-.pg-ls-then { background: color-mix(in srgb, var(--ink) 22%, var(--bg)); }
-.pg-ls-now { background: var(--ink); }
-.pg-ls-v { font-size: 0.8125rem; white-space: nowrap; }
 
 /* ── 21. where the time goes ── */
 .pg-spent { display: grid; gap: 0.625rem; }
@@ -338,15 +331,17 @@
 .pg-sp-sum { font-size: 0.75rem; }
 
 /* ── 22. the radar ── */
-.pg-radar { margin: 0 auto; }
+.pg-radar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 1rem 3rem; }
+.pg-radar-key { flex: 0 1 24rem; flex-direction: column; align-items: flex-start; margin: 0; }
+.pg-radar { flex: none; }
 .pg-web { fill: none; stroke: var(--line); stroke-width: 1; }
 .pg-rad-now { fill: color-mix(in srgb, var(--ink) 10%, transparent); stroke: var(--ink); stroke-width: 1.75; stroke-linejoin: round; }
 .pg-rad-then { fill: none; stroke: var(--ink-2); stroke-width: 1.25; stroke-dasharray: 4 3; stroke-linejoin: round; }
 
-/* ── 23. habits: castling, the mating pieces ── */
-.pg-castle .pg-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+/* ── 23. castling's tiles, and the mating pieces under the mates you gave ── */
+.pg-castle .pg-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 2rem; }
 .pg-castle .pg-num { font-size: 1.75rem; }
-.pg-pieces + .pg-pieces { margin-top: 1.25rem; }
+.pg-mates { display: flex; flex-wrap: wrap; gap: 1.25rem 4rem; margin-top: 1rem; padding-top: 1rem; border-top: 0.0625rem solid var(--line); }
 .pg-pc-row { display: flex; gap: 1rem; margin-top: 0.375rem; }
 .pg-pc-col { display: grid; justify-items: center; gap: 0.25rem; width: 2.75rem; font-size: 0.75rem; }
 .pg-pc-bar { display: flex; align-items: flex-end; width: 0.5rem; height: 4rem; background: var(--line); border-radius: 2px; }
@@ -375,20 +370,12 @@
 .pg-ms-y:first-child { margin-top: 0; }
 .pg-ms { position: relative; }
 .pg-ms::before { content: ""; position: absolute; left: -1.25rem; top: 0.6875rem; width: 0.6875rem; height: 0.6875rem; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 0.125rem var(--ink); }
-.pg-ms-rating::before, .pg-ms-streak::before, .pg-ms-brilliant::before { background: var(--ink); }
+.pg-ms-rating::before, .pg-ms-streak::before, .pg-ms-brilliant::before, .pg-ms-bot::before { background: var(--ink); }
 .pg-ms a { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0 0.75rem; padding: 0.375rem 0; font-size: 0.875rem; }
 .pg-ms a > .faint:last-child { grid-column: 2; font-size: 0.75rem; }
 .pg-ms a:hover .pg-ms-w { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 0.2em; }
 .pg-ms-d { font-size: 0.75rem; padding-top: 0.125rem; }
-.pg-ms-more { margin-top: 0.75rem; }
-
-/* ── 26. the engines' ladder ── */
-.pg-ladder { display: grid; margin: 0.5rem 0 0; padding: 0; list-style: none; max-width: 26rem; border-left: 0.125rem solid var(--ink); border-right: 0.125rem solid var(--ink); }
-.pg-ladder li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) max-content; align-items: baseline; gap: 0.5rem; padding: 0.4375rem 0.75rem; border-bottom: 0.0625rem solid var(--line-2); font-size: 0.875rem; }
-.pg-ladder li:first-child { border-top: 0.0625rem solid var(--line-2); }
-.pg-rung-m { font-weight: 650; }
-.pg-beaten .pg-rung-n { font-weight: 600; }
-.pg-ladder li:not(.pg-beaten) { color: var(--ink-2); }
+.pg-ms-list { max-width: 46rem; }
 
 /* ── the year in review: one card at a time ── */
 .ask.pg-yir-dlg { width: min(34rem, calc(100vw - 2 * var(--gutter))); }
@@ -412,14 +399,10 @@
 .pg-cmp td:first-child { color: var(--ink-2); }
 
 @media (max-width: 900px) {
-  .pg-grid2, .pg-two { grid-template-columns: minmax(0, 1fr); }
+  .pg-two { grid-template-columns: minmax(0, 1fr); }
   .pg-career:not(.pg-rates) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
-  .pg-tilt { grid-template-columns: max-content minmax(4rem, 1fr) max-content; }
-  .pg-tilt-n { display: none; }
-  .pg-ls { grid-template-columns: max-content minmax(3rem, 1fr) max-content; }
-  .pg-ls .pg-ch { display: none; }
   .pg-sp-row { grid-template-columns: 5rem minmax(0, 1fr); }
   .pg-sp-sum { grid-column: 2; }
   .pg-castle .pg-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }

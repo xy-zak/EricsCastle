@@ -1,13 +1,12 @@
 // Progress, the games (views/progress.js only): your openings (a sunburst of your moves, the families over time,
-// their table, where you leave the book), your opponents (expected against actual score, every game by the
-// opponent's rating, rivals, upsets) and how games are decided (the flow from move 20 to the result, conversion
-// and saves, what lost the losses, how games end, how long they last).
+// their table), your opponents (expected against actual score, every game by the opponent's rating, rivals, upsets)
+// and how games are decided (the flow from move 20 to the result, conversion and saves, what lost the losses).
 import {
   esc, t, num, svg, text, scale, ticks, curve, arc, p2, pct, signed, card, kv, scoreClass, scoreOf, wdlBar,
   dayText, dayOf, dayYear, monthText, monthShort,
 } from "./progresskit.js";
 import { clamp } from "../format.js";
-import { has, LANG } from "../i18n/i18n.js";
+import { LANG } from "../i18n/i18n.js";
 
 // a list of words in the language's own separator, for a sentence's {list} hole
 const listOf = new Intl.ListFormat(LANG, { type: "conjunction" });
@@ -15,7 +14,7 @@ const listOf = new Intl.ListFormat(LANG, { type: "conjunction" });
 // ── 6. the sunburst: your moves as rings, the first move inside, each arc as wide as its games and shaded by your score
 //    through it; a click on an arc opens it out to fill the ring (the middle goes back) ──
 export function sunburst(root, path, side, W, C, onPath) {
-  const size = clamp(W, 240, 520), R = size / 2 - 4, cx = size / 2, cy = size / 2;
+  const size = clamp(W, 240, 560), R = size / 2 - 4, cx = size / 2, cy = size / 2;
   // the node the path leads to: the middle of the drawing
   let node = root;
   const trail = [];
@@ -68,8 +67,11 @@ export function sunburst(root, path, side, W, C, onPath) {
     });
   });
   const words = trail.length ? moveText(trail, 0) : "";
-  return svg(size, size, t("progress.sun.aria", { side: t(side === "white" ? "progress.asWhite" : "progress.asBlack"), n: num(node.g), line: words }), b, "pg-sun") +
-    (words ? `<p class="pg-sun-line num">${esc(words)}</p>` : "");
+  // the drawing at its own size (a circle stretched is wrong), with what its shades mean, and the line so far, beside it
+  const key = `<p class="pg-legend"><span class="faint">${esc(t("progress.sun.worse"))}</span><span class="pg-scale"><i class="pg-s-l2"></i><i class="pg-s-l1"></i><i class="pg-s-0"></i><i class="pg-s-w1"></i><i class="pg-s-w2"></i></span><span class="faint">${esc(t("progress.sun.better"))}</span></p>`;
+  return `<div class="pg-sun-row">` +
+    svg(size, size, t("progress.sun.aria", { side: t(side === "white" ? "progress.asWhite" : "progress.asBlack"), n: num(node.g), line: words }), b, "pg-sun") +
+    `<div class="pg-sun-aside">${key}${words ? `<p class="pg-sun-line num">${esc(words)}</p>` : ""}</div></div>`;
 }
 function maxDepth(n) { return n.kids?.length ? 1 + Math.max(...n.kids.map(maxDepth)) : 0; }
 
@@ -78,7 +80,7 @@ function maxDepth(n) { return n.kids?.length ? 1 + Math.max(...n.kids.map(maxDep
 const STREAM = ["violet", "cyan", "orange", "blue", "pink", "green"];
 export function stream(months, bands, W, C) {
   if (!months?.length || months.length < 2) return "";
-  const narrow = W < 560, padT = 8, padB = 20, H = narrow ? 170 : 220;
+  const narrow = W < 560, padT = 8, padB = 20, H = narrow ? 170 : W < 900 ? 220 : 260;
   // three-month smoothing when there are many months, so the river doesn't shiver
   const k = months.length > 36 ? 1 : 0;
   const sm = bands.map((b) => b.counts.map((_, i) => {
@@ -127,9 +129,11 @@ export function stream(months, bands, W, C) {
 
 // ── 8. the openings' table: each family's games, results, your accuracy and how you stood as you left the book; one
 //    that leaves the book well but loses anyway is marked ──
-export function openingTable(rows) {
+export const OPEN_TOP = 8;
+export function openingTable(rows, all = false) {
   if (!rows?.length) return "";
-  const body = rows.map((r) => {
+  const shown = all ? rows : rows.slice(0, OPEN_TOP);
+  const body = shown.map((r) => {
     const s = scoreOf(r.g, r.w + r.d / 2);
     const trap = r.outN >= 3 && r.out >= 50 && s < 0.45;
     const out = r.out == null ? `<span class="faint">–</span>` : `<span class="num">${esc(pct(r.out / 100))}</span> <span class="faint num">(${num(r.outN)})</span>`;
@@ -145,7 +149,8 @@ export function openingTable(rows) {
   return `<div class="pg-scroll"><table class="pg-table">
     <thead><tr><th>${esc(t("progress.open.col.name"))}</th><th>${esc(t("progress.open.col.side"))}</th><th>${esc(t("progress.games"))}</th><th>${esc(t("progress.results"))}</th>
       <th>${esc(t("progress.score"))}</th><th data-tip="${esc(t("progress.open.accTip"))}">${esc(t("progress.open.col.acc"))}</th><th data-tip="${esc(t("progress.open.outTip"))}">${esc(t("progress.open.col.out"))}</th></tr></thead>
-    <tbody>${body}</tbody></table></div>`;
+    <tbody>${body}</tbody></table></div>` +
+    (rows.length > shown.length ? `<button class="bk pg-more" type="button" data-open-all data-tip="${esc(t("progress.open.h"))}">${esc(t("progress.open.all", { n: rows.length, count: num(rows.length) }))}</button>` : "");
 }
 
 // ── 9. expected against actual: Elo's expected score for each rating gap (a dashed curve, as it's a model) and what you
@@ -153,7 +158,7 @@ export function openingTable(rows) {
 export function expected(bins, W, C) {
   const used = bins.filter((b) => b.g >= 3);
   if (used.length < 3) return "";
-  const narrow = W < 560, padL = 40, padR = 10, padT = 10, padB = 34, H = narrow ? 200 : 240;
+  const narrow = W < 560, padL = 40, padR = 10, padT = 10, padB = 34, H = narrow ? 200 : W < 900 ? 240 : 290;
   const x = scale(-400, 400, padL, W - padR), y = scale(0, 1, H - padB, padT);
   const exp = (d) => 1 / (1 + 10 ** (d / 400));
   let b = "";
@@ -188,7 +193,7 @@ export function expectedWords(bins) {
 export function scatter(sc, W, C) {
   const n = sc.day.length;
   if (n < 5) return "";
-  const narrow = W < 560, H = narrow ? 190 : 230, padL = 40, padR = 8, padT = 8, padB = 20;
+  const narrow = W < 560, H = narrow ? 190 : W < 900 ? 230 : 280, padL = 40, padR = 8, padT = 8, padB = 20;
   const d0 = sc.day[0], d1 = sc.day[n - 1];
   let lo = Infinity, hi = -Infinity;
   for (const o of sc.opp) { lo = Math.min(lo, o); hi = Math.max(hi, o); }
@@ -278,7 +283,7 @@ export function upsets(u) {
       <span class="pg-ups-gap num ${best ? "pg-up" : "pg-down"}">${best ? "▲" : "▼"} ${esc(signed(g.oppElo - g.elo))}</span>
       <span class="pg-ups-who">${esc(t(best ? "progress.ups.beat" : "progress.ups.lostTo", { opp: g.opp, elo: num(g.oppElo) }))}</span>
       <span class="faint">${esc(t("progress.ups.you", { elo: num(g.elo) }))} · ${esc(dayText(g.day))}</span></a></li>`).join("")}</ol>` : `<p class="faint">${esc(t("progress.none"))}</p>`;
-  return `<div class="pg-two"><div><h3 class="pg-h3">${esc(t("progress.ups.best"))}</h3>${list(u.best, true)}</div><div><h3 class="pg-h3">${esc(t("progress.ups.worst"))}</h3>${list(u.worst, false)}</div></div>`;
+  return `<div class="pg-two"><div><h5 class="pg-subh pg-subh-in">${esc(t("progress.ups.best"))}</h5>${list(u.best, true)}</div><div><h5 class="pg-subh pg-subh-in">${esc(t("progress.ups.worst"))}</h5>${list(u.worst, false)}</div></div>`;
 }
 
 // ── 13. the flow: how games stood after move 20 (winning, level, losing) flowing into how they ended, each ribbon as
@@ -286,7 +291,7 @@ export function upsets(u) {
 const FROM = ["winning", "level", "losing"], TO = ["won", "drawn", "lost"];
 export function flow(f, W, C) {
   if (!f.n) return "";
-  const narrow = W < 560, H = narrow ? 220 : 260, padT = 8, padB = 8, nodeW = 10, gap = 10;
+  const narrow = W < 560, H = narrow ? 220 : W < 900 ? 260 : 300, padT = 8, padB = 8, nodeW = 10, gap = 10;
   const labelW = narrow ? 70 : 110, x0 = labelW, x1 = W - labelW;
   const inner = H - padT - padB - gap * 2, k = inner / f.n;
   const fromN = FROM.map((s) => f.at20[s].reduce((a, v) => a + v, 0));
@@ -348,49 +353,3 @@ export function autopsy(a, C) {
   return `<div class="pg-autopsy"><div class="pg-waffle" role="img" aria-label="${esc(t("progress.autopsy.aria", { list: listOf.format(CAUSES.map((k) => `${t(`progress.cause.${k}`)} ${pct(a[k] / known)}`)) }))}">${sq}</div>
     <ul class="pg-causes">${legend}</ul></div>` + (a.unknown ? `<p class="pg-say faint">${esc(t("progress.autopsy.unknown", { n: a.unknown, count: num(a.unknown) }))}</p>` : "");
 }
-
-// ── 15. how games end: a butterfly, your losses to the left (red) and your wins to the right (green), by how they
-//    ended; the draws in words under it ──
-const ENDS = ["checkmate", "resignation", "time", "abandoned"];
-export function endings(e, W, C) {
-  const other = (m) => Object.entries(m).filter(([k]) => !ENDS.includes(k)).reduce((s, [, v]) => s + v, 0);
-  const rows = [...ENDS, "other"].map((k) => ({ k, won: k === "other" ? other(e.won) : e.won[k] || 0, lost: k === "other" ? other(e.lost) : e.lost[k] || 0 })).filter((r) => r.won || r.lost);
-  if (!rows.length) return "";
-  const narrow = W < 560, labelW = narrow ? 84 : 110, rowH = 26, H = rows.length * rowH + 22, mid = W / 2;
-  const max = Math.max(...rows.map((r) => Math.max(r.won, r.lost)));
-  const half = (W - labelW) / 2 - 36;
-  const len = (v) => (v / max) * half;
-  let b = text(mid - labelW / 2, 12, t("progress.end.lost"), "pg-ax", "end") + text(mid + labelW / 2, 12, t("progress.end.won"), "pg-ax", "start");
-  rows.forEach((r, i) => {
-    const y = 20 + i * rowH, h = rowH - 8;
-    b += text(mid, y + h / 2 + 4, t(`progress.ending.${r.k}`), "pg-node-t");
-    const lw = len(r.lost), ww = len(r.won);
-    b += `<rect class="pg-bar pg-loss" x="${p2(mid - labelW / 2 - lw)}" y="${y}" width="${p2(lw)}" height="${h}" rx="2" ${C.c(card(t("progress.end.lostBy", { how: t(`progress.ending.${r.k}`) }), t("progress.gamesN", { n: r.lost, count: num(r.lost) })))}/>`;
-    b += `<rect class="pg-bar pg-win" x="${p2(mid + labelW / 2)}" y="${y}" width="${p2(ww)}" height="${h}" rx="2" ${C.c(card(t("progress.end.wonBy", { how: t(`progress.ending.${r.k}`) }), t("progress.gamesN", { n: r.won, count: num(r.won) })))}/>`;
-    if (r.lost) b += text(mid - labelW / 2 - lw - 5, y + h / 2 + 4, num(r.lost), "pg-ax", "end");
-    if (r.won) b += text(mid + labelW / 2 + ww + 5, y + h / 2 + 4, num(r.won), "pg-ax", "start");
-  });
-  const draws = Object.entries(e.drawn).sort((a, b2) => b2[1] - a[1]).map(([k, v]) => t("progress.end.drawItem", { how: t(`progress.ending.${has(`progress.ending.${k}`) ? k : "other"}`), n: num(v) }));
-  return svg(W, H, t("progress.end.aria"), b, "pg-ends") + (draws.length ? `<p class="pg-say faint">${esc(t("progress.end.draws", { list: listOf.format(draws) }))}</p>` : "");
-}
-
-// ── 16. how long games last: wins rise above the line and losses hang under it, ten moves a column, draws a grey cap
-//    on the line ──
-export function lengths(rows, W, C) {
-  const total = rows.reduce((s, r) => s + r[0] + r[1] + r[2], 0);
-  if (!total) return "";
-  const narrow = W < 560, H = narrow ? 180 : 210, padB = 18, mid = (H - padB) / 2 + 2, n = rows.length, cw = W / n;
-  const max = Math.max(...rows.flatMap((r) => [r[0], r[2]]), 1), k = (mid - 12) / max;
-  let b = `<line class="pg-axis" x1="0" x2="${W}" y1="${p2(mid)}" y2="${p2(mid)}"/>`;
-  rows.forEach((r, i) => {
-    const x = i * cw + 2, w = Math.max(1, cw - 4);
-    const label = i === n - 1 ? t("progress.len.on", { n: i * 10 + 1 }) : t("progress.len.range", { from: i * 10 + 1, to: (i + 1) * 10 });
-    const c = C.c(card(label, t("progress.gamesN", { n: r[0] + r[1] + r[2], count: num(r[0] + r[1] + r[2]) }), esc(t("progress.wdlWords", { w: num(r[0]), d: num(r[1]), l: num(r[2]) }))));
-    if (r[0]) b += `<rect class="pg-bar pg-win" x="${p2(x)}" y="${p2(mid - 1 - r[0] * k)}" width="${p2(w)}" height="${p2(r[0] * k)}" rx="2" ${c}/>`;
-    if (r[2]) b += `<rect class="pg-bar pg-loss" x="${p2(x)}" y="${p2(mid + 1)}" width="${p2(w)}" height="${p2(r[2] * k)}" rx="2" ${c}/>`;
-    if (r[1]) b += `<rect class="pg-bar pg-draw" x="${p2(x + w * 0.2)}" y="${p2(mid - 2.5)}" width="${p2(w * 0.6)}" height="5" rx="1" ${c}/>`;
-    b += text(i * cw + cw / 2, H - 4, i === n - 1 ? `${i * 10 + 1}+` : String((i + 1) * 10));
-  });
-  return svg(W, H, t("progress.len.aria"), b, "pg-len");
-}
-

@@ -1,47 +1,52 @@
-// Progress, how you play (views/progress.js only): accuracy month by month in each phase, where in a game your errors
-// come, your labels then and now, the clock (the panic curve, where the time goes, time trouble), your style as a
-// radar, your habits (castling, the pieces that mate), and the highlights (brilliant moves and mates as small
-// boards, the milestones, the engines you've beaten).
+// Progress, how you play (views/progress.js only): accuracy month by month (the whole game, then each phase as a
+// tab), where in a game your errors come, the clock (the panic curve, where the time goes, time trouble), your style
+// as a radar, how you castle, and the highlights (brilliant moves and mates as small boards, the pieces that mate,
+// the milestones).
 import {
-  esc, t, num, svg, text, scale, ticks, curve, p2, pct, signed, f1, card, kv, moveHist,
+  esc, t, num, svg, text, scale, ticks, curve, p2, pct, f1, card, kv,
   dayText, monthText, monthShort, miniBoard,
 } from "./progresskit.js";
 import { clamp } from "../format.js";
 import { labelMark } from "../analysis/labels.js";
 import { pieceSVG } from "../board/board.js";
 
-// ── 17. accuracy month by month: four small charts (the game, then each phase), each the monthly median as a line with
-//    the middle half of the games as a band round it ──
-const BANDS = ["game", "opening", "middlegame", "endgame"];
-export function accuracyBands(months, W, C) {
+// ── 17. accuracy month by month: one chart, the monthly median as a line with the middle half of the games as a band
+//    round it, for the whole game or one phase (tabs, chosen by the view). Every phase shares one scale, so a tab
+//    changing doesn't move the axis. ──
+export const ACC_KINDS = ["game", "opening", "middlegame", "endgame"];
+const accOf = (m, k) => (k === "game" ? { n: m.n, q: m.q } : m.phases[k]);
+// the kinds with a month to show, for the tabs
+export const accKinds = (months) => ACC_KINDS.filter((k) => months?.some((m) => accOf(m, k)?.n));
+export function accuracyChart(months, kind, W, C) {
   if (!months?.length) return "";
-  const cols = W < 560 ? 1 : W < 900 ? 2 : 4, gap = 20;
-  const cw = (W - gap * (cols - 1)) / cols, H = 130, padL = 26, padB = 18, padT = 18;
-  const get = (m, k) => (k === "game" ? { n: m.n, q: m.q } : m.phases[k]);
+  const name = t(`progress.phase.${kind}`);
+  const pts = months.map((m) => ({ m, v: accOf(m, kind) })).filter((p) => p.v?.n);
+  if (!pts.length) return "";
+  const narrow = W < 560, H = narrow ? 200 : W < 900 ? 240 : 290, padL = 36, padR = narrow ? 8 : 64, padT = 14, padB = 24;
   let lo = 100;
-  for (const m of months) for (const k of BANDS) { const v = get(m, k); if (v?.n) lo = Math.min(lo, v.q[0]); }
+  for (const m of months) for (const k of ACC_KINDS) { const v = accOf(m, k); if (v?.n) lo = Math.min(lo, v.q[0]); }
   lo = clamp(Math.floor((lo - 5) / 10) * 10, 0, 80);
-  return `<div class="pg-multi" style="--cols:${cols}">` + BANDS.map((k) => {
-    const pts = months.map((m, i) => ({ m, i, v: get(m, k) })).filter((p) => p.v?.n);
-    const name = t(`progress.phase.${k}`);
-    if (!pts.length) return `<div class="pg-mini"><p class="label faint">${esc(name)}</p><p class="faint pg-mini-none">${esc(t("progress.notReached"))}</p></div>`;
-    const x = scale(0, Math.max(1, months.length - 1), padL + 4, cw - 6), y = scale(lo, 100, H - padB, padT);
-    let b = "";
-    for (const v of ticks(lo, 100, 3)) b += `<line class="pg-grid" x1="${padL}" x2="${p2(cw)}" y1="${p2(y(v))}" y2="${p2(y(v))}"/>` + text(padL - 4, y(v) + 3.5, num(v), "pg-ax", "end");
-    if (pts.length >= 2) {
-      const xs = pts.map((p) => x(p.i));
-      b += `<path class="pg-iqr" d="${curve(xs, pts.map((p) => y(p.v.q[2])))}L${curve([...xs].reverse(), pts.map((p) => y(p.v.q[0])).reverse()).slice(1)}Z"/>`;
-      b += `<path class="pg-line pg-line-s pg-draw" d="${curve(xs, pts.map((p) => y(p.v.q[1])))}"/>`;
-    }
-    for (const p of pts) {
-      b += `<circle class="pg-dot pg-dot-s" cx="${p2(x(p.i))}" cy="${p2(y(p.v.q[1]))}" r="${pts.length > 24 ? 1.5 : 2.5}" ${C.c(card(monthText(p.m.month), name,
-        kv(t("progress.acc.median"), f1(p.v.q[1])) + " · " + kv(t("progress.acc.middle"), `${f1(p.v.q[0])}–${f1(p.v.q[2])}`), esc(t("progress.gamesN", { n: p.v.n, count: num(p.v.n) }))))}/>`;
-    }
-    const first = months[0].month, last = months[months.length - 1].month;
-    b += text(padL + 4, H - 4, monthShort(first) + " " + Math.floor(first / 12), "pg-ax", "start") + (months.length > 1 ? text(cw - 6, H - 4, monthShort(last) + " " + Math.floor(last / 12), "pg-ax", "end") : "");
-    const lastV = pts[pts.length - 1].v.q[1];
-    return `<div class="pg-mini"><p class="label faint">${esc(name)} <b class="num pg-mini-v">${esc(f1(lastV))}</b></p>${svg(cw, H, t("progress.acc.aria", { phase: name, n: f1(lastV) }), b)}</div>`;
-  }).join("") + `</div>`;
+  const m0 = months[0].month, m1 = months[months.length - 1].month;
+  const x = scale(m0, Math.max(m1, m0 + 1), padL + 6, W - padR), y = scale(lo, 100, H - padB, padT);
+  let b = "";
+  for (const v of ticks(lo, 100, narrow ? 3 : 4)) b += `<line class="pg-grid" x1="${padL}" x2="${p2(W - padR)}" y1="${p2(y(v))}" y2="${p2(y(v))}"/>` + text(padL - 6, y(v) + 3.5, num(v), "pg-ax", "end");
+  // the months' words: a year each when it spans a few, else the months (as the stream's axis does)
+  const years = Math.floor(m1 / 12) - Math.floor(m0 / 12);
+  for (let mo = m0; mo <= m1; mo++) {
+    if (years >= 2 ? mo % 12 === 0 && (Math.floor(mo / 12) - Math.floor(m0 / 12)) % Math.max(1, Math.ceil((years + 1) / (narrow ? 4 : 10))) === 0 : mo % (narrow ? 4 : m1 - m0 > 12 ? 2 : 1) === 0) b += text(x(mo), H - 6, years >= 2 ? String(mo / 12) : monthShort(mo));
+  }
+  if (pts.length >= 2) {
+    const xs = pts.map((p) => x(p.m.month));
+    b += `<path class="pg-iqr" d="${curve(xs, pts.map((p) => y(p.v.q[2])))}L${curve([...xs].reverse(), pts.map((p) => y(p.v.q[0])).reverse()).slice(1)}Z"/>`;
+    b += `<path class="pg-line pg-line-s pg-draw" d="${curve(xs, pts.map((p) => y(p.v.q[1])))}"/>`;
+  }
+  for (const p of pts) {
+    b += `<circle class="pg-dot pg-dot-s" cx="${p2(x(p.m.month))}" cy="${p2(y(p.v.q[1]))}" r="${pts.length > 36 ? 1.75 : 2.75}" ${C.c(card(monthText(p.m.month), name,
+      kv(t("progress.acc.median"), f1(p.v.q[1])) + " · " + kv(t("progress.acc.middle"), `${f1(p.v.q[0])}–${f1(p.v.q[2])}`), esc(t("progress.gamesN", { n: p.v.n, count: num(p.v.n) }))))}/>`;
+  }
+  const last = pts[pts.length - 1];
+  if (!narrow) b += text(x(last.m.month) + 10, y(last.v.q[1]) + 4, f1(last.v.q[1]), "pg-end pg-end-s", "start");
+  return svg(W, H, t("progress.acc.aria", { phase: name, n: f1(last.v.q[1]) }), b, "pg-acc");
 }
 
 // ── 18. where errors come: a row per period, a cell per ten moves, as dark as your errors per 100 moves there ──
@@ -64,34 +69,13 @@ export function heat(h, C) {
     <p class="pg-legend"><span class="faint">${esc(t("progress.heat.legend"))}</span><span class="pg-heat-scale"><i style="--a:.06"></i><i style="--a:.35"></i><i style="--a:.65"></i><i style="--a:1"></i></span><span class="faint num">0 – ${num(Math.round(max))}</span></p>`;
 }
 
-// ── 19. labels then and now: per label (its dot), your rate per 100 moves in the older half (faint) and the newer
-//    (ink), and whether it got better (▲ green) or worse (▼ red) ──
-const LABELS = [["brilliant", 1], ["great", 1], ["book", 0], ["inaccuracy", -1], ["mistake", -1], ["miss", -1], ["blunder", -1]];
-export function labelSplit(l) {
-  if (!l.then.moves || !l.now.moves) return "";
-  const rate = (s, k) => ((s.counts[k] || 0) / s.moves) * 100;
-  const max = Math.max(0.1, ...LABELS.flatMap(([k]) => [rate(l.then, k), rate(l.now, k)]));
-  const rows = LABELS.map(([k, good]) => {
-    const a = rate(l.then, k), b = rate(l.now, k), d = b - a;
-    const better = good === 0 || Math.abs(d) < 0.05 ? 0 : Math.sign(d) === good ? 1 : -1;
-    return `<div class="pg-ls-row">
-      <span class="pg-ls-l">${labelMark(k)} ${esc(t(`analyse.label.${k}`))}</span>
-      <span class="pg-ls-bars"><i class="pg-ls-then" style="width:${((a / max) * 100).toFixed(1)}%"></i><i class="pg-ls-now" style="width:${((b / max) * 100).toFixed(1)}%"></i></span>
-      <span class="pg-ls-v num"><span class="faint">${esc(f1(a))}</span> → <b>${esc(f1(b))}</b></span>
-      <span class="pg-ch num ${better > 0 ? "pg-up" : better < 0 ? "pg-down" : "faint"}">${better > 0 ? "▲" : better < 0 ? "▼" : "■"} ${esc(signed(d, 1))}</span>
-    </div>`;
-  }).join("");
-  return `<p class="pg-legend"><span><i class="pg-key pg-key-then"></i>${esc(t("progress.then", { from: dayText(l.then.from), to: dayText(l.then.to), n: num(l.then.games) }))}</span><span><i class="pg-key pg-key-now"></i>${esc(t("progress.nowSpan", { from: dayText(l.now.from), to: dayText(l.now.to), n: num(l.now.games) }))}</span></p>
-    <div class="pg-ls">${rows}</div><p class="pg-say faint">${esc(t("progress.per100"))}</p>`;
-}
-
 // ── 20. the panic curve: errors per 100 moves by the time left on the clock, you in ink, your opponents faint ──
 export function panic(c, W, C) {
   const total = c.moves.reduce((s, v) => s + v, 0);
   if (total < 30) return "";
   // one point per clock bin (index.ClockBins has one more bin than bounds), named by the catalog's c0, c1…
   const CLOCKS = c.moves.map((_, i) => "c" + i);
-  const narrow = W < 560, H = narrow ? 180 : 210, padL = 36, padR = narrow ? 10 : 80, padT = 12, padB = 30;
+  const narrow = W < 560, H = narrow ? 180 : W < 900 ? 210 : 250, padL = 36, padR = narrow ? 10 : 80, padT = 12, padB = 30;
   const r = (e, m) => (m >= 5 ? (e / m) * 100 : null);
   const mine = c.moves.map((m, i) => r(c.errs[i], m)), theirs = c.oppMoves.map((m, i) => r(c.oppErrs[i], m));
   const hi = Math.max(5, ...mine.filter((v) => v != null), ...theirs.filter((v) => v != null)) * 1.15;
@@ -165,25 +149,26 @@ export function radar(st, W, C) {
   };
   b += poly(st.then, "pg-rad-then") + poly(st.now, "pg-rad-now pg-pop");
   for (const [i, a] of AXES.entries()) if (st.now.axes[a] != null) { const [x, y] = pt(i, st.now.axes[a]); b += `<circle class="pg-dot pg-dot-s" cx="${p2(x)}" cy="${p2(y)}" r="3"/>`; }
-  return svg(size, size + 8, t("progress.style.aria", { list: AXES.map((a) => `${t(`progress.style.${a}`)} ${st.now.axes[a] == null ? "–" : Math.round(st.now.axes[a])}`).join(", ") }), b, "pg-radar") +
-    `<p class="pg-legend"><span><i class="pg-key pg-key-now"></i>${esc(t("progress.nowSpan", { from: dayText(st.now.from), to: dayText(st.now.to), n: num(st.now.games) }))}</span><span><i class="pg-key pg-key-then-o"></i>${esc(t("progress.then", { from: dayText(st.then.from), to: dayText(st.then.to), n: num(st.then.games) }))}</span></p>`;
+  // at its natural size, alone in its row, with its legend beside it
+  return `<div class="pg-radar-row">` + svg(size, size + 8, t("progress.style.aria", { list: AXES.map((a) => `${t(`progress.style.${a}`)} ${st.now.axes[a] == null ? "–" : Math.round(st.now.axes[a])}`).join(", ") }), b, "pg-radar") +
+    `<p class="pg-legend pg-radar-key"><span><i class="pg-key pg-key-now"></i>${esc(t("progress.nowSpan", { from: dayText(st.now.from), to: dayText(st.now.to), n: num(st.now.games) }))}</span><span><i class="pg-key pg-key-then-o"></i>${esc(t("progress.then", { from: dayText(st.then.from), to: dayText(st.then.to), n: num(st.then.games) }))}</span></p></div>`;
 }
 
-// ── 23. habits: which way and when you castle, and the pieces that give your mates (white pieces) and the ones that
-//    mate you (black) ──
-const PIECES = ["Q", "R", "B", "N", "P", "K"];
-export function habits(h, W, C) {
+// ── 23. how you castle: which way, as three tiles ──
+export function castle(h) {
   const cas = h.short + h.long + h.never;
-  const share = (n) => (cas ? pct(n / cas) : "–");
-  const castling = cas ? `<div class="pg-castle">
-      <div class="pg-tiles">
-        <div class="pg-tile"><p class="label faint">${esc(t("progress.castle.short"))}</p><p class="pg-num num">${esc(share(h.short))}</p><p class="pg-sub faint">O-O · ${num(h.short)}</p></div>
-        <div class="pg-tile"><p class="label faint">${esc(t("progress.castle.long"))}</p><p class="pg-num num">${esc(share(h.long))}</p><p class="pg-sub faint">O-O-O · ${num(h.long)}</p></div>
-        <div class="pg-tile"><p class="label faint">${esc(t("progress.castle.never"))}</p><p class="pg-num num">${esc(share(h.never))}</p><p class="pg-sub faint">${esc(t("progress.castle.neverWords", { n: num(h.never) }))}</p></div>
-      </div>
-      <p class="label faint pg-h4">${esc(t("progress.castle.when"))}</p>
-      ${moveHist(h.moves, W, C, { aria: t("progress.castle.aria", { n: num(h.median) }), unit: "progress.onMove", median: h.median })}
-    </div>` : "";
+  if (!cas) return "";
+  const share = (n) => pct(n / cas);
+  return `<div class="pg-castle"><div class="pg-tiles">
+      <div class="pg-tile"><p class="label faint">${esc(t("progress.castle.short"))}</p><p class="pg-num num">${esc(share(h.short))}</p><p class="pg-sub faint">O-O · ${num(h.short)}</p></div>
+      <div class="pg-tile"><p class="label faint">${esc(t("progress.castle.long"))}</p><p class="pg-num num">${esc(share(h.long))}</p><p class="pg-sub faint">O-O-O · ${num(h.long)}</p></div>
+      <div class="pg-tile"><p class="label faint">${esc(t("progress.castle.never"))}</p><p class="pg-num num">${esc(share(h.never))}</p><p class="pg-sub faint">${esc(t("progress.castle.neverWords", { n: num(h.never) }))}</p></div>
+    </div></div>`;
+}
+
+// the pieces that give your mates (white pieces) and the ones that mate you (black), under the mates you gave
+const PIECES = ["Q", "R", "B", "N", "P", "K"];
+export function matePieces(h, C) {
   const pieces = (m, colour, title) => {
     const total = PIECES.reduce((s, p) => s + (m[p] || 0), 0);
     if (!total) return "";
@@ -192,9 +177,8 @@ export function habits(h, W, C) {
       `<div class="pg-pc-col" ${C.c(card(t(`board.name.${p.toLowerCase()}`), t("progress.gamesN", { n: m[p], count: num(m[p]) }), kv(t("progress.share"), pct(m[p] / total))))}>
         <span class="pg-pc-bar"><i style="height:${((m[p] / max) * 100).toFixed(1)}%"></i></span><span class="pg-pc-ic">${pieceSVG(colour + p)}</span><span class="num">${esc(pct(m[p] / total))}</span></div>`).join("")}</div></div>`;
   };
-  const mates = pieces(h.mates, "w", t("progress.mates.yours")) + pieces(h.matedBy, "b", t("progress.mates.theirs"));
-  if (!castling && !mates) return "";
-  return `${castling}${mates ? `<div class="pg-mates">${mates}</div>` : ""}`;
+  const both = pieces(h.mates, "w", t("progress.mates.yours")) + pieces(h.matedBy, "b", t("progress.mates.theirs"));
+  return both ? `<div class="pg-mates">${both}</div>` : "";
 }
 
 // ── 24. a gallery: small boards, newest first, along a strip that scrolls sideways; each opens its game at that move ──
@@ -208,7 +192,7 @@ export function gallery(list, kind) {
 }
 const moveNo = (ply) => (ply % 2 ? `${(ply + 1) / 2}. ` : `${ply / 2}… `);
 
-// ── 25. milestones: a line down the page through your firsts, a year at a time ──
+// ── 25. milestones: a line down the page through your firsts, a year at a time; the last is the strongest engine you've beaten ──
 export function milestones(list, seriesName, all = false) {
   if (!list?.length) return "";
   const shown = all ? list : list.slice(-12);
@@ -216,20 +200,12 @@ export function milestones(list, seriesName, all = false) {
   for (const m of shown) {
     const y = new Date(m.day * 86400000).getUTCFullYear();
     if (y !== year) { out += `<li class="pg-ms-y label faint">${y}</li>`; year = y; }
-    const words = t(`progress.ms.${m.kind}`, { n: num(m.n || 0), series: m.key ? seriesName(m.key) : "", opp: m.opp || "" });
-    out += `<li class="pg-ms pg-ms-${m.kind}"><a href="#/analyse/${encodeURIComponent(m.id)}" data-tip="${esc(t("progress.openGame"))}"><span class="pg-ms-d faint">${esc(dayText(m.day))}</span><span class="pg-ms-w">${esc(words)}</span>${m.opp && m.kind !== "first" ? `<span class="faint">${esc(t("progress.against", { opp: m.opp }))}</span>` : ""}</a></li>`;
+    const words = t(`progress.ms.${m.kind}`, { n: num(m.n || 0), series: m.key ? seriesName(m.key) : "", opp: m.opp || "", name: m.kind === "bot" ? botName(m) : "" });
+    out += `<li class="pg-ms pg-ms-${m.kind}"><a href="#/analyse/${encodeURIComponent(m.id)}" data-tip="${esc(t("progress.openGame"))}"><span class="pg-ms-d faint">${esc(dayText(m.day))}</span><span class="pg-ms-w">${esc(words)}</span>${m.opp && m.kind !== "first" && m.kind !== "bot" ? `<span class="faint">${esc(t("progress.against", { opp: m.opp }))}</span>` : ""}</a></li>`;
   }
-  const more = list.length > shown.length ? `<button class="bk pg-ms-more" type="button" data-ms-all data-tip="${esc(t("progress.ms.h"))}">${esc(t("progress.ms.all", { n: list.length, count: num(list.length) }))}</button>` : "";
+  const more = list.length > shown.length ? `<button class="bk pg-more" type="button" data-ms-all data-tip="${esc(t("progress.ms.h"))}">${esc(t("progress.ms.all", { n: list.length, count: num(list.length) }))}</button>` : "";
   return `<ol class="pg-ms-list">${out}</ol>${more}`;
 }
 
-// ── 26. the engines: a ladder of strengths, the weakest at the bottom, a ✓ on every rung you've beaten ──
-export function botLadder(bots) {
-  if (!bots?.length) return "";
-  const rungs = [...bots].sort((a, b) => (b.elo || b.level * 300) - (a.elo || a.level * 300));
-  const best = rungs.find((r) => r.w > 0);
-  return (best ? `<p class="pg-say">${esc(t("progress.bots.best", { name: botName(best) }))}</p>` : `<p class="pg-say faint">${esc(t("progress.bots.none"))}</p>`) +
-    `<ol class="pg-ladder">${rungs.map((r) => `<li class="${r.w ? "pg-beaten" : ""}"><span class="pg-rung-m" aria-hidden="true">${r.w ? "✓" : ""}</span><span class="pg-rung-n">${esc(botName(r))}</span><span class="num faint">${esc(t("progress.wdlShort", { w: num(r.w), d: num(r.d), l: num(r.l) }))}</span><span class="sr">${esc(r.w ? t("progress.bots.beaten") : t("progress.bots.notYet"))}</span></li>`).join("")}</ol>`;
-}
-const botName = (r) => (r.level ? t("progress.bots.level", { name: r.name, n: r.level }) : r.elo ? t("progress.bots.elo", { name: r.name, n: num(r.elo) }) : r.name);
-
+// an engine by its strength: "Stockfish level 3" or "Stockfish at 1,500" (a milestone's n is the Elo, or it has a level)
+const botName = (m) => (m.level ? t("progress.bots.level", { name: m.opp, n: m.level }) : m.n ? t("progress.bots.elo", { name: m.opp, n: num(m.n) }) : m.opp);

@@ -178,15 +178,12 @@ func TestCatalogs(t *testing.T) {
 }
 
 // Every ending and speed the index can name has its catalog word in every language, since the views build the key
-// from the server's word: Analyse writes analyse.ending.<ending> with no fallback, Progress's endings tally shows
-// every ending but the two it leaves out (aborted, noStart), and a speed is named in Library and Analyse.
+// from the server's word: Analyse writes analyse.ending.<ending> with no fallback, and a speed is named in Library
+// and Analyse.
 func TestCatalogEndingsAndSpeeds(t *testing.T) {
 	var need []string
 	for _, e := range index.Endings {
 		need = append(need, "analyse.ending."+e)
-		if e != "aborted" && e != "noStart" {
-			need = append(need, "progress.ending."+e)
-		}
 	}
 	for _, s := range index.Speeds {
 		need = append(need, "library.speed."+s, "analyse.speed."+s)
