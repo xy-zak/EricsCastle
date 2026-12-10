@@ -160,9 +160,10 @@ web/                 the UI, embedded:
     evalgeom.js          the eval graph's geometry: scales, the curve and area paths, ticks, the phase bands, the
                          time axis and mark crowding (plain functions, no DOM)
   views/
-    home.js              Home, the title page (#/home, the app opens on it): the title and the castling, played on
-                         arrival and again on the top bar's name or 0; the library in a line under it (games, newest,
-                         the accounts and their last sync, a link to the Explorer)
+    home.js              Home, the title page (#/home, the app opens on it): the title at rest, the board played by a
+                         click on the page or on the top bar's name, the title's letters rippling out from the castled
+                         pair; the library in a line under it (games, newest, the accounts and their last sync, a
+                         link to the Explorer)
     library.js           the games table (others' games
                          grey, the score between the players), the tabs (all, yours, others') and the filters on
                          the paper (two rows: the game, then the library's own), the search in the middle of the bar
@@ -170,9 +171,11 @@ web/                 the UI, embedded:
                          Accuracy column, the Analysed and Label filters, Analyse all and the queue's line; ticking
                          rows (shift for a range, all matching), the selection bar (Analyse selected, favourite, unfavourite, delete),
                          the stars and the Favourites filter
-    castle.js            Home's castling: a big king and rook, each on a framed square, castle over the title as
-                         home.js plays its progress (springs, a lean while dragged, the rook's hop, a tilt as they
-                         pass, motion lines), weighted like the title (heavy: black; thin: white)
+    castleboard.js       Home's board: the bottom half of a chessboard across the window over the title, one canvas
+                         painted from a timeline (the grid plotted from the click, the squares filling as a ripple,
+                         flashes, shadows, dust, a pulse into the title) and the king and rook as DOM pieces (the
+                         board's sprite) hopping and castling; erases and restarts on a second click, a hovered
+                         square inverts for a moment; data-state, data-king and data-rook on its stage
     import.js            importing for the Library: paste PGN, paste FEN, choose files, drop, the report
     analyse.js           the game viewer and the free board: the board and the cursor, exploring a variation,
                          previewing a line (the engine's or a slip's better one), the players' strips, the opening's

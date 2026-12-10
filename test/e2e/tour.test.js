@@ -19,12 +19,6 @@ const OUT = __dirname + '/shots/';  // gitignored
     const tick = () => (document.querySelector('.board')?.getAnimations({ subtree: true }).length ? requestAnimationFrame(tick) : r());
     tick();
   }))));
-  // where the Home castling is: the king's and rook's x, and a piece's size
-  const castle = () => page.evaluate(() => {
-    const x = (el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).e;
-    const k = document.querySelector('.cs-k'), r = document.querySelector('.cs-r');
-    return k && r ? { k: x(k), r: x(r), s: k.offsetWidth } : null;
-  });
   const pieceAt = (sq) => page.evaluate((sq) => {
     const b = document.querySelector('.board'), r = b.getBoundingClientRect(), black = b.dataset.orientation === 'black';
     const f = sq.charCodeAt(0) - 97, rk = +sq[1] - 1, x = black ? 7 - f : f, y = black ? rk : 7 - rk;
@@ -93,13 +87,20 @@ const OUT = __dirname + '/shots/';  // gitignored
   await page.waitForFunction(() => !!document.querySelector('.ml-vm.cur'));
   ok(await page.$('.ml-vm.cur'), 'a click on the variation move re-enters it');
 
-  const shoot = async (name, ready = '.board', mid = false) => {
+  const shoot = async (name, ready = '.board', home = false) => {
     for (const theme of ['light', 'dark']) {
       await api('/api/settings', { method: 'PATCH', body: { theme } });
       await page.reload();
-      await page.waitForSelector(ready);
+      await page.waitForSelector(ready, home ? { state: 'attached' } : {});
       await page.waitForLoadState('networkidle');
-      if (mid) await until(async () => { const v = await castle(); return v && v.k > v.r; }, 6000);  // the castling under way
+      if (home) {  // Home rests as the title alone: click the page, shoot a hop in the castling, then the finished board
+        await page.mouse.click(420, 260);
+        await until(async () => (await page.getAttribute('.hm', 'data-state')) === 'castling' && (await page.getAttribute('.hm', 'data-rook')) !== '', 8000, 40);
+        await page.waitForTimeout(900);
+        await page.screenshot({ path: OUT + name + '-hop-' + theme + '.png' });
+        await until(async () => (await page.getAttribute('.hm', 'data-state')) === 'done', 12000, 80);
+        await page.waitForTimeout(800);
+      }
       else await settled();
       await page.screenshot({ path: OUT + name + '-' + theme + '.png' });
     }
@@ -115,7 +116,7 @@ const OUT = __dirname + '/shots/';  // gitignored
   await page.screenshot({ path: OUT + 'analyse-variation-dark.png' });
 
   await page.goto(BASE + '#/home');
-  await shoot('home', '.view-home .cs-k', true);  // mid-castling
+  await shoot('home', '.view-home .hm', true);  // clicked: a hop, then the finished board
   await page.goto(BASE + '#/library');
   await shoot('library', '.lib-table');
   await page.evaluate(() => document.getElementById('games').scrollIntoView({ behavior: 'instant' }));

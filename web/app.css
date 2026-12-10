@@ -15,7 +15,7 @@
 /* ── the title page (views/home.js): paper filling the window, the title heavy and round at the bottom ── */
 .view-home { background: var(--fill); }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; gap: 2rem 3.5rem;
-  min-height: calc(100svh - var(--top-h, 3.5rem)); padding: 8vh var(--gutter) 5vh; overflow-x: clip; }  /* clip: a piece never makes the page scroll sideways */
+  min-height: calc(100svh - var(--top-h, 3.5rem)); padding: 8vh var(--gutter) 5vh; overflow-x: clip; }  /* clip: nothing makes the page scroll sideways */
 /* the games: the search and Import at their head (the section's heading is for screen readers: the page says it) */
 /* the search in the middle of the bar, Import at its end */
 .lib-bar { display: grid; grid-template-columns: 1fr minmax(0, 30rem) 1fr; gap: 1.5rem; }
@@ -23,28 +23,18 @@
 .lib-q { width: 100%; }
 .lib-bar .bar-end { grid-column: 3; justify-self: end; margin-left: 0; }
 .hero-main { min-width: 0; --ts: clamp(3.25rem, min(10.5vw, 16vh), 10rem); }
-.hero-head { display: inline-block; max-width: 100%; }  /* as wide as the title, so the castling centres over it */
+.hero-head { display: inline-block; max-width: 100%; }
 .title { margin: 0; font-size: var(--ts); line-height: .9; font-weight: 900; white-space: nowrap; }
-/* the castling over the title (views/castle.js): a king and a rook, each on its own square, bigger than the letters;
-   moved and weighted by the script with the scroll (--cs-frame: the frame as a share of the title's size; --cs-ink: how
-   black the piece is). They are lifted with a shadow, and spin and hop over the stage's top edge */
-.castle { --cs: calc(var(--ts) * 1.5); position: relative; height: var(--cs); margin-bottom: calc(var(--ts) * .16); pointer-events: none; }
-.cs-pc { position: absolute; left: 0; bottom: 0; width: var(--cs); height: var(--cs); transform-origin: 50% 100%; will-change: transform;
-  box-sizing: border-box; background: var(--pc-w-body); border: calc(var(--cs-frame, .195) * var(--ts)) solid var(--pc-w-line);
-  border-radius: calc(var(--ts) * .05);
-  filter: drop-shadow(0 calc(var(--cs-lift, 0) * var(--cs) * .14) calc(var(--cs-lift, 0) * var(--cs) * .1) color-mix(in srgb, var(--ink) calc(var(--cs-lift, 0) * 22%), transparent)); }
-/* the piece stays the same size inside however thick the frame: drawn over the whole tile, frame and all */
-/* motion lines: a box at the piece's middle, turned to its way; the lines run back from just behind it */
-.cs-trail { position: absolute; left: 0; bottom: 0; width: 0; height: 0; opacity: 0; pointer-events: none; will-change: transform, opacity; }
-.cs-trail i { position: absolute; right: calc(var(--cs) * .62); height: calc(var(--cs-frame, .035) * var(--ts) * .8 + 1px);
-  width: calc(var(--cs) * var(--cs-len, 1) * .55); border-radius: 99px; background: var(--ink); transform: translateY(-50%); }
-.cs-trail i:nth-child(1) { top: calc(var(--cs) * -.26); width: calc(var(--cs) * var(--cs-len, 1) * .38); }
-.cs-trail i:nth-child(2) { top: 0; }
-.cs-trail i:nth-child(3) { top: calc(var(--cs) * .26); width: calc(var(--cs) * var(--cs-len, 1) * .3); }
-.cs-pc svg { position: absolute; inset: calc(var(--cs-frame, .195) * var(--ts) * -1); width: var(--cs); height: var(--cs); overflow: visible; }
-.cs-body { fill: color-mix(in srgb, var(--pc-w-line) var(--cs-ink, 100%), var(--pc-w-body)); stroke: var(--pc-w-line);
-  stroke-width: var(--cs-body, 4.2); stroke-linejoin: round; stroke-linecap: round; }
-.cs-line { fill: none; stroke: color-mix(in srgb, var(--pc-w-body) var(--cs-ink, 100%), var(--pc-w-line)); stroke-width: var(--cs-line, 3.6); stroke-linecap: round; }
+/* the board over the title (views/castleboard.js): the bottom half of a chessboard across the whole window (the hero is
+   as wide as it), standing on the title; sized, placed and painted by the script, which also moves the two pieces. The
+   canvas fades out toward its top row; the pieces are above it, the text above them. A click on the page plays it. */
+.view-home { cursor: pointer; --hm-black: light-dark(#171717, #0b0b0a); --hm-white: light-dark(#ffffff, #ecebe7); }
+.hero { position: relative; }
+.hero-main { position: relative; z-index: 1; }
+.hm { position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 0; overflow: clip; pointer-events: none; user-select: none; }
+.hm-c { display: block; width: 100%; -webkit-mask-image: linear-gradient(to top, #000 56%, transparent 100%); mask-image: linear-gradient(to top, #000 56%, transparent 100%); }
+.hm-p { position: absolute; left: 0; opacity: 0; transform-origin: 50% 89%; will-change: transform, opacity; }
+.hm-r { z-index: 1; }  /* the rook leaps over the king */
 .title .ch { display: inline-block; white-space: pre; }  /* pre: the space between words keeps its width */
 .sub { margin: 1rem 0 0; font-size: clamp(1.125rem, 2.2vw, 1.5rem); letter-spacing: -.01em; }
 .intro { margin: 0.5rem 0 0; color: var(--ink-2); }
