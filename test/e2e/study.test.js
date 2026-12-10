@@ -59,6 +59,7 @@ const LI = 'https://lichess.org/study/FkStudy1';
   await page.waitForSelector('.st-empty');
   ok((await page.textContent('h1')) === 'Studies', 'the page\'s title');
   ok((await page.textContent('.st-empty')).includes('Your shelf is empty') && (await page.textContent('.st-empty')).includes('Lichess study'), 'the empty state says how to add the first study');
+  ok(await page.locator('.st-empty button').count() === 0, 'the empty state has no buttons of its own: the header\'s are on show');
   ok(await page.locator('[data-controls]').isVisible() && await page.locator('[data-catalogue]').isVisible(), 'the search and filters are there while the shelf is empty, for the catalogue below it');
   ok(await page.locator('[data-import]').isVisible() && await page.locator('[data-lichess]').isVisible(), 'Import and Add from Lichess in the head');
   ok(await noOverflow(), 'no sideways scroll');

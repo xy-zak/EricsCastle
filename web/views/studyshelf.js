@@ -325,15 +325,9 @@ class Shelf {
     this.$(`tr[data-id="${CSS.escape(r.study.id)}"] .st-title`)?.focus();
   }
 
-  emptyState() {
+  emptyState() {  // the header's Import / Add buttons stay on show above it, so it has none of its own
     const box = el("div", "empty st-empty");
     box.append(el("p", "empty-big", t("study.empty")), el("p", "lede", t("study.emptyText")));
-    const row = el("p", "row");
-    const imp = button(t("study.import"), () => importDialog(), "do go");
-    const li = button(t("study.addLichess"), () => lichessDialog(), "do go");
-    const wb = button(t("study.addWikibooks"), () => wikibooksDialog(), "do go");
-    row.append(imp, li, wb);
-    box.appendChild(row);
     return box;
   }
   table() {
