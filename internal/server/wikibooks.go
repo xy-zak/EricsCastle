@@ -19,9 +19,13 @@ import (
 //	→ {page: null}                                         the book has no page for this position
 //	→ {page: {title, url, name?, eco?, paragraphs, responses: [{san, uci, name?, title?}],
 //	          table: [{name?, text, san, uci, eval?}], revision, authors, licence, licenceUrl, fetched, also?}}
-//	GET  /api/studies/wikibooks/preview?moves=<text>|title=<title>
-//	→ {title, plies, counts: [n0, n1, n2, n3]}             the page for the moves typed (or the title), and how
-//	                                                         many chapters a study of it makes at each depth
+//	GET  /api/studies/wikibooks/preview?moves=<text>|title=<title>[&nearest=1]
+//	→ {title, plies, exact, counts: [n0, n1, n2, n3]}      the page for the moves typed (or the title), and how
+//	                                                         many chapters a study of it makes at each depth.
+//	                                                         With nearest=1 (the moves are an opening's line, picked by
+//	                                                         its name) a line with no page of its own gets the deepest
+//	                                                         page on it, and exact is false; without it such moves are
+//	                                                         404, as typed moves are exact
 //	POST /api/studies/wikibooks {moves | title, depth}
 //	→ {study, existing, errors}                            as POST /api/studies/lichess
 //
@@ -94,26 +98,32 @@ func (s *Server) apiWikibooks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"page": wikibooks.BuildAnswer(p, nil, titles[1:])})
 }
 
-// wikiTitle is the page a request names: its "title" when it is in the index, else the page for its "moves".
-func (s *Server) wikiTitle(title, moves string) (string, error) {
+// wikiTitle is the page a request names: its "title" when it is in the index, else the page for its "moves". With
+// nearest a line the book has no page for gets the deepest page on it, and exact is false.
+func (s *Server) wikiTitle(title, moves string, nearest bool) (page string, exact bool, err error) {
 	idx := wikibooks.Default()
 	if title != "" {
 		if !idx.Has(title) {
-			return "", wikibooks.NotAPage(title)
+			return "", false, wikibooks.NotAPage(title)
 		}
-		return title, nil
+		return title, true, nil
 	}
-	return idx.FindMoves(moves)
+	if nearest {
+		return idx.FindNearest(moves)
+	}
+	page, err = idx.FindMoves(moves)
+	return page, err == nil, err
 }
 
 func (s *Server) apiWikibooksPreview(w http.ResponseWriter, r *http.Request) {
-	title, err := s.wikiTitle(r.URL.Query().Get("title"), r.URL.Query().Get("moves"))
+	q := r.URL.Query()
+	title, exact, err := s.wikiTitle(q.Get("title"), q.Get("moves"), q.Get("nearest") == "1")
 	if err != nil {
 		s.wikiFailed(w, err)
 		return
 	}
 	sans, _ := wikibooks.Moves(title)
-	writeJSON(w, http.StatusOK, map[string]any{"title": title, "plies": len(sans), "counts": wikibooks.Default().Counts(title)})
+	writeJSON(w, http.StatusOK, map[string]any{"title": title, "plies": len(sans), "exact": exact, "counts": wikibooks.Default().Counts(title)})
 }
 
 func (s *Server) apiStudyWikibooks(w http.ResponseWriter, r *http.Request) {
@@ -126,7 +136,7 @@ func (s *Server) apiStudyWikibooks(w http.ResponseWriter, r *http.Request) {
 		s.bodyError(w, err, errWantWikibooks)
 		return
 	}
-	title, err := s.wikiTitle(body.Title, body.Moves)
+	title, _, err := s.wikiTitle(body.Title, body.Moves, false)
 	if err != nil {
 		s.wikiFailed(w, err)
 		return

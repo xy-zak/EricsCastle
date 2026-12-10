@@ -229,6 +229,28 @@ func TestWikibooksPreviewAndAdd(t *testing.T) {
 			t.Errorf("%s: %d %s", u, w.Code, w.Body)
 		}
 	}
+	// nearest=1 (the moves are an opening's line, picked by its name): a line with no page of its own gets the deepest page
+	// on it, and says so; typed moves (no nearest) are still refused
+	type near struct {
+		Title string `json:"title"`
+		Plies int    `json:"plies"`
+		Exact bool   `json:"exact"`
+	}
+	for moves, want := range map[string]near{
+		"1. d4 Nf6 2. c4 c6": {"Chess Opening Theory/1. d4/1...Nf6/2. c4", 3, false},
+		"1. e4 e5 2. Nf3":    {"Chess Opening Theory/1. e4/1...e5/2. Nf3", 3, true},
+	} {
+		w := do(s, "GET", "/api/studies/wikibooks/preview?nearest=1&moves="+url.QueryEscape(moves), "", nil)
+		if got := decode[near](t, w.Body); w.Code != http.StatusOK || got != want {
+			t.Errorf("nearest %q: %d %s", moves, w.Code, w.Body)
+		}
+	}
+	if w := do(s, "GET", "/api/studies/wikibooks/preview?moves="+url.QueryEscape("1. d4 Nf6 2. c4 c6"), "", nil); w.Code != http.StatusNotFound {
+		t.Errorf("typed moves with no page: %d %s", w.Code, w.Body)
+	}
+	if w := do(s, "GET", "/api/studies/wikibooks/preview?nearest=1&moves="+url.QueryEscape("1. e4 e5 2. Nf6"), "", nil); w.Code != http.StatusBadRequest {
+		t.Errorf("nearest, a wrong move: %d %s", w.Code, w.Body)
+	}
 	if f.count() != 0 {
 		t.Errorf("a preview asked the site %d times", f.count())
 	}
@@ -315,6 +337,12 @@ func TestWikibooksLock(t *testing.T) {
 	}
 	if w := do(s, "GET", "/api/studies/wikibooks/preview?moves=e4", "", nil); w.Code != http.StatusForbidden || errorOf(t, w.Body) != want {
 		t.Errorf("preview: %d %s", w.Code, w.Body)
+	}
+	if w := do(s, "GET", "/api/studies/wikibooks/preview?nearest=1&moves=e4", "", nil); w.Code != http.StatusForbidden || errorOf(t, w.Body) != want {
+		t.Errorf("preview by name: %d %s", w.Code, w.Body)
+	}
+	if w := do(s, "GET", "/api/openings/suggest?q=sicilian&limit=1", "", nil); w.Code != http.StatusOK { // the names stay open: Search has them
+		t.Errorf("suggest while locked: %d %s", w.Code, w.Body)
 	}
 	if w := do(s, "POST", "/api/studies/wikibooks", `{"moves":"1. e4","depth":0}`, jsonHdr); w.Code != http.StatusForbidden || errorOf(t, w.Body) != want {
 		t.Errorf("add: %d %s", w.Code, w.Body)

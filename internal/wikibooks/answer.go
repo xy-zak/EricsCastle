@@ -113,30 +113,65 @@ var (
 // when there is one, else the shortest page for the same position. "" is the root. It says which move is wrong, or
 // that the book has no page there (ErrMissing).
 func (x *Index) FindMoves(text string) (string, error) {
-	pos, err := pgn.Position("")
+	sans, keys, err := readMoves(text)
 	if err != nil {
 		return "", err
 	}
-	var sans []string
-	for _, tok := range strings.Fields(strings.ReplaceAll(text, " ", " ")) {
+	if t, ok := x.pageAt(sans, keys, len(sans)); ok {
+		return t, nil
+	}
+	return "", errNoPage.Wrap(ErrMissing)
+}
+
+// FindNearest is FindMoves for a line that is only a pointer to the book (an opening's name, not moves somebody wants
+// exactly): the page for the whole line when there is one, else the page for the longest start of it that has one
+// (the book's first page at worst). exact says which. It is the moves' own errors otherwise.
+func (x *Index) FindNearest(text string) (title string, exact bool, err error) {
+	sans, keys, err := readMoves(text)
+	if err != nil {
+		return "", false, err
+	}
+	for n := len(sans); n >= 0; n-- {
+		if t, ok := x.pageAt(sans, keys, n); ok {
+			return t, n == len(sans), nil
+		}
+	}
+	return "", false, errNoPage.Wrap(ErrMissing)
+}
+
+// readMoves is the SAN moves in text, move numbers and results dropped, and the position key before the first and
+// after each (so one more than there are moves). The first move that isn't legal is the error.
+func readMoves(text string) (sans, keys []string, err error) {
+	pos, err := pgn.Position("")
+	if err != nil {
+		return nil, nil, err
+	}
+	keys = []string{pgn.Key(pos)}
+	for _, tok := range strings.Fields(strings.ReplaceAll(text, " ", " ")) {
 		tok = strings.TrimSpace(reMoveNumber.ReplaceAllString(tok, ""))
 		if tok == "" || reResult.MatchString(tok) {
 			continue
 		}
 		m, err := pgn.DecodeSAN(pos, tok)
 		if err != nil {
-			return "", errBadMoves.Wrap(ErrNotPosition, "move", tok)
+			return nil, nil, errBadMoves.Wrap(ErrNotPosition, "move", tok)
 		}
 		sans = append(sans, pgn.SAN(pos, m))
 		pos = pos.Update(m)
+		keys = append(keys, pgn.Key(pos))
 	}
-	if t := Title(sans); x.Has(t) {
-		return t, nil
+	return sans, keys, nil
+}
+
+// pageAt is the page for the first n of the moves: the one whose title spells them, else the shortest for the same position.
+func (x *Index) pageAt(sans, keys []string, n int) (string, bool) {
+	if t := Title(sans[:n]); x.Has(t) {
+		return t, true
 	}
-	if titles := x.Lookup(pgn.Key(pos)); len(titles) > 0 {
-		return titles[0], nil
+	if titles := x.Lookup(keys[n]); len(titles) > 0 {
+		return titles[0], true
 	}
-	return "", errNoPage.Wrap(ErrMissing)
+	return "", false
 }
 
 // Counts is how many chapters the study of title makes at each depth 0 to MaxDepth: the page and the pages under

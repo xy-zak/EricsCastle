@@ -4,9 +4,10 @@
 //                               (textContent, never markup), the moves it offers and its theory table (a click plays
 //                               them on the board), the attribution and licence, and "Add this opening as a study".
 //   wikiAddForm(opts)           the form that makes a study of an opening: a depth, the chapters it will make, + Add.
-//                               It is given a page's title (the reader) or asks for the moves (the shelf's dialog).
+//                               It is given a page's title (the reader) or asks for an opening's name or its moves (the
+//                               shelf's dialog; a name picked from /api/openings/suggest fills the moves).
 // The text is CC BY-SA 4.0 Wikibooks contributors' work: everything that shows it shows where it is from and the licence.
-import { api, el, button, dropdown, dialog, toast } from "../ui.js";
+import { api, el, button, dropdown, dialog, toast, combobox } from "../ui.js";
 import { t, num } from "../i18n/i18n.js";
 import { app } from "../state.js";
 import { wikiAttribution, wikiPageName } from "../wikibooks.js";
@@ -14,6 +15,7 @@ import { studyTitle, closeOf, submitButton, formEnd, shelfChanged } from "./stud
 
 const enc = encodeURIComponent;
 const PREVIEW_AFTER = 300;  // ms after the last key before the moves typed are looked up
+const SUGGEST = 20;         // opening names offered as you type
 
 // the reader's pane for the page res (GET /api/wikibooks's page): the reader's click handler plays the moves (data-uci, data-ucis).
 export function wikiPane(res) {
@@ -84,13 +86,16 @@ export function wikiPane(res) {
 }
 
 // wikiAddForm({ title, moves: true }): the form that adds a study from Wikibooks. With a title the page is known; with
-// moves: true it has a field for the moves and looks the page up as they are typed. After a study is made (or was there
+// moves: true it has a field for an opening's name (suggested as you type; picking one fills the moves) and one for the
+// moves, and looks the page up as they are typed. Moves typed must have a page of their own; an opening picked by name
+// that has none gets the deepest page on its line, and the form says so. After a study is made (or was there
 // already) the shelf is told, a toast says so, any dialog around the form closes and the study opens.
 export function wikiAddForm({ title = "", moves = false } = {}) {
   const form = el("form", "st-form rd-wb-form");
   form.noValidate = true;
   form.dataset.wbForm = "";
   let input = null, label = null, found = title, counts = null, depth = "1", timer = 0, seq = 0;
+  let nameIn = null, nameBox = null, byName = "";  // the opening picked by name whose moves are in the field, until the moves are typed over
 
   const page = el("p", "faint st-wb-page");  // the page the moves name
   page.dataset.wbFound = "";
@@ -108,7 +113,42 @@ export function wikiAddForm({ title = "", moves = false } = {}) {
     input.autocapitalize = "off";
     label = el("label", "label faint st-l", t("study.wb.field"));
     label.htmlFor = input.id;
-    form.append(el("p", "faint", t("study.wb.addText")), label, input);
+    nameIn = el("input", "field");
+    nameIn.id = "st-wb-name";
+    nameIn.type = "search";
+    nameIn.placeholder = t("study.wb.namePlaceholder");
+    nameIn.autocapitalize = "off";
+    const nameLabel = el("label", "label faint st-l", t("study.wb.nameField"));
+    nameLabel.htmlFor = nameIn.id;
+    const lines = new Map();  // the names last offered → their moves
+    nameBox = combobox(nameIn, {
+      // only names that have a line to fill the moves with are offered
+      suggest: async (q) => {
+        const res = await api(`/api/openings/suggest?q=${enc(q)}&limit=${SUGGEST}`);
+        lines.clear();
+        const out = [];
+        for (const o of res?.openings || []) {
+          if (!o.pgn) continue;
+          lines.set(o.name, o.pgn);
+          out.push({ value: o.name, text: o.name, note: o.eco });
+        }
+        return out;
+      },
+      pick: (name) => {
+        const pgn = lines.get(name);
+        if (!pgn) {  // cleared, or Enter on words that aren't an opening's name: the field goes back to the last name picked
+          if (name) nameBox.set(byName);
+          return;
+        }
+        input.value = pgn;
+        byName = name;
+        clearTimeout(timer);
+        go.disabled = true;
+        say("");
+        preview();
+      },
+    });
+    form.append(el("p", "faint", t("study.wb.addText")), nameLabel, nameIn, label, input);
   } else form.appendChild(el("p", "faint", t("study.wb.addHere")));
   form.append(page, depthHost, bad, row);
 
@@ -125,7 +165,7 @@ export function wikiAddForm({ title = "", moves = false } = {}) {
   }
   async function preview() {
     const n = ++seq;
-    const q = moves ? "moves=" + enc(input.value) : "title=" + enc(title);
+    const q = !moves ? "title=" + enc(title) : "moves=" + enc(input.value) + (byName ? "&nearest=1" : "");
     let r;
     try {
       r = await api("/api/studies/wikibooks/preview?" + q);
@@ -141,12 +181,17 @@ export function wikiAddForm({ title = "", moves = false } = {}) {
     say("");
     found = r.title;
     counts = r.counts;
-    page.textContent = t("study.wb.found", { page: wikiPageName(r.title) || t("study.wb.start") });
+    const name = wikiPageName(r.title) || t("study.wb.start");
+    // a line the book has no page for: the deepest page on it, said as such
+    if (byName && r.exact === false) page.textContent = t("study.wb.near", { name: byName, page: name });
+    else page.textContent = t("study.wb.found", { page: name });
+    page.toggleAttribute("data-wb-near", !!byName && r.exact === false);
     go.disabled = false;
     drawDepth();
   }
   if (moves) {
     input.addEventListener("input", () => {
+      if (byName) { byName = ""; nameBox.set(""); }  // the moves are typed now, and must have a page of their own
       clearTimeout(timer);
       go.disabled = true;
       say("");
@@ -179,10 +224,10 @@ export function wikiAddForm({ title = "", moves = false } = {}) {
     closeOf(form);
     app.go("study", r.study.id);
   });
-  return { el: form, focus: () => (input || go).focus() };
+  return { el: form, focus: () => (nameIn || go).focus() };
 }
 
-// the shelf's "+ Add from Wikibooks" dialog: moves to type, the page they name, a depth
+// the shelf's "+ Add from Wikibooks" dialog: an opening's name or its moves, the page they name, a depth
 export function wikibooksDialog() {
   const body = el("div", "st-wb-box");
   const f = wikiAddForm({ moves: true });

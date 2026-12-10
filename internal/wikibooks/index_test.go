@@ -2,6 +2,7 @@ package wikibooks
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -119,5 +120,37 @@ func TestIndexFileRoundTrip(t *testing.T) {
 	}
 	if idx, err := ReadIndex(strings.NewReader("")); err != nil || idx.Len() != 1 {
 		t.Errorf("an empty file: %v, %v", idx, err)
+	}
+}
+
+func TestFindNearest(t *testing.T) {
+	idx := Default()
+	// a line with a page of its own: that page, exact (the Najdorf), and the same one FindMoves gives
+	najdorf := "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6"
+	want := "Chess Opening Theory/1. e4/1...c5/2. Nf3/2...d6/3. d4/3...cxd4/4. Nxd4/4...Nf6/5. Nc3/5...a6"
+	if got, exact, err := idx.FindNearest(najdorf); err != nil || !exact || got != want {
+		t.Errorf("Najdorf: %q %v %v", got, exact, err)
+	}
+	if got, err := idx.FindMoves(najdorf); err != nil || got != want {
+		t.Errorf("FindMoves(Najdorf): %q %v", got, err)
+	}
+	// a line with no page of its own: the deepest page on it, not exact; FindMoves refuses it
+	slav := "1. d4 Nf6 2. c4 c6"
+	if _, err := idx.FindMoves(slav); !errors.Is(err, ErrMissing) {
+		t.Fatalf("FindMoves(Slav Indian) = %v: this test wants a line the book has no page for", err)
+	}
+	if got, exact, err := idx.FindNearest(slav); err != nil || exact || got != "Chess Opening Theory/1. d4/1...Nf6/2. c4" {
+		t.Errorf("Slav Indian: %q %v %v", got, exact, err)
+	}
+	// a line off the book at its first move: the book's first page
+	if got, exact, err := idx.FindNearest("1. h4 h5 2. a4 a5 3. b4 b5 4. c4 c5"); err != nil || exact || len(got) == 0 || !strings.HasPrefix(got, Root) {
+		t.Errorf("1. h4 h5 …: %q %v %v", got, exact, err)
+	}
+	// "" is the root, exactly; a wrong move is still the move's error
+	if got, exact, err := idx.FindNearest(""); err != nil || !exact || got != Root {
+		t.Errorf("root: %q %v %v", got, exact, err)
+	}
+	if _, _, err := idx.FindNearest("1. e4 e5 2. Nf6"); !errors.Is(err, ErrNotPosition) {
+		t.Errorf("wrong move: %v", err)
 	}
 }

@@ -94,12 +94,20 @@ func TestOpeningsSuggestRoute(t *testing.T) {
 		Openings []struct {
 			ECO, Name string
 			Family    bool
+			PGN       string `json:"pgn"`
 		}
 	}
 	w := do(s, "GET", "/api/openings/suggest?q=sicil&limit=2", "", nil)
 	got := decode[body](t, w.Body)
 	if w.Code != http.StatusOK || len(got.Openings) != 2 || got.Openings[0].Name != "Sicilian Defense" || !got.Openings[0].Family || got.Openings[0].ECO != "B20" {
 		t.Fatalf("sicil: %d %s", w.Code, w.Body)
+	}
+	// each name carries its moves (the shelf's Wikibooks dialog fills its Moves field from them); one with none leaves it out
+	if got.Openings[0].PGN != "1. e4 c5" || !strings.Contains(w.Body.String(), `"pgn":"1. e4 c5"`) {
+		t.Errorf("pgn: %s", w.Body)
+	}
+	if w := do(s, "GET", "/api/openings/suggest?q=colle+system&limit=1", "", nil); strings.Contains(w.Body.String(), `"pgn"`) {
+		t.Errorf("a family whose variations share no first move has no pgn: %s", w.Body)
 	}
 	if got := decode[body](t, do(s, "GET", "/api/openings/suggest?q=defense&limit=1000", "", nil).Body); len(got.Openings) != 100 {
 		t.Errorf("limit 1000: %d", len(got.Openings))

@@ -66,7 +66,14 @@ var table struct {
 	once    sync.Once
 	byKey   map[string]entry
 	maxPly  int
+	lines   []namedLine // every line of the list, for Suggest's moves
 	loadErr error
+}
+
+// namedLine is a named line of the list: its name and its moves (SAN, no move numbers).
+type namedLine struct {
+	name string
+	sans []string
 }
 
 func load() {
@@ -127,6 +134,7 @@ func addFile(name, text string) error {
 			}
 		}
 		table.byKey[pgn.Key(pos)] = entry{Opening{cols[0], cols[1]}, true}
+		table.lines = append(table.lines, namedLine{cols[1], sans})
 		table.maxPly = max(table.maxPly, len(sans))
 	}
 	return nil

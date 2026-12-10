@@ -7,8 +7,9 @@
 // the theory table, the attribution and licence with their links; one request for a page and none for a position seen
 // before; the User-Agent), a response played (a move of the chapter, a move that starts an explored line, a table line),
 // a position the book has no page for, busy and unreachable answers, "Add this opening as a study" in the reader and
-// "+ Add from Wikibooks" on the shelf (the moves typed, the page they name, the depth and its chapters, a wrong move,
-// the same opening again, a study whose pages are missing), the study that comes of it (source, licence, language,
+// "+ Add from Wikibooks" on the shelf (an opening picked by name, whose moves fill the field, with its page or, when
+// the book has none for the whole line, the deepest page on it; the moves typed, the page they name, the depth and its
+// chapters, a wrong move, the same opening again, a study whose pages are missing), the study that comes of it (source, licence, language,
 // chapters, the text and its attribution in the tree), the fair-play lock, the German words, phone width, console
 // errors. Screenshots go to ./shots/.
 const { ok, done, until, still, frames, launch, watch, api: pageApi, request, shot: snap } = require('./lib.js');
@@ -240,6 +241,79 @@ const PGN = `[Event "Wiki test: Open game"]
   await page.waitForFunction(() => /already on the shelf/.test(document.querySelector('.toast')?.textContent || ''), null, { timeout: 15000 });
   ok(true, 'the same opening again: it says it was already on the shelf');
 
+
+  // ── the shelf's dialog by an opening's name ──
+  const nameDialog = async () => {
+    await page.goto(BASE + '#/study');
+    await page.waitForSelector('.st-shelf tbody tr');
+    await page.click('[data-wikibooks]');
+    await page.waitForSelector('#st-wb-name');
+    await page.waitForFunction(() => document.querySelectorAll('#st-wb-name').length === 1);  // an earlier dialog is gone
+  };
+  // type in the name field and wait for the list to be the one for what was typed (the list for "" may still be on its way)
+  const offer = async (text, first) => {
+    await page.fill('#st-wb-name', text);
+    await page.waitForFunction((f) => document.querySelector('#menu:popover-open .mi')?.firstChild.textContent === f, first);
+  };
+  await nameDialog();
+  const order = await page.$$eval('[data-wb-form] input.field', (a) => a.map((x) => x.id));
+  ok(JSON.stringify(order) === '["st-wb-name","st-wb-moves"]', 'the opening name comes above the moves: ' + order);
+  const lbl = (id) => page.$eval('label[for="' + id + '"]', (l) => l.textContent.trim());
+  ok(await lbl('st-wb-name') === 'Opening name' && await lbl('st-wb-moves') === 'Or its moves', 'labelled as one or the other: ' + await lbl('st-wb-name') + ' / ' + await lbl('st-wb-moves'));
+  ok(await page.getAttribute('#st-wb-name', 'role') === 'combobox' && await page.getAttribute('#st-wb-name', 'aria-autocomplete') === 'list' && await page.evaluate(() => document.activeElement.id) === 'st-wb-name', 'the name field is a combobox, with the focus');
+  ok(await page.getAttribute('#st-wb-moves', 'role') === null, 'the moves field is a plain field');
+  await page.waitForSelector('#menu .mi');  // entered: the families are offered
+  await page.keyboard.press('Escape');
+  ok(await page.isVisible('#st-wb-name') && await page.isVisible('[data-wb-form]'), 'Escape leaves the dialog\'s field alone');
+
+  // a name with a page of its own: type, ArrowDown, Enter (as in Search)
+  await offer('sicilian defense: najdorf variation', 'Sicilian Defense: Najdorf Variation');
+  const offered = await page.$$eval('#menu .mi', (a) => a.map((x) => x.firstChild.textContent));
+  ok(offered[0] === 'Sicilian Defense: Najdorf Variation' && offered.every((n) => /najdorf/i.test(n)) && await page.locator('#menu .mi .mi-d').first().textContent() === 'B90', 'the names that match, with their ECO code: ' + offered.slice(0, 3));
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  const NAJDORF = '1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6';
+  await page.waitForFunction((m) => document.querySelector('#st-wb-moves').value === m, NAJDORF);
+  await page.waitForFunction(() => /^Page: 1\. e4\/1\.\.\.c5\/2\. Nf3\/2\.\.\.d6\/3\. d4\/3\.\.\.cxd4\/4\. Nxd4\/4\.\.\.Nf6\/5\. Nc3\/5\.\.\.a6$/.test(document.querySelector('[data-wb-found]').textContent));
+  ok(await page.inputValue('#st-wb-name') === 'Sicilian Defense: Najdorf Variation' && !(await page.isDisabled('[data-wb-form] [data-go]')) && await page.locator('[data-wb-found][data-wb-near]').count() === 0, 'picking it fills the moves and finds its own page: ' + await page.textContent('[data-wb-found]'));
+  ok((await page.textContent('[data-wb-depth]')).includes('chapters'), 'and the depths');
+
+  // moves typed by hand take over: the name is cleared, and the moves must have a page of their own
+  await page.fill('#st-wb-moves', '1. h4 h5 2. a4 a5 3. b4 b5 4. c4 c5');
+  await page.waitForFunction(() => /no page for that position/.test(document.querySelector('[data-wb-form] [data-bad]').textContent));
+  ok(await page.inputValue('#st-wb-name') === '' && await page.isDisabled('[data-wb-form] [data-go]'), 'typing moves clears the name; moves with no page are refused');
+  // …and a name picked again replaces them (the same one too)
+  await offer('najdorf variation', 'Sicilian Defense: Najdorf Variation');
+  await page.locator('#menu .mi', { hasText: /^Sicilian Defense: Najdorf Variation\s*B90$/ }).click();
+  await page.waitForFunction((m) => document.querySelector('#st-wb-moves').value === m, NAJDORF);
+  await page.waitForFunction(() => /^Page: 1\. e4\//.test(document.querySelector('[data-wb-found]').textContent));
+  ok(await page.locator('[data-wb-form] [data-bad]:not([hidden])').count() === 0 && !(await page.isDisabled('[data-wb-form] [data-go]')), 'a name typed again replaces the moves, and the old refusal goes');
+
+  // a name whose full line has no page: the deepest page on the line, and the form says so
+  await offer('slav indian', 'Slav Indian');
+  await page.locator('#menu .mi').first().click();
+  await page.waitForFunction(() => document.querySelector('[data-wb-found][data-wb-near]'));
+  ok(await page.inputValue('#st-wb-moves') === '1. d4 Nf6 2. c4 c6', 'Slav Indian has its line in the moves field: ' + await page.inputValue('#st-wb-moves'));
+  ok(await page.textContent('[data-wb-found]') === 'No page for the full line of Slav Indian; the study starts at: 1. d4/1...Nf6/2. c4' && !(await page.isDisabled('[data-wb-form] [data-go]')), 'the Page line says which page it will use: ' + await page.textContent('[data-wb-found]'));
+  await shot('wikibooks-dialog-name');
+  await pick('[data-wb-depth]', 'Just this page');
+  await page.click('[data-wb-form] [data-go]');
+  await page.waitForFunction(() => /^#\/study\/st-wb-[0-9a-f]{12}$/.test(location.hash), null, { timeout: 30000 });
+  const slav = (await api('/api/studies/' + (await hash()).slice('#/study/'.length))).body;
+  ok(slav.chapters.length === 1 && /\/wikibooks\/wiki\/Chess_Opening_Theory\/1\._d4\/1\.\.\.Nf6\/2\._c4$/.test(slav.source.url) && slav.chapters[0].name.startsWith('1. d4 Nf6 2. c4'), 'Add makes the study of that page: ' + slav.source.url + ' / ' + slav.chapters[0].name);
+  // a name's line that is only a family (no entry of its own): the moves its variations share
+  await nameDialog();
+  await offer('benko gambit declined', 'Benko Gambit Declined');
+  await page.locator('#menu .mi', { hasText: /^Benko Gambit Declined\s*A57$/ }).click();
+  await page.waitForFunction(() => document.querySelector('#st-wb-moves').value === '1. d4 Nf6 2. c4 c5 3. d5 b5');
+  ok(true, 'a family with no line of its own fills what its variations share');
+  // the words that are not an opening are no choice
+  await page.fill('#st-wb-name', 'zzzz');
+  await page.waitForFunction(() => !document.querySelector('#menu:popover-open'));
+  await page.keyboard.press('Enter');
+  ok(await page.inputValue('#st-wb-moves') === '1. d4 Nf6 2. c4 c5 3. d5 b5' && await page.inputValue('#st-wb-name') === 'Benko Gambit Declined', 'words that are no opening leave the moves as they were, and the field goes back to the name picked');
+  await page.click('dialog[open] .ask-head button');
+
   // ── pages that are missing: the study is there, and says what is not ──
   const before2 = (await pages()).length;
   await page.goto(BASE + '#/study');
@@ -273,6 +347,16 @@ const PGN = `[Event "Wiki test: Open game"]
   // the preview looks a position up by its moves, so it is an aid too; the shelf stays open
   const lockedPreview = await api('/api/studies/wikibooks/preview?moves=e4');
   ok(lockedPreview.status === 403 && /Lichess game against Rival is in progress/.test(lockedPreview.body.error) && (await api('/api/studies')).status === 200, 'the preview is refused as well; the shelf stays open');
+  // the shelf's dialog while locked: names are still offered (Search has them), the moves fill, the preview says why not
+  ok((await api('/api/studies/wikibooks/preview?nearest=1&moves=e4')).status === 403 && (await api('/api/openings/suggest?q=najdorf&limit=1')).status === 200, 'by name the preview is refused as well, and the names stay open');
+  await nameDialog();
+  await offer('slav indian', 'Slav Indian');
+  await page.locator('#menu .mi').first().click();
+  await page.waitForFunction(() => /Lichess game against Rival is in progress/.test(document.querySelector('[data-wb-form] [data-bad]').textContent));
+  ok(await page.inputValue('#st-wb-moves') === '1. d4 Nf6 2. c4 c6' && await page.isDisabled('[data-wb-form] [data-go]') && await page.textContent('[data-wb-found]') === '', 'locked: the name fills the moves, the lock is said and Add waits');
+  await page.click('dialog[open] .ask-head button');
+  await page.goto(BASE + '#/study/' + ID + '/1/3');
+  await page.waitForSelector('.rd-lock');
   await control('_fake/lichess/game/finish', { gameId: 'qf9BRm9Q' });
   await page.waitForSelector('.rd .board', { timeout: 15000 });
   await still(page);
@@ -303,6 +387,12 @@ const PGN = `[Event "Wiki test: Open game"]
   await page.waitForSelector('[data-wb-form] [data-bad]:not([hidden])');
   ok((await page.textContent('[data-wb-form] [data-bad]')) === '„Nf6“ ist dort kein legaler Zug.', 'a wrong move, in German: ' + await page.textContent('[data-wb-form] [data-bad]'));
   ok((await page.textContent('.st-wb-lic')).includes('Wikibooks-Autorinnen und -Autoren, CC BY-SA 4.0'), 'the dialog\'s licence line in German');
+  ok(await page.$eval('label[for="st-wb-name"]', (l) => l.textContent) === 'Name der Eröffnung' && await page.$eval('label[for="st-wb-moves"]', (l) => l.textContent) === 'Oder ihre Züge', 'the opening name and moves fields in German');
+  await page.fill('#st-wb-name', 'slav indian');
+  await page.waitForFunction(() => document.querySelector('#menu:popover-open .mi')?.firstChild.textContent === 'Slav Indian');
+  await page.locator('#menu .mi').first().click();
+  await page.waitForFunction(() => document.querySelector('[data-wb-found][data-wb-near]'));
+  ok(await page.textContent('[data-wb-found]') === 'Zur ganzen Zugfolge von Slav Indian gibt es keine Seite; die Studie beginnt bei: 1. d4/1...Nf6/2. c4', 'the page line for a name with no page of its own, in German: ' + await page.textContent('[data-wb-found]'));
   await shot('wikibooks-dialog-de');
   await api('/api/settings', { method: 'PATCH', body: { lang: 'en' } });
 

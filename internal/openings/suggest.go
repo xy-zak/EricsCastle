@@ -3,6 +3,7 @@ package openings
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -12,6 +13,50 @@ type Suggestion struct {
 	ECO    string `json:"eco"`
 	Name   string `json:"name"`
 	Family bool   `json:"family"` // the part of names before ":" ("Sicilian Defense"), which has variations
+	// PGN is the line that makes the name ("1. e4 c5 2. Nf3"): of a name with several lines the shortest, of a family
+	// with no line of its own the moves all its variations share. Left out when there are none.
+	PGN string `json:"pgn,omitempty"`
+}
+
+// movesText writes SAN moves with their numbers: "1. e4 e5 2. Nf3".
+func movesText(sans []string) string {
+	var b strings.Builder
+	for i, s := range sans {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		if i%2 == 0 {
+			b.WriteString(strconv.Itoa(i/2+1) + ". ")
+		}
+		b.WriteString(s)
+	}
+	return b.String()
+}
+
+// lineFor is the moves for a name: the shortest of its own lines (the first when they are as long), else, for a family
+// with no line of its own, the longest start its variations' lines all have. nil when there are none.
+func lineFor(own, all [][]string) []string {
+	if len(own) > 0 {
+		best := own[0]
+		for _, l := range own[1:] {
+			if len(l) < len(best) {
+				best = l
+			}
+		}
+		return best
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	common := all[0]
+	for _, l := range all[1:] {
+		n := 0
+		for n < len(common) && n < len(l) && common[n] == l[n] {
+			n++
+		}
+		common = common[:n]
+	}
+	return common
 }
 
 // names are the list's names, each once with every ECO code it's under, and the families: built on first use.
@@ -57,8 +102,20 @@ func loadNames() {
 		for fam, cs := range families {
 			codes[fam] = cs
 		}
+		own := map[string][][]string{}   // a name's own lines
+		under := map[string][][]string{} // a family's variations' lines
+		for _, l := range table.lines {
+			own[l.name] = append(own[l.name], l.sans)
+			if fam, _, ok := strings.Cut(l.name, ":"); ok {
+				fam = Family(fam)
+				under[fam] = append(under[fam], l.sans)
+			}
+		}
 		for name, cs := range codes {
 			n := nameCodes{Suggestion: Suggestion{Name: name, Family: !strings.Contains(name, ":")}, lower: strings.ToLower(name)}
+			if l := lineFor(own[name], under[name]); len(l) > 0 {
+				n.PGN = movesText(l)
+			}
 			for c := range cs {
 				n.codes = append(n.codes, c)
 			}
