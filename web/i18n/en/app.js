@@ -150,12 +150,14 @@ export default {
 
   // ── Guide ──
   "app.guide.title": "How Eric's Castle works",
-  "app.guide.lede": "Your chess library, on this computer. Bring your games in, go through them with Stockfish, and play: here or on Lichess.",
+  "app.guide.lede": "Your chess library, on this computer. Bring your games in, go through them with Stockfish, study openings from books, and play: here or on Lichess.",
   "app.guide.start": "Start here",
   "app.guide.step.bring": "Bring your games in",
   "app.guide.step.bringText": "Sync your Lichess or Chess.com account, or import PGN files.",
   "app.guide.step.review": "Go through a game",
   "app.guide.step.reviewText": "Open any game. The <b>Engine</b> tab turns the engine on; <b>Analyse game</b> analyses the whole game.",
+  "app.guide.step.study": "Learn from a book",
+  "app.guide.step.studyText": "Read a Lichess study, a catalogue book or a Wikibooks chapter, one chapter at a time, with your own notes.",
   "app.guide.step.play": "Play",
   "app.guide.step.playText": "A friend on this screen, the bot at any strength, or a game on Lichess.",
   "app.guide.step.progress": "See how you're doing",

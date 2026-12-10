@@ -142,12 +142,14 @@ export default {
 
   // ── Anleitung ──
   "app.guide.title": "So funktioniert Eric's Castle",
-  "app.guide.lede": "Deine Schachbibliothek auf diesem Computer. Hol deine Partien herein, geh sie mit Stockfish durch und spiele: hier oder auf Lichess.",
+  "app.guide.lede": "Deine Schachbibliothek auf diesem Computer. Hol deine Partien herein, geh sie mit Stockfish durch, lerne Eröffnungen aus Büchern und spiele: hier oder auf Lichess.",
   "app.guide.start": "Los geht's",
   "app.guide.step.bring": "Partien hereinholen",
   "app.guide.step.bringText": "Synchronisiere dein Lichess- oder Chess.com-Konto, oder importiere PGN-Dateien.",
   "app.guide.step.review": "Eine Partie durchgehen",
   "app.guide.step.reviewText": "Öffne eine beliebige Partie. Im Tab <b>Engine</b> schaltest du die Engine ein; <b>Partie analysieren</b> analysiert die ganze Partie.",
+  "app.guide.step.study": "Aus einem Buch lernen",
+  "app.guide.step.studyText": "Lies eine Studie von Lichess, ein Buch aus dem Katalog oder ein Wikibooks-Kapitel, Kapitel für Kapitel und mit eigenen Notizen.",
   "app.guide.step.play": "Spielen",
   "app.guide.step.playText": "Gegen jemanden an diesem Bildschirm, gegen den Bot in jeder Stärke oder auf Lichess.",
   "app.guide.step.progress": "Sehen, wie es läuft",

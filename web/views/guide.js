@@ -1,4 +1,4 @@
-// The guide: how Eric's Castle works, at a glance. Top to bottom, each a section under a bar as in Settings: four
+// The guide: how Eric's Castle works, at a glance. Top to bottom, each a section under a bar as in Settings: five
 // steps to start (each a link to its tab), the tabs as tiles (what each is for, in two or three points), the move
 // labels as they're drawn, three short notes (importing, Lichess and fair play, your data), and the few keys there are.
 import { S, app } from "../state.js";
@@ -7,7 +7,7 @@ import { t, th, has } from "../i18n/i18n.js";
 import { LABELS, labelMark } from "../analysis/labels.js";
 
 // the steps to start: [catalog key, the views they link to]
-const STEPS = [["bring", ["explorer", "library"]], ["review", ["analyse"]], ["play", ["play"]], ["progress", ["progress"]]];
+const STEPS = [["bring", ["explorer", "library"]], ["review", ["analyse"]], ["study", ["study"]], ["play", ["play"]], ["progress", ["progress"]]];
 // the tiles: every view but this one, in the tabs' order; the editor (no tab) after Play
 const TILES = ["explorer", "library", "analyse", "study", "play", "editor", "progress", "settings"];
 const POINTS = 3;  // each tile's points: app.guide.tile.<view>.1 … 3 (one the catalog hasn't got is left out)
