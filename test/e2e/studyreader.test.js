@@ -206,6 +206,38 @@ if (!FAKE) {
   const st = await placeOf(ID);
   ok(st.place.chapter === 1 && /^\d{4}-/.test(st.place.at) && st.read === 1 && JSON.stringify(st.readChapters) === '[1]', 'chapter 1 and the time are kept, one chapter read');
 
+  // ── off the tab and back: the Study tab opens where it was left ──
+  await page.click('.tab[data-view="library"]');
+  await page.waitForSelector('.view-library');
+  await page.click('.tab[data-view="study"]');
+  await page.waitForSelector('.rd .board');
+  await still(page);
+  ok(await hash() === '#/study/' + ID + '/1/5' && await cur() === '5' && await settled() === 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R', 'back on the Study tab, the reader is at the same move: ' + await hash());
+  await page.click('.mt-m[data-path="3"]');
+  await frames(page);
+  await page.click('.tab[data-view="explorer"]');
+  await page.waitForSelector('.view-explorer');
+  await page.click('.tab[data-view="study"]');
+  await page.waitForSelector('.rd .board');
+  await still(page);
+  ok(await hash() === '#/study/' + ID + '/1/3' && await cur() === '3', 'and at the move it was left at after another one: ' + await hash());
+  await page.click('.mt-m[data-path="5"]');  // back to 3.Bc4, the place the rest of the suite expects
+  ok(await until(async () => (await placeOf(ID)).place?.path === '5', 8000), 'the place is 3.Bc4 again');
+  await page.goBack();  // the history still walks: back is the Explorer, as it was
+  await page.waitForSelector('.view-explorer');
+  ok((await hash()).startsWith('#/explorer'), 'back goes to the view before: ' + await hash());
+  await page.goForward();
+  await page.waitForSelector('.rd .board');
+  ok(await hash() === '#/study/' + ID + '/1/5', 'and forward to the reader again');
+  await page.click('.tab[data-view="study"]');  // the tab from inside the tab: the shelf
+  await page.waitForSelector('.st-shelf');
+  ok(await hash() === '#/study', 'the Study tab from inside the tab is the shelf: ' + await hash());
+  await page.click('.tab[data-view="library"]');
+  await page.waitForSelector('.view-library');
+  await page.click('.tab[data-view="study"]');
+  await page.waitForSelector('.st-shelf');
+  ok(await hash() === '#/study', 'left on the shelf, the tab comes back to the shelf');
+
   // a bad path: back to the start of the chapter
   await open(ID + '/1/99.99');
   ok(await cur() === null && await hash() === '#/study/' + ID + '/1', 'a path that isn\'t in the chapter is the start: ' + await hash());
@@ -377,8 +409,11 @@ if (!FAKE) {
   ok(cols.includes('Study'), 'the Guide\'s keys have a Study column: ' + cols.join());
   const studyKeys = await page.$$eval('.guide-keycols > div', (d) => (d.find((x) => x.querySelector('h3').textContent === 'Study') || document.body).textContent.replace(/\s+/g, ' '));
   ok(/Home/.test(studyKeys) && /Esc/.test(studyKeys) && /Leave your own line/.test(studyKeys), 'with ← →, Home End, F and Esc: ' + studyKeys);
-  // on the shelf the reader's keys do nothing, and Home still scrolls
-  await page.goto(BASE + '#/study');
+  // on the shelf the reader's keys do nothing, and Home still scrolls (the tab from the Guide is the reader where it
+  // was left; the tab again is the shelf)
+  await page.click('.tab[data-view="study"]');
+  await page.waitForSelector('.rd .board');
+  await page.click('.tab[data-view="study"]');
   await page.waitForSelector('.st-shelf tbody tr');
   const prevented = await page.evaluate(() => { const e = new KeyboardEvent('keydown', { key: 'Home', cancelable: true, bubbles: true }); document.body.dispatchEvent(e); return e.defaultPrevented; });
   ok(!prevented, 'the reader\'s keys leave the shelf alone (Home is not taken)');

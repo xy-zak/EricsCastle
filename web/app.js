@@ -66,7 +66,7 @@ app.revealData = async () => {
 
 // ── views: #/home, #/explorer, #/library, #/analyse, #/play, #/progress, #/guide, #/settings, each with optional arguments:
 //    #/analyse/<game id> ──
-let cleanup = null, first = true, shown = null;
+let cleanup = null, first = true, shown = null, shownArgs = [];
 // Each history entry gets a number in history.state (__nav) the first time it is shown, and every new entry the app
 // pushes gets one too. So a show that finds one already there is the browser walking its history (back/forward), not a
 // fresh pick: views like the Library then follow the address rather than where they were left.
@@ -97,7 +97,11 @@ app.setArgs = (args, { replace = false } = {}) => {
   history[replace ? "replaceState" : "pushState"](null, "", h);
   tagEntry();
   shown = S.view + "/" + args.join("/");
+  shownArgs = [...args];
 };
+// app.args(): the arguments of the address on show, as setArgs last left them. In a view's cleanup it is still the
+// address being left, so a view can remember where it was (the Study tab does, for coming back to it).
+app.args = () => [...shownArgs];
 
 function wanted() {
   const m = location.hash.match(/^#\/([a-z]+)((?:\/[^/]*)*)$/);
@@ -123,13 +127,15 @@ function show() {
     try { cleanup(); } catch (err) { console.error(err); }  // a half-destroyed view must not block the next one
   }
   cleanup = null;
+  const from = S.view;
   shown = key;
+  shownArgs = args;
   S.view = id;
   const v = VIEWS[id];
   main.replaceChildren();
   main.className = "view view-" + id;
   try {
-    cleanup = v.render(main, args, { history: walking }) || null;
+    cleanup = v.render(main, args, { history: walking, from }) || null;
   } catch (err) {
     console.error(err);
     shown = null;  // the same address can try again
