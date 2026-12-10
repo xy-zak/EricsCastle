@@ -93,7 +93,7 @@ const OUT = __dirname + '/shots/';  // gitignored
       await page.reload();
       await page.waitForSelector(ready, home ? { state: 'attached' } : {});
       await page.waitForLoadState('networkidle');
-      if (home) {  // Home rests as the title alone: click the page, shoot a hop in the castling, then the finished board
+      if (home) {  // Home rests as the title alone: click the page, shoot the pieces mid-castling, then the finished board
         await page.mouse.click(420, 260);
         await until(async () => (await page.getAttribute('.hm', 'data-state')) === 'castling' && (await page.getAttribute('.hm', 'data-rook')) !== '', 8000, 40);
         await page.waitForTimeout(900);
@@ -116,7 +116,7 @@ const OUT = __dirname + '/shots/';  // gitignored
   await page.screenshot({ path: OUT + 'analyse-variation-dark.png' });
 
   await page.goto(BASE + '#/home');
-  await shoot('home', '.view-home .hm', true);  // clicked: a hop, then the finished board
+  await shoot('home', '.view-home .hm', true);  // clicked: the pieces on the move, then the finished board
   await page.goto(BASE + '#/library');
   await shoot('library', '.lib-table');
   await page.evaluate(() => document.getElementById('games').scrollIntoView({ behavior: 'instant' }));

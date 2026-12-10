@@ -27,12 +27,13 @@
 .title { margin: 0; font-size: var(--ts); line-height: .9; font-weight: 900; white-space: nowrap; }
 /* the board over the title (views/castleboard.js): the bottom half of a chessboard across the whole window (the hero is
    as wide as it), standing on the title; sized, placed and painted by the script, which also moves the two pieces. The
-   canvas fades out toward its top row; the pieces are above it, the text above them. A click on the page plays it. */
+   canvas is a whole board, its top row as crisp as the rest; the pieces are above it, the text above them. A click on
+   the page, or on the name in the top bar, plays it. */
 .view-home { cursor: pointer; --hm-black: light-dark(#171717, #0b0b0a); --hm-white: light-dark(#ffffff, #ecebe7); }
 .hero { position: relative; }
 .hero-main { position: relative; z-index: 1; }
 .hm { position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 0; overflow: clip; pointer-events: none; user-select: none; }
-.hm-c { display: block; width: 100%; -webkit-mask-image: linear-gradient(to top, #000 56%, transparent 100%); mask-image: linear-gradient(to top, #000 56%, transparent 100%); }
+.hm-c { display: block; width: 100%; }
 .hm-p { position: absolute; left: 0; opacity: 0; transform-origin: 50% 89%; will-change: transform, opacity; }
 .hm-r { z-index: 1; }  /* the rook leaps over the king */
 .title .ch { display: inline-block; white-space: pre; }  /* pre: the space between words keeps its width */

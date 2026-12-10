@@ -1,9 +1,11 @@
 // Home: the title page, a view of its own (#/home, and an empty address: the app opens on it). It rests as the heavy,
-// round title and the text under it. A click on the page (or the name in the top bar, pressed while it's shown) plays the
-// board over the title (castleboard.js): a chessboard plotted in from the click, coloured in, a king and a rook hopping
-// to castle on it. When the rook lands, the title's letters thin and spring back in a ripple out from the castled pair
-// (the ripple here, thinTitle), and the top bar's name gains weight with it. The board stays as the resting picture.
-// A click while it plays starts it over from the new point; with motion off a click just shows the finished board.
+// round title and the text under it. A click on the page plays the board over the title (castleboard.js): a chessboard
+// plotted in from the click, coloured in, a king and a rook stepping and gliding to castle on it. So does a click on the
+// name in the top bar, from any view: on Home it replays, from another view it goes to Home and plays once the view has
+// swapped in (arriving any other way, by reload, a link or the address, shows the resting page). When the pair lands, the
+// title's letters thin and spring back in a ripple out from it (the ripple here, thinTitle), and the top bar's name gains
+// weight with it. The board stays as the resting picture. A click while it plays starts it over from the new point; with
+// motion off a click just shows the finished board.
 //
 // Under the title: what the app is, and the library in a line ("4,212 games · newest from 28 Nov 2026 · 3 accounts ·
 // last sync 2 h ago"), the accounts' part a link to the Explorer; it follows the syncs as they end.
@@ -17,14 +19,24 @@ import { t, th, num } from "../i18n/i18n.js";
 const TITLE = "Eric's Castle";
 const SEP = t("app.listSep");  // between the parts of a line, as this language writes it
 let home = null;  // the title page on screen: { play }
+let playOnArrival = 0;  // a click on the name from another view: the timer that drops the flag (render takes it)
 
-// the name in the top bar: on the title page already, it plays the board (elsewhere it's a link here)
+// the name in the top bar: on the title page already, it plays the board; from another view it's the link to Home, and
+// Home plays when it has rendered (render, below). A modified click or a middle button keeps its ordinary meaning.
+const dropArrival = () => { clearTimeout(playOnArrival); playOnArrival = 0; };
 document.addEventListener("click", (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  if (!home || !e.target.closest?.(".brand")) return;
-  e.preventDefault();
-  home.play(innerWidth / 2);
+  if (!e.target.closest?.(".brand")) return;
+  if (home) {
+    e.preventDefault();
+    home.play(innerWidth / 2);
+    return;
+  }
+  dropArrival();
+  playOnArrival = setTimeout(dropArrival, 1500);  // the navigation was refused: the flag must not linger
 });
+// the address changed to somewhere else than Home: a flag still up is stale
+addEventListener("hashchange", () => { if (playOnArrival && !/^#\/home(\/|$)/.test(location.hash) && location.hash !== "") dropArrival(); });
 
 export default {
   title: t("app.view.home"),
@@ -57,6 +69,13 @@ export default {
     root.addEventListener("pointerleave", () => hm.leave(), { signal });
     home = { play };
     summary(root.querySelector("[data-summary]"), signal);
+    if (playOnArrival) {  // the name was clicked elsewhere: play once the view's swap-in is over and the fonts are in
+      dropArrival();
+      const swap = { expressive: 350, calm: 250, off: 0 }[motion()];
+      Promise.all([document.fonts?.ready, new Promise((r) => setTimeout(r, swap))]).then(() => {
+        if (!signal.aborted) requestAnimationFrame(() => { if (!signal.aborted) play(innerWidth / 2); });
+      });
+    }
     return () => {
       cancelAnimationFrame(moved);
       ac.abort();

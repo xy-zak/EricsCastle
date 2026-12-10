@@ -805,7 +805,8 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await page.screenshot({ path: OUT + 'an-star.png' });
 
   // ── Home, the title page (a wide window): its own view, the one the app opens on. It rests as the title and its text;
-  //    a click on the page (or on the name in the top bar) plays the board: drawn, filled, a king and a rook castling ──
+  //    a click on the page, or on the name in the top bar from any view, plays the board: drawn, filled, a king and a
+  //    rook castling. Arriving any other way shows the resting page ──
   {
     const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
     const p = await c.newPage();
@@ -900,12 +901,35 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
     await p.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length === 0);
     ok((await p.evaluate(() => scrollY)) === 0 && (await p.evaluate(() => document.querySelectorAll('.lib-table tbody tr').length)) === 0, 'typing in the search: no games match and the page stays put');
     await p.fill('.lib-q input', ''); await p.waitForFunction(() => document.querySelectorAll('.lib-table tbody tr').length > 0);
-    // the name from another view: Home at rest, the board not drawn until it's clicked
+    // the name from another view (here the Library): Home, and the board plays on its own once Home has rendered
+    await p.evaluate(() => { window.__seq = []; window.__mo = new MutationObserver(() => window.__seq.push(document.querySelector('.hm')?.dataset.state)); });
     await p.click('.brand');
     await p.waitForSelector('.view-home .hm', { state: 'attached' });
-    ok(p.url().endsWith('#/home') && (await state()) === 'idle', 'the name from the Library: Home, at rest');
+    await p.evaluate(() => window.__mo.observe(document.querySelector('.hm'), { attributes: true, attributeFilter: ['data-state'] }));
+    ok(p.url().endsWith('#/home') && !(await p.$('.view-library')), 'the name from the Library: Home');
+    ok(await until(async () => (await state()) === 'drawing', 2500, 30), 'and the board draws by itself, once Home has swapped in');
+    ok(await reachDone(), 'and plays through');
+    ok((await p.evaluate(() => window.__seq)).filter((v, i, a) => v !== a[i - 1]).join(' ').endsWith('drawing filling castling done'), 'the phases in order: drawing, filling, castling, done');
+    ok(await p.evaluate(() => getComputedStyle(document.querySelector('.hm-c')).maskImage === 'none' && getComputedStyle(document.querySelector('.hm-c')).webkitMaskImage === 'none'), 'the board is a whole, crisp half-board: no fade on its top row (mask-image none)');
+    // the page's own background still plays it from the click, and a plain arrival at Home does not play
     await p.mouse.click(700, 250);
-    ok(await reachDone(), 'and a click plays it again');
+    ok(await reachDone(), 'and a click on the page plays it again');
+    await p.goto(BASE + '#/library');
+    await p.waitForSelector('.lib-table tbody tr');
+    await p.goto(BASE + '#/home');
+    await p.waitForSelector('.view-home .hm', { state: 'attached' });
+    await wait(1500);
+    ok((await state()) === 'idle', 'arriving at Home by the address (not the name): the resting page, nothing plays');
+    await p.click('.tab[data-view="library"]');
+    await p.waitForSelector('.lib-table tbody tr');
+    await p.evaluate(() => { location.hash = '#/home'; });
+    await p.waitForSelector('.view-home .hm', { state: 'attached' });
+    await wait(1500);
+    ok((await state()) === 'idle', 'arriving by a link (a hash change): the resting page too');
+    await p.reload();
+    await p.waitForSelector('.view-home .hm', { state: 'attached' });
+    await wait(1500);
+    ok((await state()) === 'idle', 'and a reload on Home: at rest');
     await c.close();
 
     // motion off (the OS's reduced-motion setting): a click shows the finished board at once, the title unchanged

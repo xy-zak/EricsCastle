@@ -17,6 +17,7 @@
 //   b.orientation  b.root  b.destroy()
 // The options are described at DEFAULTS; docs/ARCHITECTURE.md has the whole contract.
 import { motion } from "../ui.js";
+import { playIntro } from "./intro.js";
 import { label, labelMark } from "../analysis/labels.js";
 import { parseFen, diff, preset, currentXY, at, sqFR, sqName, FILES } from "./anim.js";
 import { clamp } from "../format.js";
@@ -90,11 +91,8 @@ export class Board {
     this.ar = new Arrows(this.arrowL, (sq) => this.xy(sq), { at: (sq) => this.pos.get(sq)?.code || null, sprite: SPRITE, view: PIECE_VIEW });
     host.appendChild(root);
 
-    // the board wipes in diagonally from a1 when it first appears
-    if (motion() !== "off") {
-      root.classList.add("b-intro");
-      root.addEventListener("animationend", () => root.classList.remove("b-intro"), { once: true });
-    }
+    // the board first appears as a drawn grid (intro.js): a cover over everything, torn away square by square
+    this.intro = playIntro(root, { motion: motion() });
 
     this.on = {
       pointerdown: (e) => this.down(e),
@@ -995,6 +993,7 @@ export class Board {
     clearTimeout(this.paced?.timer);
     this.paced = null;
     this.dead = true;
+    this.intro.cancel();
     cancelAnimationFrame(this.raf);
     this.ro?.disconnect();
     removeEventListener("scroll", this.onScroll, { capture: true });

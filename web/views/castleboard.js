@@ -1,34 +1,39 @@
 // The title page's board (home.js): the bottom half of a chessboard, as wide as the window, standing on the title. A
-// click on the page plays it: the grid is plotted in from the click's x (lines racing out to both edges, the verticals
-// shooting up), the squares colour in as a ripple from the click (dark ones black, light ones white), then a white king
-// and rook drop in at the two sides, hop to meet, and castle: the king hops two squares, the rook leaps over it. The
-// castled pair flashes and a pulse runs along the board's foot into the title (home.js ripples the letters from the
-// same x). The finished board stays as the page's resting picture. Pointing at a square afterwards inverts it for a
-// moment.
+// play (the click on the page, or on the name in the top bar) goes: the grid is plotted in from the click's x (lines
+// racing out to both edges, the verticals shooting up), the squares colour in as a ripple from the click (dark ones
+// black, light ones white), and a white king and rook appear on their squares as those fill. The king then steps one
+// square at a time, the rook slides along the rank in one or two long glides, each move marked by a thin trace (the
+// destination square outlined in the opposite colour, a line behind the piece that draws and retracts). Then the
+// castling: the king glides two squares while the rook travels in a shallow arc over its square to the other side,
+// both landing on one beat; a thin line sweeps along the board's foot from the pair to both edges, and home.js ripples
+// the title's letters from the same x. The finished board stays as the page's resting picture. Pointing at a square
+// afterwards inverts it for a moment.
 //
 //   const b = board(stage, { onHit, onReset })   stage: the empty .hm element, the first child of .hero
 //   b.play(clientX)      play from this x (a second click mid-way, or once finished: it clears quickly first)
 //   b.hover(x, y)        the pointer is at this point (client coordinates); b.leave() it left the page
 //   b.stop()             leaving the title page: the frame, the listeners and the observer end
-//   onHit(clientX)       the rook has landed (the title ripples out from clientX);  onReset()  a new play clears
+//   onHit(clientX)       the pair has landed (the title ripples out from clientX);  onReset()  a new play clears
 //
-// The picture is one canvas drawn from a pure function of the timeline's time (paint, below: lines, fills, flashes,
-// shadows, dust, the pulse); the two pieces are DOM elements (the board's own sprite) moved by transform from the same
-// timeline. One requestAnimationFrame loop runs only while something moves. The stage shows its phase as
-// data-state (idle, drawing, filling, castling, done) and the pieces' squares as data-king and data-rook (files, 0 at the
-// left); the pieces are .hm-k and .hm-r.
+// The picture is one canvas drawn from a pure function of the timeline's time (paint, below: lines, fills, traces,
+// shadows, the foot's sweep); the two pieces are DOM elements (the board's own sprite) moved by transform from the same
+// timeline. One requestAnimationFrame loop runs only while something moves. The stage shows its phase as data-state
+// (idle, drawing, filling, castling, done) and the pieces' squares as data-king and data-rook (files, 0 at the left);
+// the pieces are .hm-k and .hm-r.
 //
-// Motion: "expressive" overshoots and squashes; "calm" is the same sequence, plainly eased, shorter, no squash;
-// "off" shows the finished board at once.
+// Motion: "expressive" lifts a piece a little as it glides (the rook's castling arc most) and eases each square in
+// with a slight scale; "calm" is the same sequence, plainly eased, shorter, nothing lifted or scaled; "off" shows the
+// finished board at once. Nothing bounces, squashes, overshoots (the squares' fill apart) or tilts.
 import { motion } from "../ui.js";
 import { clamp } from "../format.js";
 
-export const WAVE_SPEED = 1.5;  // px per ms: how fast the pulse and the title's ripple travel out from the castled pair
+export const WAVE_SPEED = 1.5;  // px per ms: how fast the foot's line and the title's ripple travel out from the castled pair
 
 const SPRITE = new URL("../board/pieces.svg", import.meta.url).href;
 const ROWS = 4;
 const CELL = [56, 150];   // the squares' target size, px
 const GAP = 0.15;         // the board's foot over the title, in the title's font size
+const TOP = 12;           // the board's top clear of the top bar, px (the top row is a whole, crisp row)
 const LINE = 1.25;        // the grid's hairline, CSS px
 const ERASE = 320;        // ms to clear a board that is replayed
 const CALM = 0.75;        // calm's time scale
@@ -36,21 +41,30 @@ const CALM = 0.75;        // calm's time scale
 // the timeline, in ms as expressive plays it (calm plays it in CALM of the time: run.scale)
 const T = {
   fillAt: 1050, fillSpread: 620, fillDur: 380,
-  pieceAt: 1750, drop: 440,
-  king: 400, gap: 70, leap1: 420, leap2: 500, castleK: 560, castleR: 720, castleLag: 300, beat: 150,
-  linger: 1150,   // after the rook lands, until the picture is still
-  done: 650,      // … until the phase says done
+  revealLag: 50, reveal: 300,           // a piece shows on its square from this long after the square starts to fill
+  moveAt: 1750,                         // the earliest the pieces move (and the phase says castling)
+  step: 190, cadence: 230,              // the king: one square in `step`, a new one every `cadence`
+  slide: 340, slidePer: 50, hold: 50,   // the rook: a glide of s squares takes slide + slidePer·s
+  beat: 90,                             // between the last step and the castling
+  castle: 720,                          // the castling: both pieces, landing together
+  hold1: 80, trace: 320, retract: 260,  // a trace stays, fades over trace, its line retracts behind the piece in retract
+  done: 700,                            // from the landing until the phase says done
 };
 
 const easeOut = (x) => 1 - (1 - x) ** 3;
 const smooth = (x) => x * x * (3 - 2 * x);
-const back = (x) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2;  // a little overshoot
+const quart = (x) => (x < 0.5 ? 8 * x ** 4 : 1 - (-2 * x + 2) ** 4 / 2);  // the glides: a strong ease-in-out
+const back = (x) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2;  // the squares' fill: a little overshoot
 const lerp = (a, b, t) => a + (b - a) * t;
 
 const piece = (code) => `<svg class="pc-svg pc-w" viewBox="-2 -3 104 104" aria-hidden="true"><use href="${SPRITE}#${code}" width="100" height="100"/></svg>`;
 
-// ── the choreography: where each piece is, as a list of events per piece. files are board files (0 at the left) ──
-function plan(G, cxFrac) {
+// a glide's x at progress u (0 to 1), in files
+const glideX = (e, u) => lerp(e.from, e.to, quart(clamp(u)));
+
+// ── the choreography: where each piece is, as a list of events per piece. files are board files (0 at the left).
+//    fillAt(file): when that file's square on the bottom rank starts to fill ──
+function plan(G, cxFrac, fillAt) {
   const n = G.cols;
   const d = cxFrac < 0.5 ? 1 : -1;  // the king starts on the side of the click, walking toward the rook
   const edge = Math.abs(cxFrac - 0.5) > 0.25 ? 1 : 0;  // a click far to a side shifts the castled pair toward it
@@ -59,62 +73,45 @@ function plan(G, cxFrac) {
   const kHops = Math.min(kP, 4), kStart = kP - kHops;
   const rP = kP + 3, rd = Math.min(n - 1 - rP, 5), rStart = rP + rd;
   const K = [], R = [];
-  const drop = (a, at, u) => a.push({ k: "drop", t0: at, dur: T.drop, from: F(u), to: F(u), h: 3 });
-  const hop = (a, at, u0, u1, dur, h) => a.push({ k: "hop", t0: at, dur, from: F(u0), to: F(u1), h });
-  drop(K, T.pieceAt, kStart);
-  drop(R, T.pieceAt + 140, rStart);
-  let t = T.pieceAt + T.drop + 120;
-  for (let u = kStart; u < kP; u++) { hop(K, t, u, u + 1, T.king, 0.5); t += T.king + T.gap; }
-  const kEnd = t - T.gap;
-  t = T.pieceAt + 140 + T.drop + 260;
-  for (let u = rStart, left = rd; left > 0; ) {
-    const s = Math.min(2, left);
-    hop(R, t, u, u - s, s === 2 ? T.leap2 : T.leap1, s === 2 ? 0.8 : 0.5);
-    t += (s === 2 ? T.leap2 : T.leap1) + T.gap;
-    u -= s; left -= s;
+  const appear = (a, u) => { const t0 = fillAt(F(u)) + T.revealLag; a.push({ k: "in", t0, dur: T.reveal, file: F(u) }); return t0 + T.reveal; };
+  // lift: how far up (in squares), grow: the scale gained, skew: where the arc peaks (1: midway; more: later),
+  // sh / shA: the shadow's size and strength gained at the peak (negative: it shrinks and lightens)
+  const glide = (a, t0, u0, u1, dur, o = {}) => a.push({ k: "glide", t0, dur, from: F(u0), to: F(u1), lift: o.lift ?? 0.08, grow: o.grow ?? 0.04, skew: o.skew ?? 1, sh: o.sh ?? 0.1, shA: o.shA ?? -0.1 });
+  // the king: one square at a time, a metronome
+  let t = Math.max(T.moveAt, appear(K, kStart) + 60);
+  for (let u = kStart; u < kP; u++) { glide(K, t, u, u + 1, T.step); t += T.cadence; }
+  const kEnd = t - T.cadence + T.step;
+  // the rook: along the rank toward the king, in one or two long glides
+  const legs = rd <= 3 ? [rd] : [Math.ceil(rd / 2), Math.floor(rd / 2)];
+  t = Math.max(T.moveAt + 100, appear(R, rStart) + 60);
+  let at = rStart, rEnd = t;
+  for (const s of legs) {
+    const dur = T.slide + T.slidePer * s;
+    glide(R, t, at, at - s, dur, { lift: 0.06, grow: 0.03 });
+    at -= s; rEnd = t + dur; t = rEnd + T.hold;
   }
-  const rEnd = t - T.gap;
-  const tc = Math.max(kEnd, rEnd) + T.beat;  // the castling: the king two squares, then the rook over it
-  hop(K, tc, kP, kP + 2, T.castleK, 0.85);
-  hop(R, tc + T.castleLag, rP, kP + 1, T.castleR, 1.45);
-  const hit = tc + T.castleLag + T.castleR * 0.8;  // the rook's landing
-  // landings: where and when (a ring and a flash on the square)
-  const lands = [];
-  for (const [list, who] of [[K, "k"], [R, "r"]]) {
-    for (const e of list) lands.push({ t: e.t0 + e.dur * (e.k === "drop" ? 0.72 : 0.8), file: e.to, who, big: e.k === "hop" && e.h > 1 });
-  }
-  // the squares' fill: a ripple from the click (distance from the click, along the board's foot)
-  return {
-    n, d, K, R, hit, lands, kFile: F(kP + 2), rFile: F(kP + 1), pair: F(kP + 1.5),
-    tFill: T.fillAt, tCast: T.pieceAt, tDone: hit + T.done, end: hit + T.linger,
-  };
+  // the castling: the king two squares, the rook over its square to the other side of it, landing together
+  const tc = Math.max(kEnd, rEnd) + T.beat;
+  glide(K, tc, kP, kP + 2, T.castle, { lift: 0.08, grow: 0.04 });
+  glide(R, tc, rP, kP + 1, T.castle, { lift: 0.35, grow: 0.06, skew: 1.94, sh: -0.3, shA: -0.55 });
+  const hit = tc + T.castle;
+  const pair = F(kP + 1.5);  // the pair's two squares are pair ± 0.5
+  const px = ((pair + 0.5) * G.cellD) / G.dpr, sweep = Math.max(px, G.W - px) / WAVE_SPEED;  // ms for the foot's line to reach the far edge
+  return { n, d, K, R, hit, pair, tFill: T.fillAt, tCast: T.moveAt, tDone: hit + T.done, end: hit + Math.max(700, sweep + 160) };
 }
 
+// a piece's pose at time t: x (files), up (squares), s (scale), alpha, and its shadow's size sh and strength shA
 function pose(ev, t, expr) {
   if (!ev.length || t < ev[0].t0) return null;
   let e = ev[0];
   for (const x of ev) { if (x.t0 <= t) e = x; else break; }
-  const u = clamp((t - e.t0) / e.dur), drop = e.k === "drop";
-  const a0 = drop ? 0 : 0.18, a1 = drop ? 0.72 : 0.8;
-  let x = e.from, up = 0, sy = 1, rot = 0;
-  if (u < a0) {  // crouch
-    sy = 1 - 0.18 * easeOut(u / a0);
+  const u = clamp((t - e.t0) / e.dur);
+  if (e.k === "in") {  // shows on its square: opacity, and a slight scale in
+    const a = easeOut(u);
+    return { x: e.file, up: 0, s: expr ? 0.94 + 0.06 * a : 1, alpha: a, sh: 1, shA: a };
   }
-  else if (u < a1) {  // in the air
-    const s = (u - a0) / (a1 - a0);
-    x = expr ? lerp(e.from, e.to, s) : lerp(e.from, e.to, smooth(s));
-    up = drop ? e.h * (1 - s * s) : e.h * 4 * s * (1 - s);
-    const stretch = 1 + (drop ? 0.14 : 0.16) * Math.cos(Math.PI * s) ** 2;
-    sy = drop ? stretch : lerp(0.82, stretch, smooth(Math.min(1, s / 0.15)));
-    if (!drop) rot = Math.sign(e.to - e.from) * Math.min(10, 4 * e.h) * Math.sin(Math.PI * s);
-  }
-  else {  // landed: squash, then back with a wobble
-    const v = (u - a1) / (1 - a1);
-    x = e.to;
-    sy = 1 - 0.24 * (1 - v) * Math.cos(1.15 * Math.PI * v);
-  }
-  if (!expr) { sy = 1; rot = 0; }
-  return { x, up, sy, sx: 1 + (1 - sy) * 0.55, rot, alpha: drop ? clamp((t - e.t0) / 140) : 1 };
+  const g = quart(u), b = Math.sin(Math.PI * g ** e.skew);  // b: 0 to 1 to 0, once
+  return { x: lerp(e.from, e.to, g), up: expr ? e.lift * b : 0, s: expr ? 1 + e.grow * b : 1, alpha: 1, sh: 1 + e.sh * b, shA: 1 + e.shA * b };
 }
 
 export function board(stage, hooks = {}) {
@@ -147,7 +144,7 @@ export function board(stage, hooks = {}) {
     const fs = parseFloat(getComputedStyle(title).fontSize) || 100;
     const gap = Math.max(8, Math.round(GAP * fs));
     const titleTop = tr.top - hr.top;
-    const avail = titleTop - gap - 8;
+    const avail = titleTop - gap - TOP;
     let target = clamp(avail / ROWS, CELL[0], CELL[1]);
     let cols = Math.max(6, 2 * Math.round(W / target / 2));
     while (cols < 40 && (W / cols) * ROWS > avail && W / cols > 40) cols += 2;
@@ -189,7 +186,7 @@ export function board(stage, hooks = {}) {
       ctx.fillStyle = dark(i, r) ? C.black : C.white;
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
     }
-    // flashes on squares: a landing, the castled pair, a hovered square
+    // a hovered square, inverted for a moment
     const flash = (i, r, a) => {
       if (a <= 0.004) return;
       ctx.globalAlpha = alpha * a;
@@ -197,21 +194,12 @@ export function board(stage, hooks = {}) {
       ctx.fillRect(ex[i], ey[r], ex[i + 1] - ex[i], ey[r + 1] - ey[r]);
       ctx.globalAlpha = alpha;
     };
-    for (const L of P.lands) {
-      const u = (t - L.t) / 380;
-      if (u >= 0 && u < 1) flash(L.file, ROWS - 1, 0.28 * (1 - u) ** 2);
-    }
-    const hu = (t - P.hit) / 760;
-    if (hu >= 0 && hu < 1) {
-      const a = (1 - hu) ** 1.6;
-      flash(P.kFile, ROWS - 1, 0.95 * a);
-      flash(P.rFile, ROWS - 1, 0.95 * a);
-    }
     for (const f of flashes) {
       const u = (now - f.t0) / 600;
       if (u >= 0 && u < 1) flash(f.i, f.r, (1 - u) ** 1.8);
     }
-    // the grid: hairlines plotted from the click, the bottom one first, the verticals shooting up
+    // the grid: hairlines plotted from the click, the bottom one first, the verticals shooting up. The top line and the
+    // two outer verticals are part of it: the board is a whole, crisp half-board
     ctx.fillStyle = C.ink;
     const half = Math.floor(lw / 2);
     P.hLines.forEach((ln, k) => {
@@ -227,56 +215,73 @@ export function board(stage, hooks = {}) {
       const len = Math.round(hb * (expr ? easeOut(p) : smooth(p))), x = clamp(ex[i] - half, 0, cw - lw);
       ctx.fillRect(x, hb - len, lw, len);
     });
-    // the pieces' shadows, dust and the pulse
+    // the traces of the moves: the destination square outlined in the opposite colour, drawn round it as the piece
+    // glides; a line from the origin to the piece that, once it has landed, retracts behind it; both then fade
     const poses = { k: pose(P.K, t, expr), r: pose(P.R, t, expr) };
+    const rowY = Math.round(hb - cellD / 2 - lw / 2), inset = Math.max(3 * G.dpr, Math.round(cellD * 0.06));
+    for (const list of [P.K, P.R]) {
+      for (const e of list) {
+        if (e.k !== "glide") continue;
+        const u = (t - e.t0) / e.dur, after = t - e.t0 - e.dur;
+        if (u < 0 || after >= T.trace) continue;
+        const a = alpha * (after <= T.hold1 ? 1 : 1 - (after - T.hold1) / (T.trace - T.hold1));
+        const head = glideX(e, u), tail = after <= 0 ? e.from : lerp(e.from, e.to, easeOut(clamp(after / T.retract)));
+        // the line, in the opposite colour of each square it crosses
+        const xa = Math.min(head, tail), xb = Math.max(head, tail);
+        for (let i = Math.max(0, Math.floor((xa + 0.5))), last = Math.min(cols - 1, Math.floor(xb + 0.5)); i <= last; i++) {
+          const x0 = Math.max(ex[i], Math.round((xa + 0.5) * cellD)), x1 = Math.min(ex[i + 1], Math.round((xb + 0.5) * cellD));
+          if (x1 <= x0) continue;
+          ctx.globalAlpha = a * 0.9;
+          ctx.fillStyle = opposite(i, ROWS - 1);
+          ctx.fillRect(x0, rowY, x1 - x0, lw);
+        }
+        // the outline
+        const w = ex[e.to + 1] - ex[e.to] - 2 * inset, h = ey[ROWS] - ey[ROWS - 1] - 2 * inset, per = 2 * (w + h), p = smooth(clamp(u));
+        if (p > 0 && w > 0) {
+          ctx.globalAlpha = a * 0.95;
+          ctx.strokeStyle = opposite(e.to, ROWS - 1);
+          ctx.lineWidth = lw;
+          ctx.setLineDash([p * per, per]);
+          ctx.strokeRect(ex[e.to] + inset + lw / 2, ey[ROWS - 1] + inset + lw / 2, w - lw, h - lw);
+          ctx.setLineDash([]);
+        }
+      }
+    }
+    ctx.globalAlpha = alpha;
+    // the pieces' soft shadows on the board: they grow a little as a piece glides; the rook's arc lifts it clear
     for (const id in poses) {
       const q = poses[id];
       if (!q) continue;
-      const rise = clamp(q.up / 1.2), gx = (q.x + 0.5) * cellD, gy = hb - 0.1 * cellD;
-      ctx.globalAlpha = alpha * q.alpha * 0.36 * (1 - 0.65 * rise);
-      ctx.fillStyle = "#000";
+      const gx = (q.x + 0.5) * cellD, gy = hb - 0.1 * cellD, rx = cellD * 0.36 * q.sh, ry = cellD * 0.085 * q.sh;
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      g.addColorStop(0, "rgba(0,0,0,0.42)");
+      g.addColorStop(0.55, "rgba(0,0,0,0.2)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.scale(1, ry / rx);
+      ctx.globalAlpha = alpha * q.shA;
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.ellipse(gx, gy, cellD * 0.36 * (1 - 0.4 * rise), cellD * 0.075 * (1 - 0.4 * rise), 0, 0, Math.PI * 2);
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     }
     ctx.globalAlpha = alpha;
-    if (expr) {
-      for (const L of P.lands) {
-        const u = (t - L.t) / 520;
-        if (u < 0 || u >= 1) continue;
-        const gx = (L.file + 0.5) * cellD, gy = hb - 0.1 * cellD, e = easeOut(u);
-        ctx.strokeStyle = opposite(L.file, ROWS - 1);
-        ctx.fillStyle = ctx.strokeStyle;
-        ctx.globalAlpha = alpha * 0.7 * (1 - u) ** 1.4 * (L.big ? 1.3 : 1);
-        ctx.lineWidth = lw * 1.4;
-        ctx.beginPath();
-        ctx.ellipse(gx, gy, cellD * (0.18 + (L.big ? 0.62 : 0.46) * e), cellD * (0.05 + 0.15 * e), 0, 0, Math.PI * 2);
-        ctx.stroke();
-        for (const sgn of [-1, 1]) {  // two puffs of dust flying out along the floor
-          ctx.beginPath();
-          ctx.arc(gx + sgn * cellD * (0.2 + 0.4 * e), gy - cellD * 0.16 * Math.sin(Math.PI * Math.min(1, u * 1.3)), cellD * 0.05 * (1 - u), 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      ctx.globalAlpha = alpha;
-    }
-    // the pulse along the board's foot, out from the castled pair, as fast as the title's ripple
-    const dt = (t - P.hit) * sc;  // real ms since the rook landed
+    // the foot's sweep: one thin bright line along the board's foot, out from the castled pair to both edges, as fast as
+    // the title's ripple
+    const dt = (t - P.hit) * sc;  // real ms since the pair landed
     if (dt >= 0) {
-      const dpr = G.dpr, px = (P.pair + 0.5) * cellD, len = 260 * dpr, v = WAVE_SPEED * dpr;
-      const reach = Math.max(px, cw - px) + len, fade = clamp(1 - (dt * v) / (reach + 200 * dpr));
-      if (fade > 0.01 && dt * v < reach) {
-        const y = hb + Math.max(0, (ch - hb - lw * 2) / 2);
-        for (const sgn of [-1, 1]) {
-          const head = px + sgn * dt * v, tail = px + sgn * Math.max(0, dt * v - len);
-          const g = ctx.createLinearGradient(tail, 0, head, 0);
-          g.addColorStop(0, "transparent");
-          g.addColorStop(1, C.ink);
-          ctx.fillStyle = g;
-          ctx.globalAlpha = alpha * fade;
-          ctx.fillRect(Math.round(Math.min(head, tail)), Math.round(y), Math.max(0, Math.round(Math.abs(head - tail))), lw * 2);
-        }
-        ctx.globalAlpha = alpha;
+      const dpr = G.dpr, px = (P.pair + 0.5) * cellD, len = 240 * dpr, v = WAVE_SPEED * dpr, y = hb + Math.max(2 * dpr, Math.round(G.pad * 0.3));
+      for (const sgn of [-1, 1]) {
+        const lim = sgn < 0 ? 0 : cw, head = px + sgn * Math.min(dt * v, Math.abs(lim - px)), tail = px + sgn * Math.min(Math.max(0, dt * v - len), Math.abs(lim - px));
+        if (Math.abs(head - tail) < 1) continue;
+        const g = ctx.createLinearGradient(tail, 0, head, 0);
+        g.addColorStop(0, "transparent");
+        g.addColorStop(0.85, C.ink);
+        g.addColorStop(1, C.ink);
+        ctx.fillStyle = g;
+        ctx.fillRect(Math.round(Math.min(head, tail)), y, Math.max(1, Math.round(Math.abs(head - tail))), lw);
       }
     }
     // the pieces
@@ -285,27 +290,31 @@ export function board(stage, hooks = {}) {
       const q = poses[id], el = els[id];
       if (!q) { el.style.opacity = "0"; continue; }
       el.style.opacity = (alpha * q.alpha).toFixed(3);
-      el.style.transform = `translate(${(q.x * cell).toFixed(2)}px, ${(-q.up * cell).toFixed(2)}px) rotate(${q.rot.toFixed(2)}deg) scale(${q.sx.toFixed(4)}, ${q.sy.toFixed(4)})`;
+      el.style.transform = `translate(${(q.x * cell).toFixed(2)}px, ${(-q.up * cell).toFixed(2)}px) scale(${q.s.toFixed(4)})`;
       show(id === "k" ? "king" : "rook", String(fileOf(q.x)));
     }
   }
 
   // a run's timeline: the lines and squares' start times, from the click
   function build(cxFrac) {
-    const P = plan(G, cxFrac), { cols, cw, hb, cellD } = G;
+    const { cols, cw, hb, cellD } = G;
     const cx = clamp(cxFrac, 0, 1) * cw;
-    P.hLines = Array.from({ length: ROWS + 1 }, (_, k) => ({ t0: k * 80 }));
     const maxD = Math.max(cx, cw - cx, 1);
-    P.vLines = Array.from({ length: cols + 1 }, (_, i) => ({ t0: 260 + (Math.abs(G.ex[i] - cx) / maxD) * 420 }));
     const dmax = Math.hypot(maxD, hb * 0.8) || 1;
-    P.order = [];
+    const fillT = [], order = [];
     for (let r = 0; r < ROWS; r++) {
       for (let i = 0; i < cols; i++) {
         const dist = Math.hypot((i + 0.5) * cellD - cx, (hb - (r + 0.5) * cellD) * 0.8);
-        P.order.push({ i, r, t0: T.fillAt + (dist / dmax) * T.fillSpread });
+        const t0 = T.fillAt + (dist / dmax) * T.fillSpread;
+        order.push({ i, r, t0 });
+        fillT[r * cols + i] = t0;
       }
     }
-    P.order.sort((a, b) => a.t0 - b.t0);
+    order.sort((a, b) => a.t0 - b.t0);
+    const P = plan(G, cxFrac, (file) => fillT[(ROWS - 1) * cols + file]);
+    P.order = order;
+    P.hLines = Array.from({ length: ROWS + 1 }, (_, k) => ({ t0: k * 80 }));
+    P.vLines = Array.from({ length: cols + 1 }, (_, i) => ({ t0: 260 + (Math.abs(G.ex[i] - cx) / maxD) * 420 }));
     return { P, cx };
   }
 
