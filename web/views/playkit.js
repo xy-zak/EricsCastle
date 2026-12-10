@@ -57,23 +57,6 @@ export function paintCaps(strip, info) {
     + (info.lead ? `<span class="pl-lead num faint">+${info.lead}</span>` : "");
 }
 
-// A click or drag on the board focuses it, and a focused board keeps the arrow keys for its own square cursor, so the
-// screen's ← → would never run. After a pointer move this hands the keys back to the screen (one more tick, once the
-// board has finished with the event); a board reached with Tab keeps them. host: the element the Board is in.
-// Returns a function that takes the listener away.
-export function boardKeysBack(host) {
-  let timer = 0;
-  const up = () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => { if (host.contains(document.activeElement)) document.activeElement.blur(); });
-  };
-  host.addEventListener("pointerup", up);
-  return () => {
-    clearTimeout(timer);
-    host.removeEventListener("pointerup", up);
-  };
-}
-
 // A quiet button for the status line, acting through the screen's delegated click (data-act).
 export function statusButton(text, act, { cls = "bk", tip = "" } = {}) {
   const b = el("button", cls, text);

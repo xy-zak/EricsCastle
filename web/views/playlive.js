@@ -14,7 +14,8 @@ import { START, startPly, checkSquare, pinned, replayLine } from "../position.js
 import { clockText, colourName, speedName, tcText } from "../words.js";
 import { t, th } from "../i18n/i18n.js";
 import { PlayerCards } from "./playercard.js";
-import { LOW, other, side, stripHTML, material, paintCaps, statusButton, lookingBack, uciOf, premoveDests, Premove, boardKeysBack } from "./playkit.js";
+import { LOW, other, side, stripHTML, material, paintCaps, statusButton, lookingBack, uciOf, premoveDests, Premove } from "./playkit.js";
+import { boardKeysBack } from "../board/keysback.js";
 
 const offerColour = (o) => (o === "white" ? "w" : o === "black" ? "b" : null);
 

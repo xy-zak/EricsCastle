@@ -87,56 +87,47 @@ var speeds = []string{"ultraBullet", "bullet", "blitz", "rapid", "classical", "c
 // User checks a player exists and reads their ratings: GET /api/user/{name}. 404 → ErrNoPlayer.
 func (c *Client) User(ctx context.Context, name string) (Profile, error) {
 	path := "/api/user/" + url.PathEscape(name)
-	for try := 1; ; try++ {
-		res, err := c.get(ctx, path, "application/json")
-		if err != nil {
-			return Profile{}, err
-		}
-		if res.StatusCode == http.StatusTooManyRequests && try < 2 { // a person is waiting on this one: once
-			res.Body.Close()
-			if err := c.waitOut(ctx, res); err != nil {
-				return Profile{}, err
-			}
-			continue
-		}
-		defer res.Body.Close()
-		if err := c.status(res, path); err != nil {
-			return Profile{}, err
-		}
-		var body struct {
-			Username     string `json:"username"`
-			Title        string `json:"title"`
-			URL          string `json:"url"`
-			Profile      struct{ Flag, Country string }
-			Perfs        map[string]json.RawMessage `json:"perfs"`
-			Count        struct{ All int }          `json:"count"`
-			Disabled     bool                       `json:"disabled"`
-			TosViolation bool                       `json:"tosViolation"`
-		}
-		if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
-			return Profile{}, fmt.Errorf("lichess: %s: %w", path, err)
-		}
-		if body.Username == "" {
-			return Profile{}, fmt.Errorf("lichess: %s gave no username", path)
-		}
-		p := Profile{Name: body.Username, Title: body.Title, URL: body.URL, Flag: body.Profile.Flag, Closed: body.Disabled || body.TosViolation}
-		if p.Flag == "" {
-			p.Flag = body.Profile.Country
-		}
-		if p.URL == "" { // a closed account's record is bare
-			p.URL = "https://lichess.org/@/" + body.Username
-		}
-		for _, s := range speeds {
-			var r Rating
-			if raw, ok := body.Perfs[s]; ok && json.Unmarshal(raw, &r) == nil && r.Games > 0 {
-				if p.Ratings == nil {
-					p.Ratings = map[string]Rating{}
-				}
-				p.Ratings[s] = r
-			}
-		}
-		return p, nil
+	res, err := c.getPatiently(ctx, path, "application/json")
+	if err != nil {
+		return Profile{}, err
 	}
+	defer res.Body.Close()
+	if err := c.status(res, path); err != nil {
+		return Profile{}, err
+	}
+	var body struct {
+		Username     string `json:"username"`
+		Title        string `json:"title"`
+		URL          string `json:"url"`
+		Profile      struct{ Flag, Country string }
+		Perfs        map[string]json.RawMessage `json:"perfs"`
+		Count        struct{ All int }          `json:"count"`
+		Disabled     bool                       `json:"disabled"`
+		TosViolation bool                       `json:"tosViolation"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		return Profile{}, fmt.Errorf("lichess: %s: %w", path, err)
+	}
+	if body.Username == "" {
+		return Profile{}, fmt.Errorf("lichess: %s gave no username", path)
+	}
+	p := Profile{Name: body.Username, Title: body.Title, URL: body.URL, Flag: body.Profile.Flag, Closed: body.Disabled || body.TosViolation}
+	if p.Flag == "" {
+		p.Flag = body.Profile.Country
+	}
+	if p.URL == "" { // a closed account's record is bare
+		p.URL = "https://lichess.org/@/" + body.Username
+	}
+	for _, s := range speeds {
+		var r Rating
+		if raw, ok := body.Perfs[s]; ok && json.Unmarshal(raw, &r) == nil && r.Games > 0 {
+			if p.Ratings == nil {
+				p.Ratings = map[string]Rating{}
+			}
+			p.Ratings[s] = r
+		}
+	}
+	return p, nil
 }
 
 // record is one line of the games stream: a game's API record, as much as is used.
@@ -460,6 +451,21 @@ func (c *Client) status(res *http.Response, path string) error {
 		}
 	}
 	return fmt.Errorf("lichess: %s answered %s", path, res.Status)
+}
+
+// getPatiently is get, but a 429 is waited out once (waitOut) and the request made again: a person is waiting on
+// these, so one wait is worth it. The answer of the second request is returned whatever it is, a 429 included, for
+// status to call ErrBusy. The caller closes the body.
+func (c *Client) getPatiently(ctx context.Context, path, accept string) (*http.Response, error) {
+	res, err := c.get(ctx, path, accept)
+	if err != nil || res.StatusCode != http.StatusTooManyRequests {
+		return res, err
+	}
+	res.Body.Close()
+	if err := c.waitOut(ctx, res); err != nil {
+		return nil, err
+	}
+	return c.get(ctx, path, accept)
 }
 
 // waitOut waits out a 429: a minute, or longer if Lichess says so.

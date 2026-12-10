@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,7 +56,7 @@ func TestAuthorizeURL(t *testing.T) {
 		"response_type": "code", "client_id": "ericscastle",
 		"redirect_uri":          "https://pi.example:8484/auth/lichess/callback",
 		"code_challenge_method": "S256", "code_challenge": "chal", "state": "st",
-		"scope": "board:play challenge:read challenge:write",
+		"scope": "board:play challenge:read challenge:write study:read",
 	}
 	for k, v := range want {
 		if got := q.Get(k); got != v {
@@ -219,5 +220,12 @@ func TestGamesUnauthorized(t *testing.T) {
 	err := c.Games(context.Background(), "z_sl", GamesOptions{}, func(Synced) error { return nil })
 	if !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("Games: %v, want ErrUnauthorized", err)
+	}
+}
+
+// The scope asks for study:read, so the Study tab can read the account's private studies.
+func TestScopeHasStudyRead(t *testing.T) {
+	if !slices.Contains(strings.Fields(Scope), StudyScope) {
+		t.Errorf("Scope %q lacks %s", Scope, StudyScope)
 	}
 }

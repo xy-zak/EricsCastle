@@ -9,15 +9,16 @@ import home from "./views/home.js";
 import library from "./views/library.js";
 import play from "./views/play.js";
 import analyse from "./views/analyse.js";
+import study from "./views/study.js";
 import explorer from "./views/sync.js";
 import progress from "./views/progress.js";
 import guide from "./views/guide.js";
 import settings from "./views/settings.js";
 import editor from "./views/editor.js";
 
-const VIEWS = { home, explorer, library, analyse, play, progress, guide, settings, editor };  // home, editor: no tab (not in ORDER)
+const VIEWS = { home, explorer, library, analyse, study, play, progress, guide, settings, editor };  // home, editor: no tab (not in ORDER)
 // the tabs' order. The app opens on the title page (an empty address is #/home), which the name in the top bar opens
-const ORDER = ["explorer", "library", "analyse", "play", "progress", "guide", "settings"];
+const ORDER = ["explorer", "library", "analyse", "study", "play", "progress", "guide", "settings"];
 const root = document.documentElement;
 const main = document.getElementById("view");
 const top = document.getElementById("top");
@@ -65,7 +66,7 @@ app.revealData = async () => {
 
 // ── views: #/home, #/explorer, #/library, #/analyse, #/play, #/progress, #/guide, #/settings, each with optional arguments:
 //    #/analyse/<game id> ──
-let cleanup = null, first = true, shown = null;
+let cleanup = null, first = true, shown = null, shownArgs = [];
 // Each history entry gets a number in history.state (__nav) the first time it is shown, and every new entry the app
 // pushes gets one too. So a show that finds one already there is the browser walking its history (back/forward), not a
 // fresh pick: views like the Library then follow the address rather than where they were left.
@@ -80,6 +81,8 @@ const entryNav = () => history.state?.__nav != null;
 // they are (they are fine in an address and keep a query string like the library's filters readable).
 const hashOf = (id, args) =>
   "#/" + [id, ...args.map((a) => encodeURIComponent(a).replace(/%(3D|26|2B|2C|3A)/g, (m) => decodeURIComponent(m)))].join("/");
+// app.href("study", id, n) is the same address as a string, for a link's href
+app.href = (id, ...args) => hashOf(id, args);
 app.go = (id, ...args) => {
   const h = hashOf(id, args);
   if (location.hash !== h) location.hash = h;
@@ -94,7 +97,11 @@ app.setArgs = (args, { replace = false } = {}) => {
   history[replace ? "replaceState" : "pushState"](null, "", h);
   tagEntry();
   shown = S.view + "/" + args.join("/");
+  shownArgs = [...args];
 };
+// app.args(): the arguments of the address on show, as setArgs last left them. In a view's cleanup it is still the
+// address being left, so a view can remember where it was (the Study tab does, for coming back to it).
+app.args = () => [...shownArgs];
 
 function wanted() {
   const m = location.hash.match(/^#\/([a-z]+)((?:\/[^/]*)*)$/);
@@ -120,13 +127,15 @@ function show() {
     try { cleanup(); } catch (err) { console.error(err); }  // a half-destroyed view must not block the next one
   }
   cleanup = null;
+  const from = S.view;
   shown = key;
+  shownArgs = args;
   S.view = id;
   const v = VIEWS[id];
   main.replaceChildren();
   main.className = "view view-" + id;
   try {
-    cleanup = v.render(main, args, { history: walking }) || null;
+    cleanup = v.render(main, args, { history: walking, from }) || null;
   } catch (err) {
     console.error(err);
     shown = null;  // the same address can try again

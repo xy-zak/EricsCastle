@@ -73,6 +73,7 @@
 /* the palette, for arrows and marks */
 .c-green { --c: var(--green); } .c-blue { --c: var(--blue); } .c-orange { --c: var(--orange); } .c-pink { --c: var(--pink); }
 .c-violet { --c: var(--violet); } .c-cyan { --c: var(--cyan); } .c-faint { --c: var(--faint); } .c-ink { --c: var(--ink); } .c-del { --c: var(--del); }
+.c-yellow { --c: var(--pin); }  /* the study reader's yellow shapes: the board's one yellow */
 
 /* ── coordinates: faint Allo inside the edge squares, files bottom right, ranks top left ── */
 .b-coord { position: absolute; font-size: max(0.5625rem, 2.2cqw); font-weight: 450; line-height: 1; color: var(--faint); font-feature-settings: "tnum"; }
@@ -157,7 +158,7 @@
 /* ── the eval bar (analysis/evalbar.js): White's paper over Black's ink, the same way round in both themes. --p is
    White's share (0–1); the paper grows from White's side (the bottom, or the top when the board is flipped) on the
    spring, and the number sits inside the side that's ahead, at the edge between them. The host places and sizes it
-   (Analyse: .an-eval). ── */
+   (Analyse: .bp-eval). ── */
 .evalbar { position: relative; overflow: hidden; background: var(--side-black); box-shadow: inset 0 0 0 0.0625rem var(--ink); }
 .eb-w { position: absolute; inset: 0; background: var(--side-white); transform-origin: bottom; transform: scaleY(var(--p, .5));
   transition: transform .8s var(--spring); }

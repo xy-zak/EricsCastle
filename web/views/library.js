@@ -12,7 +12,7 @@
 // MAX_ANALYSE games) and the queue's line (live from the socket's "queue" messages: how far it is, how many wait and
 // about how long they take). Your accuracy over time is the Progress tab's now.
 import { S, app, analysing } from "../state.js";
-import { api, el, esc, motion, toast, ask, dropdown, menuButton, combobox, key, withKey } from "../ui.js";
+import { api, el, esc, motion, toast, ask, dropdown, menuButton, combobox, key, withKey, pgnDropZone } from "../ui.js";
 import { duration, movesOf, resultText, scoreBox, shortDate, speedName, tcText, typedDate } from "../words.js";
 import { rangeSlider, nowMonth, dayISO, nowDay } from "../range.js";
 import { socket } from "../socket.js";
@@ -735,29 +735,7 @@ class Library {
 
   // ── drop .pgn files anywhere on the page: a dashed teal outline while something is dragged over ──
   dropZone() {
-    const veil = el("div", "lib-drop");
-    veil.innerHTML = `<p><span class="label">${th("library.drop")}</span><span class="faint">${th("library.dropNote")}</span></p>`;
-    veil.setAttribute("aria-hidden", "true");
-    document.body.appendChild(veil);
-    let depth = 0;
-    const files = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
-    const on = {
-      dragenter: (e) => { if (!files(e)) return; e.preventDefault(); depth++; veil.classList.add("on"); },
-      dragover: (e) => { if (!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; },
-      dragleave: (e) => { if (!files(e)) return; depth = Math.max(0, depth - 1); if (!depth) veil.classList.remove("on"); },
-      drop: (e) => {
-        if (!files(e)) return;
-        e.preventDefault();
-        depth = 0;
-        veil.classList.remove("on");
-        const list = [...e.dataTransfer.files];
-        const pgn = list.filter((f) => /\.pgn$/i.test(f.name));
-        if (!pgn.length) return toast(t(list.length ? "library.onlyPGN" : "library.nothingThere"));
-        importFiles(this, pgn);
-      },
-    };
-    for (const [k, fn] of Object.entries(on)) addEventListener(k, fn, { signal: this.ac.signal });
-    this.ac.signal.addEventListener("abort", () => veil.remove());
+    pgnDropZone({ title: t("app.drop.title"), note: t("library.dropNote"), onFiles: (pgn) => importFiles(this, pgn), signal: this.ac.signal });
   }
 
   // ── analysis: Analyse all selected, the queue's line, and the rows it changes ──

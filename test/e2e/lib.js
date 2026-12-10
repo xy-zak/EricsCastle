@@ -1,5 +1,5 @@
 // The shared harness of the browser suites: the ok/fail count and its final line, the browser/context/page,
-// the errors a suite fails on, screenshots, waits, the page-side api and until. Each suite keeps its own
+// the errors a suite fails on, screenshots (only with E2E_SHOTS=1), waits, the page-side api and until. Each suite keeps its own
 // area-specific helpers.
 const { chromium } = require('playwright');
 
@@ -89,7 +89,11 @@ async function request(base, path, opt = {}) {
   return { status: res.status, body };
 }
 
-// shot(page, file, opts): a screenshot (suites pass their shots/ path)
-const shot = (page, file, opts = {}) => page.screenshot({ path: file, ...opts });
+// shot(target, file, opts): a screenshot of a page or a locator, written to file (suites pass their shots/ path). Nothing
+// checks the pictures, they are for a person to look at after a UI change, so they are off unless E2E_SHOTS=1 (or
+// `node run.js --shots`): then shot() does nothing and answers undefined at once. A suite must not use what shot()
+// returns.
+const SHOTS = !!process.env.E2E_SHOTS && process.env.E2E_SHOTS !== '0';
+const shot = (target, file, opts = {}) => (SHOTS ? target.screenshot({ path: file, ...opts }).then(() => undefined) : Promise.resolve());
 
 module.exports = { ok, failures, done, wait, frames, still, until, launch, watch, api, request, shot, chromium };

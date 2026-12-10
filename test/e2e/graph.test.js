@@ -5,7 +5,7 @@
 // crowding, bands, the time graph), the hover card and the callbacks (mouse, touch scrubbing, keyboard focus),
 // the cursor, the axis modes, motion, the empty state and destroy, and takes screenshots in both themes at 1400, 900
 // and 390 px (shots/graph-*.png). `ONLY=marks,hover,…` runs a subset.
-const { ok, done, launch, watch } = require('./lib.js');
+const { ok, done, launch, watch, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
@@ -129,7 +129,7 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
       const r = document.getElementById('gh').getBoundingClientRect(), above = innerWidth <= 560 ? 150 : 24;
       return { x: 0, y: Math.max(0, r.top - above), width: innerWidth, height: Math.min(r.height + above + 24, innerHeight - Math.max(0, r.top - above)) };
     });
-    await page.screenshot({ path: OUT + 'graph-' + name + '.png', clip: box });
+    await snap(page, OUT + 'graph-' + name + '.png', { clip: box });
   };
   const theme = (t) => page.evaluate((t) => (document.documentElement.dataset.theme = t), t);
   const motionMode = (m) => page.evaluate((m) => (document.documentElement.dataset.motion = m), m);

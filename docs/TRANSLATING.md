@@ -8,9 +8,11 @@ web/i18n/
   en/              English, the source every other language is translated from
     app.js           the frame (top bar, dialogs), shared words (views, sides, dates), the engine's
                      install dialog, Guide and Settings
-    board.js         the chessboard: pieces, squares, the promotion menu
+    board.js         the chessboard: pieces, squares, the promotion menu, the glyphs' words in a move tree
     library.js       the library and importing
     analyse.js       Analyse, the move list, the engine panel, the eval bar, move labels
+    study.js         the Study tab: the shelf, importing and adding studies, a study's page, the reader (its engine,
+                     tablebase and Wikibooks tabs, your notes), and the Study keys in the Guide
     play.js          Play, its setup, the board editor, start positions
     sync.js          the Explorer: Live sync, Other games
     progress.js      Progress: the charts, the year in review, then and now
@@ -95,6 +97,8 @@ Informal and friendly, as the English is: **du** (lower case), never Sie. Short 
 | library · import · duplicate | Bibliothek · importieren · Duplikat |
 | player · result · speed · source | Spieler · Ergebnis · Tempo · Quelle |
 | board · flip the board · board editor | Brett · Brett drehen · Brett-Editor |
+| study · chapter · catalogue | Studie · Kapitel · Katalog |
+| tablebase · note (your own) | Endspieltabelle · Notiz |
 | friend (the opponent on this screen) | jemand an diesem Bildschirm; Freund only when short is needed |
 | bot · strength | Bot · Spielstärke |
 | arrow | Pfeil |
@@ -103,5 +107,5 @@ Informal and friendly, as the English is: **du** (lower case), never Sie. Short 
 | Brilliant, Great, Best, Excellent, Good, Book, Inaccuracy, Mistake, Miss, Blunder | Brillant, Stark, Bester Zug, Exzellent, Gut, Buch, Ungenauigkeit, Fehler, Verpasst, Patzer |
 | ultrabullet, bullet, blitz, rapid, classical, correspondence | Ultrabullet, Bullet, Blitz, Schnellschach, Klassisch, Fernschach |
 
-The views are Bibliothek, Spielen, Analyse, Anleitung, Einstellungen and Brett-Editor. The buttons keep their
+The views are Bibliothek, Spielen, Analyse, Studien, Anleitung, Einstellungen and Brett-Editor. The buttons keep their
 English signs (`+`, `−`, `↓`): `+ Importieren`.

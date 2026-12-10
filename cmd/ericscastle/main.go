@@ -122,6 +122,9 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 	} else {
 		trashN = n
 	}
+	if _, err := st.PurgeStudyTrash(time.Now().Add(-store.TrashKeep)); err != nil {
+		fmt.Fprintf(os.Stderr, "  Couldn't empty old deleted studies: %v\n", err)
+	}
 	go openings.Warm() // ~0.2 s on a Raspberry Pi; the first game opened shouldn't wait for it
 	idx := index.New(st)
 	if err := idx.Load(); err != nil {
@@ -148,10 +151,12 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 	defer eng.Close() // quit the engine processes (and a download) before the program ends
 	srv := server.New(st, idx, eng, version)
 	srv.AllowHosts(allow...)
-	srv.UseSites(server.Sites{ // tests: fakes of Lichess, Chess.com and the explorer; "" is the real sites
-		Lichess:  os.Getenv("ERICSCASTLE_LICHESS_URL"),
-		ChessCom: os.Getenv("ERICSCASTLE_CHESSCOM_URL"),
-		Explorer: os.Getenv("ERICSCASTLE_EXPLORER_URL"),
+	srv.UseSites(server.Sites{ // tests: fakes of Lichess, Chess.com, the explorer, the tablebase and Wikibooks; "" is the real sites
+		Lichess:   os.Getenv("ERICSCASTLE_LICHESS_URL"),
+		ChessCom:  os.Getenv("ERICSCASTLE_CHESSCOM_URL"),
+		Explorer:  os.Getenv("ERICSCASTLE_EXPLORER_URL"),
+		Tablebase: os.Getenv("ERICSCASTLE_TABLEBASE_URL"),
+		Wikibooks: os.Getenv("ERICSCASTLE_WIKIBOOKS_URL"),
 	})
 	srv.StartLive() // the Lichess event stream, if signed in: it keeps the fair-play lock current
 	srvp.Store(srv)

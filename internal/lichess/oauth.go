@@ -16,8 +16,12 @@ import (
 // Lichess sign-in (OAuth 2.0 with PKCE, S256 only): the app is an unregistered public client with a fixed id.
 const (
 	ClientID = "ericscastle"
-	// Scope is what the sign-in asks to do: play board games and read and send challenges.
-	Scope = "board:play challenge:read challenge:write"
+	// Scope is what the sign-in asks to do: play board games, read and send challenges, and read the account's
+	// studies (the private and unlisted ones too: the Study tab's "Your studies"). A sign-in made before study:read
+	// was added lacks it and keeps working, anonymously, for studies.
+	Scope = "board:play challenge:read challenge:write study:read"
+	// StudyScope is the scope a token needs to be sent to the study endpoints.
+	StudyScope = "study:read"
 )
 
 // NewPKCE makes a code verifier (32 random bytes, base64url without padding) and its S256 challenge.

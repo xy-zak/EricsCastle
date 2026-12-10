@@ -38,10 +38,7 @@ export default {
   "library.pasteFEN": "FEN einfügen",
   "library.pasteFENNote": "eine Stellung zum Analysieren",
   "library.choose": "Dateien wählen",
-  "library.drop": "Loslassen zum Importieren",
   "library.dropNote": ".pgn-Dateien, je eine Partie oder viele",
-  "library.onlyPGN": "Nur .pgn-Dateien lassen sich importieren.",
-  "library.nothingThere": "Da ist nichts zu importieren.",
 
   // ── die Tabelle: ihre Spalten und die Tooltips zum Sortieren ──
   "library.col.date": "Datum",

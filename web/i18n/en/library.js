@@ -44,10 +44,7 @@ export default {
   "library.pasteFEN": "Paste FEN",
   "library.pasteFENNote": "a position to analyse",
   "library.choose": "Choose files",
-  "library.drop": "Drop to import",
   "library.dropNote": ".pgn files, one game or many each",
-  "library.onlyPGN": "Only .pgn files can be imported.",
-  "library.nothingThere": "Nothing to import there.",
 
   // ── the table: its columns, and the sort tooltips ("Sort by date · S next column, R reverse") ──
   "library.col.date": "Date",

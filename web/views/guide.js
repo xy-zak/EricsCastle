@@ -9,7 +9,7 @@ import { LABELS, labelMark } from "../analysis/labels.js";
 // the steps to start: [catalog key, the views they link to]
 const STEPS = [["bring", ["explorer", "library"]], ["review", ["analyse"]], ["play", ["play"]], ["progress", ["progress"]]];
 // the tiles: every view but this one, in the tabs' order; the editor (no tab) after Play
-const TILES = ["explorer", "library", "analyse", "play", "editor", "progress", "settings"];
+const TILES = ["explorer", "library", "analyse", "study", "play", "editor", "progress", "settings"];
 const POINTS = 3;  // each tile's points: app.guide.tile.<view>.1 … 3 (one the catalog hasn't got is left out)
 const GOOD = ["brilliant", "great", "best", "excellent", "good", "book"], SLIPS = ["inaccuracy", "mistake", "miss", "blunder"];
 // the keys there are, by where they work: [keys, catalog key of what they do]
@@ -19,6 +19,11 @@ const KEYS_PLAY = [
 ];
 const KEYS_ANALYSE = [
   [["ArrowLeft", "ArrowRight"], "app.guide.k.step"], [["Home", "End"], "app.guide.k.ends"], [["f"], "app.guide.k.flip"], [["Escape"], "app.guide.k.pv"],
+];
+
+// the Study reader's: Analyse's small set, and Esc to leave an explored line for the study
+const KEYS_STUDY = [
+  [["ArrowLeft", "ArrowRight"], "app.guide.k.step"], [["Home", "End"], "app.guide.k.ends"], [["f"], "app.guide.k.flip"], [["Escape"], "study.guide.k.back"],
 ];
 
 // a link to a view: its name
@@ -115,6 +120,7 @@ export default {
           <div><h3 class="label faint">${th("app.keys.anywhere")}</h3>${keyRows(KEYS_ANYWHERE)}</div>
           <div><h3 class="label faint">${th("app.view.play")}</h3>${keyRows(KEYS_PLAY)}</div>
           <div><h3 class="label faint">${th("app.view.analyse")}</h3>${keyRows(KEYS_ANALYSE)}</div>
+          <div><h3 class="label faint">${th("app.view.study")}</h3>${keyRows(KEYS_STUDY)}</div>
         </div>
       </div>`;
     root.querySelector("[data-reveal]").addEventListener("click", () => app.revealData());

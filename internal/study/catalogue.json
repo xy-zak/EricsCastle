@@ -1,0 +1,584 @@
+{
+ "checked": "2026-12-08",
+ "entries": [
+  {
+   "id": "practice-piece-checkmates-1",
+   "study": "BJy6fEDf",
+   "title": "Lichess Practice: Piece Checkmates I",
+   "author": "arex",
+   "language": "en",
+   "topics": [
+    "endgame"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "The basic mates: queen and rook, two rooks, queen and bishop, queen and knight, queen alone."
+  },
+  {
+   "id": "practice-piece-checkmates-2",
+   "study": "Rg2cMBZ6",
+   "title": "Lichess Practice: Piece Checkmates II",
+   "author": "arex",
+   "language": "en",
+   "topics": [
+    "endgame"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "The harder mates: queen against bishop, knight or rook, two bishops, bishop and knight."
+  },
+  {
+   "id": "practice-checkmate-patterns-1",
+   "study": "fE4k21MW",
+   "title": "Lichess Practice: Checkmate Patterns I",
+   "author": "arex",
+   "language": "en",
+   "topics": [
+    "tactics"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "Back-rank mate, hook mate and the other first patterns to recognise."
+  },
+  {
+   "id": "practice-knight-bishop-mate",
+   "study": "ByhlXnmM",
+   "title": "Lichess Practice: Checkmating with a Knight and Bishop",
+   "author": "arex",
+   "language": "en",
+   "topics": [
+    "endgame"
+   ],
+   "eco": [],
+   "level": "intermediate",
+   "description": "The hardest basic mate, taught step by step, from the first triangle to the final corner."
+  },
+  {
+   "id": "practice-the-pin",
+   "study": "9ogFv8Ac",
+   "title": "Lichess Practice: The Pin",
+   "author": "arex",
+   "language": "en",
+   "topics": [
+    "tactics"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "Set up absolute and relative pins, and exploit them."
+  },
+  {
+   "id": "practice-the-fork",
+   "study": "Qj281y1p",
+   "title": "Lichess Practice: The Fork",
+   "author": "arex",
+   "language": "en",
+   "topics": [
+    "tactics"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "Knight, pawn, rook and queen forks, each as a small exercise."
+  },
+  {
+   "id": "practice-the-skewer",
+   "study": "tuoBxVE5",
+   "title": "Lichess Practice: The Skewer",
+   "author": "arex",
+   "language": "en",
+   "topics": [
+    "tactics"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "Relative and absolute skewers."
+  },
+  {
+   "id": "practice-discovered-attacks",
+   "study": "MnsJEWnI",
+   "title": "Lichess Practice: Discovered Attacks",
+   "author": "arex",
+   "language": "en",
+   "topics": [
+    "tactics"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "Discovered attacks and discovered checks."
+  },
+  {
+   "id": "practice-zugzwang",
+   "study": "9cKgYrHb",
+   "title": "Lichess Practice: Zugzwang",
+   "author": "arex",
+   "language": "en",
+   "topics": [
+    "tactics",
+    "endgame"
+   ],
+   "eco": [],
+   "level": "intermediate",
+   "description": "Positions where having to move is the problem."
+  },
+  {
+   "id": "practice-key-squares",
+   "study": "xebrDvFe",
+   "title": "Lichess Practice: Key Squares",
+   "author": "arex",
+   "language": "en",
+   "topics": [
+    "endgame"
+   ],
+   "eco": [],
+   "level": "intermediate",
+   "description": "King and pawn endings: which squares the king must reach to win."
+  },
+  {
+   "id": "practice-opposition",
+   "study": "A4ujYOer",
+   "title": "Lichess Practice: Opposition",
+   "author": "arex",
+   "language": "en",
+   "topics": [
+    "endgame"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "Direct opposition in king and pawn endings."
+  },
+  {
+   "id": "practice-basic-rook-endgames",
+   "study": "pqUSUw8Y",
+   "title": "Lichess Practice: Basic Rook Endgames",
+   "author": "Lichess",
+   "language": "en",
+   "topics": [
+    "endgame"
+   ],
+   "eco": [],
+   "level": "intermediate",
+   "description": "The Lucena and Philidor positions, and how to reach them."
+  },
+  {
+   "id": "practice-intermediate-rook-endings",
+   "study": "heQDnvq7",
+   "title": "Lichess Practice: Intermediate Rook Endings",
+   "author": "Lichess",
+   "language": "en",
+   "topics": [
+    "endgame"
+   ],
+   "eco": [],
+   "level": "advanced",
+   "description": "The Vancura position, long-side, frontal and back-rank defence."
+  },
+  {
+   "id": "practice-practical-rook-endings",
+   "study": "wS23j5Tm",
+   "title": "Lichess Practice: Practical Rook Endings",
+   "author": "Lichess",
+   "language": "en",
+   "topics": [
+    "endgame"
+   ],
+   "eco": [],
+   "level": "advanced",
+   "description": "Rook endings with several pawns each: 3 against 2, 4 against 3 and 5 against 4."
+  },
+  {
+   "id": "capablanca-chess-fundamentals",
+   "study": "WLw1qVDN",
+   "title": "Capablanca: Chess Fundamentals in Algebraic Notation (Illustrated)",
+   "author": "midwestj",
+   "language": "en",
+   "topics": [
+    "opening",
+    "middlegame",
+    "endgame"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "José Raúl Capablanca's classic primer, from simple mates to the middlegame, with its diagrams."
+  },
+  {
+   "id": "capablanca-last-lectures",
+   "study": "emmfpfj5",
+   "title": "Capablanca Last Lectures",
+   "author": "winars",
+   "language": "en",
+   "topics": [
+    "middlegame",
+    "endgame"
+   ],
+   "eco": [],
+   "level": "intermediate",
+   "description": "Capablanca's last lectures: king and pawn endings, middlegame plans and the Ruy Lopez."
+  },
+  {
+   "id": "lasker-manual-of-chess",
+   "study": "qGBJzXsA",
+   "title": "Lasker's Manual of Chess",
+   "author": "HukageN",
+   "language": "en",
+   "topics": [
+    "games"
+   ],
+   "eco": [],
+   "level": "intermediate",
+   "description": "The games of the Manual's history of play, from Philidor and Anderssen to Steinitz and Zukertort."
+  },
+  {
+   "id": "reti-modern-ideas-in-chess",
+   "study": "jV7JdWaw",
+   "title": "Richard Reti, Modern Ideas in Chess",
+   "author": "joeldic",
+   "language": "en",
+   "topics": [
+    "games"
+   ],
+   "eco": [],
+   "level": "advanced",
+   "description": "The games of Réti's book, from Anderssen and Morphy to Steinitz, Tarrasch and Schlechter."
+  },
+  {
+   "id": "nimzowitsch-my-system",
+   "study": "sjnLA6Y2",
+   "title": "Nimzowitsch: My System",
+   "author": "mrbabji",
+   "language": "en",
+   "topics": [
+    "middlegame",
+    "opening"
+   ],
+   "eco": [],
+   "level": "intermediate",
+   "description": "Nimzowitsch's classic, chapter by chapter: taking the centre, gaining tempo, open files and more."
+  },
+  {
+   "id": "beginner-endgames",
+   "study": "wukLYIXj",
+   "title": "Beginner Endgames You Must Know!",
+   "author": "NoseKnowsAll",
+   "language": "en",
+   "topics": [
+    "endgame"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "The basic mates, the rule of the square and the first pawn endings, with exercises."
+  },
+  {
+   "id": "intermediate-endgames",
+   "study": "UsqmCsgC",
+   "title": "Intermediate Endgames You Must Know!",
+   "author": "NoseKnowsAll",
+   "language": "en",
+   "topics": [
+    "endgame"
+   ],
+   "eco": [],
+   "level": "intermediate",
+   "description": "Opposition, key squares, rook and minor-piece endings, the sequel to the beginner study."
+  },
+  {
+   "id": "basic-endgames",
+   "study": "cCLpN3rC",
+   "title": "Basic Endgames",
+   "author": "dUbEaR504",
+   "language": "en",
+   "topics": [
+    "endgame"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "A long course from basic checkmates to pawn and rook endings, with exercises against the computer."
+  },
+  {
+   "id": "understanding-the-middlegame",
+   "study": "KUTzZY2n",
+   "title": "Understanding the Middlegame",
+   "author": "FireFlare",
+   "language": "en",
+   "topics": [
+    "middlegame"
+   ],
+   "eco": [],
+   "level": "intermediate",
+   "description": "Pawn structures, king safety and the plans that follow, with short tests."
+  },
+  {
+   "id": "iqp-middlegame-plans",
+   "study": "gRDLNhTq",
+   "title": "Isolated Queen Pawn: Middlegame Plans",
+   "author": "Poshay",
+   "language": "en",
+   "topics": [
+    "middlegame"
+   ],
+   "eco": [
+    "B14",
+    "D21",
+    "D27",
+    "D41",
+    "D42"
+   ],
+   "level": "intermediate",
+   "description": "How to play with and against an isolated queen's pawn: the skeleton, the plans, the knight on e5 and the rook lift."
+  },
+  {
+   "id": "opening-principles",
+   "study": "ygVnJzbX",
+   "title": "Opening Principles",
+   "author": "LeninPerez",
+   "language": "en",
+   "topics": [
+    "opening"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "Fight for the centre, develop your pieces, take your king out of the centre: each principle with an example."
+  },
+  {
+   "id": "opening-traps",
+   "study": "Of3mcPk8",
+   "title": "Opening Traps",
+   "author": "Toxenory",
+   "language": "en",
+   "topics": [
+    "opening",
+    "tactics"
+   ],
+   "eco": [],
+   "level": "intermediate",
+   "description": "Famous traps, from the Fishing Pole to the Lasker and the Budapest, with the games."
+  },
+  {
+   "id": "london-system",
+   "study": "vIEKP8t3",
+   "title": "The London System",
+   "author": "LeninPerez",
+   "language": "en",
+   "topics": [
+    "opening"
+   ],
+   "eco": [
+    "A45",
+    "D00"
+   ],
+   "level": "beginner",
+   "description": "A repertoire for White built on d4, Bf4 and a solid pawn structure."
+  },
+  {
+   "id": "caro-kann-defence",
+   "study": "jtlLwUvh",
+   "title": "Caro-Kann Defense",
+   "author": "LeninPerez",
+   "language": "en",
+   "topics": [
+    "opening"
+   ],
+   "eco": [
+    "B12",
+    "B13",
+    "B18"
+   ],
+   "level": "beginner",
+   "description": "Black's solid answer to 1.e4, with its main lines."
+  },
+  {
+   "id": "italian-opening",
+   "study": "vJsZScnC",
+   "title": "Italian Opening",
+   "author": "LeninPerez",
+   "language": "en",
+   "topics": [
+    "opening"
+   ],
+   "eco": [
+    "C50",
+    "C52",
+    "C54",
+    "C58"
+   ],
+   "level": "beginner",
+   "description": "1.e4 e5 2.Nf3 Nc6 3.Bc4: the Giuoco Piano and its traps."
+  },
+  {
+   "id": "ruy-lopez",
+   "study": "ZkCxh0nB",
+   "title": "Ruy Lopez",
+   "author": "LeninPerez",
+   "language": "en",
+   "topics": [
+    "opening"
+   ],
+   "eco": [
+    "C60",
+    "C62",
+    "C68",
+    "C83",
+    "C89",
+    "C92"
+   ],
+   "level": "intermediate",
+   "description": "The Spanish game's main ideas and variations."
+  },
+  {
+   "id": "french-defence",
+   "study": "UzKIIAtz",
+   "title": "French Defense",
+   "author": "LeninPerez",
+   "language": "en",
+   "topics": [
+    "opening"
+   ],
+   "eco": [
+    "C00",
+    "C01",
+    "C02",
+    "C08",
+    "C11"
+   ],
+   "level": "beginner",
+   "description": "The Exchange, Advance, Normal and Tarrasch variations, with a quiz."
+  },
+  {
+   "id": "queens-gambit",
+   "study": "rMrAjlAG",
+   "title": "The Queen's Gambit",
+   "author": "Yonushke",
+   "language": "en",
+   "topics": [
+    "opening"
+   ],
+   "eco": [
+    "A40",
+    "D00",
+    "D12",
+    "D20",
+    "D35",
+    "D43"
+   ],
+   "level": "intermediate",
+   "description": "Traps and variations of the Queen's Gambit, the Slav and the Nimzo-Indian, with example games."
+  },
+  {
+   "id": "sicilian-defence",
+   "study": "8c8bmUfy",
+   "title": "All about the Sicilian Defense",
+   "author": "francesco_super",
+   "language": "en",
+   "topics": [
+    "opening"
+   ],
+   "eco": [
+    "B20",
+    "B26",
+    "B34",
+    "B35",
+    "B76",
+    "B78"
+   ],
+   "level": "intermediate",
+   "description": "The Sicilian's main branches, with a lot of commentary."
+  },
+  {
+   "id": "kings-indian-defence",
+   "study": "9XAhbaE7",
+   "title": "King's Indian: Fantastic Opening",
+   "author": "FunnyAnimatorJimTV",
+   "language": "en",
+   "topics": [
+    "opening"
+   ],
+   "eco": [
+    "E61",
+    "E73",
+    "E81",
+    "E90",
+    "E97",
+    "E98"
+   ],
+   "level": "intermediate",
+   "description": "The King's Indian from the Classical main line to the kingside attack."
+  },
+  {
+   "id": "de-bauernendspiele",
+   "study": "3y2cOMdu",
+   "title": "Bauernendspiele",
+   "author": "Mel_152025",
+   "language": "de",
+   "topics": [
+    "endgame"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "Die Regel vom Quadrat, Opposition und Schlüsselfelder, mit Beispielen."
+  },
+  {
+   "id": "de-bauernendspiele-ausfuehrlich",
+   "study": "VxZghIgy",
+   "title": "Bauernendspiele",
+   "author": "Matze_Thomssen",
+   "language": "de",
+   "topics": [
+    "endgame"
+   ],
+   "eco": [],
+   "level": "intermediate",
+   "description": "Ein langer Kurs zu Bauernendspielen: Opposition, Rechteck, Schlüsselfelder."
+  },
+  {
+   "id": "de-endspiel",
+   "study": "CikOUtvb",
+   "title": "Endspiel",
+   "author": "StrategNr2",
+   "language": "de",
+   "topics": [
+    "endgame"
+   ],
+   "eco": [],
+   "level": "intermediate",
+   "description": "König aktivieren, Zugzwang, geduldig spielen, Bauern loswerden, aktiv verteidigen: jedes Thema mit Beispielen."
+  },
+  {
+   "id": "de-schach-grundlagen",
+   "study": "20YSwl1O",
+   "title": "Schach: Grundlagen",
+   "author": "sgis",
+   "language": "de",
+   "topics": [
+    "other"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "Das Brett, die Figuren, Schach, Matt und Patt, mit Übungen."
+  },
+  {
+   "id": "de-taktik-grundlagen-uebungen",
+   "study": "5i4efMMf",
+   "title": "Taktik Grundlagen und Übungen",
+   "author": "tobyt2000",
+   "language": "de",
+   "topics": [
+    "tactics"
+   ],
+   "eco": [],
+   "level": "beginner",
+   "description": "Grundreihenmatt, Anastasias Matt, Schäfermatt, Opposition und Quadratregel, mit Übungen."
+  },
+  {
+   "id": "de-taktik-grundlagen",
+   "study": "2wpS8NDV",
+   "title": "Taktik-Grundlagen",
+   "author": "Dingdongdilli",
+   "language": "de",
+   "topics": [
+    "tactics",
+    "games"
+   ],
+   "eco": [],
+   "level": "intermediate",
+   "description": "Doppelangriff, Fesselung, Ablenkung und weitere Motive, jedes an einer Partie gezeigt."
+  }
+ ]
+}

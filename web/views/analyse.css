@@ -86,6 +86,28 @@
    The bar is the three ink tones (White, draws, Black), never a new colour. ── */
 .an-book { display: flex; flex-direction: column; gap: 0.75rem; }
 .an-bk-open p:last-child { margin-bottom: 0; }
+/* your studies and the Wikibooks page for the position (analysestudy.js), under the opening's name; the box is not there at
+   all until one of them has something to say, so an empty answer leaves no gap */
+.an-bk-study { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.an-bk-study:not(:has(> :not([hidden]))) { display: none; }
+.an-bk-h { margin: 0 0 0.25rem; }
+.an-bks-list { margin: 0; padding: 0; list-style: none; }
+.an-bks-list li { padding: 0.125rem 0; border-top: 0.0625rem solid var(--line); }
+.an-bks-list li:first-child { border-top: 0; }
+.an-bks-a { display: block; padding: 0.125rem 0; overflow-wrap: anywhere; }
+.an-bks-t { font-weight: 600; }
+.an-bks-a:hover .an-bks-t, .an-bks-a:focus-visible .an-bks-t { text-decoration: underline; text-underline-offset: 0.15em; }
+.an-bks-a:focus-visible, .an-bks-more:focus-visible, .an-bkw-go:focus-visible, .an-bkw a:focus-visible { outline: 0.0625rem solid var(--ink); outline-offset: 0.125rem; }
+.an-bks-more { padding: 0.125rem 0; border: 0; background: none; color: var(--faint); font: inherit; cursor: pointer; }
+.an-bks-more:hover, .an-bks-more:focus-visible { color: var(--ink); }
+.an-bks-fail { margin: 0; }
+.an-bkw p { margin: 0 0 0.375rem; }
+.an-bkw-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; overflow-wrap: anywhere; }  /* a first paragraph can be long: the rest is a click away */
+.an-bkw-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; }
+.an-bkw-say { min-height: 0; }
+.an-bkw-say:empty { display: none; }
+.an-bkw-attr { font-size: 0.8125rem; margin-bottom: 0; }
+
 .an-bk-dbs { display: inline-flex; align-self: flex-start; border: 0.0625rem solid var(--line-2); }
 .an-bk-db { padding: 0.125rem 0.625rem; border: 0; background: none; color: var(--faint); cursor: pointer;
   font: inherit; font-size: 0.8125rem; font-weight: 450; text-transform: uppercase; letter-spacing: .02em; line-height: 1.4; white-space: nowrap;

@@ -1,0 +1,270 @@
+/* The Study tab (web/views/study.js and its helpers): the shelf, the import dialogs, a study's page and the reader.
+   Shared components are in theme.css; only tokens are used here, so both themes and every motion setting follow. */
+
+/* ── the head: the title, the lede and the two ways to add a study ── */
+.st-head { padding-bottom: 1.25rem; }
+.st-head .lede { margin-bottom: 1rem; }
+.st-act { gap: 0.75rem 1.25rem; }
+.st-back { margin: 0 0 1.25rem; }
+
+/* ── the controls: the search and the filters, on the warm paper edge to edge, ruled off from the table ── */
+.st-shelf { padding-top: 0; }
+.st-controls { margin: 0 calc(-1 * var(--gutter)) 0.75rem; padding: 0.875rem var(--gutter) 1rem; background: var(--fill);
+  border-top: 0.0625rem solid var(--line-2); border-bottom: 0.0625rem solid var(--line-2); display: flex; flex-wrap: wrap; align-items: end; gap: 0.875rem 2rem; }
+.st-controls .field, .st-controls .dd { background: transparent; }
+.st-q { flex: 1 1 14rem; width: auto; max-width: 26rem; }
+.st-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.875rem 2rem; }
+.st-f { display: grid; gap: 0.25rem; min-width: 0; }
+.st-f-l { font-size: 0.75rem; }
+.st-f-end { align-self: end; font-size: 0.875rem; }
+.st-dd { min-width: 6.5rem; max-width: 13rem; font-size: 0.9375rem; color: var(--ink-2); }
+.st-dd.on { color: var(--ink); font-weight: 650; border-bottom-color: var(--ink); }  /* a filter in use: ink and bold, not colour alone */
+.st-count { margin: 0 0 0.5rem; min-height: 1.4em; font-size: 0.875rem; }
+.st-empty { padding-top: 0; }
+.st-none { padding: 0.5rem 0 1rem; }
+
+/* ── the table (shelf and chapters): the app's table, with its own scroll when it is wider than the screen ── */
+.st-scroll { overflow-x: auto; }
+.st-table { min-width: 44rem; }
+.st-table th { white-space: nowrap; padding-right: 0.75rem; }
+.st-table td.num, .st-table th.num { text-align: right; font-variant-numeric: tabular-nums; padding-right: 1.5rem; }
+.st-table .nw, .st-table .c-src, .st-table .c-added, .st-table .c-read { white-space: nowrap; }
+.st-title { color: inherit; border-bottom: 0.0625rem solid var(--line-2); text-decoration: none; transition: border-color .2s, --rond .3s var(--ease); }
+.st-title:hover, .st-title:focus-visible { border-bottom-color: var(--ink); --rond: 100; }
+.st-ext { color: inherit; border-bottom: 0.0625rem solid var(--line-2); text-decoration: none; transition: border-color .2s; overflow-wrap: anywhere; }
+.st-ext:hover, .st-ext:focus-visible { border-bottom-color: var(--ink); }
+.st-ext::after { content: " ↗"; color: var(--faint); font-size: 0.8125rem; }  /* it opens another site: the mark as well as the new tab */
+.st-del { padding: 0.125rem 0.625rem; font-size: 0.8125rem; white-space: nowrap; }
+.st-table .c-act { width: 1%; text-align: right; padding-right: 0; }
+.st-table td.c-act { vertical-align: middle; }
+.st-chapters { min-width: 36rem; }
+.st-chapters td:first-child { font-weight: 450; color: var(--faint); }
+.st-chapters .c-name { font-weight: 600; }
+.st-read { margin-left: 0.375rem; color: var(--faint); font-size: 0.8125rem; font-weight: 450; }  /* a chapter that has been read: a quiet tick */
+.st-act a.do { display: inline-block; text-decoration: none; }
+
+/* ── a study's page: the details as a list of terms, and Edit's form ── */
+.st-about { padding: 0.75rem var(--gutter) 1.5rem; }
+/* the notes kept from chapters a fetch again removed: their words as they were written, and one button to remove them */
+.st-orphans { margin-top: 1.5rem; }
+.st-orph { list-style: none; margin: 0 0 1rem; padding: 0; }
+.st-orph li { padding: 0.5rem 0; border-top: 0.0625rem solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-meta { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.875rem 2rem; margin: 0; }
+.st-m { display: grid; gap: 0.125rem; min-width: 0; }
+.st-m dt { font-size: 0.75rem; }
+.st-m dd { margin: 0; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.st-edit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; margin-top: 1rem; }
+
+/* ── forms in the dialogs and on the page ── */
+.st-form .st-l { display: block; margin: 0.875rem 0 0.25rem; font-size: 0.75rem; }
+.st-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 1.5rem; margin-top: 0.25rem; }
+.st-field { min-width: 0; }
+.st-field-topics { grid-column: 1 / -1; }
+.st-field .field, .st-field .dd { font-size: 0.9375rem; }
+.st-field .dd { width: 100%; max-width: 16rem; }
+.st-field[hidden] { display: none; }
+.st-topics { display: flex; flex-wrap: wrap; gap: 0.375rem 1.25rem; padding-top: 0.25rem; }
+.st-lang { display: grid; gap: 0.375rem; max-width: 16rem; }
+.st-code { font-size: 0.9375rem; }
+.st-opt { margin-top: 0.875rem !important; font-size: 0.8125rem !important; }
+.st-ta { min-height: 7rem; }
+.st-pick { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1.25rem; margin-top: 0.875rem; }
+.st-files { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-size: 0.9375rem; }
+.st-files[hidden] { display: none; }
+.st-file { display: inline-flex; align-items: baseline; gap: 0.4rem; min-width: 0; }
+.st-file-n { overflow-wrap: anywhere; }
+.st-status { margin-right: auto !important; font-size: 0.875rem !important; }
+.st-bad { margin: 0.5rem 0 0 !important; color: var(--del) !important; font-size: 0.9375rem; }
+.st-bad::before { content: "× "; font-weight: 650; }  /* the mark as well as the colour */
+.st-bad[hidden] { display: none; }
+.st-li .field { font-size: 0.875rem; }
+
+/* ── what an import found ── */
+.ask.st-dlg { width: min(40rem, calc(100vw - 2 * var(--gutter))); max-height: calc(100svh - 2rem); overflow-y: auto; }
+.st-sum { margin-bottom: 0.75rem !important; color: var(--ink) !important; font-size: 1.0625rem !important; font-weight: 600; }
+.st-open { margin-bottom: 1rem !important; }
+.st-open .do { display: inline-block; text-decoration: none; }
+.st-had, .st-errs { margin: 0.25rem 0 0.75rem; padding: 0; list-style: none; font-size: 0.9375rem; }
+.st-had li, .st-errs li { padding: 0.375rem 0; border-top: 0.0625rem solid var(--line); overflow-wrap: anywhere; }
+.st-eh { margin: 1rem 0 0.25rem; font-size: 1rem; font-weight: 650; }
+
+/* ── Step 9, finding studies: the catalogue below the shelf, the player's studies in Add from Lichess, a study's source ── */
+.st-cat-on { display: flex; align-items: center; gap: 0.5rem; align-self: end; }
+.st-catalogue { margin-top: 1.5rem; }
+.st-catalogue[hidden] { display: none; }
+.st-cat { padding-top: 0.75rem; }
+.st-cat-lede { margin: 0 0 0.5rem; }
+.st-cat-none { margin: 0.5rem 0 1rem; }
+.st-cat-table { min-width: 48rem; }
+.st-cat-table .c-title { max-width: 26rem; }
+.st-cat-t { display: block; font-weight: 600; }
+.st-notyet { font-size: 0.8125rem; font-weight: 450; white-space: nowrap; }
+.st-desc { display: block; margin-top: 0.125rem; font-size: 0.875rem; font-weight: 450; }
+.st-cat-open { display: inline-block; margin-top: 0.25rem; font-size: 0.8125rem; }
+.st-get { padding: 0.125rem 0.625rem; font-size: 0.8125rem; white-space: nowrap; }
+.st-cat-table td.c-act { vertical-align: middle; }
+
+.st-li-box { display: grid; gap: 0; }
+.st-by { margin-top: 1.25rem; padding-top: 0.75rem; border-top: 0.0625rem solid var(--line); }
+.st-by .st-eh { margin-top: 0; }
+.st-by-host { margin-top: 0.5rem; }
+.st-by-count { margin: 0.5rem 0 0.25rem; font-size: 0.875rem; }
+.st-by-list { list-style: none; margin: 0; padding: 0; max-height: 18rem; overflow-y: auto; font-size: 0.9375rem; }
+.st-by-i { display: flex; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; padding: 0.375rem 0; border-top: 0.0625rem solid var(--line); }
+.st-by-t { min-width: 0; overflow-wrap: anywhere; }
+.st-by-m { display: block; font-size: 0.8125rem; }
+.st-by-a { flex: none; white-space: nowrap; }
+.st-by-add { padding: 0.125rem 0.625rem; font-size: 0.8125rem; }
+.st-have { font-size: 0.875rem; }
+.st-by-none, .st-again { margin: 0.5rem 0 0; font-size: 0.9375rem; }
+
+.st-src { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1.25rem; margin-top: 1rem; }
+.st-src-n { margin: 0; font-size: 0.9375rem; }
+.st-src-n:empty { display: none; }
+.st-src-changed { font-weight: 650; }  /* "changed on Lichess": bold as well as anything else, never colour alone */
+.st-src-n.st-bad { margin: 0; }
+
+@media (max-width: 900px) {  /* the table needs 44rem: below the wide breakpoint, cards */
+  .st-fields { grid-template-columns: minmax(0, 1fr); }
+  /* narrow: each study is a small card (title and Delete, then language, chapters and source); author, topics and the
+     date stay on the study's page */
+  .st-shelf .st-table { min-width: 0; }
+  .st-shelf .st-table, .st-shelf .st-table thead, .st-shelf .st-table tbody { display: block; }
+  .st-shelf .st-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+  .st-shelf .st-table tbody tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "title title title act" "lang ch src src";
+    gap: 0.25rem 0.875rem; align-items: baseline; padding: 0.625rem 0; border-top: 0.0625rem solid var(--line); }
+  .st-shelf .st-table td { padding: 0; border: 0; font-size: 0.9375rem; }
+  .st-shelf .st-table td.c-title { grid-area: title; overflow-wrap: anywhere; }
+  .st-shelf .st-table td.c-act { grid-area: act; width: auto; }
+  .st-shelf .st-table td.c-lang { grid-area: lang; color: var(--ink-2); }
+  .st-shelf .st-table td.c-ch { grid-area: ch; text-align: left; padding: 0; color: var(--ink-2); }
+  .st-shelf .st-table td.c-ch::before { content: attr(data-l) ": "; color: var(--faint); }
+  .st-shelf .st-table td.c-src { grid-area: src; color: var(--ink-2); }
+  .st-shelf .st-table td.c-author, .st-shelf .st-table td.c-topics, .st-shelf .st-table td.c-added, .st-shelf .st-table td.c-read { display: none; }
+  /* the catalogue's entries, as cards too: the title with its description and Get, then language and level */
+  .st-cat-table { min-width: 0; }
+  .st-cat-table, .st-cat-table thead, .st-cat-table tbody { display: block; }
+  .st-cat-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+  .st-cat-table tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "title title act" "lang level level";
+    gap: 0.25rem 0.875rem; align-items: baseline; padding: 0.625rem 0; border-top: 0.0625rem solid var(--line); }
+  .st-cat-table td { padding: 0; border: 0; font-size: 0.9375rem; }
+  .st-cat-table td.c-title { grid-area: title; max-width: none; overflow-wrap: anywhere; }
+  .st-cat-table td.c-act { grid-area: act; width: auto; }
+  .st-cat-table td.c-lang { grid-area: lang; color: var(--ink-2); }
+  .st-cat-table td.c-level { grid-area: level; color: var(--ink-2); }
+  .st-cat-table td.c-author, .st-cat-table td.c-topics { display: none; }
+  .st-by-i { flex-wrap: wrap; }
+  .st-controls { gap: 0.75rem 1.25rem; }
+  .st-q { flex-basis: 100%; max-width: none; }
+  .st-filters { gap: 0.75rem 1.25rem; }
+  .st-chapters .c-seen, .st-chapters .c-pos { display: none; }
+  .st-chapters { min-width: 0; }
+}
+
+/* ── the reader (studyreader.js): the page's frame (the board on the left with the eval bar, the side on the right, the
+   Engine | Tablebase | Wikibooks tabs, one column at phone width) is Analyse's, in boardpage.css (.bp-*); these are the
+   reader's own: the side as tall as the board, so that the tree takes what the tools leave, and its header ── */
+.rd { align-items: stretch; }
+.rd-msg { padding-top: 2rem; padding-bottom: 2rem; }
+.rd-msg .row { gap: 0.5rem 1.25rem; }
+.rd-ctl { margin-top: 0.75rem; }  /* the board has no player strips under it here */
+.rd-ctl .bk:disabled { opacity: .35; cursor: default; }
+
+.rd-side { min-height: 0; }
+.rd-head { display: grid; gap: 0.375rem; }
+.rd-crumb { margin: 0; font-size: 0.875rem; }
+.rd-back { color: var(--ink-2); text-decoration: none; border-bottom: 0.0625rem solid var(--line-2); overflow-wrap: anywhere; transition: border-color .2s, color .2s; }
+.rd-back:hover, .rd-back:focus-visible { color: var(--ink); border-bottom-color: var(--ink); }
+.rd-h { margin: 0; font-size: 1.5rem; font-weight: 550; letter-spacing: -.01em; line-height: 1.25; overflow-wrap: anywhere; }
+.rd-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 1rem; font-size: 0.875rem; }
+.rd-of { margin-right: auto; }
+.rd-nav .bk { font-size: 0.875rem; }
+.rd-nav .bk:disabled { opacity: .35; cursor: default; }
+.rd-pick { min-width: 6.5rem; max-width: 16rem; font-size: 0.875rem; color: var(--ink-2); }
+
+/* the tree of moves: it takes what the tools leave and scrolls inside itself (movetree.css gives it its look) */
+.rd-tree { position: relative; flex: 1 1 0; min-height: 14rem; }
+.rd-tree .movetree { position: absolute; inset: 0; max-height: none; }
+.rd-nomoves { margin: 0; }
+
+/* the explored line: not the study's, not saved */
+.rd-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; margin: 0; padding: 0.5rem 0.75rem; background: var(--fill); font-size: 0.9375rem; }
+.rd-line[hidden] { display: none; }
+.rd-line-l { color: var(--faint); }
+.rd-line-mv { flex: 1 1 12rem; min-width: 0; line-height: 1.6; }
+.rd-ln { color: var(--faint); font-feature-settings: "tnum"; }
+.rd-lm { padding: 0 0.25rem; border: 0; background: none; font: inherit; color: var(--ink-2); cursor: pointer; white-space: nowrap; transition: background .2s, color .2s, --rond .3s var(--ease); }
+.rd-lm:hover { background: var(--bg); color: var(--ink); --rond: 100; }
+.rd-lm.cur { background: var(--ink); color: var(--bg); --rond: 100; }  /* the move on the board: inked, as the move list's */
+.rd-line .bk { font-size: 0.875rem; }
+
+/* Step 6, Eric's note on the node on show: an Add a note button, or its text area under the tree (the same green left
+   border as the note in the tree), saved as he types */
+.rd-note { margin: 0; }
+.rd-note[hidden] { display: none; }
+.rd-note-add { font-size: 0.875rem; }
+.rd-note:has(.rd-note-t) { padding: 0.375rem 0.75rem 0.5rem; border-left: 0.1875rem solid var(--add); background: var(--fill); }
+.rd-note-l { display: block; margin-bottom: 0.25rem; font-size: 0.8125rem; font-weight: 600; color: var(--add); }  /* not capitals: the move is in it (Bb5) */
+.rd-note-t { display: block; box-sizing: border-box; width: 100%; min-height: 5rem; max-height: 14rem; padding: 0.375rem 0.5rem; border: 0.0625rem solid var(--line-2); border-radius: 0;
+  background: var(--bg); color: var(--ink); font: inherit; font-size: 0.9375rem; line-height: 1.5; resize: vertical; transition: border-color .2s; }
+.rd-note-t:hover { border-color: var(--faint); }
+.rd-note-t:focus { border-color: var(--ink); outline: 0; }
+.rd-note-s { min-height: 1.25rem; margin: 0.25rem 0 0; font-size: 0.8125rem; }
+.rd-note-s.is-bad { color: var(--del); }
+
+/* the tools: the tabs are the board page's; the row is a little closer to the tree (the Engine tab: boardpage.css) */
+.rd-tools { margin-top: 0.25rem; }
+
+/* the Tablebase tab: the result in words, its distances, then the moves, best first */
+.rd-tb { min-height: 5.5rem; font-size: 0.9375rem; transition: opacity .2s var(--ease); }
+.rd-tb.is-loading { opacity: 0.55; }
+.rd-tb p { margin: 0 0 0.5rem; }
+.rd-tb-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; font-weight: 600; }
+.rd-tb-d { color: var(--faint); font-size: 0.8125rem; font-weight: 450; font-feature-settings: "tnum"; white-space: nowrap; }
+.rd-tb-d + .rd-tb-d::before { content: "· "; }
+.rd-tb-tip { font-size: 0.875rem; }
+.rd-tb-moves { margin: 0.25rem 0 0; padding: 0; list-style: none; }
+.rd-tbm { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) auto; align-items: baseline; gap: 0 0.75rem; width: 100%; padding: 0.25rem 0.25rem; border: 0; border-top: 0.0625rem solid var(--line); background: none;
+  font: inherit; color: var(--ink); text-align: left; cursor: pointer; transition: background .15s; }
+.rd-tbm:hover, .rd-tbm:focus-visible { background: var(--fill); }
+.rd-tbm:focus-visible { outline: 0.0625rem solid var(--ink); outline-offset: -0.0625rem; }
+.rd-tbm-san { font-weight: 600; }
+.rd-tbm-res { color: var(--ink-2); }
+.rd-tbm-dist { display: inline-flex; gap: 0.5rem; }
+
+/* the Wikibooks tab: the page's text in a box that scrolls, the moves it offers, its theory table, the licence line */
+.rd-wb { min-height: 5.5rem; font-size: 0.9375rem; transition: opacity .2s var(--ease); }
+.rd-wb.is-loading { opacity: 0.55; }
+.rd-wb p { margin: 0 0 0.5rem; }
+.rd-wb-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
+.rd-wb-eco { font-size: 0.8125rem; font-feature-settings: "tnum"; }
+.rd-wb-text { max-height: 16rem; overflow-y: auto; padding-right: 0.5rem; margin-bottom: 0.5rem; overscroll-behavior: contain; }
+.rd-wb-text:focus-visible { outline: 0.0625rem solid var(--ink); outline-offset: 0.125rem; }
+.rd-wb-li { padding-left: 1rem; text-indent: -0.75rem; }
+.rd-wb-h { margin: 0.75rem 0 0.25rem; font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.02em; color: var(--ink-2); }
+summary.rd-wb-h { cursor: pointer; }
+.rd-wb-moves, .rd-wb-lines { margin: 0; padding: 0; list-style: none; }
+.rd-wbm, .rd-wbl { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.75rem; width: 100%; padding: 0.25rem 0.25rem; border: 0; border-top: 0.0625rem solid var(--line); background: none;
+  font: inherit; color: var(--ink); text-align: left; cursor: pointer; transition: background .15s; }
+.rd-wbm:hover, .rd-wbm:focus-visible, .rd-wbl:hover, .rd-wbl:focus-visible { background: var(--fill); }
+.rd-wbm:focus-visible, .rd-wbl:focus-visible { outline: 0.0625rem solid var(--ink); outline-offset: -0.0625rem; }
+.rd-wbm-san, .rd-wbl-name { font-weight: 600; }
+.rd-wbm-san { min-width: 3.5rem; }
+.rd-wbm-name { color: var(--ink-2); }
+.rd-wbl-text { color: var(--ink-2); font-feature-settings: "tnum"; }
+.rd-wb-attr { margin-top: 0.75rem; font-size: 0.8125rem; }
+.rd-wb-add { margin-top: 0.5rem; }
+.rd-wb-form { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 0.0625rem solid var(--line); }
+.st-wb-page { margin-top: 0.75rem; }
+.st-wb-lic { margin-top: 1rem; font-size: 0.8125rem; }
+
+@media (max-width: 900px) {
+  /* one column: the board, then the chapter's tree, then the tools */
+  .rd-tree { flex: none; height: 18rem; min-height: 0; }
+}
+@media (max-width: 560px) {
+  .rd { padding-top: 0.75rem; }
+  .rd-h { font-size: 1.25rem; }
+  .rd-tbm { grid-template-columns: 3.5rem minmax(0, 1fr); }
+  .rd-tbm-dist { grid-column: 2; }
+}

@@ -21,6 +21,28 @@ func Parse(text string) ([]*Game, []*Error) { return collect(text, true) }
 // The games are numbered as Parse numbers them.
 func Each(text string, fn func(*Game)) []*Error { return parse(text, true, fn) }
 
+// GameAt is the game of text that Parse numbers n, read in full: the games before it are only split, not
+// replayed, so the last game of a long file costs one game. Its Number and Line are the file's, so a tree built
+// from it (TreeOf) counts its warnings' lines in the file. nil when text has no game n, or it can't be read.
+func GameAt(text string, n int) *Game {
+	var at *Game
+	parse(text, false, func(g *Game) {
+		if at == nil && g.Number == n {
+			at = g
+		}
+	})
+	if at == nil {
+		return nil
+	}
+	games, _ := Parse(at.Raw)
+	if len(games) == 0 {
+		return nil
+	}
+	g := games[0]
+	g.Number, g.Line = at.Number, at.Line
+	return g
+}
+
 // ParseHeaders is a fast Parse for indexing: tags, result, comments, clocks
 // and the mainline's moves as written, without checking that they are
 // legal. Ply.SAN is the text as written; UCI, FEN and Key are empty.
@@ -302,17 +324,19 @@ func (p *parser) variationMove(t token) {
 	if !p.inVar {
 		return
 	}
-	s := moveText(t.val)
-	if s == "" {
+	c := classify(t)
+	switch c.kind {
+	case clsMove:
+	case clsNull: // a null move ("--" or "Z0") drops the variation, as a move that doesn't replay does
+		p.varBad = true
+		return
+	default:
 		return
 	}
 	if p.varBad {
 		return
 	}
-	if s == "--" || s == "Z0" {
-		p.varBad = true
-		return
-	}
+	s := c.san
 	m, err := DecodeSAN(p.varPos, s)
 	if err != nil {
 		p.varBad = true
@@ -332,54 +356,18 @@ func (p *parser) variationComment(text string) {
 	withComment(&p.varPlies[len(p.varPlies)-1], text)
 }
 
-// moveText is a movetext symbol's move, or "" when it isn't a move: a move number, an annotation, a result or
-// "e.p.".
-func moveText(s string) string {
-	if moveNumber.MatchString(s) {
-		return ""
-	}
-	if m := numberedMove.FindStringSubmatch(s); m != nil {
-		s = m[1]
-	}
-	if annotation.MatchString(s) || isResult(s) || s == "e.p." || s == "ep" {
-		return ""
-	}
-	return strings.TrimRight(s, "!?")
-}
-
-var (
-	moveNumber   = regexp.MustCompile(`^\d*\.+$|^\d+$`)
-	numberedMove = regexp.MustCompile(`^\d+\.+(.+)$`)
-	annotation   = regexp.MustCompile(`^[!?+\-=/∞±∓⩲⩱□]+$`)
-)
-
-func isResult(s string) bool {
-	switch s {
-	case "1-0", "0-1", "1/2-1/2", "½-½", "*":
-		return true
-	}
-	return false
-}
-
 func (p *parser) symbol(t token) {
-	s := t.val
-	if moveNumber.MatchString(s) {
-		return
-	}
-	if m := numberedMove.FindStringSubmatch(s); m != nil {
-		s = m[1]
-	}
-	if s == "--" || s == "Z0" {
+	c := classify(t)
+	san := c.san
+	switch c.kind {
+	case clsNull:
 		p.fail(t.line, errNullMove.With())
 		return
+	case clsGlyph, clsEP, clsNumber:
+		return // !, ?!, +-, = …: the reader's opinion, not a move; "exd6 e.p.": the capture is already the move before
+	case clsResult:
+		san = c.text // a result written after a move number ("12.1-0") isn't one here: it is read as a move, and refused
 	}
-	if annotation.MatchString(s) {
-		return // !, ?!, +-, = …: the reader's opinion, not a move
-	}
-	if s == "e.p." || s == "ep" {
-		return // "exd6 e.p.": the en passant capture is already the move before
-	}
-	san := strings.TrimRight(s, "!?")
 	g := p.g
 	if !p.replay {
 		g.Plies = append(g.Plies, Ply{SAN: san})

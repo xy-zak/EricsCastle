@@ -1,6 +1,7 @@
-// A fake Lichess, Chess.com and Lichess explorer for the sync, sign-in, search and book suites: run.js starts it and
-// points the app at it (ERICSCASTLE_LICHESS_URL = <url>lichess, ERICSCASTLE_CHESSCOM_URL = <url>chesscom/pub,
-// ERICSCASTLE_EXPLORER_URL = <url>explorer), so no test ever asks the real sites. The answers are shaped like the
+// A fake Lichess, Chess.com, Lichess explorer, endgame tablebase and Wikibooks for the sync, sign-in, search, book and study suites:
+// run.js starts it and points the app at it (ERICSCASTLE_LICHESS_URL = <url>lichess, ERICSCASTLE_CHESSCOM_URL =
+// <url>chesscom/pub, ERICSCASTLE_EXPLORER_URL = <url>explorer, ERICSCASTLE_TABLEBASE_URL = <url>tablebase, ERICSCASTLE_WIKIBOOKS_URL = <url>wikibooks), so no test
+// ever asks the real sites. The answers are shaped like the
 // real ones, made from the clients' own test data (internal/lichess/testdata, internal/chesscom/testdata).
 //
 //   Lichess    GET /api/user/{name}          DrNykterstein, Z_sl, Tactician, SlowStream, slowpoke, Rival; anyone else 404.
@@ -12,6 +13,13 @@
 //                                            SlowStream 40, sent one every 300 ms. With moves=false (a player card's
 //                                            record) the lines are slim and come from LI_RECORDS (Z_sl against Rival:
 //                                            two wins, a draw, two losses, an aborted game and one still going)
+//              GET|HEAD /api/study/{id}.pgn  one study, FkStudy1 (three chapters, Lichess's chapter tags, a set position, comments,
+//                                            a variation; written for the tests), with Last-Modified. Any other id is a small generic study
+//                                            (two chapters), so every id of the app's catalogue can be fetched; except FkGone… and NoSuch… (404) and
+//                                            FkPriv… (private: 404 without the bearer token). A study "changes" (POST /_fake/lichess/study
+//                                            {id}): a new Last-Modified, one more chapter
+//              GET /api/study/by/{user}    NDJSON {id, name, createdAt, updatedAt, topics}: Z_sl has FkMine01 and a private FkPriv01 (only
+//                                            with the token), Tactician FkStudy1 and FkTact02; any other name an empty list, as Lichess answers
 //              POST /_fake/lichess/user/game  {name}: one more game for the player (a month after their newest), as a
 //                                            game they just played: the next sync from the cursor brings it (autosync)
 //              GET /oauth                  consent, auto-approved: 302 to redirect_uri with a code (and state), the
@@ -47,6 +55,20 @@
 //              GET /explorer/lichess?fen=  any other position has none. Lichess's numbers are three times the
 //                                            masters' and it has recent games; without the bearer token it is 401
 //              GET /explorer/masters/pgn/{id}  a real, legal PGN for each of the top games' ids (a place as Site)
+//   Tablebase  GET /tablebase/standard?fen=  a few endgames written for the tests, from the tablebase's own point of
+//                                            view (the top level is the side to move's, each move's category, dtz and
+//                                            dtm are the opponent's, the server flips them): KQ against K, White to
+//                                            move (a win; the same with the halfmove clock at 90 is a cursed win; after
+//                                            1.Qc6 it is Black to move, a loss), two knights against a king (a draw) and
+//                                            a stalemate. Any other position: "unknown", no moves. The halfmove clock
+//                                            is part of the key, as the 50-move rule makes it matter
+//   Wikibooks  GET /wikibooks/w/api.php     a MediaWiki: action=parse (page=: the wikitext and revid) and
+//                                            action=query&list=allpages (apprefix, apcontinue, apfilterredir: the titles
+//                                            below, three to a page) for Chess Opening Theory pages written for the tests: the
+//                                            root, 1. e4, 1. e4 e5, 1. e4 e5 2. Nf3, 1. e4 c5 and 1. e4 e5 2. Nf3 Nc6 3. Bb5
+//                                            (a header, responses, a theory table, a reference, a diagram). Any other
+//                                            title under "Chess Opening Theory/" is a small generic page, except …/1. e4/1...g6 and
+//                                            …/1. e4/1...d6 (missingtitle); other titles: missingtitle
 //   Lichess    POST /api/games/export/_ids  the top and recent games' records by id, and finished live games', in a
 //                                            shuffled order (NDJSON)
 //   Chess.com  GET /pub/player/{name}        erik; anyone else 404 (as do its stats and archives)
@@ -54,6 +76,10 @@
 //   control    GET /_fake/log                every request so far: { site, path, query, ua, status, form? } (form:
 //                                            the parsed body of a POST)
 //              GET /_fake/oauth-deny        the next consent is denied
+//              POST /_fake/tablebase/fail   {status, count}: the next `count` tablebase requests (default 1) answer `status`
+//                                            (429 busy, 500 broken); {status: 0} stops it
+//              POST /_fake/wikibooks/fail   {status, count}: the next `count` Wikibooks requests answer `status` (429 busy, with
+//                                            Retry-After: 1; 500 broken; "maxlag" is a 200 with the maxlag error); {status: 0} stops it
 //              POST /_fake/lichess/game/start   a game in progress: its fields (gameId, compat, clock, color,
 //                                            opponent, replies…), sent on the event stream as gameStart
 //              POST /_fake/lichess/game/finish  {gameId}: it ends, sent as gameFinish
@@ -297,6 +323,155 @@ function explorer(req, res, url, log) {
   };
   if (db === "lichess") out.recentGames = found.recent;
   return json(res, 200, out, log);
+}
+
+// ── the endgame tablebase: a few positions, written for the tests (nothing of the real tablebase) ──
+// The real answer's shape. The top level is the side to move's view; each move's category, dtz and dtm are those of the
+// side to move AFTER the move, the opponent's (the server turns them round).
+const tbMove = (uci, san, category, dtz, dtm, extra = {}) => ({
+  uci, san, zeroing: false, checkmate: false, stalemate: false, variant_win: false, variant_loss: false, insufficient_material: false,
+  dtz, precise_dtz: dtz, dtm, category, ...extra,
+});
+const tbAnswer = (category, dtz, dtm, moves, extra = {}) => ({
+  checkmate: false, stalemate: false, variant_win: false, variant_loss: false, insufficient_material: false,
+  dtz, precise_dtz: dtz, dtm, category, moves, ...extra,
+});
+const KQK = "8/8/8/4k3/8/8/2Q5/4K3 w - -";
+const TABLEBASE = {
+  // KQ against K, White to move: a win in 13 (dtz) and 23 (dtm) half-moves. Qc6 and Qb3 keep it (the opponent is lost:
+  // "loss" with a negative distance), Qe4+ hangs the queen to the king (a draw)
+  [KQK + " 0"]: tbAnswer("win", 13, 23, [
+    tbMove("c2c6", "Qc6", "loss", -12, -22), tbMove("c2b3", "Qb3", "loss", -14, -24), tbMove("c2e4", "Qe4+", "draw", 0, null, { zeroing: true }),
+  ]),
+  // the same with the halfmove clock at 90: the 50-move rule makes it a cursed win, its moves blessed losses
+  [KQK + " 90"]: tbAnswer("cursed-win", 13, 23, [
+    tbMove("c2c6", "Qc6", "blessed-loss", -12, -22), tbMove("c2b3", "Qb3", "blessed-loss", -14, -24), tbMove("c2e4", "Qe4+", "draw", 0, null, { zeroing: true }),
+  ]),
+  // after 1.Qc6 (a quiet move: the clock is 1): Black to move and lost; both king moves leave White winning
+  "8/8/2Q5/4k3/8/8/8/4K3 b - - 1": tbAnswer("loss", -12, -22, [tbMove("e5f5", "Kf5", "win", 11, 21), tbMove("e5d4", "Kd4", "win", 11, 21)]),
+  // two knights against a king: a draw whatever is played
+  "8/8/8/4k3/8/8/1NN5/K7 w - - 0": tbAnswer("draw", 0, null, [
+    tbMove("b2d3", "Nd3+", "draw", 0, null), tbMove("b2a4", "Na4", "draw", 0, null), tbMove("c2e3", "Ne3", "draw", 0, null), tbMove("a1b1", "Kb1", "draw", 0, null),
+  ]),
+  // Black to move with no move and no check: stalemate
+  "7k/5Q2/8/8/8/8/8/K7 b - - 0": tbAnswer("draw", 0, 0, [], { stalemate: true }),
+};
+let tbFail = { status: 0, count: 0 };  // POST /_fake/tablebase/fail
+
+function tablebase(req, res, url, log) {
+  if (url.pathname !== "/standard") return json(res, 404, { error: "Not found" }, log);
+  if (tbFail.status && tbFail.count > 0) {
+    tbFail.count--;
+    return json(res, tbFail.status, { error: "The tablebase says no." }, log);
+  }
+  const key = (url.searchParams.get("fen") || "").split(/\s+/).slice(0, 5).join(" ");
+  return json(res, 200, TABLEBASE[key] || tbAnswer("unknown", null, null, []), log);
+}
+
+// ── Wikibooks' Chess Opening Theory: a MediaWiki with a few pages written for the tests (nothing of the real book) ──
+const WB = "Chess Opening Theory";
+const WIKI = {
+  [WB]: { revid: 9001, text: `{{Chess Opening Theory/Position|Starting position
+|responses=<br>
+* [[/1. e4|1. e4 · King's Pawn opening]]
+* [[/1. d4|1. d4 · Queen's Pawn opening]]
+}}
+== Starting position ==
+The fake book's first page. White has twenty possible first moves.
+{{Chess/board|moves=|caption=Start}}
+== References ==
+{{reflist}}` },
+  [WB + "/1. e4"]: { revid: 9002, text: `{{Chess Opening Theory/Position
+|name=King's Pawn opening
+|eco=[[Chess/ECOB|B00–B99]], [[Chess/ECOC|C00–99]]
+|parent=[[../|Starting position]]
+|responses=<br>
+* [[/1...c5|1...c5 · Sicilian Defence]]
+* [[/1...e5|1...e5 · Open Game]]
+}}
+== 1. e4 · King's Pawn opening ==
+'''1. e4''', the '''King's Pawn Opening''', is the most popular first move: it opens lines for the queen and the king's bishop.<ref name="x">{{cite book |title=Fake}}</ref>
+
+=== Control the centre ===
+[[/1...e5|'''1...e5''']] and [[/1...c5|1...c5]] are the main replies.
+{{Chess/board|moves=1. e4 e5|caption=Open game}}
+
+== Theory table ==
+{{Chess/theory table
+|line1=1. e4 c5 2. Nf3 d6
+|name1=Sicilian Defence
+|eval1=+=
+}}
+== References ==
+{{reflist}}` },
+  [WB + "/1. e4/1...e5"]: { revid: 9003, text: `{{Chess Opening Theory/Position
+|name=Open Game
+|eco=[[Chess/ECOC|C20–C99]]
+|responses=<br>
+* [[/2. Nf3|2. Nf3 · King's Knight Opening]]
+}}
+== 1...e5 · Open Game ==
+Black takes a share of the centre at once and keeps the position symmetrical.` },
+  [WB + "/1. e4/1...e5/2. Nf3"]: { revid: 9004, text: `{{Chess Opening Theory/Position
+|name=King's Knight Opening
+|eco=[[Chess/ECOC|C40]]
+|responses=<br>
+* [[/2...Nc6|2...Nc6 · Normal]]
+* [[/2...Nf6|2...Nf6 · Petrov's Defence]]
+}}
+== 2. Nf3 · King's Knight Opening ==
+White develops a piece and attacks e5.
+
+== Theory table ==
+<table border="0">
+ <tr><th></th><th>2</th><th>3</th><th>Eval</th></tr>
+ <tr><th align="right">Normal</th><td>...<br>[[/2...Nc6|Nc6]]</td><td>Bb5<br>a6</td><td>=</td></tr>
+</table>
+{{ChessMid}}` },
+  [WB + "/1. e4/1...c5"]: { revid: 9005, text: `{{Chess Opening Theory/Position
+|name=Sicilian Defence
+|eco=[[Chess/ECOB|B20–B99]]
+|responses=<br>
+* [[/2. Nf3|2. Nf3 · Open Sicilian]]
+}}
+== 1...c5 · Sicilian Defence ==
+Black fights for d4 with a flank pawn.` },
+  [WB + "/1. e4/1...e5/2. Nf3/2...Nc6/3. Bb5"]: { revid: 9006, text: `{{Chess Opening Theory/Position
+|name=Ruy López
+|eco=[[Chess/ECOC|C60—99]]
+|responses=<br>
+* [[/3...a6|3...a6 · Morphy defence]]
+}}
+== 3. Bb5 · Ruy López ==
+The Ruy López pins the knight that defends e5, '''a fake page''' with {braces} in it.` },
+};
+const WB_MISSING = new Set([WB + "/1. e4/1...g6", WB + "/1. e4/1...d6"]);
+let wbFail = { status: 0, count: 0 };  // POST /_fake/wikibooks/fail
+
+function wikibooks(req, res, url, log) {
+  if (url.pathname !== "/w/api.php") return json(res, 404, { error: "Not found" }, log);
+  if (wbFail.count > 0 && wbFail.status) {
+    wbFail.count--;
+    if (wbFail.status === "maxlag") return json(res, 200, { error: { code: "maxlag", info: "Waiting for a database server: 5 seconds lagged" } }, log);
+    res.setHeader("Retry-After", "1");
+    return json(res, wbFail.status, { error: "Wikibooks says no." }, log);
+  }
+  const q = url.searchParams, action = q.get("action");
+  if (action === "parse") {
+    const title = q.get("page") || "";
+    const page = WIKI[title] || (title.startsWith(WB + "/") && !WB_MISSING.has(title)
+      ? { revid: 9100, text: `{{Chess Opening Theory/Position|Generic page\n|eco=[[Chess/ECOB|B01]]\n}}\n== ${title.split("/").pop()} ==\nFake text for ${title}.` } : null);
+    if (!page) return json(res, 200, { error: { code: "missingtitle", info: "The page you specified doesn't exist." } }, log);
+    return json(res, 200, { parse: { title, pageid: 1, revid: page.revid, wikitext: page.text } }, log);
+  }
+  if (action === "query" && q.get("list") === "allpages") {
+    const prefix = q.get("apprefix") || "", from = q.get("apcontinue") || "";
+    const all = Object.keys(WIKI).filter((t) => t.startsWith(prefix) && t.replace(/ /g, "_") >= from).sort();
+    const first = all.slice(0, 3), rest = all.slice(3);
+    return json(res, 200, { batchcomplete: true, ...(rest.length ? { continue: { apcontinue: rest[0].replace(/ /g, "_"), continue: "-||" } } : {}),
+      query: { allpages: q.get("apfilterredir") === "redirects" ? [] : first.map((title, i) => ({ pageid: 100 + i, ns: 0, title })) } }, log);
+  }
+  return json(res, 200, { error: { code: "badvalue", info: "Unrecognized value for parameter action." } }, log);
 }
 
 // ── Lichess sign-in (OAuth PKCE) ──
@@ -603,7 +778,76 @@ function redirect(res, to) {
   res.end();
 }
 
+// the fake study: three chapters in Lichess's own export shape (Event "<study>: <chapter>", StudyName, ChapterName,
+// ChapterURL, Annotator, Orientation; a chapter from a set position has FEN and SetUp), written for the tests
+const STUDY_ID = "FkStudy1";
+const STUDY_MODIFIED = "Wed, 02 Dec 2026 10:00:00 GMT";
+// Step 9: the studies that have "changed" (POST /_fake/lichess/study), by id → how many times
+const studyChanges = new Map();
+const studyChapter = (n, id, name, tags, moves) => [
+  ["Event", `Fake Study: ${name}`], ["Site", `https://lichess.org/study/${STUDY_ID}/${id}`], ["Result", "*"],
+  ["UTCDate", "2026.12.01"], ["UTCTime", "10:00:00"], ["Variant", "Standard"],
+  ["Annotator", "https://lichess.org/@/someone"], ["StudyName", "Fake Study"], ["ChapterName", name],
+  ["ChapterURL", `https://lichess.org/study/${STUDY_ID}/${id}`], ...tags,
+].map(([k, v]) => `[${k} "${v}"]`).join("\n") + "\n\n" + moves + "\n\n";
+const STUDY_PGN =
+  studyChapter(1, "Ch4pter1", "Opening ideas", [["ECO", "C60"], ["Opening", "Ruy Lopez"], ["Orientation", "white"]],
+    "{ The Ruy Lopez: White pins the knight that guards e5.\n\nA second paragraph of the note. } 1. e4 e5 2. Nf3 { Develops with a threat. } Nc6 ( 2... d6 { A quieter reply. } 3. d4 ) 3. Bb5 a6 { The Morphy Defence. } 4. Ba4 Nf6 5. O-O *") +
+  studyChapter(2, "Ch4pter2", "The Queen's Gambit, from Black's side", [["ECO", "D30"], ["Opening", "Queen's Gambit Declined"], ["Orientation", "black"]],
+    "1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 *") +
+  studyChapter(3, "Ch4pter3", "Pawn ending", [["ECO", "?"], ["Opening", "?"], ["Orientation", "white"], ["FEN", "8/8/8/4k3/8/4K3/4P3/8 w - - 0 1"], ["SetUp", "1"]],
+    "{ The opposition decides: the pawn only gets through if the king leads it. } 1. Kd3 Kd5 2. e3 Ke5 3. e4 Kd6 4. Kc4 Ke6 5. Kd4 Kd6 6. e5+ Ke6 7. Ke4 Ke7 8. Kd5 Kd7 9. e6+ Ke7 10. Ke5 Ke8 11. Kd6 Kd8 12. e7+ Ke8 13. Ke6 1/2-1/2");
+
+// a generic study for any id (step 9): two chapters, and one more each time it "changes"
+function genericStudy(id, changes) {
+  const chapter = (name, moves) => [
+    ["Event", `Generic ${id}: ${name}`], ["Site", `https://lichess.org/study/${id}/${name.replace(/\W/g, "").padEnd(8, "x").slice(0, 8)}`], ["Result", "*"],
+    ["UTCDate", "2026.12.01"], ["UTCTime", "10:00:00"], ["Variant", "Standard"], ["Annotator", "https://lichess.org/@/fakeauthor"],
+    ["StudyName", `Generic ${id}`], ["ChapterName", name], ["ChapterURL", `https://lichess.org/study/${id}/${name.replace(/\W/g, "").padEnd(8, "x").slice(0, 8)}`],
+  ].map(([k, v]) => `[${k} "${v}"]`).join("\n") + "\n\n" + moves + "\n\n";
+  let text = chapter("First chapter", "{ A note in the generic study. } 1. e4 e5 2. Nf3 Nc6 *") + chapter("Second chapter", "1. d4 d5 2. c4 *");
+  for (let i = 1; i <= changes; i++) text += chapter("Added chapter " + i, "1. c4 e5 *");
+  return text;
+}
+// the study's text and Last-Modified (one more hour for each change), or null: no such study
+function studyOf(id) {
+  const changes = studyChanges.get(id) || 0;
+  const base = id === STUDY_ID ? Date.parse(STUDY_MODIFIED) : Date.parse("Tue, 01 Dec 2026 10:00:00 GMT");
+  const modified = new Date(base + changes * 3600e3).toUTCString();
+  if (id === STUDY_ID) {
+    const extra = genericStudy(id, changes).split("[Event ").slice(3).map((c) => "[Event " + c).join("");
+    return { text: STUDY_PGN + extra, modified };
+  }
+  if (id.startsWith("FkGone") || id.startsWith("NoSuch")) return null;
+  return { text: genericStudy(id, changes), modified };
+}
+// Lichess's list of a player's studies: Z_sl's own, a private one among them; Tactician's, public
+const LI_STUDIES = {
+  Z_sl: [["FkMine01", "My own opening notes", false], ["FkPriv01", "My private repertoire", true]],
+  Tactician: [["FkStudy1", "Fake Study", false], ["FkTact02", "Tactics by Tactician", false]],
+};
+
 function lichess(req, res, url, log, body = "") {
+  // a player's studies (step 9)
+  const by = /^\/api\/study\/by\/([^/]+)$/.exec(url.pathname);
+  if (by && req.method === "GET") {
+    const name = decodeURIComponent(by[1]), signedIn = req.headers.authorization === "Bearer " + LI_TOKEN;
+    log.status = 200;
+    res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+    (LI_STUDIES[name] || []).forEach(([id, title, priv], i) => {
+      if (!priv || signedIn) res.write(JSON.stringify({ id, name: title, createdAt: Date.UTC(2026, 0, 5 + i), updatedAt: Date.UTC(2026, 10, 20 - i), topics: i ? [] : ["Opening"] }) + "\n");
+    });
+    return res.end();
+  }
+  // a study (GET: every chapter in one PGN; HEAD: only its Last-Modified)
+  const study = /^\/api\/study\/([^/]+)\.pgn$/.exec(url.pathname);
+  if (study && (req.method === "GET" || req.method === "HEAD")) {
+    const id = decodeURIComponent(study[1]), found = studyOf(id);
+    if (!found || id.startsWith("FkPriv") && req.headers.authorization !== "Bearer " + LI_TOKEN) return json(res, 404, { error: "Not found" }, log);
+    log.status = 200;
+    res.writeHead(200, { "Content-Type": "application/x-chess-pgn", "Last-Modified": found.modified });
+    return res.end(found.text);
+  }
   // a game's settings by id (the fair-play view's clock): JSON, no moves. Lichess's clock is in seconds here.
   const exp = /^\/game\/export\/([^/]+)$/.exec(url.pathname);
   if (exp && req.method === "GET") {
@@ -884,7 +1128,7 @@ function chesscom(req, res, url, log) {
 
 function json(res, status, body, log) {
   log.status = status;
-  res.writeHead(status, { "Content-Type": "application/json", ...(status === 429 ? { "Retry-After": "60" } : {}) });
+  res.writeHead(status, { "Content-Type": "application/json", ...(status === 429 && !res.getHeader("Retry-After") ? { "Retry-After": "60" } : {}) });  // a fake that set its own wait keeps it
   res.end(JSON.stringify(body));
 }
 
@@ -892,6 +1136,9 @@ function json(res, status, body, log) {
 // liReset(): a new fake Lichess for each group (run.js starts one per group in the same process): no game left in
 // progress by the group before, which would hold the next one's fair-play lock, and no seek or challenge either.
 function liReset() {
+  tbFail = { status: 0, count: 0 };
+  wbFail = { status: 0, count: 0 };
+  studyChanges.clear();
   liCodes.clear();
   liSeq = 0;
   liDeny = false;
@@ -916,14 +1163,16 @@ function start(port = 0) {
       const all = [...liChallenges.values()];
       return res.end(JSON.stringify({ seek: liSeek ? liSeek.form : null, in: all.filter((c) => c.direction === "in"), out: all.filter((c) => c.direction !== "in") }));
     }
-    const site = url.pathname.startsWith("/lichess/") ? "lichess" : url.pathname.startsWith("/chesscom/") ? "chesscom" : url.pathname.startsWith("/explorer/") ? "explorer" : "";
-    const log = { site, path: url.pathname.replace(/^\/(lichess|chesscom|explorer)/, ""), query: Object.fromEntries(url.searchParams), ua: req.headers["user-agent"] || "", status: 0 };
+    const site = url.pathname.startsWith("/lichess/") ? "lichess" : url.pathname.startsWith("/chesscom/") ? "chesscom" : url.pathname.startsWith("/explorer/") ? "explorer" : url.pathname.startsWith("/tablebase/") ? "tablebase" : url.pathname.startsWith("/wikibooks/") ? "wikibooks" : "";
+    const log = { site, method: req.method, path: url.pathname.replace(/^\/(lichess|chesscom|explorer|tablebase|wikibooks)/, ""), query: Object.fromEntries(url.searchParams), ua: req.headers["user-agent"] || "", auth: !!req.headers.authorization, status: 0 };
     requests.push(log);
     url.pathname = log.path;
-    if (req.method === "GET") {
+    if (req.method === "GET" || req.method === "HEAD" && site === "lichess") {
       if (site === "lichess") return lichess(req, res, url, log);
       if (site === "chesscom") return chesscom(req, res, url, log);
       if (site === "explorer") return explorer(req, res, url, log);
+      if (site === "tablebase") return tablebase(req, res, url, log);
+      if (site === "wikibooks") return wikibooks(req, res, url, log);
       return json(res, 404, { error: "Not found" }, log);
     }
     // a body (the token exchange): read it, then answer
@@ -932,6 +1181,27 @@ function start(port = 0) {
     req.on("end", () => {
       const body = Buffer.concat(chunks).toString();
       if (/application\/x-www-form-urlencoded/.test(req.headers["content-type"] || "")) log.form = Object.fromEntries(new URLSearchParams(body));
+      // the study finder's control: a study changes on Lichess (a new Last-Modified, one more chapter)
+      if (url.pathname === "/_fake/lichess/study" && req.method === "POST") {
+        let fields = {};
+        try { fields = JSON.parse(body || "{}"); } catch { /* none then */ }
+        studyChanges.set(fields.id, (studyChanges.get(fields.id) || 0) + 1);
+        return res.end("ok");
+      }
+      // the study reader's control: the next tablebase requests fail
+      if (url.pathname === "/_fake/tablebase/fail" && req.method === "POST") {
+        let fields = {};
+        try { fields = JSON.parse(body || "{}"); } catch { /* none then */ }
+        tbFail = { status: +fields.status || 0, count: fields.count ?? 1 };
+        return res.end("ok");
+      }
+      // the Wikibooks suite's control: the next requests fail
+      if (url.pathname === "/_fake/wikibooks/fail" && req.method === "POST") {
+        let fields = {};
+        try { fields = JSON.parse(body || "{}"); } catch { /* none then */ }
+        wbFail = { status: fields.status || 0, count: fields.count ?? 1 };
+        return res.end("ok");
+      }
       // the autosync suite's control: the player has played one more game
       if (url.pathname === "/_fake/lichess/user/game" && req.method === "POST") {
         let fields = {};
@@ -1032,7 +1302,10 @@ function start(port = 0) {
       const url = `http://127.0.0.1:${server.address().port}/`;
       resolve({
         url,
-        env: { ERICSCASTLE_LICHESS_URL: url + "lichess", ERICSCASTLE_CHESSCOM_URL: url + "chesscom/pub" },
+        env: {
+          ERICSCASTLE_LICHESS_URL: url + "lichess", ERICSCASTLE_CHESSCOM_URL: url + "chesscom/pub", ERICSCASTLE_EXPLORER_URL: url + "explorer",
+          ERICSCASTLE_TABLEBASE_URL: url + "tablebase", ERICSCASTLE_WIKIBOOKS_URL: url + "wikibooks",
+        },
         stop: () => new Promise((done) => { server.closeAllConnections?.(); server.close(() => done()); }),
       });
     });

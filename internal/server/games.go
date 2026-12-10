@@ -74,6 +74,40 @@ type game struct {
 	// The game's analysis (analysis/<id>.json) when it is of this mainline; stale when there is one of another.
 	Analysis      *analysis.Analysis `json:"analysis"`
 	AnalysisStale bool               `json:"analysisStale"`
+	// The game as a tree of moves (variations to any depth, comments, glyphs), only for an imported or local game with
+	// something the move list can't show (pgn.Game.Annotated); omitted for a plain game, one with only saved variations,
+	// and a game synced from Lichess or Chess.com (whose comments are the site's own analysis, said under the move list
+	// as before). A top-level
+	// variation's first node carries its n (the node's rav), so Remove can name it.
+	Tree *gameTree `json:"tree,omitempty"`
+}
+
+// gameTree is the part of a pgn.Tree the payload sends: the chapter route's shape (study.ChapterView's comment and
+// moves), which web/analysis/movetree.js reads.
+type gameTree struct {
+	Comment string      `json:"comment"` // before the first move, paragraphs kept
+	Moves   []*gameNode `json:"moves"`   // the alternatives for the first move; [0] is the mainline
+}
+
+// gameNode is a pgn.Node as the game payload sends it: the same fields but its position's key, which only a study's
+// notes are filed under (the chapter route sends it; Analyse reads none, and it is some 55 bytes a node). The
+// outer Key and Children shadow the node's own for encoding/json, an empty Key being left out.
+type gameNode struct {
+	*pgn.Node
+	Key      string      `json:"key,omitempty"`
+	Children []*gameNode `json:"children,omitempty"`
+}
+
+// gameNodes is nodes (a tree's alternatives) as the payload sends them.
+func gameNodes(nodes []*pgn.Node) []*gameNode {
+	if nodes == nil {
+		return nil
+	}
+	out := make([]*gameNode, len(nodes))
+	for i, n := range nodes {
+		out[i] = &gameNode{Node: n, Children: gameNodes(n.Children)}
+	}
+	return out
 }
 
 type ply struct {
@@ -170,6 +204,11 @@ func (s *Server) gamePayload(id string, g *pgn.Game, row index.Row) game {
 		out.Variations = append(out.Variations, vp)
 	}
 	out.Analysis, out.AnalysisStale = s.gameAnalysis(id, g)
+	if row.Source != "lichess" && row.Source != "chesscom" && g.Annotated() {
+		if t, err := pgn.TreeOf(g); err == nil {
+			out.Tree = &gameTree{Comment: t.Comment, Moves: gameNodes(t.Moves)}
+		}
+	}
 	return out
 }
 

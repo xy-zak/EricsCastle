@@ -140,8 +140,8 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   const marks = await page.$$eval('.an-moves .ml-m', (bs) => bs.map((b) => b.querySelector('.lab-mark')?.getAttribute('aria-label') || ''));
   ok(marks.length === 15 && marks.every((m, i) => m === WORD[labels[i]]), 'the move list: each move\'s label mark (' + marks.join(',') + ')');
   await page.keyboard.press('End');
-  await page.waitForFunction((w) => document.querySelector('.an-board .b-badge .lab-mark')?.getAttribute('aria-label') === w, WORD[labels[14]]);
-  ok(await page.getAttribute('.an-board .b-badge .lab-mark', 'aria-label') === WORD[labels[14]] && await page.getAttribute('.an-board .b-badge', 'data-sq') === g.plies[14].uci.slice(2, 4),
+  await page.waitForFunction((w) => document.querySelector('.bp-board .b-badge .lab-mark')?.getAttribute('aria-label') === w, WORD[labels[14]]);
+  ok(await page.getAttribute('.bp-board .b-badge .lab-mark', 'aria-label') === WORD[labels[14]] && await page.getAttribute('.bp-board .b-badge', 'data-sq') === g.plies[14].uci.slice(2, 4),
     'the board\'s badge: the last move\'s label on its square');
   ok(await page.evaluate(() => [...document.querySelectorAll('.lab-mark')].every((m) => !m.closest('svg'))), 'every mark is the shared dot (no shapes)');
 
@@ -245,7 +245,7 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   // the graph, the summary, then the export; nothing else is called Eval graph any more
   const place = await page.evaluate(() => {
     const r = (q) => document.querySelector(q).getBoundingClientRect();
-    const sec = r('.an-review'), head = r('.an-r-head'), dep = r('.an-depth'), go = r('.an-r-go'), g = r('.an-graph'), sum = r('.an-sums'), out = r('.an-r-foot'), c = r('.an-ctl'), side = r('.an-side'), info = r('.an-info');
+    const sec = r('.an-review'), head = r('.an-r-head'), dep = r('.an-depth'), go = r('.an-r-go'), g = r('.an-graph'), sum = r('.an-sums'), out = r('.an-r-foot'), c = r('.bp-ctl'), side = r('.an-side'), info = r('.an-info');
     const heads = [...document.querySelectorAll('.an-h')].map((h) => h.textContent.trim());
     return { under: sec.top >= Math.max(c.bottom, side.bottom) - 1, wide: sec.width > side.width && Math.abs(sec.width - info.width) < 2,
       head: Math.abs(dep.top - go.top) < 8 && go.left > dep.right && dep.bottom <= g.top, inside: [g, sum, out].every((x) => x.top >= sec.top && x.bottom <= sec.bottom + 1),
@@ -425,7 +425,7 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   await still(page);
 
   // ── screenshots: the section alone (light, dark, 900, 390), the page dark, 900, 390 ──
-  const secShot = (name) => page.locator('.an-review').screenshot({ path: OUT + name + '.png' });
+  const secShot = (name) => snap(page.locator('.an-review'), OUT + name + '.png');
   await secShot('analysis-section-light');
   await page.emulateMedia({ colorScheme: 'dark' }); await still(page);
   await secShot('analysis-section-dark');
@@ -434,14 +434,14 @@ const WORD = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 
   await page.setViewportSize({ width: 900, height: 900 }); await frames(page);
   await shot('analysis-900-dark', page, true);
   await secShot('analysis-section-900-dark');
-  ok(await page.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect().top; return y('.an-ctl') < y('.an-moves') && y('.an-moves') < y('.an-review') && y('.an-review') < y('.an-graph') && y('.an-graph') < y('.an-sums'); }), '900 px: the board, the moves, then Game analysis: its head, the graph, the summary');
+  ok(await page.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect().top; return y('.bp-ctl') < y('.an-moves') && y('.an-moves') < y('.an-review') && y('.an-review') < y('.an-graph') && y('.an-graph') < y('.an-sums'); }), '900 px: the board, the moves, then Game analysis: its head, the graph, the summary');
   await page.emulateMedia({ colorScheme: 'light' }); await still(page);
   await secShot('analysis-section-900-light');
   await page.setViewportSize({ width: 390, height: 844 }); await frames(page);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390), '390 px: no sideways scroll');
   const order = await page.evaluate(() => {
     const r = (s) => document.querySelector(s).getBoundingClientRect(), y = (s) => r(s).top;
-    return y('.an-board') < y('.an-ctl') && y('.an-ctl') < y('.an-moves') && y('.an-moves') < y('.an-review') && y('.an-review') < y('.an-graph') && y('.an-graph') < y('.an-sums') && y('.an-sums') < y('.an-info')
+    return y('.bp-board') < y('.bp-ctl') && y('.bp-ctl') < y('.an-moves') && y('.an-moves') < y('.an-review') && y('.an-review') < y('.an-graph') && y('.an-graph') < y('.an-sums') && y('.an-sums') < y('.an-info')
       && Math.abs(r('.an-depth').top - r('.an-r-go').top) < 8 && r('.an-r-go').right <= r('.an-review').right + 1;
   });
   ok(order, '390 px: the board, the moves, Game analysis (the depth and the button on one row), the game information');

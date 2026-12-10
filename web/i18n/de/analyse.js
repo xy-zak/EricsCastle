@@ -36,6 +36,7 @@ export default {
   "analyse.exploring": "Du erkundest eine Variante.",
   "analyse.var.save": "Variante speichern",
   "analyse.var.remove": "Entfernen",
+  "analyse.var.removeTip": "Diese Variante aus der Partie entfernen",
   "analyse.var.saved": "Variante gespeichert",
   "analyse.var.removed": "Variante entfernt",
   "analyse.var.removeTitle": "Die Variante entfernen?",
@@ -89,6 +90,17 @@ export default {
   "analyse.book.recent": "Neueste Partien",
   "analyse.book.openTip": "In Andere Partien öffnen",
   "analyse.book.bar": "Weiß {white}%, Remis {draws}%, Schwarz {black}%",
+  // ── die Studien und die Wikibooks-Seite zur Stellung im Reiter Buch ──
+  "analyse.book.studies": "Deine Studien",
+  // {n}: die Nummer des Kapitels, wenn es keinen Namen hat
+  "analyse.book.studyChapter": "Kapitel {n}",
+  // {n}: wie viele Zeilen noch verborgen sind
+  "analyse.book.studyMore": "+ {n} weitere",
+  "analyse.book.wiki": "Wikibooks",
+  "analyse.book.wikiRead": "Auf Wikibooks lesen",
+  "analyse.book.wikiStudy": "In Studien lesen",
+  "analyse.book.wikiBusy": "Die Seite wird von Wikibooks geholt …",
+  "analyse.book.studyFailed": "Deine Studien und Wikibooks sind gerade nicht erreichbar.",
 
   // ── der Tab Engine: die Zustände der Engine ──
   "analyse.eng.toggle": "Die Engine an oder aus",
@@ -284,5 +296,4 @@ export default {
 
   // ── ein Fehlzug (Ungenauigkeit, Fehler, Verpasst, Patzer): der bessere Zug unter der Zugliste ──
   "analyse.slip.notYet": "Diese Partie ist noch nicht analysiert.",
-  "analyse.previewingBest": "Vorschau auf die bessere Variante, nach {move}. Zieh eine Figur, um von hier aus zu erkunden.",
 };
