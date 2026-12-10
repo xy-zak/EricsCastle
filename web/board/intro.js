@@ -1,8 +1,9 @@
 // The board's first appearance: a drawn grid. A paper cover hides the real board (pieces, highlights and all, which are
 // already in place underneath, so a set() during the intro needs nothing from here); 9 + 9 ink hairlines are plotted
 // on it (the horizontals race out from the origin's file to both edges, the bottom one first; the verticals shoot up from
-// the bottom edge, staggered by distance), then the 64 square covers shrink away from their centres as a ripple out
-// from the origin, and the lines fade as the board's own square edges take over.
+// the bottom edge, staggered by distance), then the 64 square covers shrink away from their centres in a diagonal wave
+// out from the origin, one diagonal after the next as the lines were drawn one after the next, and the lines fade as
+// the board's own square edges take over.
 //
 // One inline SVG per board (viewBox 0–800, stretched: the board's size comes from its container), made only while the
 // intro runs and removed after it. Only Web Animations: no frame loop, no timers beyond one fallback. The layer is
@@ -17,9 +18,9 @@ const NS = "http://www.w3.org/2000/svg";
 const TINY = 140;        // a board narrower than this (px) just fades its cover: thumbnails stay quiet
 const STEP = 100;        // a square, in viewBox units
 const LINES = 450;       // the grid is drawn by here (ms, at expressive speed); the squares open from here on
-const RIPPLE = 12;       // ms of delay per square of distance from the origin
-const OPEN = 430;        // one square's opening
-const FADE = 350;        // the lines fading out
+const WAVE = 32;         // ms of delay per diagonal out from the origin (14 diagonals: the wave crosses in ~450 ms)
+const OPEN = 260;        // one square's opening: short against the wave, so the squares open in turn, not together
+const FADE = 600;        // the lines fading out, while the wave crosses
 
 const svgEl = (tag, attrs) => {
   const e = document.createElementNS(NS, tag);
@@ -88,14 +89,14 @@ export function playIntro(root, { motion = "expressive" } = {}) {
 
   run(grid, [{ opacity: 1 }, { opacity: 0 }], { delay: LINES * k, duration: FADE * k, easing: "linear" });  // the lines fade as the squares open
 
-  // the squares: each cover (a hair over its square, so no seams) shrinks away from its centre, rippling out
+  // the squares: each cover (a hair over its square, so no seams) shrinks away from its centre, diagonal by diagonal
   for (let r = 0; r < 8; r++) {      // r: rows up from the bottom
     for (let c = 0; c < 8; c++) {
       const x = c * STEP, y = (7 - r) * STEP;
       const sq = svgEl("rect", { class: "ic", x: x - 0.5, y: y - 0.5, width: STEP + 1, height: STEP + 1 });
       sq.style.transformOrigin = `${x + STEP / 2}px ${y + STEP / 2}px`;
       covers.appendChild(sq);
-      const delay = (LINES + RIPPLE * Math.hypot(c, r)) * k, dur = OPEN * k;
+      const delay = (LINES + WAVE * (c + r)) * k, dur = OPEN * k;
       const frames = expr
         ? [{ transform: "scale(1)", easing: "ease-out" }, { transform: "scale(1.06)", offset: 0.18, easing: "cubic-bezier(.35, .1, .3, 1)" }, { transform: "scale(0)" }]
         : [{ transform: "scale(1)" }, { transform: "scale(0)" }];
