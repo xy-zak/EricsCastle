@@ -247,8 +247,10 @@ web/                 the UI, embedded:
                        Analyse ask GET /api/analysis/queue again only when it changes
   range.js             the two-thumb range slider (rule 13): one hairline track with the span between the thumbs inked,
                        native range inputs inside so the arrows, Home/End and Space work, and typed fields at its ends
+  days.js              days and months as numbers (days since 1970 in UTC; year × 12 + month), shared by range.js and
+                       Progress's charts; no words
   engine.js            the engine for the views: engine.status, onEngine(fn) → off, ensureEngine(why), the install's
-                       words (mb, progressWords) and the install dialog
+                       words (mb, progressWords), progressBar() (the install and update bars) and the install dialog
   liveengine.js        LiveEngine: the live engine of a board view, Analyse's and the Study reader's (the eval bar,
                        the Engine tab's panel and its on/off box, remembered under the view's own key): asking about
                        the position the cursor stops on, live.info / live.stopped, a missing or installing engine,
@@ -266,7 +268,8 @@ web/                 the UI, embedded:
   words.js             a game's values in words: sides, dates (in the language's own form; its month and weekday
                        names), results and their score boxes, speeds, time controls (from the row's base and inc),
                        clocks, move counts, move numbers (moveNumber)
-  format.js            shared maths for drawing: clamp, round1/round2, the tangents of a monotone curve
+  format.js            shared maths for drawing: clamp, round1/round2, the tangents of a monotone curve and its path
+                       (monotonePath, for Progress and the eval graph)
   accounts.js          Lichess and Chess.com accounts for every view: SITES, a sync job's states, keyOf, the "remove it
                        from Live sync first" sentence and toast, mmss
   syncprogress.js      the progress line a sync and a search share: the wait after a 429 (its countdown, the bar
@@ -292,6 +295,8 @@ web/                 the UI, embedded:
     board.css            board, pieces, highlights, promotion menu, label marks, move list, eval bar
   analysis/
     labels.js            LABELS (glyph, word, colour, shape), labelMark()
+    scrollbox.js         the two move lists' scroll box: the fade at an edge with more beyond it (edgeFade) and keeping
+                         the current move in view inside the box only (keepInView)
     movelist.js          MoveList: two columns, numbers, label marks, the current move inked, one variation
     movetree.js          MoveTree: a study chapter's whole tree as book-like text. The chapter's comment first, then the
                          mainline as running text, a number before every White move and before a Black move that starts a
@@ -437,7 +442,8 @@ web/                 the UI, embedded:
                          optimistic move, premoves, Lichess's clocks aged and counted down, draw/takeback offers,
                          claims, the result card and its saving, the rematch; no engine or book
     playkit.js           what the two game screens share: the strips, the looking-back line, a status button, a move
-                         from a picked piece's squares (uciOf), the clock's low-time mark, and the premove (Premove,
+                         from a picked piece's squares (uciOf), the clocks (Clocks: the count and its paint with the
+                         low-time mark), a strip's paint (paintStrip), looking back (viewPly, flipBoard), and the premove (Premove,
                          premoveDests) used against the bot and in a Lichess game
     playercard.js        the live game's player cards: hover, focus or tap a name for the player's country, ratings and
                          your record against them, with a link to the profile (playlive.js binds the names)
@@ -484,7 +490,8 @@ web/                 the UI, embedded:
                          out; the sign-in's return, #/settings/signin/<outcome>), data folder, the engine (state,
                          threads, hash, your own engine, licence), Updates (#/settings/update: this version, the latest and
                          Check for updates, the install with its progress, Check on start) and About. home.js shows the
-                         version under the library's line, and "Update to …" when there is one
+                         version under the library's line, and "Update to …" when there is one. The engine section is
+                         settingsengine.js and the updates section settingsupdate.js, each imported only by settings.js
     library.css          Library, import dialogs, Analyse's own .an-* rules (the board page's layout it shares with the reader is boardpage.css), the guide's keys
     analyse.css          Analyse's game analysis: the graph's place, the summary and its progress
     play.css             Play (with the strength slider) and the editor
