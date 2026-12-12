@@ -82,7 +82,7 @@ web/i18n/{en,de}/study.js   every word the tab shows
 | GET | `/api/studies/{id}/chapters/{n}` | one chapter's tree, with Eric's notes |
 | POST | `/api/studies/import` | `{pgn, name?, title?, author?, language?, topics?}` → `{study, existing, errors: [{game, line, error}]}` (the new study, or the one it already is) |
 | POST | `/api/studies/lichess` | `{url}` (a study or chapter link, or a bare id) → fetched and saved: `{study, existing, errors, chapter?}` |
-| POST | `/api/studies/catalogue/{entry}` | fetch a catalogue entry |
+| POST | `/api/studies/catalogue` | `{entry}`: fetch a catalogue entry |
 | POST | `/api/studies/{id}/refresh` | fetch it again when its source changed (`HEAD` first for Lichess) |
 | PATCH | `/api/studies/{id}` | `{title?, language?, topics?}` |
 | DELETE | `/api/studies/{id}` | to the trash → `{key}` |

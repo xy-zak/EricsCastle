@@ -64,8 +64,8 @@ export const PRESETS = [
 // the languages, each in its own words (S.info.languages, from the folders in i18n/), once the info is in
 export const languages = () => (S.info?.languages || []).map((l) => ({ value: l.code, text: l.name }));
 
-// filled in by app.js: go(view, ...args), setArgs(args, { replace }), setSettings(patch), setLanguage(code), cycle(name),
-// revealData(). A changed setting also fires a "settings" event on document, for views that draw with it (the board).
+// filled in by app.js: go(view, ...args), href(view, ...args), setArgs(args, { replace }), args(), setSettings(patch),
+// setLanguage(code), revealData(). A changed setting also fires a "settings" event on document, for views that draw with it (the board).
 export const app = {};
 
 // what Analyse has open: its place, kept in this tab's sessionStorage by views/analyse.js, which the Library reads to
