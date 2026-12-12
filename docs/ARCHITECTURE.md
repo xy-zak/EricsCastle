@@ -120,6 +120,7 @@ Eric's Castle is one program that runs on the user's own computer. It serves the
 | `scripts/release.sh`, `build.sh` | Make a release: the next version, all six targets and (for a release version) the six Linux packages, the signed `SHA256SUMS`, the tag ([RELEASE.md](RELEASE.md)). |
 | `packaging/linux/` | The Linux packages: `nfpm.yaml` and the `.desktop` file, built into `.deb`, `.rpm` and Arch packages by `build.sh`. |
 | `scripts/relsign/` | Signs a file with the release key, writing `<file>.sig`. |
+| `scripts/downloads.sh` | The table of which download is for which computer, at the top of every release's notes. |
 | `scripts/gotest` | `go test` queued behind every other heavy run. |
 | `scripts/wikibooks-index/` | Rebuilds the embedded Wikibooks title index; run by hand, not part of the build. |
 | `test/e2e/` | The browser tests (Playwright). Not part of the app. |

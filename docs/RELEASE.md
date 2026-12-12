@@ -12,7 +12,7 @@ The script picks the version, builds and signs the six programs and the six Linu
 program, tags the commit, pushes the tag and creates a **draft** GitHub release with 15 files. Then:
 
 1. Check the draft by hand on Windows, a Mac and Linux (and each kind of Linux package), with the [checklist](#4-by-hand-on-each-computer).
-2. Read the notes over. Without `--notes`, GitHub writes them from the pull requests since the last release.
+2. Read the notes over. They open with a table of which file is for which computer (`scripts/downloads.sh`), then your notes or, without `--notes`, GitHub's, made from the pull requests since the last release.
 3. Publish: `gh release edit <tag> --draft=false --latest`. Only then is it offered to people in Settings ([UPDATES.md](UPDATES.md)).
 
 `--publish` skips the draft. The sections below are what the script does, step by step, for when you need to do one by hand.
@@ -115,9 +115,12 @@ Write down anything odd in the release notes or an issue before publishing.
 git tag -a v1.0.1_2026.12.20 -m "Eric's Castle 1.0.1_2026.12.20" && git push origin v1.0.1_2026.12.20
 gh release create v1.0.1_2026.12.20 dist/ericscastle-windows-* dist/ericscastle-darwin-* dist/ericscastle-linux-* \
   dist/*.deb dist/*.rpm dist/*.pkg.tar.zst dist/SHA256SUMS dist/SHA256SUMS.sig THIRD_PARTY_LICENSES.txt \
-  --draft --title "Eric's Castle 1.0.1" --notes-file notes.md
+  --draft --title "Eric's Castle 1.0.1" --notes-file body.md
 ```
 
+`body.md` is the download table, then the notes: `{ scripts/downloads.sh v1.0.1_2026.12.20; printf '\n---\n\n'; cat notes.md; } > body.md`.
+The table names each computer's file and links straight to it, since a release has 17 files with GitHub's source
+archives; `scripts/downloads.sh <tag>` also fixes an older release's notes (`gh release edit <tag> --notes-file …`).
 The notes say, in a few lines, what's new, anything to know when upgrading, and which computers were checked by hand.
 Before publishing, check the draft has its 15 files: six programs, six packages, `SHA256SUMS`, `SHA256SUMS.sig` and
 `THIRD_PARTY_LICENSES.txt`. The `ericscastle-*` names of the rpm and Arch packages would match a plain `dist/ericscastle-*`

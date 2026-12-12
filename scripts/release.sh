@@ -8,7 +8,8 @@
 #   minor           1.0.1 → 1.1.0 (something new)
 #   major           1.1.0 → 2.0.0 (a big change)
 #   X.Y.Z           exactly this number (it must be newer than the last release's)
-#   --notes FILE    the release notes (Markdown); without it GitHub writes them from the pull requests since the last one
+#   --notes FILE    the release notes (Markdown); without it GitHub writes them from the pull requests since the last one.
+#                   Either way scripts/downloads.sh's table of which file is for which computer comes first
 #   --publish       publish at once (else it stays a draft to read over: gh release edit <tag> --draft=false --latest)
 #   --dry-run       say which version it would be, and stop
 #
@@ -26,7 +27,7 @@ while [ $# -gt 0 ]; do
     --notes) [ $# -ge 2 ] || { echo "release: --notes needs a file" >&2; exit 2; }; notes=$2; shift ;;
     --publish) publish=1 ;;
     --dry-run) dry=1 ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "release: what is \"$1\"? (scripts/release.sh --help)" >&2; exit 2 ;;
   esac
   shift
@@ -76,7 +77,15 @@ scripts/smoke.sh "" "$version"
 
 git tag -a "$tag" -m "Eric's Castle $version"
 git push -q origin "$tag"
-if [ -n "$notes" ]; then set -- --notes-file "$notes"; else set -- --generate-notes; fi
+# the notes: the download table (scripts/downloads.sh), then your notes or GitHub's, made from the pull requests
+body=$(mktemp)
+trap 'rm -f "$body"' EXIT
+{
+  scripts/downloads.sh "$tag"
+  printf '\n---\n\n'
+  if [ -n "$notes" ]; then cat "$notes"; else gh api -X POST "repos/{owner}/{repo}/releases/generate-notes" -f tag_name="$tag" --jq .body; fi
+} > "$body"
+set -- --notes-file "$body"
 gh release create "$tag" dist/ericscastle-windows-* dist/ericscastle-darwin-* dist/ericscastle-linux-* \
   dist/*.deb dist/*.rpm dist/*.pkg.tar.zst dist/SHA256SUMS dist/SHA256SUMS.sig THIRD_PARTY_LICENSES.txt \
   --draft --title "Eric's Castle $next" "$@"
