@@ -508,21 +508,7 @@ func checkRows(rows []Row, pos *chess.Position) []Row {
 }
 
 // FormatLine writes SAN moves played from ply (half-moves since the start) as text with move numbers: from ply 4,
-// "3. Bb5 a6 4. Ba4"; from ply 5, "3...a6 4. Ba4".
+// "3. Bb5 a6 4. Ba4"; from ply 5, "3...a6 4. Ba4" (pgn.Numbered, the one rule for it).
 func FormatLine(ply int, sans []string) string {
-	var b strings.Builder
-	for i, s := range sans {
-		p := ply + i
-		if i > 0 {
-			b.WriteByte(' ')
-		}
-		switch {
-		case p%2 == 0:
-			b.WriteString(strconv.Itoa(p/2+1) + ". ")
-		case i == 0:
-			b.WriteString(strconv.Itoa(p/2+1) + "...")
-		}
-		b.WriteString(s)
-	}
-	return b.String()
+	return pgn.Numbered(ply, sans)
 }

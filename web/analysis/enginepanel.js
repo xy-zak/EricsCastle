@@ -14,6 +14,7 @@
 // the press and the release.
 import { esc } from "../ui.js";
 import { t, num } from "../i18n/i18n.js";
+import { moveNumber } from "../words.js";
 
 // "+0.34", "−1.20", "+M3" (White mates in 3), "−M2", "0.00"
 export function scoreText(l) {
@@ -24,16 +25,13 @@ export function scoreText(l) {
 }
 
 // each move of a line from fen, with the number to print before it: "12." before White's, "12…" before Black's first
+// (moveNumber, words.js)
 export function numbered(fen, sans) {
   const f = (fen || "").split(" ");
   const black = f[1] === "b";
-  let n = Math.max(1, parseInt(f[5], 10) || 1);
-  return sans.map((san, k) => {
-    const white = (k % 2 === 0) !== black;
-    const no = white ? `${n}.` : k === 0 ? `${n}…` : "";
-    if (!white) n++;
-    return { no, san };
-  });
+  const n = Math.max(1, parseInt(f[5], 10) || 1);
+  const from = (n - 1) * 2 + (black ? 1 : 0);
+  return sans.map((san, k) => ({ no: k === 0 || (from + k) % 2 === 0 ? moveNumber(from + k) : "", san }));
 }
 
 export class EnginePanel {

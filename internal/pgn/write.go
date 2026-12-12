@@ -135,6 +135,37 @@ func MoveNumber(pos *chess.Position, need bool) []string {
 	return nil
 }
 
+// Numbered writes SAN moves played from startPly (half-moves since the start) as text with move numbers, the
+// form openings and Wikibooks show: from ply 0, "1. e4 e5 2. Nf3"; from ply 4, "3. Bb5 a6 4. Ba4"; from ply 5,
+// "3...a6 4. Ba4". A move after a White one gets no number.
+func Numbered(startPly int, sans []string) string {
+	var b strings.Builder
+	for i, s := range sans {
+		p := startPly + i
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		switch {
+		case p%2 == 0:
+			b.WriteString(strconv.Itoa(p/2+1) + ". ")
+		case i == 0:
+			b.WriteString(strconv.Itoa(p/2+1) + "...")
+		}
+		b.WriteString(s)
+	}
+	return b.String()
+}
+
+// StartOrEmpty is a game's start as the app keeps it: "" for the standard start position (spaces around the FEN
+// forgiven, the move counters not: a position with other counters is a set-up one), else start as it is. So a
+// start is "" or a FEN: the same in the browser (position.js's isStart).
+func StartOrEmpty(start string) string {
+	if strings.TrimSpace(start) == StartFEN {
+		return ""
+	}
+	return start
+}
+
 // FormatClock writes ms as h:mm:ss, adding tenths under ten seconds so a
 // player on 0.4 s doesn't read as flagged. Under a tenth that isn't zero
 // rounds up to 0.1 for the same reason.

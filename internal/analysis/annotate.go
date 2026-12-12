@@ -54,7 +54,7 @@ func Annotate(g *pgn.Game, a *Analysis, words msg.Words) (string, error) {
 	}
 	b.WriteByte('\n')
 
-	pos, err := pgn.Position(startOf(g.Start))
+	pos, err := pgn.Position(pgn.StartOrEmpty(g.Start))
 	if err != nil {
 		return "", err
 	}
@@ -109,13 +109,6 @@ func Annotate(g *pgn.Game, a *Analysis, words msg.Words) (string, error) {
 	b.WriteString(pgn.Wrap(words2, 80))
 	b.WriteByte('\n')
 	return b.String(), nil
-}
-
-func startOf(start string) string {
-	if strings.TrimSpace(start) == pgn.StartFEN {
-		return ""
-	}
-	return start
 }
 
 // pct writes an accuracy for the comment: one decimal, or – when there is none.

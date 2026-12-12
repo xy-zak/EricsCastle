@@ -104,6 +104,11 @@ export function timeWords(tc) {
 // a word or a speed's raw name with its first letter raised: "blitz" → "Blitz"
 export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
+// the number before a move at ply (0-based, from the game's start): "12." before White's move, "12…" before Black's
+// (pgn.Numbered's rule in Go, for the engine's lines and Play's looking-back line; Go writes Black's as "12..." with
+// three dots, this as one "…", as the app's text always has)
+export const moveNumber = (ply) => `${Math.floor(ply / 2) + 1}${ply % 2 ? "…" : "."}`;
+
 // a clock in ms: 298000 → "4:58"; under 10 s with tenths: "0:09.4"; an hour or more: "1:02:03"
 export function clockText(ms) {
   const t = Math.max(0, ms), s = Math.floor(t / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;

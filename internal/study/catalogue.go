@@ -46,7 +46,6 @@ var (
 	slugPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	ecoPattern  = regexp.MustCompile(`^[A-E][0-9]{2}$`)
 	studyPat    = regexp.MustCompile(`^[A-Za-z0-9]{8}$`)
-	langPattern = regexp.MustCompile(`^[a-z]{2,3}$`)
 )
 
 // ParseCatalogue reads a catalogue file and checks it: every entry has a slug (lower-case words joined by -), an
@@ -71,7 +70,7 @@ func ParseCatalogue(b []byte) ([]Entry, error) {
 			return nil, fmt.Errorf("%s: the Lichess study %s is listed twice", at, e.Study)
 		case strings.TrimSpace(e.Title) == "" || strings.TrimSpace(e.Author) == "":
 			return nil, fmt.Errorf("%s: a title and an author are needed", at)
-		case !langPattern.MatchString(e.Language):
+		case !store.ValidLang(e.Language):
 			return nil, fmt.Errorf("%s: %q isn't a language code", at, e.Language)
 		case !slices.Contains(Levels, e.Level):
 			return nil, fmt.Errorf("%s: %q isn't a level", at, e.Level)

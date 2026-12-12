@@ -222,6 +222,7 @@ func TestImportChecksLanguageAndTopics(t *testing.T) {
 	text := game("1. e4 *", "Event", "x")
 	for _, req := range []ImportRequest{
 		{PGN: text, Language: "english"},
+		{PGN: text, Language: "pt_BR"},
 		{PGN: text, Topics: []string{"cooking"}},
 	} {
 		if _, err := s.Import(req, nil); !errors.Is(err, store.ErrInvalid) {
@@ -230,6 +231,10 @@ func TestImportChecksLanguageAndTopics(t *testing.T) {
 	}
 	if all, _ := st.Studies(); len(all) != 0 {
 		t.Errorf("%d studies were kept", len(all))
+	}
+	// a region subtag is a language too (store.ValidLang, the app's own rule)
+	if res := mustImport(t, s, ImportRequest{PGN: text, Language: "pt-BR"}); res.Study.Language != "pt-BR" {
+		t.Errorf("pt-BR: %+v", res.Study)
 	}
 }
 
@@ -388,8 +393,8 @@ func TestIndexFindsSideLinesAndOtherStudies(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Hit{
-		{ID: b, Title: "Anti-Sicilians", Chapter: 1, Name: "The Alapin", Path: "2"},
-		{ID: a, Title: "My Study", Chapter: 3, Name: "Chapter three", Path: "1.v1"},
+		{ID: b, Title: "Anti-Sicilians", Chapter: 1, Name: "The Alapin", Path: "2", Source: store.SourceImport},
+		{ID: a, Title: "My Study", Chapter: 3, Name: "Chapter three", Path: "1.v1", Source: store.SourceImport},
 	}
 	if !slices.Equal(hits, want) {
 		t.Errorf("hits = %+v\nwant   %+v", hits, want)

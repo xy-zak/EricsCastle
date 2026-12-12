@@ -411,6 +411,35 @@ func TestCheckFEN(t *testing.T) {
 	}
 }
 
+func TestNumberedAndStartOrEmpty(t *testing.T) {
+	for _, c := range []struct {
+		ply  int
+		sans []string
+		want string
+	}{
+		{0, []string{"e4", "e5", "Nf3"}, "1. e4 e5 2. Nf3"},
+		{4, []string{"Bb5", "a6", "Ba4"}, "3. Bb5 a6 4. Ba4"},
+		{5, []string{"a6", "Ba4", "Nf6", "O-O"}, "3...a6 4. Ba4 Nf6 5. O-O"},
+		{1, []string{"e5"}, "1...e5"},
+		{0, nil, ""},
+	} {
+		if got := Numbered(c.ply, c.sans); got != c.want {
+			t.Errorf("Numbered(%d, %v) = %q, want %q", c.ply, c.sans, got, c.want)
+		}
+	}
+	for _, c := range []struct{ start, want string }{
+		{"", ""},
+		{StartFEN, ""},
+		{" " + StartFEN + "\n", ""},
+		{"4k3/8/8/8/8/8/8/4K3 w - - 0 1", "4k3/8/8/8/8/8/8/4K3 w - - 0 1"},
+		{strings.TrimSuffix(StartFEN, "1") + "5", strings.TrimSuffix(StartFEN, "1") + "5"}, // the counters aren't forgiven
+	} {
+		if got := StartOrEmpty(c.start); got != c.want {
+			t.Errorf("StartOrEmpty(%q) = %q, want %q", c.start, got, c.want)
+		}
+	}
+}
+
 func TestReplayAndKey(t *testing.T) {
 	pos, err := Replay("", []string{"e2e4", "e7e5", "e1e2"})
 	if err != nil || len(pos) != 3 {

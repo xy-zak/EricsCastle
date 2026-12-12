@@ -38,7 +38,7 @@ import { LiveEngine } from "../liveengine.js";
 import { Review, reviewHTML } from "./analysereview.js";
 import { BookStudy } from "./analysestudy.js";
 import { TreeMoves } from "./analysetree.js";
-import { START, fullFen, fenKey, startPly, checkSquare, pinned, checkPosition, replayLine } from "../position.js";
+import { START, isStart, fullFen, fenKey, startPly, checkSquare, pinned, checkPosition, replayLine } from "../position.js";
 import { longDate, resultText, tcText, clockText, colourName } from "../words.js";
 import { BOOK_SPEEDS, BOOK_RATINGS, SPEEDS, RATINGS, SPEEDS_DEFAULT, RATINGS_DEFAULT, ratingSpan, storedList } from "../bookfilters.js";
 import { syncedToast } from "../accounts.js";
@@ -338,7 +338,7 @@ class Analysis {
     this.live.begin();
     this.draw(false);
     // the address names what's on show (#/analyse alone came back to it): a reload, back and forward find it again
-    app.setArgs(this.mode === "game" ? [g.id] : this.start === START ? [] : ["fen", this.start], { replace: true });
+    app.setArgs(this.mode === "game" ? [g.id] : isStart(this.start) ? [] : ["fen", this.start], { replace: true });
   }
 
   headersHTML() {
@@ -762,7 +762,7 @@ class Analysis {
       for (const l of looks) if (l?.name) o = l;
     }
     const box = this.$("[data-open]");
-    const text = o ? `${o.eco} · ${o.name}` : this.ply || this.vi ? "" : this.start === START ? t("analyse.startPos") : t("analyse.setUp");
+    const text = o ? `${o.eco} · ${o.name}` : this.ply || this.vi ? "" : isStart(this.start) ? t("analyse.startPos") : t("analyse.setUp");
     if (box.textContent === text) return;
     box.textContent = text || "\u00a0";
     box.classList.toggle("faint", !o);
@@ -816,7 +816,7 @@ class Analysis {
     if (!box) return;
     let h;
     if (!l) h = `<p class="faint">${th("analyse.book.offline")}</p>`;
-    else if (want === START) h = `<p class="an-bk-name">${th("analyse.startPos")}</p><p class="faint">${th("analyse.book.startNote")}</p>`;
+    else if (isStart(want)) h = `<p class="an-bk-name">${th("analyse.startPos")}</p><p class="faint">${th("analyse.book.startNote")}</p>`;
     else if (l.name) h = `<p class="an-bk-name"><span class="num an-eco">${esc(l.eco)}</span> ${esc(l.name)}</p><p class="faint">${th("analyse.book.named")}</p>`;
     else if (l.book) h = `<p class="an-bk-name">${th("analyse.book.in")}</p><p class="faint">${th("analyse.book.inNote")}</p>`;
     else h = `<p class="an-bk-name">${th("analyse.book.out")}</p><p class="faint">${th("analyse.book.outNote")}</p>`;

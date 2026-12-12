@@ -235,7 +235,7 @@ export default {
   "server.store.start": "die Startstellung lässt sich nicht verwenden: {why}.",
   "server.store.started": "started muss eine Zeit wie 2026-12-03T15:04:05Z sein.",
   "server.store.studyExists": "Die Studie {id} ist schon unter deinen Studien.",
-  "server.store.studyLanguage": "„{language}“ ist kein Sprachcode: Gib zwei oder drei Kleinbuchstaben an, etwa en oder de, oder lass das Feld leer.",
+  "server.store.studyLanguage": "„{language}“ ist kein Sprachcode: Gib zwei oder drei Kleinbuchstaben an, etwa en oder de (eine Region ist auch in Ordnung, pt-BR), oder lass das Feld leer.",
   "server.store.studyTitle": "Gib der Studie einen Titel mit 1 bis {max} Zeichen.",
   "server.store.studyTopic": "„{topic}“ ist kein Thema: Wähle aus {topics}.",
   "server.store.studyTrashKey": "{key} ist kein Ordner einer gelöschten Studie.",

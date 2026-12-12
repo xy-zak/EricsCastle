@@ -112,6 +112,7 @@ func (s *Server) apiStudyCatalogue(w http.ResponseWriter, r *http.Request) {
 
 // byUserStudy is one study in a player's list, with whether it is on the shelf.
 type byUserStudy struct {
+	ID        string   `json:"id"` // the shelf id it has (or will have): st-li-<Lichess id>
 	Study     string   `json:"study"`
 	Name      string   `json:"name"`
 	CreatedAt int64    `json:"createdAt"`
@@ -144,7 +145,7 @@ func (s *Server) apiStudiesByUser(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]byUserStudy, len(list))
 	for i, u := range list {
-		out[i] = byUserStudy{Study: u.ID, Name: u.Name, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, Topics: u.Topics, Local: have[ids[i]]}
+		out[i] = byUserStudy{ID: ids[i], Study: u.ID, Name: u.Name, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, Topics: u.Topics, Local: have[ids[i]]}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": name, "studies": out})
 }

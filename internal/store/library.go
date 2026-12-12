@@ -130,7 +130,9 @@ func (s *Store) Player(site, name string) (Player, error) {
 }
 
 // playerName is what a username on Lichess or Chess.com can be: both allow only these, and the name goes into the
-// sites' addresses.
+// sites' addresses. It is looser than lichess.ValidName (1 to 50, where Lichess takes 2 to 30) on purpose: the same
+// field holds Chess.com names too, and the store must accept what a sync found there; the Lichess routes check
+// their own rule when a name is used against Lichess.
 var playerName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,50}$`)
 
 // CheckNewPlayer is AddPlayer's checks without adding anyone, so the server can refuse a player before asking the

@@ -48,7 +48,7 @@ export default {
   "study.lang.other": "Other…",
   "study.lang.code": "Language code",
   "study.lang.codePlaceholder": "Code, such as fr",
-  "study.lang.bad": "A language code is two or three letters, such as fr or pt.",
+  "study.lang.bad": "A language code is two or three letters, such as fr or pt, or a region after them, such as pt-BR.",
 
   // ── an empty shelf, and a filter that matches nothing ──
   "study.empty": "Your shelf is empty.",

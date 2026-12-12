@@ -3,9 +3,10 @@ package openings
 import (
 	"cmp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
+
+	"ericscastle/internal/pgn"
 )
 
 // Suggestion is an opening name offered as you type, with its ECO code (the first of its codes that fits).
@@ -18,19 +19,9 @@ type Suggestion struct {
 	PGN string `json:"pgn,omitempty"`
 }
 
-// movesText writes SAN moves with their numbers: "1. e4 e5 2. Nf3".
+// movesText writes SAN moves with their numbers: "1. e4 e5 2. Nf3" (pgn.Numbered from the start).
 func movesText(sans []string) string {
-	var b strings.Builder
-	for i, s := range sans {
-		if i > 0 {
-			b.WriteByte(' ')
-		}
-		if i%2 == 0 {
-			b.WriteString(strconv.Itoa(i/2+1) + ". ")
-		}
-		b.WriteString(s)
-	}
-	return b.String()
+	return pgn.Numbered(0, sans)
 }
 
 // lineFor is the moves for a name: the shortest of its own lines (the first when they are as long), else, for a family

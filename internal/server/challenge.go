@@ -687,13 +687,10 @@ func validColor(color string) bool {
 	return false
 }
 
-var (
-	nameRE  = regexp.MustCompile(`^[A-Za-z0-9_-]{2,30}$`)
-	rangeRE = regexp.MustCompile(`^(\d+)-(\d+)$`)
-)
+var rangeRE = regexp.MustCompile(`^(\d+)-(\d+)$`)
 
-// validName is whether name is a Lichess name: 2 to 30 letters, digits, _ or -.
-func validName(name string) bool { return nameRE.MatchString(name) }
+// validName is whether name is a Lichess name (lichess.ValidName, which owns the site's rule).
+func validName(name string) bool { return lichess.ValidName(name) }
 
 // validRange is whether rr is a rating range like 1500-1800: two ratings from 600 to 3500, the lower first.
 func validRange(rr string) bool {

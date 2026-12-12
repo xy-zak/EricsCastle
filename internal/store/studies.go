@@ -9,7 +9,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -76,14 +75,12 @@ var (
 	errBadStudyID    = msg.New("server.store.badStudyID", `"{id}" isn't a valid study id.`)
 	errNoStudy       = msg.New("server.store.noStudy", "There's no study {id} on the Study tab.")
 	errStudyExists   = msg.New("server.store.studyExists", "Study {id} is already on the Study tab.")
-	errStudyLanguage = msg.New("server.store.studyLanguage", `"{language}" isn't a language code: give two or three lowercase letters such as en or de, or leave it blank.`)
+	errStudyLanguage = msg.New("server.store.studyLanguage", `"{language}" isn't a language code: give two or three lowercase letters such as en or de (a region is fine too, pt-BR), or leave it blank.`)
 	errStudyTopic    = msg.New("server.store.studyTopic", `"{topic}" isn't a topic: choose from {topics}.`)
 	errStudyTitle    = msg.New("server.store.studyTitle", "Give the study a title of 1 to {max} characters.")
 	errStudyTrashKey = msg.New("server.store.studyTrashKey", "{key} isn't a deleted study's folder.")
 	errNoStudyTrash  = msg.New("server.store.noStudyTrash", "There's no deleted study {key} in the trash.")
 )
-
-var languagePattern = regexp.MustCompile(`^[a-z]{2,3}$`)
 
 // ValidStudyID reports whether id can name a study: a valid id that starts with st- and goes on.
 func ValidStudyID(id string) bool {
@@ -101,14 +98,14 @@ func CheckStudyID(id string) error {
 // NoStudy is the sentence for a study that isn't on the shelf (wrapping ErrNotFound).
 func NoStudy(id string) error { return errNoStudy.Wrap(ErrNotFound, "id", id) }
 
-// CheckStudyMeta is nil when m can be kept: a title, a language that is blank or a short code, and known topics.
+// CheckStudyMeta is nil when m can be kept: a title, a language that is blank or a code (ValidLang), and known topics.
 // It also tidies m: the title trimmed, topics without repeats, and lists that are never nil.
 func CheckStudyMeta(m *StudyMeta) error {
 	m.Title = strings.TrimSpace(m.Title)
 	if n := utf8.RuneCountInString(m.Title); n == 0 || n > MaxStudyTitle {
 		return invalid(errStudyTitle, "max", MaxStudyTitle)
 	}
-	if m.Language != "" && !languagePattern.MatchString(m.Language) {
+	if m.Language != "" && !ValidLang(m.Language) {
 		return invalid(errStudyLanguage, "language", m.Language)
 	}
 	topics := []string{}

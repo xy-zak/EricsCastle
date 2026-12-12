@@ -24,7 +24,7 @@ import { socket } from "../socket.js";
 import { Board } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
-import { START, fenKey, checkPosition, checkSquare, pinned, startPly } from "../position.js";
+import { START, isStart, fenKey, checkPosition, checkSquare, pinned, startPly } from "../position.js";
 import { SITES } from "../accounts.js";
 import { BOOK_SPEEDS, BOOK_RATINGS, SPEEDS as EXPLORER_SPEEDS, RATINGS, SPEEDS_DEFAULT, RATINGS_DEFAULT, storedList } from "../bookfilters.js";
 import { waitProgress, paintProgress } from "../syncprogress.js";
@@ -410,7 +410,7 @@ export class Search {
   }
   // the search's FEN: "" for any position (the start with no moves)
   posValue() {
-    return this.pos.base === START && !this.pos.moves.length ? "" : this.chess.fen();
+    return isStart(this.pos.base) && !this.pos.moves.length ? "" : this.chess.fen();
   }
   posShow(animate, lastMove = null) {
     const fen = this.chess.fen(), any = !this.posValue();

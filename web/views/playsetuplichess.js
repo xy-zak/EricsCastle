@@ -43,6 +43,7 @@ const TIMES = [
 ];
 const TIME_VALUES = TIMES.map((o) => o.value);
 
+// mirrors lichess.ValidName (internal/lichess/study.go), for instant feedback; the route still checks the name
 const isName = (n) => /^[A-Za-z0-9_-]{2,30}$/.test(n);
 
 // The Lichess rows, inside the setup's form: the whole block is hidden unless Lichess is the opponent.

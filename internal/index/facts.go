@@ -95,7 +95,7 @@ func buildFacts(g *pgn.Game, full *pgn.Game, a *analysis.Analysis) *Facts {
 	if d, tm := t.Get("UTCDate"), t.Get("UTCTime"); len(d) == 10 && len(tm) == 8 && !strings.Contains(d+tm, "?") {
 		f.At = strings.ReplaceAll(d, ".", "-") + "T" + tm + "Z"
 	}
-	standard := g.Start == "" || g.Start == pgn.StartFEN
+	standard := pgn.StartOrEmpty(g.Start) == ""
 	blackFirst := !whiteToMoveFirst(g)
 	// whiteMoves reports whether ply i (0-based) is White's
 	whiteMoves := func(i int) bool { return (i%2 == 0) != blackFirst }
@@ -279,7 +279,7 @@ func winsOf(g *pgn.Game, full *pgn.Game, a *analysis.Analysis) ([]float64, analy
 		}
 		return wins, a.Phases, "ours"
 	}
-	if full == nil || len(full.Plies) != n || !(g.Start == "" || g.Start == pgn.StartFEN) {
+	if full == nil || len(full.Plies) != n || pgn.StartOrEmpty(g.Start) != "" {
 		return nil, analysis.Phases{}, ""
 	}
 	wins := make([]float64, n+1)

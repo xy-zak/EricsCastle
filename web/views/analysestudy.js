@@ -110,7 +110,7 @@ export class BookStudy {
     go.setAttribute("aria-busy", "true");
     say.textContent = t("analyse.book.wikiBusy");
     try {
-      let hit = (await this.studiesAt(fen)).find((h) => h.id.startsWith("st-wb-"));
+      let hit = (await this.studiesAt(fen)).find((h) => h.source === "wikibooks");
       if (!hit) {
         const r = await api("/api/studies/wikibooks", { method: "POST", body: { title: page.title, depth: 0 } });
         this.studies.clear();  // the new study reaches other positions too

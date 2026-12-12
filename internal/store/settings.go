@@ -76,6 +76,11 @@ const (
 // only keeps the code, and the server refuses one it has no words for.
 var langCode = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$`)
 
+// ValidLang reports whether code is a language code: two or three lowercase letters, then at most one region or
+// script subtag ("en", "fil", "pt-BR"). It is the one rule for the app's language and a study's (CheckStudyMeta),
+// and web/views/studykit.js repeats it for the picker's field.
+func ValidLang(code string) bool { return langCode.MatchString(code) }
+
 func threadsOK(n int) bool { return n >= 0 && n <= runtime.NumCPU() }
 func hashOK(n int) bool    { return n >= MinHash && n <= MaxHash }
 
@@ -127,7 +132,7 @@ func (s *Store) loadSettings() error {
 	if !slices.Contains(Motions, set.Motion) {
 		set.Motion = def.Motion
 	}
-	if !langCode.MatchString(set.Lang) {
+	if !ValidLang(set.Lang) {
 		set.Lang = def.Lang
 	}
 	if !threadsOK(set.EngineThreads) { // also a config.json copied from a computer with more cores
@@ -189,7 +194,7 @@ func (s *Store) UpdateSettings(p SettingsPatch) (Settings, error) {
 		next.Motion = *p.Motion
 	}
 	if p.Lang != nil {
-		if !langCode.MatchString(*p.Lang) {
+		if !ValidLang(*p.Lang) {
 			return s.settings, invalid(errLang)
 		}
 		next.Lang = *p.Lang

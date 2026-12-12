@@ -4,6 +4,7 @@
 import { el } from "../ui.js";
 import { th, t } from "../i18n/i18n.js";
 import { pieceSVG } from "../board/board.js";
+import { moveNumber } from "../words.js";
 
 export const LOW = 20000;  // under 20 s a clock turns red and pulses
 export const other = (c) => (c === "w" ? "b" : "w");
@@ -69,7 +70,7 @@ export function statusButton(text, act, { cls = "bk", tip = "" } = {}) {
 // The status line while looking back at ply `viewing` (0: the start) of `sans`, from a start at `startPly`: which
 // move is shown, and Back to the game (data-act "live", End).
 export function lookingBack(s, viewing, startPly, sans) {
-  const move = `${Math.ceil((startPly + viewing) / 2)}${(startPly + viewing) % 2 ? "." : "…"} ${sans[viewing - 1]}`;
+  const move = `${moveNumber(startPly + viewing - 1)} ${sans[viewing - 1]}`;
   // the sentence's <b> is its label
   s.innerHTML = (viewing === 0 ? th("play.status.lookingStart") : th("play.status.lookingAt", { move })) + " ";
   for (const b of s.querySelectorAll("b")) b.replaceWith(el("span", "label faint", b.textContent));
