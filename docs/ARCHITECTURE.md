@@ -336,6 +336,12 @@ web/                 the UI, embedded:
                          Accuracy column, the Analysed and Label filters and the queue's line; ticking
                          rows (shift for a range, all matching), the selection bar (Analyse all selected, favourite, unfavourite, delete),
                          the stars and the Favourites filter
+    librarytable.js      the Library's table drawing: a row, the Accuracy cell, a row's star, the head's sort buttons,
+                         the pager
+    libraryqueue.js      the Library's analysis queue (Queue): the socket's messages, the line under the filters (the
+                         running game and how far, how many wait, the time left, Cancel) and the running row's bar
+    librarysel.js        the Library's selection (Selection): ticking (shift for a range), all matching, the selection
+                         bar (Analyse all selected, favourite, unfavourite, clear, delete), the stars, delete with Undo
     castleboard.js       Home's board: the bottom half of a chessboard across the window over the title, one canvas
                          painted from a timeline (the grid plotted from the click, the squares filling as a ripple,
                          the moves' traces, soft shadows, a line sweeping along the foot into the title; no fade at
@@ -360,6 +366,13 @@ web/                 the UI, embedded:
                          in its place, the cursor and the saved variations mapped both ways, Remove on each block;
                          it knows Analyse only through a host object (tree, cursor, saved, labels, jump, jumpSaved,
                          enterLine, removeVariation), and analyse.js decides what its MoveList shows in tree mode (rule 82 has the cursor's mapping)
+    analysebook.js       Analyse's Book tab (BookTab): the opening's name, Lichess's explorer (masters or Lichess, its
+                         speed chips and rating slider), the studies and Wikibooks page (analysestudy.js), the sign-in
+                         line, the games table and a hovered row's arrow; its answers memoised per position and filters
+    analyseheaders.js    Analyse's game details under the board (event, site, date, result, rated, variant, tournament,
+                         time control, opening, comment, Edit and Delete) and the words for a speed and a Termination
+    analysestrips.js     the players' strips above and below Analyse's board: name, Elo, the pieces captured and the
+                         lead, the clock at the cursor (or whose turn it is)
     study.js             the Study tab (#/study, #/study/<id>, #/study/<id>/<chapter>[/<path>]): picks the shelf, a
                          study's page or the reader by the address (a first argument with "=" is the shelf's filters;
                          a second that is a number is a chapter). It remembers where the tab was left (app.args() in
@@ -443,6 +456,10 @@ web/                 the UI, embedded:
                          remembered, and Lichess's filters are the Book tab's; a position board and opening
                          suggestions), its progress and Stop, the results table with ticks and Add (Top / Recent on a
                          top game), the preview; its two tabs are boardpage.css's bp-tabs / bp-tab
+    searchresults.js     Other games' results table: its rows, the bar over it (Select all / None, Add n games) and
+                         adding them to the library
+    searchpreview.js     Other games' game preview: the board stepping through the moves, its move list, the players
+                         and result, Add this game
     sync.css             the Explorer tab
     progress.js          Progress (#/progress/<filters>): whose games (you, an account, the games played here: tabs),
                          the filters in the address, the coverage line, the contents (jump buttons), the four parts
