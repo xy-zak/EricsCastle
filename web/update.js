@@ -10,7 +10,7 @@
 //   watchUpdates()                        app.js starts it: the state is read, and the toast "Updated to 2026.12.20" is
 //                                         said once the app has restarted by an update this window saw begin
 //
-// The state comes from GET /api/update, then the socket's "update" messages (also the first one of a connection). The
+// The state comes from the socket's "update" messages: the first one of every connection, then one on each change. The
 // app restarts when an update is in place: the socket closes and comes back by itself, and its first message says
 // updatedFrom. This window says so only if it saw the install under way (a window opened later wasn't waiting for it).
 import { api, toast } from "./ui.js";
@@ -18,13 +18,12 @@ import { socket } from "./socket.js";
 import { mb } from "./engine.js";
 import { t } from "./i18n/i18n.js";
 
-let state = null, started = false, seq = 0, installing = false, expecting = false;
+let state = null, started = false, installing = false, expecting = false;
 const subs = new Set();
 
 function set(st) {
   if (!st || typeof st.current !== "string") return;
   state = st;
-  seq++;
   installing = !!st.install;
   if (st.install?.stage === "restart") expecting = true;
   if (expecting && st.updatedFrom && !st.install && st.updatedFrom !== st.current) {
@@ -36,21 +35,12 @@ function set(st) {
   }
 }
 
-// a socket message that arrives while GET /api/update is on its way is newer, so it wins
-async function refresh() {
-  const mine = ++seq;
-  const st = await api("/api/update");
-  if (seq === mine) set(st);
-  return state;
-}
-
 function start() {
   if (started) return;
   started = true;
   socket.on("update", set);
   // the server went while an install was under way: it is restarting, and the next state says which version it is
   socket.on("close", () => { if (installing) expecting = true; });
-  refresh().catch(() => {});
 }
 
 export const update = {
