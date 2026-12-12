@@ -95,11 +95,11 @@ func getJSON(t *testing.T, s *Server, method, url string, want int) map[string]a
 }
 
 func TestUpdateRoutes(t *testing.T) {
-	g := newFakeGitHub(t, "2026.12.20")
-	s, _ := updateServer(t, "2026.12.05", g)
+	g := newFakeGitHub(t, "1.0.1_2026.12.20")
+	s, _ := updateServer(t, "1.0.0_2026.12.05", g)
 
 	m := getJSON(t, s, "GET", "/api/update", 200)
-	if m["current"] != "2026.12.05" || m["release"] != true || m["available"] != false || m["latest"] != "" || m["checkedAt"] != nil || m["canWrite"] != true {
+	if m["current"] != "1.0.0_2026.12.05" || m["release"] != true || m["available"] != false || m["latest"] != "" || m["checkedAt"] != nil || m["canWrite"] != true {
 		t.Errorf("before a check: %v", m)
 	}
 	if g.checks.Load() != 0 {
@@ -107,13 +107,13 @@ func TestUpdateRoutes(t *testing.T) {
 	}
 
 	m = getJSON(t, s, "POST", "/api/update/check", 200)
-	if m["latest"] != "2026.12.20" || m["available"] != true || m["checking"] != false || m["url"] == "" || m["checkedAt"] == nil || m["error"] != nil {
+	if m["latest"] != "1.0.1_2026.12.20" || m["available"] != true || m["checking"] != false || m["url"] == "" || m["checkedAt"] == nil || m["error"] != nil {
 		t.Errorf("after a check: %v", m)
 	}
-	if ua, want := g.userAgnt.Load(), useragent.String("2026.12.05", ""); ua != want {
+	if ua, want := g.userAgnt.Load(), useragent.String("1.0.0_2026.12.05", ""); ua != want {
 		t.Errorf("User-Agent = %q, want %q", ua, want)
 	}
-	if m2 := getJSON(t, s, "GET", "/api/update", 200); m2["latest"] != "2026.12.20" || m2["available"] != true {
+	if m2 := getJSON(t, s, "GET", "/api/update", 200); m2["latest"] != "1.0.1_2026.12.20" || m2["available"] != true {
 		t.Errorf("the state now: %v", m2)
 	}
 
@@ -126,9 +126,9 @@ func TestUpdateRoutes(t *testing.T) {
 }
 
 func TestUpdateFailedCheckIsSaidInGerman(t *testing.T) {
-	g := newFakeGitHub(t, "2026.12.20")
+	g := newFakeGitHub(t, "1.0.1_2026.12.20")
 	g.down = true
-	s, _ := updateServer(t, "2026.12.05", g)
+	s, _ := updateServer(t, "1.0.0_2026.12.05", g)
 	do(s, "PATCH", "/api/settings", `{"lang":"de"}`, jsonHdr)
 	m := getJSON(t, s, "POST", "/api/update/check", 200)
 	if e, _ := m["error"].(string); !strings.Contains(e, "GitHub") || strings.Contains(e, "Couldn't") {
@@ -138,10 +138,10 @@ func TestUpdateFailedCheckIsSaidInGerman(t *testing.T) {
 
 // A development build is told the latest release but never offered it.
 func TestUpdateDevBuild(t *testing.T) {
-	g := newFakeGitHub(t, "2026.12.20")
+	g := newFakeGitHub(t, "1.0.1_2026.12.20")
 	s, exe := updateServer(t, "dev", g)
 	m := getJSON(t, s, "POST", "/api/update/check", 200)
-	if m["release"] != false || m["available"] != false || m["latest"] != "2026.12.20" {
+	if m["release"] != false || m["available"] != false || m["latest"] != "1.0.1_2026.12.20" {
 		t.Errorf("check = %v", m)
 	}
 	getJSON(t, s, "POST", "/api/update/install", http.StatusConflict)
@@ -151,12 +151,12 @@ func TestUpdateDevBuild(t *testing.T) {
 }
 
 func TestUpdateInstallNeedsAnUpdate(t *testing.T) {
-	g := newFakeGitHub(t, "2026.12.20")
-	s, _ := updateServer(t, "2026.12.05", g)
+	g := newFakeGitHub(t, "1.0.1_2026.12.20")
+	s, _ := updateServer(t, "1.0.0_2026.12.05", g)
 	getJSON(t, s, "POST", "/api/update/install", http.StatusConflict) // nothing checked yet
-	g.tag = "2026.12.05"
+	g.tag = "1.0.0_2026.12.05"
 	// the same version as the latest
-	s2, _ := updateServer(t, "2026.12.20", newFakeGitHub(t, "2026.12.20"))
+	s2, _ := updateServer(t, "1.0.1_2026.12.20", newFakeGitHub(t, "1.0.1_2026.12.20"))
 	getJSON(t, s2, "POST", "/api/update/check", 200)
 	getJSON(t, s2, "POST", "/api/update/install", http.StatusConflict)
 }
@@ -164,8 +164,8 @@ func TestUpdateInstallNeedsAnUpdate(t *testing.T) {
 // While a Lichess game is in progress the app can't restart: the install is refused with 409, as the fair-play lock
 // refuses what would help a player; the rest of the update is open.
 func TestUpdateInstallRefusedDuringALichessGame(t *testing.T) {
-	g := newFakeGitHub(t, "2026.12.20")
-	s, exe := updateServer(t, "2026.12.05", g)
+	g := newFakeGitHub(t, "1.0.1_2026.12.20")
+	s, exe := updateServer(t, "1.0.0_2026.12.05", g)
 	getJSON(t, s, "POST", "/api/update/check", 200)
 	lockWith(t, s, eventGame("qf9BRm9Q"))
 	w := do(s, "POST", "/api/update/install", "", jsonHdr)
@@ -181,17 +181,17 @@ func TestUpdateInstallRefusedDuringALichessGame(t *testing.T) {
 
 // The install: 202 at once, the state and progress over the socket, then the file is in place and Restarting closes.
 func TestUpdateInstall(t *testing.T) {
-	g := newFakeGitHub(t, "2026.12.20")
-	s, exe := updateServer(t, "2026.12.05", g)
+	g := newFakeGitHub(t, "1.0.1_2026.12.20")
+	s, exe := updateServer(t, "1.0.0_2026.12.05", g)
 	getJSON(t, s, "POST", "/api/update/check", 200)
 	c, _ := dialWS(t, s)
 	hello := readMsg(t, c, "update", nil)
-	if hello["available"] != true || hello["latest"] != "2026.12.20" {
+	if hello["available"] != true || hello["latest"] != "1.0.1_2026.12.20" {
 		t.Fatalf("a new window is told the state: %v", hello)
 	}
 
 	m := getJSON(t, s, "POST", "/api/update/install", http.StatusAccepted)
-	if m["t"] != nil && m["current"] != "2026.12.05" {
+	if m["t"] != nil && m["current"] != "1.0.0_2026.12.05" {
 		t.Errorf("answer = %v", m)
 	}
 	select {
@@ -209,7 +209,7 @@ func TestUpdateInstall(t *testing.T) {
 		in, _ := m["install"].(map[string]any)
 		return in != nil && in["stage"] == "restart"
 	})
-	if last["current"] != "2026.12.05" {
+	if last["current"] != "1.0.0_2026.12.05" {
 		t.Errorf("the restart message: %v", last)
 	}
 	// a second install while it waits to restart is refused
@@ -217,8 +217,8 @@ func TestUpdateInstall(t *testing.T) {
 }
 
 func TestUpdateInstallFailureIsTold(t *testing.T) {
-	g := newFakeGitHub(t, "2026.12.20")
-	s, exe := updateServer(t, "2026.12.05", g)
+	g := newFakeGitHub(t, "1.0.1_2026.12.20")
+	s, exe := updateServer(t, "1.0.0_2026.12.05", g)
 	other, _, _ := ed25519.GenerateKey(rand.Reader)
 	s.UseUpdater(update.Options{API: g.srv.URL, Key: other, Exe: exe}) // a release signed by another key
 	getJSON(t, s, "POST", "/api/update/check", 200)
@@ -240,23 +240,23 @@ func TestUpdateInstallFailureIsTold(t *testing.T) {
 
 // A window that connects after an update is told which version this one was updated from.
 func TestUpdateSocketSaysItWasUpdated(t *testing.T) {
-	g := newFakeGitHub(t, "2026.12.20")
-	t.Setenv(update.EnvUpdated, "2026.12.05")
-	s, _ := updateServer(t, "2026.12.20", g)
+	g := newFakeGitHub(t, "1.0.1_2026.12.20")
+	t.Setenv(update.EnvUpdated, "1.0.0_2026.12.05")
+	s, _ := updateServer(t, "1.0.1_2026.12.20", g)
 	c, _ := dialWS(t, s)
-	if m := readMsg(t, c, "update", nil); m["updatedFrom"] != "2026.12.05" || m["current"] != "2026.12.20" {
+	if m := readMsg(t, c, "update", nil); m["updatedFrom"] != "1.0.0_2026.12.05" || m["current"] != "1.0.1_2026.12.20" {
 		t.Errorf("update message = %v", m)
 	}
 	// started again by a rollback (the same version): nothing to announce
-	s2, _ := updateServer(t, "2026.12.05", g)
+	s2, _ := updateServer(t, "1.0.0_2026.12.05", g)
 	if m := getJSON(t, s2, "GET", "/api/update", 200); m["updatedFrom"] != nil {
 		t.Errorf("a restart at the same version says it was updated: %v", m)
 	}
 }
 
 func TestStartUpdateCheckObeysTheSetting(t *testing.T) {
-	g := newFakeGitHub(t, "2026.12.20")
-	s, _ := updateServer(t, "2026.12.05", g)
+	g := newFakeGitHub(t, "1.0.1_2026.12.20")
+	s, _ := updateServer(t, "1.0.0_2026.12.05", g)
 	do(s, "PATCH", "/api/settings", `{"checkUpdates":false}`, jsonHdr)
 	s.StartUpdateCheck(20 * time.Millisecond)
 	time.Sleep(300 * time.Millisecond)

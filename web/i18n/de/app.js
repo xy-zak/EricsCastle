@@ -147,6 +147,7 @@ export default {
   "app.update.stage.restart": "Startet neu",
   // der Toast, wenn die App nach einem Update neu gestartet ist
   "app.update.done": "Auf {version} aktualisiert",
+  "app.versionDated": "{number} ({date})",
   "app.engine.carriesOn": "Stockfish wird weiter heruntergeladen. Die Einstellungen zeigen, wie weit es ist.",
   "app.engine.ready": "{name} ist bereit.",
 

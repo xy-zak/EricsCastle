@@ -12,7 +12,7 @@
 import { S, app, THEMES, MOTIONS, PRESETS, languages, fairLocked } from "../state.js";
 import { api, ask, dropdown, esc, toast } from "../ui.js";
 import { onEngine, ensureEngine, progressWords, mb } from "../engine.js";
-import { onUpdate, checkForUpdates, installUpdate, updateWords } from "../update.js";
+import { onUpdate, checkForUpdates, installUpdate, updateWords, versionName } from "../update.js";
 import { ACTIVE } from "../accounts.js";
 import { loadAccount, onAccount, signOut, startSignin } from "../lichess.js";
 import { isoDate, longDate, resultText, ago } from "../words.js";
@@ -84,7 +84,7 @@ export default {
       </div>
       <h2 class="bar" id="set-update-h">${th("app.set.update")}</h2>
       <div class="pad set-rows" id="set-update">
-        <div class="set-row"><span class="label faint">${th("app.set.thisVersion")}</span><span class="num" data-upd-version>${esc(S.info.version)}</span><p class="faint">${esc(S.info.os)} · ${esc(S.info.arch)}</p></div>
+        <div class="set-row"><span class="label faint">${th("app.set.thisVersion")}</span><span class="num" data-upd-version>${esc(versionName(S.info.version, true))}</span><p class="faint">${esc(S.info.os)} · ${esc(S.info.arch)}</p></div>
         <div class="set-row"><span class="label faint">${th("app.set.latest")}</span><div class="set-eng-state" data-upd-latest role="status"></div><div class="set-eng-note" data-upd-note></div></div>
         <div class="set-row" data-upd-row hidden><span class="label faint">${th("app.set.updateRow")}</span><div class="set-eng-state" data-upd-state></div><div class="set-eng-note" data-upd-state-note></div></div>
         <div class="set-row"><span class="label faint">${th("app.set.checkUpdates")}</span><label class="check" data-tip="${esc(t("app.set.checkUpdatesBox"))}"><input type="checkbox" data-set="checkUpdates"> ${th("app.set.checkUpdatesBox")}</label><p class="faint">${th("app.set.checkUpdatesNote")}</p></div>
@@ -351,14 +351,14 @@ export default {
     function drawUpdate(st) {
       upd = st;
       if (updDead || !st) return;
-      $("[data-upd-version]").textContent = st.current;  // the program's own word: this window may have been open through an update
+      $("[data-upd-version]").textContent = versionName(st.current, true);  // the program's own word: this window may have been open through an update
       const installing = !!st.install;
       // the latest version, and when it was looked for
       updLatest.replaceChildren();
       const out = st.available || st.noFile;
       if (st.checking) updLatest.append(para(null, t("app.set.checking")));
       else if (st.latest) {
-        const line = para(null, t(out ? "app.set.latestOut" : st.release ? "app.set.latestSame" : "app.set.latestDev", { version: st.latest }));
+        const line = para(null, t(out ? "app.set.latestOut" : st.release ? "app.set.latestSame" : "app.set.latestDev", { version: versionName(st.latest, true) }));
         const page = httpsLink(t("app.set.releasePage"), st.url);
         if (page && (out || !st.release)) line.append(" ", page);
         updLatest.append(line);
@@ -391,7 +391,7 @@ export default {
         if (page) updStateNote.append(page);
       } else if (st.available) {
         const locked = fairLocked();
-        updState.append(updButton(t("app.set.updateButton", { version: st.latest }), "install", t("app.set.updateTip"), locked || updBusy));
+        updState.append(updButton(t("app.set.updateButton", { version: versionName(st.latest) }), "install", t("app.set.updateTip"), locked || updBusy));
         updStateNote.append(para("faint", t(locked ? "app.set.updateFair" : "app.set.updateNote")));
       } else if (st.noFile) {
         updState.append(para("faint", t("app.set.updateNoFile")));

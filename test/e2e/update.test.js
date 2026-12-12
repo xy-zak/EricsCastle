@@ -28,7 +28,9 @@ if (!DEV || !fs.existsSync(DEV)) {
 const ROOT = path.resolve(__dirname, '../..');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ericscastle-update-'));
 const PORT = 8800;
-const OLD = '2026.01.01', NEW = '2026.02.01';
+const OLD = '1.0.0_2026.01.01', NEW = '1.1.0_2026.02.01';
+// as the page says them: the number, and on Home's version line and This version, the number and the day
+const OLD_LONG = '1.0.0 (1 Jan 2026)', NEW_LONG = '1.1.0 (1 Feb 2026)';
 const goenv = (k) => execFileSync('go', ['env', k]).toString().trim();
 const GOOS = goenv('GOOS'), GOARCH = goenv('GOARCH');
 const ASSET = `ericscastle-${GOOS}-${GOARCH}${GOOS === 'windows' ? '.exe' : ''}`;
@@ -125,11 +127,11 @@ const atEnd = (page) => page.evaluate(() => Math.ceil(scrollY + innerHeight) >= 
     ok(/Not looked for yet/.test(await text(page, '[data-upd-latest]')) && await page.isVisible('[data-upd="check"]'), 'before any check: Not looked for yet, and the Check for updates button is there (the check on start is off)');
     ok(/development build/.test(await text(page, '[data-upd-state]')) && !(await page.$('[data-upd="install"]')), 'dev build: it says so and offers no install');
     await page.click('[data-upd="check"]');
-    await until(async () => /latest release is 2026\.02\.01/.test(await text(page, '[data-upd-latest]')), 8000);
-    ok(/The latest release is 2026\.02\.01/.test(await text(page, '[data-upd-latest]')), 'after Check for updates: the latest release is shown: ' + await text(page, '[data-upd-latest]'));
-    ok(await page.getAttribute('[data-upd-latest] a', 'href') === 'https://github.com/xy-zak/EricsCastle/releases/tag/v2026.02.01', 'with a link to its page');
+    await until(async () => /latest release is 1\.1\.0 \(1 Feb 2026\)/.test(await text(page, '[data-upd-latest]')), 8000);
+    ok(/The latest release is 1\.1\.0 \(1 Feb 2026\)/.test(await text(page, '[data-upd-latest]')), 'after Check for updates: the latest release is shown: ' + await text(page, '[data-upd-latest]'));
+    ok(await page.getAttribute('[data-upd-latest] a', 'href') === 'https://github.com/xy-zak/EricsCastle/releases/tag/v1.1.0_2026.02.01', 'with a link to its page');
     ok(/Checked just now/.test(await text(page, '[data-upd-note]')), 'and when it was looked for: ' + await text(page, '[data-upd-note]'));
-    ok(!(await page.$('[data-upd="install"]')), 'no Update button for a development build, though 2026.02.01 is newer');
+    ok(!(await page.$('[data-upd="install"]')), 'no Update button for a development build, though 1.1.0 is newer');
     const bad = await request(s.url, 'api/update/install', { method: 'POST', body: {} });
     ok(bad.status === 409, 'the server refuses to install over a development build: ' + bad.status);
     ok(gh.agents.every((a) => a === 'EricsCastle/dev (+https://github.com/xy-zak/EricsCastle)'), 'the check carries the app and its version and nothing personal: ' + gh.agents[0]);
@@ -148,10 +150,10 @@ const atEnd = (page) => page.evaluate(() => Math.ceil(scrollY + innerHeight) >= 
     await gotoView(page, s.url, '#/home', '[data-version]');
     await wait(7500); // longer than the delay of the check on start
     ok(gh.hits === 0, 'with the check on start off nothing asks GitHub by itself: ' + gh.hits + ' requests');
-    ok(await text(page, '[data-version]') === 'Version ' + OLD, 'Home: ' + await text(page, '[data-version]'));
+    ok(await text(page, '[data-version]') === 'Version ' + OLD_LONG, 'Home: ' + await text(page, '[data-version]'));
     await gotoView(page, s.url, '#/settings/update', '#set-update-h');
     ok(!(await page.isChecked('input[data-set="checkUpdates"]')), 'the Check on start box is off, as the setting says');
-    ok(await text(page, '[data-upd-version]') === OLD, 'This version: ' + OLD);
+    ok(await text(page, '[data-upd-version]') === OLD_LONG, 'This version: ' + OLD_LONG);
     ok(await page.isVisible('[data-upd="check"]'), 'Check for updates is there with the check on start off');
     ok(!(await page.isVisible('[data-upd-row]')), 'nothing to install, so no Update row');
 
@@ -164,14 +166,14 @@ const atEnd = (page) => page.evaluate(() => Math.ceil(scrollY + innerHeight) >= 
     // a new version
     gh.tag = NEW;
     await page.click('[data-upd="check"]');
-    await until(async () => /2026\.02\.01 is out/.test(await text(page, '[data-upd-latest]')), 8000);
-    ok(/2026\.02\.01 is out/.test(await text(page, '[data-upd-latest]')), 'a new version: ' + await text(page, '[data-upd-latest]'));
-    ok(await page.getAttribute('[data-upd-latest] a', 'href') === 'https://github.com/xy-zak/EricsCastle/releases/tag/v2026.02.01' && await page.getAttribute('[data-upd-latest] a', 'target') === '_blank', 'with the release page, in a new tab');
-    ok(await page.isVisible('[data-upd="install"]') && await text(page, '[data-upd="install"]') === 'Update to 2026.02.01 and restart', 'the Update button: ' + await text(page, '[data-upd="install"]'));
+    await until(async () => /1\.1\.0 \(1 Feb 2026\) is out/.test(await text(page, '[data-upd-latest]')), 8000);
+    ok(/1\.1\.0 \(1 Feb 2026\) is out/.test(await text(page, '[data-upd-latest]')), 'a new version: ' + await text(page, '[data-upd-latest]'));
+    ok(await page.getAttribute('[data-upd-latest] a', 'href') === 'https://github.com/xy-zak/EricsCastle/releases/tag/v1.1.0_2026.02.01' && await page.getAttribute('[data-upd-latest] a', 'target') === '_blank', 'with the release page, in a new tab');
+    ok(await page.isVisible('[data-upd="install"]') && await text(page, '[data-upd="install"]') === 'Update to 1.1.0 and restart', 'the Update button: ' + await text(page, '[data-upd="install"]'));
     ok(!(await page.locator('[data-upd="install"]').isDisabled()), 'it is enabled');
     // Home follows, and its link goes to the section
     await gotoView(page, s.url, '#/home', '[data-version]');
-    ok(await text(page, '[data-version]') === 'Version 2026.01.01 · Update to 2026.02.01', 'Home: ' + await text(page, '[data-version]'));
+    ok(await text(page, '[data-version]') === 'Version ' + OLD_LONG + ' · Update to 1.1.0', 'Home: ' + await text(page, '[data-version]'));
     ok(await page.getAttribute('.home-update', 'href') === '#/settings/update', 'its link is #/settings/update');
     await page.click('.home-update');
     await page.waitForSelector('#set-update-h');
@@ -186,7 +188,7 @@ const atEnd = (page) => page.evaluate(() => Math.ceil(scrollY + innerHeight) >= 
     ok(/Couldn't look for a new version: GitHub answered 500/.test(await text(page, '[data-upd-note]')), 'a failed check says why: ' + await text(page, '[data-upd-note]'));
     ok(await page.isVisible('[data-upd="check"]') && !(await page.locator('[data-upd="check"]').isDisabled()), 'and Check for updates tries again');
     await gotoView(page, s.url, '#/home', '[data-version]');
-    ok(await text(page, '[data-version]') === 'Version 2026.01.01 · Update to 2026.02.01', 'Home is quiet about it (the earlier answer stays): ' + await text(page, '[data-version]'));
+    ok(await text(page, '[data-version]') === 'Version ' + OLD_LONG + ' · Update to 1.1.0', 'Home is quiet about it (the earlier answer stays): ' + await text(page, '[data-version]'));
     gh.status = 0;
 
     // a release with no file for this computer
@@ -194,10 +196,10 @@ const atEnd = (page) => page.evaluate(() => Math.ceil(scrollY + innerHeight) >= 
     await gotoView(page, s.url, '#/settings', '#set-update-h');
     await page.click('[data-upd="check"]');
     await until(async () => /no update for this computer/i.test(await text(page, '[data-upd-state]')), 8000);
-    ok(/2026\.02\.01 is out/.test(await text(page, '[data-upd-latest]')) && /There is no update for this computer/.test(await text(page, '[data-upd-state]')) && !(await page.$('[data-upd="install"]')),
+    ok(/1\.1\.0 \(1 Feb 2026\) is out/.test(await text(page, '[data-upd-latest]')) && /There is no update for this computer/.test(await text(page, '[data-upd-state]')) && !(await page.$('[data-upd="install"]')),
       'a release without this computer\'s file: no update for this computer, no button: ' + await text(page, '[data-upd-state]'));
     await gotoView(page, s.url, '#/home', '[data-version]');
-    ok(await text(page, '[data-version]') === 'Version ' + OLD, 'Home offers no link then: ' + await text(page, '[data-version]'));
+    ok(await text(page, '[data-version]') === 'Version ' + OLD_LONG, 'Home offers no link then: ' + await text(page, '[data-version]'));
     gh.hide.clear();
 
     // a folder that can't be written to (not as root, which can write anywhere)
@@ -208,7 +210,7 @@ const atEnd = (page) => page.evaluate(() => Math.ceil(scrollY + innerHeight) >= 
         await page.click('[data-upd="check"]');
         await until(async () => /can't be written to/.test(await text(page, '[data-upd-state]')), 8000);
         ok(/can't be written to/.test(await text(page, '[data-upd-state]')) && !(await page.$('[data-upd="install"]')), 'a folder that can\'t be written to: it says so, with no button: ' + await text(page, '[data-upd-state]'));
-        ok(await page.getAttribute('[data-upd-state-note] a', 'href') === 'https://github.com/xy-zak/EricsCastle/releases/tag/v2026.02.01', 'and links to the release page to download it by hand');
+        ok(await page.getAttribute('[data-upd-state-note] a', 'href') === 'https://github.com/xy-zak/EricsCastle/releases/tag/v1.1.0_2026.02.01', 'and links to the release page to download it by hand');
       } finally {
         fs.chmodSync(path.dirname(relBin), 0o755);
       }
@@ -236,9 +238,9 @@ const atEnd = (page) => page.evaluate(() => Math.ceil(scrollY + innerHeight) >= 
     gh.hits = 0;
     s = await app(relBin, 'start', PORT + 2);
     await gotoView(page, s.url, '#/home', '[data-version]');
-    ok(await text(page, '[data-version]') === 'Version ' + OLD, 'at the start Home says only the version');
+    ok(await text(page, '[data-version]') === 'Version ' + OLD_LONG, 'at the start Home says only the version');
     await page.waitForSelector('.home-update', { timeout: 15000 });
-    ok(await text(page, '[data-version]') === 'Version 2026.01.01 · Update to 2026.02.01' && gh.hits === 1, 'the check a few seconds after the start puts "Update to 2026.02.01" on the open Home, with one request: ' + gh.hits);
+    ok(await text(page, '[data-version]') === 'Version ' + OLD_LONG + ' · Update to 1.1.0' && gh.hits === 1, 'the check a few seconds after the start puts "Update to 1.1.0" on the open Home, with one request: ' + gh.hits);
     await s.stop();
     ok(errors.length === 0, 'still no errors: ' + errors.join(' | '));
 
@@ -261,7 +263,7 @@ const atEnd = (page) => page.evaluate(() => Math.ceil(scrollY + innerHeight) >= 
       ok(imp.status === 200 && before >= 1, 'a game is in the library before the update: ' + before);
       await gotoView(page, s.url, '#/settings/update', '#set-update-h');
       await page.waitForSelector('[data-upd="install"]', { timeout: 15000 }); // the check on start finds it
-      ok(/Update to 2026\.02\.01 and restart/.test(await text(page, '[data-upd="install"]')), 'the check on start found it: ' + await text(page, '[data-upd="install"]'));
+      ok(/Update to 1\.1\.0 and restart/.test(await text(page, '[data-upd="install"]')), 'the check on start found it: ' + await text(page, '[data-upd="install"]'));
       restarting = true;
       await page.click('[data-upd="install"]'); // nothing running or queued: it doesn't ask
       const version = async () => {
@@ -269,14 +271,14 @@ const atEnd = (page) => page.evaluate(() => Math.ceil(scrollY + innerHeight) >= 
       };
       await until(async () => (await version()) === NEW, 60000, 60);
       ok((await version()) === NEW, 'the server came back as ' + NEW);
-      await until(async () => /Updated to 2026\.02\.01/.test(await toast(page)), 30000);
-      ok(/Updated to 2026\.02\.01/.test(await toast(page)), 'the page, reconnected by itself, says: ' + await toast(page));
+      await until(async () => /Updated to 1\.1\.0/.test(await toast(page)), 30000);
+      ok(/Updated to 1\.1\.0/.test(await toast(page)), 'the page, reconnected by itself, says: ' + await toast(page));
       await until(() => !fs.existsSync(exe + '.old'), 15000);
       ok(!fs.existsSync(exe + '.old'), 'the .old file is gone');
       ok(fs.readFileSync(exe).equals(fs.readFileSync(newBin)), "the program's file is now the new build");
       ok((fs.statSync(exe).mode & 0o111) !== 0, 'and executable');
       ok(fs.readdirSync(path.dirname(exe)).join() === 'ericscastle', 'nothing else is left beside it: ' + fs.readdirSync(path.dirname(exe)).join());
-      ok(/Updated: restarting/.test(s.out()) && /ERIC'S CASTLE 2026\.02\.01/.test(s.out()), 'the same console shows the restart and the new banner');
+      ok(/Updated: restarting/.test(s.out()) && /ERIC'S CASTLE 1\.1\.0_2026\.02\.01/.test(s.out()), 'the same console shows the restart and the new banner');
       ok((() => { try { process.kill(pid, 0); return true; } catch { return false; } })(), 'it is the same process (exec): pid ' + pid + ' still runs');
       const info = (await request(s.url, 'api/update')).body;
       ok(info.current === NEW && info.updatedFrom === OLD && info.available === false, 'the server says it was updated from ' + OLD + ': ' + JSON.stringify({ c: info.current, f: info.updatedFrom }));
@@ -284,10 +286,10 @@ const atEnd = (page) => page.evaluate(() => Math.ceil(scrollY + innerHeight) >= 
       restarting = false;
       await page.reload();
       await page.waitForSelector('#set-update-h');
-      await until(async () => (await text(page, '[data-upd-version]')) === NEW, 5000);
-      ok(await text(page, '[data-upd-version]') === NEW && !(await page.isVisible('[data-upd-row]')), 'Settings, reloaded, shows the new version and nothing more to install');
+      await until(async () => (await text(page, '[data-upd-version]')) === NEW_LONG, 5000);
+      ok(await text(page, '[data-upd-version]') === NEW_LONG && !(await page.isVisible('[data-upd-row]')), 'Settings, reloaded, shows the new version and nothing more to install');
       await gotoView(page, s.url, '#/home', '[data-version]');
-      ok(await text(page, '[data-version]') === 'Version ' + NEW, 'Home: ' + await text(page, '[data-version]'));
+      ok(await text(page, '[data-version]') === 'Version ' + NEW_LONG, 'Home: ' + await text(page, '[data-version]'));
       ok(errors.length === 0, 'no errors through the whole update: ' + errors.join(' | '));
       await s.stop();
     }

@@ -12,7 +12,7 @@
 import { api, esc, motion } from "../ui.js";
 import { longDate, ago } from "../words.js";
 import { socket } from "../socket.js";
-import { onUpdate } from "../update.js";
+import { onUpdate, versionName } from "../update.js";
 import { S } from "../state.js";
 import { ENDED } from "../accounts.js";
 import { board, WAVE_SPEED } from "./castleboard.js";
@@ -134,13 +134,13 @@ function summary(p, signal) {
   load();
 }
 
-// ── the version under it, small and faint: "Version 2026.12.05", and when the last check found a newer one,
-//    "Version 2026.12.05 · Update to 2026.12.20" with that part a link to Settings' Updates section; the check ends
+// ── the version under it, small and faint: "Version 1.0.0 (12 Dec 2026)", and when the last check found a newer one,
+//    "Version 1.0.0 (12 Dec 2026) · Update to 1.0.1" with that part a link to Settings' Updates section; the check ends
 //    a few seconds after the start, and the socket says so ──
 function version(p, signal) {
   const draw = (st) => {
-    const parts = [esc(t("app.home.version", { version: st?.current || S.info?.version || "" }))];
-    if (st?.available) parts.push(`<a class="home-update" href="#/settings/update" data-tip="${esc(t("app.home.updateTip"))}">${esc(t("app.home.updateTo", { version: st.latest }))}</a>`);
+    const parts = [esc(t("app.home.version", { version: versionName(st?.current || S.info?.version || "", true) }))];
+    if (st?.available) parts.push(`<a class="home-update" href="#/settings/update" data-tip="${esc(t("app.home.updateTip"))}">${esc(t("app.home.updateTo", { version: versionName(st.latest) }))}</a>`);
     const html = parts.join(SEP);
     if (p.dataset.html !== html) {
       p.innerHTML = html;

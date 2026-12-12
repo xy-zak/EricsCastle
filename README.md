@@ -43,7 +43,7 @@ Put it in its own folder, for example `Documents/EricsCastle/`, and start it:
 The app opens in your browser, and a console window shows its address:
 
 ```
-  ERIC'S CASTLE 2026.12.03
+  ERIC'S CASTLE 1.0.0_2026.12.12
 
   Open           http://localhost:8484/
   Data folder    /Users/you/Documents/EricsCastle/data
@@ -53,7 +53,7 @@ Close the console window, or press Ctrl+C, to stop it. Everything is saved as yo
 
 ### Updates
 
-The app looks for a new version a few seconds after it starts, and says so on Home ("Version 2026.12.05 · Update to 2026.12.20") and in *Settings → Updates*. Nothing is installed by itself: *Update to … and restart* in Settings downloads the file for your computer from the latest [release](https://github.com/xy-zak/EricsCastle/releases), checks that it is signed by the release key and matches its SHA-256, puts it in place of the running program and restarts it, in the same window, with your data as it was. *Check for updates* asks again whenever you like; *Check on start* turns the automatic look off (it asks GitHub, and sends only the app's name and version). If the program's folder can't be written to (installed where only an administrator can change it), Settings says so and links to the release to download by hand, and a development build is never offered an update.
+The app looks for a new version a few seconds after it starts, and says so on Home ("Version 1.0.0 (12 Dec 2026) · Update to 1.0.1") and in *Settings → Updates*. Nothing is installed by itself: *Update to … and restart* in Settings downloads the file for your computer from the latest [release](https://github.com/xy-zak/EricsCastle/releases), checks that it is signed by the release key and matches its SHA-256, puts it in place of the running program and restarts it, in the same window, with your data as it was. *Check for updates* asks again whenever you like; *Check on start* turns the automatic look off (it asks GitHub, and sends only the app's name and version). If the program's folder can't be written to (installed where only an administrator can change it), Settings says so and links to the release to download by hand, and a development build is never offered an update.
 
 ### Options
 
@@ -84,7 +84,7 @@ You need [Go](https://go.dev/dl/) 1.25 or newer.
 ```sh
 go run ./cmd/ericscastle          # run while developing (data/ in the current folder)
 go test ./...                     # Go tests (browser tests: test/e2e, see docs/ARCHITECTURE.md)
-scripts/build.sh [version]        # all six platforms into dist/ (macOS/Linux; scripts\build.ps1 on Windows)
+scripts/build.sh [version]        # all six platforms into dist/ (macOS/Linux; scripts\build.ps1 on Windows); a release: scripts/release.sh (docs/RELEASE.md)
 scripts/smoke.sh                  # starts this computer's build and checks it works, on an empty data folder
 ```
 

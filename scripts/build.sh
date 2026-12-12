@@ -3,10 +3,10 @@
 # SHA-256, names only, sorted) and signs it with the release key (dist/SHA256SUMS.sig), which the app checks before it
 # installs an update. The key is the file ERICSCASTLE_SIGN_KEY names, else ~/.config/ericscastle/release.ed25519
 # (docs/RELEASE.md). Without it the build is for testing only: it can't be released.
-# Usage: scripts/build.sh [version]
+# Usage: scripts/build.sh [version]   (a release version is "1.0.1_2026.12.20"; scripts/release.sh picks it. Default: dev)
 set -eu
 cd "$(dirname "$0")/.."
-VERSION="${1:-$(date +%Y.%m.%d)}"
+VERSION="${1:-dev}"
 mkdir -p dist
 rm -f dist/SHA256SUMS dist/SHA256SUMS.sig  # never a signature left over from another build
 names=""

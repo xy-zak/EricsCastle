@@ -3,7 +3,7 @@
 # installs an update. The key is the file ERICSCASTLE_SIGN_KEY names, else ~\.config\ericscastle\release.ed25519
 # (docs/RELEASE.md). Without it the build is for testing only: it can't be released.
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\build.ps1 [version]
-param([string]$Version = (Get-Date -Format "yyyy.MM.dd"))
+param([string]$Version = "dev")  # a release version is "1.0.1_2026.12.20" (scripts/release.sh picks it on the Pi)
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 New-Item -ItemType Directory -Force -Path dist | Out-Null
