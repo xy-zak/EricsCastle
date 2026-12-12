@@ -7,6 +7,9 @@
 //   group    optional: the name of the suite whose server and data folder this one shares (tour: "library"); the suite
 //            it names comes first. Without it the suite has its own server
 //   engine   optional: true when the suite needs a real engine (its server is given the dev Stockfish: 1 thread, 32 MB)
+//   own      optional: true when the suite starts its servers itself (it needs programs of other versions and an
+//            environment of its own, as update does): run.js starts no server for it and gives it, as its first
+//            argument, the path of the program it built (version "dev") instead of a server's address
 //   sites    optional: true when its server asks the fake sites (fakesites.js: Lichess, Chess.com, the explorer, the
 //            tablebase, Wikibooks), whose address the suite gets as its second argument. run.js starts the fakes for
 //            it, and a change to fakesites.js selects it
@@ -187,6 +190,13 @@ const SUITES = {
     sites: true, timeout: 100,
     web: ["web/views/analyse.js", "web/views/analysestudy.js", "web/wikibooks.js"],
     paths: ["web/views/analyse.css", "internal/study/", "internal/pgn/", "internal/wikibooks/", "internal/fetchcache/", "internal/server/wikibooks.go", "internal/server/study.go", "internal/store/studies.go", "internal/explorer/", "internal/fetchcache/", "internal/lichess/", "internal/server/explorer.go", "internal/server/auth.go", "internal/store/auth.go", "test/e2e/fakesites.js"],
+  },
+  // updates from the app: the Home line and Settings' Updates section against a fake GitHub, and one real update on Linux
+  // (an old and a new build, the new one served from a fake release signed by a test key). It starts its own servers
+  update: {
+    own: true, timeout: 420,
+    web: ["web/views/home.js", "web/views/settings.js", "web/update.js"],
+    paths: ["internal/update/", "internal/server/update.go", "internal/store/settings.go", "internal/server/ws.go"],
   },
   // Analyse's move panel for a game with its own variations and comments (the game payload's tree, drawn with MoveTree)
   analysetree: {

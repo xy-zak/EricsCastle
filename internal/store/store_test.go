@@ -187,3 +187,25 @@ func mustOpen(t *testing.T, dir string) *Store {
 	}
 	return s
 }
+
+// Looking for updates on start is on unless turned off: a config.json from before the setting keeps it on, and the
+// choice is saved.
+func TestCheckUpdatesDefaultsOnAndSaves(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, configFile), []byte(`{"theme":"dark"}`), 0o644)
+	s, _ := Open(dir)
+	if !s.Settings().CheckUpdates {
+		t.Fatal("a config.json without checkUpdates should check for updates")
+	}
+	got, err := s.UpdateSettings(SettingsPatch{CheckUpdates: ptr(false)})
+	if err != nil || got.CheckUpdates {
+		t.Fatalf("after turning it off: %+v, %v", got, err)
+	}
+	again, _ := Open(dir)
+	if again.Settings().CheckUpdates || again.Settings().Theme != "dark" {
+		t.Fatalf("reloaded = %+v, want checkUpdates off and the theme kept", again.Settings())
+	}
+	if got, _ := again.UpdateSettings(SettingsPatch{Theme: ptr("light")}); got.CheckUpdates {
+		t.Fatal("a patch that leaves checkUpdates out turned it back on")
+	}
+}

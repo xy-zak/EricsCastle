@@ -10,6 +10,7 @@ Where the code differs from [PLAN.md](PLAN.md), milestone by milestone: the choi
 - **M6:** sign-in is a POST from the page, so it works behind Tailscale; the server enforces the fair-play lock; bullet is handed to lichess.org.
 - **M7:** see its section at the end.
 - **M8, the Study tab:** see its section at the end (it is planned in [STUDY.md](STUDY.md)).
+- **Updates from the app:** see the last section (planned in [UPDATES.md](UPDATES.md)).
 - **After M7 (UI tweaks):** green and red action rules, range sliders, sign-in in Settings, Other games by name or position, Library pages, a calmer Analyse, captured pieces in Play, an analysis queue that says how long it has left, and Analyse game that starts at once.
 
 ---
@@ -224,3 +225,18 @@ A third pass did what was left. One fetch-and-cache package, `internal/fetchcach
 - **"The strongest you've beaten"** is a milestone of kind `bot` (the first win against the strongest engine you've beaten, strongest by Elo to the nearest 100 or 300 a level), so `bots` (the record against each engine) is no longer sent.
 - **The sunburst and the radar** keep their size (the sunburst up to 560 px), alone in their row with their key beside them: the sunburst's is what its shades mean and the line so far, the radar's is the two periods. The other charts take the page's width; the heights of the wide ones are a little taller from 900 px (calendar squares up to 22 px, the hours' rows 30 px, the rating, flow, accuracy, panic and session charts 250–300 px) and fixed, so nothing grows with the window.
 - **Removed from `/api/stats/progress`**: `endings`, `lengths`, `bots`, `openings.exits`, `habits.moves`, `habits.median`, and `sessions.after`'s `first`, `draw` and `loss`. **Kept** though a cut panel drew them: `labels` (Then and now's blunders row reads it) and `habits.mates` / `matedBy` (the year in review and the mates' pieces). Strings of the cut panels are removed from both languages, and with `progress.ending.*` the catalog test no longer asks for a word for every ending.
+
+## Updates from the app
+
+[UPDATES.md](UPDATES.md) is the plan; this is where the build differs from it, and what it leaves open.
+
+- **SHA256SUMS and its signature are fetched and checked before the program.** The plan lists the program first; the signature and the list are 64 KB each, so checking them first costs nothing and a release signed by another key is refused before 80 MB are downloaded. The program's SHA-256 is still checked against its line before anything is touched.
+- **The fair-play lock is asked twice**: when the button is pressed (409) and again just before the swap, since a download can take minutes and a Lichess game may begin in them.
+- **A failed check keeps the last answer.** The error is said in Settings, but Home keeps "Update to …" and the button stays, so a flaky connection doesn't take back an update that was found.
+- **The state is the server's, and so are its words.** `GET /api/update` and the socket's `update` message carry the sentences already said in the person's language (`error`, `installError`); the page only chooses what to show. `canWrite` is looked at again at every check and at the install.
+- **The toast is global.** `web/update.js` is started by `app.js` (the one change to the shell), so "Updated to …" shows on whichever view is open, but only in a window that saw the install begin (or the socket drop while it ran): a window opened later isn't told news. After a restart that comes back at the version it left (the rollback) nothing is said.
+- **The open page isn't reloaded after the restart.** Its scripts are the old version's until it is reloaded; Home's line and Settings' "This version" read the version from the update state, so they are right at once. If a version ever changes the API in a way an old page can't use, the page should reload itself once after an update; nothing needs it yet.
+- **The confirmation's words about the analysis queue** say what is true: the analysis stops, auto-analyse picks up what is left after the restart, and games queued by hand need asking for again (the plan's "carries on after the restart" holds only for auto-analyse).
+- **`relsign` refuses a key that isn't the compiled-in one** (a release signed with another key would be refused by every copy of the app), and `ERICSCASTLE_SIGN_KEY` is the *path* of the key file, as in the plan, not the key itself.
+- **The browser suite starts its own servers** (`own: true` in `suites.js`: run.js builds the dev program, starts no server and passes the program's path), because each state needs a program of its own version and environment. The real update is run on Linux only. Not covered in the browser: the button disabled during a Lichess game and the confirmation when something would be cut short (the 409 is covered in Go; the dialog follows `analysis/queue` and `players`, which the suite doesn't run).
+- **Not run anywhere but Linux:** the Windows restart (a new process in the same console, then the old one exits), the retries of the renames there, and the Mac's behaviour with the replaced file. They compile (`GOOS=windows`, `darwin`), and RELEASE.md's checklist has the by-hand row.

@@ -37,7 +37,7 @@ Put it in its own folder, for example `Documents/EricsCastle/`, and start it:
   xattr -d com.apple.quarantine ericscastle-darwin-arm64
   ./ericscastle-darwin-arm64
   ```
-  The first line makes the downloaded file runnable. The second tells macOS it's safe, since the app isn't signed. After that, double-click the file in Finder: it opens in a Terminal window. A new version needs these steps once again.
+  The first line makes the downloaded file runnable. The second tells macOS it's safe, since the app isn't signed. After that, double-click the file in Finder: it opens in a Terminal window. These steps are needed for the first download only: a new version updates itself from Settings (below), and a file the app downloads itself isn't stopped by macOS.
 - **Linux:** `chmod +x ericscastle-linux-amd64 && ./ericscastle-linux-amd64`
 
 The app opens in your browser, and a console window shows its address:
@@ -50,6 +50,10 @@ The app opens in your browser, and a console window shows its address:
 ```
 
 Close the console window, or press Ctrl+C, to stop it. Everything is saved as you go, in the `data` folder next to the program. Eric's Castle only answers on this computer: nothing on your network can reach it. The first time you turn the engine on or play the bot, it offers to download Stockfish (about 80 MB) from its official release.
+
+### Updates
+
+The app looks for a new version a few seconds after it starts, and says so on Home ("Version 2026.12.05 · Update to 2026.12.20") and in *Settings → Updates*. Nothing is installed by itself: *Update to … and restart* in Settings downloads the file for your computer from the latest [release](https://github.com/xy-zak/EricsCastle/releases), checks that it is signed by the release key and matches its SHA-256, puts it in place of the running program and restarts it, in the same window, with your data as it was. *Check for updates* asks again whenever you like; *Check on start* turns the automatic look off (it asks GitHub, and sends only the app's name and version). If the program's folder can't be written to (installed where only an administrator can change it), Settings says so and links to the release to download by hand, and a development build is never offered an update.
 
 ### Options
 
@@ -84,14 +88,15 @@ scripts/build.sh [version]        # all six platforms into dist/ (macOS/Linux; s
 scripts/smoke.sh                  # starts this computer's build and checks it works, on an empty data folder
 ```
 
-The UI is plain HTML, CSS and JavaScript with no build step, embedded in the binary.
+The UI is plain HTML, CSS and JavaScript with no build step, embedded in the binary. A build you make yourself runs fine; it can only be *released* (and so offered as an update) when the release key signed its `SHA256SUMS` ([docs/RELEASE.md](docs/RELEASE.md)), and `build.sh` says so when it can't sign.
 
 | Document | What's in it |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the code is put together, its rules, the API and the data folder |
 | [docs/PLAN.md](docs/PLAN.md) | The plan: what Eric's Castle is for, the decisions and the milestones |
 | [docs/AS-BUILT.md](docs/AS-BUILT.md) | Where the build differs from the plan, milestone by milestone |
-| [docs/RELEASE.md](docs/RELEASE.md) | How to make a release, and what to check by hand first |
+| [docs/RELEASE.md](docs/RELEASE.md) | How to make a release (and sign it), and what to check by hand first |
+| [docs/UPDATES.md](docs/UPDATES.md) | How the app updates itself from Settings |
 | [docs/TRANSLATING.md](docs/TRANSLATING.md) | Adding a language |
 
 ---

@@ -28,6 +28,7 @@ import (
 //	                 {t:"analysis", …}, {t:"queue", …}   game analysis (analysis.go)
 //	                 {t:"sync", …}                     a Lichess or Chess.com sync's state (sync.go)
 //	                 {t:"account", …}                  the Lichess sign-in's state (auth.go)
+//	                 {t:"update", …}                   the update check and install (update.go), on connect too
 //	                 {t:"fairplay", …}                 the Lichess games in progress (live.go)
 //	                 {t:"lgame", game}                 a live game, on every change (board.go)
 //	                 {t:"lgame.gone", id}              a live game dropped
@@ -123,6 +124,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		c.send(map[string]any{"t": "lgame", "game": g}) // the live games, as they are now
 	}
 	c.send(s.challenges.message()) // the challenge lobby, as it is now
+	c.send(s.updateMessage())      // the update check's state, as it is now (it says if this program was just updated)
 	done := make(chan struct{})
 	go func() { c.writeLoop(); close(done) }()
 	c.readLoop()

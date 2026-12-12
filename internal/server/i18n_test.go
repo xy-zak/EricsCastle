@@ -16,7 +16,7 @@ import (
 	"ericscastle/web"
 )
 
-var update = flag.Bool("update", false, "rewrite web/i18n/en/server.js from the sentences in the code")
+var rewrite = flag.Bool("update", false, "rewrite web/i18n/en/server.js from the sentences in the code")
 
 const serverCatalog = "../../web/i18n/en/server.js"
 
@@ -44,7 +44,7 @@ func TestServerCatalog(t *testing.T) {
 		b.WriteString("  \"" + k + "\": " + strings.TrimSuffix(v.String(), "\n") + ",\n")
 	}
 	b.WriteString("};\n")
-	if *update {
+	if *rewrite {
 		if err := os.WriteFile(serverCatalog, []byte(b.String()), 0o644); err != nil {
 			t.Fatal(err)
 		}

@@ -4,7 +4,7 @@ import { t, has } from "./i18n/i18n.js";
 
 export const S = {
   info: null, // { version, data, os, arch, languages: [{ code, name }], bot: { minElo, maxElo, waitMin, waitMax, clockShare } } from /api/info
-  settings: null, // { theme, motion, lang, coords, legalDots, autoQueen, engineThreads, engineHash, names, autoAnalyse, analysisPreset, contact } from /api/settings
+  settings: null, // { theme, motion, lang, coords, legalDots, autoQueen, engineThreads, engineHash, names, autoAnalyse, analysisPreset, contact, checkUpdates } from /api/settings
   fairplay: null, // { locked, games: [{id, url, speed, perf, rated, opponent, opponentRating, ai, color, board}], stream } from /api/fairplay, kept current by the socket
   lgames: new Map(), // game id → boardView: the live Lichess games, from /api/lichess/games and the socket's "lgame"
   lgameAt: new Map(), // game id → performance.now() when its boardView arrived, so its clocks can be aged by the view's "age"
