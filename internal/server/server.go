@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"runtime"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"ericscastle/internal/study"
 	"ericscastle/internal/syncer"
 	"ericscastle/internal/tablebase"
+	"ericscastle/internal/update"
 	"ericscastle/internal/wikibooks"
 	"ericscastle/web"
 )
@@ -70,6 +72,12 @@ type Server struct {
 	tablebase *tablebase.Cache // the endgame tablebase's answers, in memory and on disk for good (tablebase.go)
 
 	wikibooks *wikibooks.Cache // Wikibooks' Chess Opening Theory pages, in memory and on disk for 30 days (wikibooks.go)
+
+	updater      *update.Updater // the update check and install (update.go)
+	updateCtx    context.Context // ends with Close: a check or a download stops
+	updateCancel context.CancelFunc
+	restart      chan struct{} // closed once an update is in place: the program should restart (Restarting)
+	restartOnce  sync.Once
 }
 
 // New makes the server for st, its index idx and the engine eng. version is
@@ -78,7 +86,9 @@ type Server struct {
 func New(st *store.Store, idx *index.Index, eng *engine.Manager, version string) *Server {
 	s := &Server{store: st, index: idx, engine: eng, version: version, engineState: eng.Status().State,
 		pending:   &pendingAuths{byState: map[string]pendingAuth{}},
-		autoEvery: autoInterval(), pollStop: make(chan struct{})}
+		autoEvery: autoInterval(), pollStop: make(chan struct{}), restart: make(chan struct{})}
+	s.updateCtx, s.updateCancel = context.WithCancel(context.Background())
+	s.updater = s.newUpdater()
 	s.hub = newHub(eng, s.words)
 	s.queue = s.newQueue()
 	s.sync = s.newSyncer()
@@ -135,6 +145,7 @@ func (s *Server) EngineStatus(st engine.Status) {
 // analyses. http.Server.Shutdown doesn't know about them (they've left HTTP behind), so the program calls this when
 // it stops, before closing the engine.
 func (s *Server) Close() {
+	s.updateCancel() // a check or a download in progress stops (an install that has put its file in place stays done)
 	s.stopPoll()     // before the syncer, so no tick queues a sync meanwhile
 	s.search.Close() // first: it holds a site, which a sync may be waiting on
 	s.sync.Close()
@@ -150,6 +161,9 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("GET /{$}", s.serveIndex)
 	m.Handle("GET /static/", http.StripPrefix("/static/", s.staticHandler()))
 
+	m.HandleFunc("GET /api/update", s.apiUpdate)
+	m.HandleFunc("POST /api/update/check", s.apiUpdateCheck)
+	m.HandleFunc("POST /api/update/install", s.apiUpdateInstall)
 	m.HandleFunc("GET /api/info", s.apiInfo)
 	m.HandleFunc("GET /api/settings", s.apiGetSettings)
 	m.HandleFunc("PATCH /api/settings", s.apiPatchSettings)

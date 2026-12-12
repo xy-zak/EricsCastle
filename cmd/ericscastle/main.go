@@ -26,9 +26,13 @@ import (
 	"ericscastle/internal/openings"
 	"ericscastle/internal/server"
 	"ericscastle/internal/store"
+	"ericscastle/internal/update"
 )
 
 var version = "dev"
+
+// updateCheckDelay is how long after the start the one update check waits, so it never slows the start.
+const updateCheckDelay = 5 * time.Second
 
 func main() {
 	port := flag.Int("port", 8484, "port to listen on (tries the next few if busy)")
@@ -49,7 +53,13 @@ func main() {
 	})
 	flag.Parse()
 
-	if err := run(*port, *dataDir, !*noBrowser, allow); err != nil {
+	restart, err := run(*port, *dataDir, !*noBrowser, allow)
+	if err == nil && restart != nil {
+		// An update is in place and the app has closed: start the new file (Linux and the Mac: this very process becomes it).
+		// If it can't be started the old one is put back and started instead; an error is only that neither could.
+		err = restart(os.Args)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "\nericscastle:", err)
 		if runtime.GOOS == "windows" {
 			// Keep a double-clicked console window open long enough to read.
@@ -107,13 +117,31 @@ func listen(port int) (net.Listener, int, error) {
 	return nil, 0, fmt.Errorf("no free port between %d and %d: %w", port, port+9, lastErr)
 }
 
-func run(port int, dataDir string, openBrowser bool, allow []string) error {
+// listenSame binds exactly this port, waiting up to wait for it to be free: a program started by an update takes over
+// the port its predecessor has just let go of, so the open page finds it where it was.
+func listenSame(port int, wait time.Duration) (net.Listener, int, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err == nil {
+			return ln, port, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, 0, fmt.Errorf("port %d didn't become free after the update: %w", port, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// run serves until Ctrl+C (or an update that is in place asks for a restart). It then returns nil, or with an update
+// the function that starts the new file.
+func run(port int, dataDir string, openBrowser bool, allow []string) (restart func([]string) error, err error) {
 	if dataDir == "" {
 		dataDir = defaultDataDir()
 	}
 	st, err := store.Open(dataDir)
 	if err != nil {
-		return fmt.Errorf("opening data folder: %w", err)
+		return nil, fmt.Errorf("opening data folder: %w", err)
 	}
 	// deleted games are kept 30 days; older ones go at start
 	trashN := 0
@@ -128,11 +156,19 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 	go openings.Warm() // ~0.2 s on a Raspberry Pi; the first game opened shouldn't wait for it
 	idx := index.New(st)
 	if err := idx.Load(); err != nil {
-		return fmt.Errorf("reading the games folder: %w", err)
+		return nil, fmt.Errorf("reading the games folder: %w", err)
 	}
-	ln, port, err := listen(port)
+	// started by an update: the same port, and no new browser tab (the open page reconnects)
+	updatedFrom := os.Getenv(update.EnvUpdated)
+	var ln net.Listener
+	if updatedFrom != "" {
+		ln, port, err = listenSame(port, 5*time.Second)
+		openBrowser = false
+	} else {
+		ln, port, err = listen(port)
+	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// The engine tells every open window when its status changes. It may do so from its first moment, before the
 	// server exists, so the server is looked up as it is called.
@@ -158,7 +194,18 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 		Tablebase: os.Getenv("ERICSCASTLE_TABLEBASE_URL"),
 		Wikibooks: os.Getenv("ERICSCASTLE_WIKIBOOKS_URL"),
 	})
-	srv.StartLive() // the Lichess event stream, if signed in: it keeps the fair-play lock current
+	// updates (internal/update): the API and the key are the real ones unless a test points them elsewhere
+	upOpts := update.Options{API: os.Getenv("ERICSCASTLE_UPDATE_API")}
+	if k := os.Getenv("ERICSCASTLE_UPDATE_KEY"); k != "" {
+		key, err := update.ParseKey(k)
+		if err != nil {
+			return nil, fmt.Errorf("ERICSCASTLE_UPDATE_KEY: %w", err)
+		}
+		upOpts.Key = key
+	}
+	srv.UseUpdater(upOpts)
+	srv.Updater().CleanLeftovers() // a half-downloaded update
+	srv.StartLive()                // the Lichess event stream, if signed in: it keeps the fair-play lock current
 	srvp.Store(srv)
 	srv.AutoAnalyseAll() // every game without an analysis, newest first, if auto-analyse is on and the engine is ready
 	httpSrv := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}
@@ -199,6 +246,10 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 	if err := srv.StartAutoSync(); err != nil { // the players synced when the app starts, now the index is loaded
 		fmt.Fprintf(os.Stderr, "  Couldn't start the syncs: %v\n", err)
 	}
+	// The .old file beside the program: after an update, the version this one replaced (it's serving now); at any
+	// other start, the leftover of an update that never finished.
+	go srv.Updater().RemoveOld()
+	srv.StartUpdateCheck(updateCheckDelay) // once, a little after the start, if Settings says so
 	if openBrowser {
 		go func() {
 			time.Sleep(300 * time.Millisecond)
@@ -208,20 +259,30 @@ func run(port int, dataDir string, openBrowser bool, allow []string) error {
 		}()
 	}
 
+	restarting := false
 	select {
 	case err := <-errc:
 		if errors.Is(err, http.ErrServerClosed) {
-			return nil
+			return nil, nil
 		}
-		return err
+		return nil, err
 	case <-ctx.Done():
+	case <-srv.Restarting():
+		restarting = true // an update is in place: close as Ctrl+C closes, then the caller starts the new file
 	}
-	fmt.Println("  Shutting down...")
+	if restarting {
+		fmt.Println("  Updated: restarting...")
+	} else {
+		fmt.Println("  Shutting down...")
+	}
 	srv.Close() // a sync (saving where it got to), the analysis queue and the WebSockets first: Shutdown doesn't wait for them
 	shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutCtx)
-	return nil
+	if restarting {
+		return srv.Updater().Restart, nil
+	}
+	return nil, nil
 }
 
 // engineLine is the banner's word on the engine.

@@ -8,10 +8,12 @@
 // motion off a click just shows the finished board.
 //
 // Under the title: what the app is, and the library in a line ("4,212 games · newest from 28 Nov 2026 · 3 accounts ·
-// last sync 2 h ago"), the accounts' part a link to the Explorer; it follows the syncs as they end.
+// last sync 2 h ago"), the accounts' part a link to the Explorer; it follows the syncs as they end. Then the version.
 import { api, esc, motion } from "../ui.js";
 import { longDate, ago } from "../words.js";
 import { socket } from "../socket.js";
+import { onUpdate } from "../update.js";
+import { S } from "../state.js";
 import { ENDED } from "../accounts.js";
 import { board, WAVE_SPEED } from "./castleboard.js";
 import { t, th, num } from "../i18n/i18n.js";
@@ -48,6 +50,7 @@ export default {
           <div class="hero-head"><h1 class="title" aria-label="${TITLE}"></h1></div>
           <p class="sub">${th("app.home.sub")}</p>
           <p class="intro" data-summary>&nbsp;</p>
+          <p class="ver faint" data-version></p>
         </div>
       </section>`;
     const ac = new AbortController(), { signal } = ac;
@@ -69,6 +72,7 @@ export default {
     root.addEventListener("pointerleave", () => hm.leave(), { signal });
     home = { play };
     summary(root.querySelector("[data-summary]"), signal);
+    version(root.querySelector("[data-version]"), signal);
     if (playOnArrival) {  // the name was clicked elsewhere: play once the view's swap-in is over and the fonts are in
       dropArrival();
       const swap = { expressive: 350, calm: 250, off: 0 }[motion()];
@@ -128,6 +132,24 @@ function summary(p, signal) {
   const tick = setInterval(() => { if (document.visibilityState === "visible") draw(); }, 30000);
   signal.addEventListener("abort", () => { offs.forEach((off) => off()); clearInterval(tick); });
   load();
+}
+
+// ── the version under it, small and faint: "Version 2026.12.05", and when the last check found a newer one,
+//    "Version 2026.12.05 · Update to 2026.12.20" with that part a link to Settings' Updates section; the check ends
+//    a few seconds after the start, and the socket says so ──
+function version(p, signal) {
+  const draw = (st) => {
+    const parts = [esc(t("app.home.version", { version: st?.current || S.info?.version || "" }))];
+    if (st?.available) parts.push(`<a class="home-update" href="#/settings/update" data-tip="${esc(t("app.home.updateTip"))}">${esc(t("app.home.updateTo", { version: st.latest }))}</a>`);
+    const html = parts.join(SEP);
+    if (p.dataset.html !== html) {
+      p.innerHTML = html;
+      p.dataset.html = html;
+    }
+  };
+  draw(null);
+  const off = onUpdate(draw);
+  signal.addEventListener("abort", off);
 }
 
 // The title. Allo is variable in weight (wght 100–900) and roundness (ROND 0–100): the title rests heavy and round. When

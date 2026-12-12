@@ -42,6 +42,10 @@
 /* the accounts kept in step: a link to the Explorer tab, its hairline inking in when pointed at */
 .home-sync { border-bottom: 0.0625rem solid var(--line-2); transition: border-color .2s, color .2s, --rond .3s var(--ease); }
 .home-sync:hover, .home-sync:focus-visible { border-bottom-color: var(--ink); color: var(--ink); --rond: 100; }
+/* the version under the library's line; "Update to …" in it is a link to Settings */
+.ver { margin: 0.25rem 0 0; font-size: 0.8125rem; min-height: 1.25em; }
+.home-update { color: var(--ink-2); border-bottom: 0.0625rem solid var(--line-2); transition: border-color .2s, color .2s; }
+.home-update:hover, .home-update:focus-visible { border-bottom-color: var(--ink); color: var(--ink); }
 .ruled { list-style: none; margin: 0 0 1rem; padding: 0; border-bottom: 0.0625rem solid var(--line-2); }
 .ruled li { padding: 0.5625rem 0; border-top: 0.0625rem solid var(--line-2); font-size: 0.9375rem; line-height: 1.4; }
 .empty-big { margin: 1.25rem 0 0.5rem; font-size: 1.625rem; font-weight: 450; letter-spacing: -.01em; }

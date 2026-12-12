@@ -33,6 +33,9 @@ type Settings struct {
 	// An email address sent in the User-Agent of every request to Lichess and Chess.com, so they can reach whoever
 	// runs the app before blocking it. Optional: "" sends none (useragent.ContactOK).
 	Contact string `json:"contact"`
+	// Look for a new version when the app starts (it asks GitHub; docs/UPDATES.md). On unless turned off: a config.json
+	// without the key keeps this default.
+	CheckUpdates bool `json:"checkUpdates"`
 }
 
 // SettingsPatch changes some settings: nil fields stay as they are.
@@ -53,6 +56,8 @@ type SettingsPatch struct {
 	AnalysisPreset *string `json:"analysisPreset"`
 
 	Contact *string `json:"contact"`
+
+	CheckUpdates *bool `json:"checkUpdates"`
 }
 
 var (
@@ -78,7 +83,7 @@ func hashOK(n int) bool    { return n >= MinHash && n <= MaxHash }
 // config.json from an older version gains the new settings' defaults.
 func DefaultSettings() Settings {
 	return Settings{Theme: "system", Motion: "expressive", Lang: "en", Coords: true, LegalDots: true, AutoQueen: false, EngineHash: DefaultHash, Names: []string{},
-		AutoAnalyse: true, AnalysisPreset: analysis.DefaultPreset}
+		AutoAnalyse: true, AnalysisPreset: analysis.DefaultPreset, CheckUpdates: true}
 }
 
 // At most MaxNames names, each at most MaxNameLen characters.
@@ -225,6 +230,7 @@ func (s *Store) UpdateSettings(p SettingsPatch) (Settings, error) {
 		}
 		next.Contact = c
 	}
+	setBool(&next.CheckUpdates, p.CheckUpdates)
 	if err := writeJSON(s.path(configFile), next); err != nil {
 		return s.settings, err
 	}

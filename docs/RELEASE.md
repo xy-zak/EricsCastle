@@ -3,16 +3,16 @@
 **In short:**
 
 1. Pick the version: today's date, `yyyy.mm.dd` (add `.2` for a second one that day).
-2. Build all six binaries: `scripts/build.sh 2026.12.06`.
+2. Build all six binaries, `SHA256SUMS` and its signature: `scripts/build.sh 2026.12.06` (on the Pi, where the release key is).
 3. Smoke-test this computer's binary: `scripts/smoke.sh "" 2026.12.06`.
 4. Check by hand on Windows, a Mac and Linux, using the [checklist](#4-by-hand-on-each-computer) below.
-5. Make a **draft** release on GitHub with the six files and `THIRD_PARTY_LICENSES.txt`, read it over, then publish it.
+5. Make a **draft** release on GitHub with the nine files (the six programs, `SHA256SUMS`, `SHA256SUMS.sig` and `THIRD_PARTY_LICENSES.txt`), read it over, then publish it. People running an earlier release are offered it from Settings (see [UPDATES.md](UPDATES.md)).
 
 ---
 
 ## 1. The version
 
-The version is the date the release is built, `yyyy.mm.dd`, as `scripts/build.sh` uses by default. It shows in the console's banner, in *Settings → About*, and in the User-Agent sent to Lichess and Chess.com. The git tag is `v` plus the version, for example `v2026.12.06`.
+The version is the date the release is built, `yyyy.mm.dd`, as `scripts/build.sh` uses by default. It shows in the console's banner, on Home and in *Settings → Updates*, and in the User-Agent sent to Lichess and Chess.com. The app compares versions number by number, so a second release the same day is `.2` (`2026.12.06.2`), never a letter or a suffix; a tag that isn't a date is never offered as an update. The git tag is `v` plus the version, for example `v2026.12.06`.
 
 ## 2. Build
 
@@ -21,6 +21,13 @@ scripts/build.sh 2026.12.06        # macOS/Linux; scripts\build.ps1 2026.12.06 o
 ```
 
 This writes `dist/ericscastle-<os>-<arch>[.exe]` for Windows, macOS and Linux, on amd64 and arm64. It needs only Go, so any one computer (the Pi too) builds every target.
+
+It then writes two more files:
+
+- `dist/SHA256SUMS`: one line per program, `<sha256>  <name>`, as `sha256sum` writes it.
+- `dist/SHA256SUMS.sig`: the base64 Ed25519 signature of `SHA256SUMS`, made by the **release key** with `go run ./scripts/relsign dist/SHA256SUMS`.
+
+The app installs an update only if this signature is valid under the public key compiled into it (`internal/update`, `PublicKey`) and the program's SHA-256 is the one in the signed list. The key's private half is the file `~/.config/ericscastle/release.ed25519` on the Pi (base64 of the 32-byte seed; a copy is in `/srv/work/keys/`), or the file named by `ERICSCASTLE_SIGN_KEY`. **Never commit it, paste it anywhere or print it.** Without it `build.sh` says so and writes no `.sig`: such a build is for testing only and can't be released. `relsign` refuses a key that isn't the one the app knows, so a wrong key can't make a release that every copy of the app would refuse. Losing the key means the apps already out can't be updated from the app again: the next release is then downloaded by hand, and carries a new public key. `scripts/build.ps1` does the same on Windows.
 
 ## 3. Smoke test
 
@@ -51,6 +58,7 @@ The smoke test can't open a browser or download Stockfish. Before a release, on 
 | A Lichess sync | Add a Lichess username in the Explorer and sync it. Games come in with a progress line. |
 | Delete and undo | Delete a game, then press Undo in the toast. It comes back with its analysis. |
 | Closing | Close the console window. The page says Eric's Castle has stopped. Start it again: the page reconnects. |
+| Update from the previous release | Run the **previous** release's file from a folder with some games in it, open *Settings → Updates*, press *Check for updates* (once the draft is published: GitHub's "latest" answers only for a published release). It says the new version is out; *Update to … and restart* downloads it, and the same console window and the open page come back on the new version, with "Updated to …". The games are still there and no `.old` file is left beside the program. **Mac:** no Gatekeeper warning for the new file, and the app still runs after the restart. **Windows:** no SmartScreen or antivirus complaint, the console stays open and shows the restart. |
 
 Write down anything odd in the release notes or an issue before publishing.
 
@@ -60,7 +68,7 @@ Make it as a draft first, so nothing is public until it has been read over:
 
 ```sh
 git tag v2026.12.06 && git push origin v2026.12.06
-gh release create v2026.12.06 dist/* THIRD_PARTY_LICENSES.txt --draft --title "Eric's Castle 2026.12.06" --notes-file notes.md
+gh release create v2026.12.06 dist/ericscastle-* dist/SHA256SUMS dist/SHA256SUMS.sig THIRD_PARTY_LICENSES.txt --draft --title "Eric's Castle 2026.12.06" --notes-file notes.md
 ```
 
-The notes say, in a few lines: what's new, anything to know when upgrading, and which computers were checked by hand. Then open the draft on GitHub, check its seven files are attached (six binaries and the licences), and publish it.
+The notes say, in a few lines: what's new, anything to know when upgrading, and which computers were checked by hand. Then open the draft on GitHub, check its nine files are attached (six programs, `SHA256SUMS`, `SHA256SUMS.sig` and the licences), and publish it. The app asks GitHub for the *latest* release, which is never a draft or a pre-release, so nothing is offered to anyone until it is published; and `SHA256SUMS` must be the one `build.sh` just wrote for these very files (build once, upload from that `dist/`).

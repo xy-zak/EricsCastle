@@ -214,18 +214,21 @@ function run(suite, url, ...more) {
       console.log(`\n── ${suites.join(", ")}: no suite file yet, skipped ──`);
       continue;
     }
+    // own: the suite starts its servers itself (it needs programs of other versions, and its own environment): it is given the
+    // path of the program this run built instead of a server's address
+    const own = groupHas(group, "own");
     const sites = groupHas(group, "sites") ? await fakeSites.start() : null;
     live.sites = sites;
-    const srv = await start(group[0], sites ? { ...sites.env, ERICSCASTLE_AUTOSYNC_EVERY: group[0] === "autosync" ? "1s" : "1h" } : {}, PORT + gi);
+    const srv = own ? null : await start(group[0], sites ? { ...sites.env, ERICSCASTLE_AUTOSYNC_EVERY: group[0] === "autosync" ? "1s" : "1h" } : {}, PORT + gi);
     live.srv = srv;
-    if (groupHas(group, "engine")) await useEngine(srv.url);
+    if (srv && groupHas(group, "engine")) await useEngine(srv.url);
     for (const s of suites) {
-      console.log(`\n── ${s} (${srv.url}) ──`);
+      console.log(`\n── ${s} (${own ? bin : srv.url}) ──`);
       const t = Date.now();
-      const passed = await run(s, srv.url, ...(sites ? [sites.url] : []));
+      const passed = await run(s, own ? bin : srv.url, ...(sites ? [sites.url] : []));
       results.push([s, passed, Math.round((Date.now() - t) / 1000)]);
     }
-    await srv.stop();
+    if (srv) await srv.stop();
     live.srv = null;
     if (sites) await sites.stop();
   }

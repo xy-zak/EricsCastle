@@ -4,6 +4,7 @@ import { S, app, fairGame, fairTime } from "./state.js";
 import { t } from "./i18n/i18n.js";
 import { api, toast, initTips, initSoon, initKeys, motion, esc, el } from "./ui.js";
 import { socket } from "./socket.js";
+import { watchUpdates } from "./update.js";
 import { initChallenges } from "./challenges.js";
 import home from "./views/home.js";
 import library from "./views/library.js";
@@ -352,6 +353,7 @@ async function start() {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) syncHandoff(); });
   socket.on("open", () => { socketOpenedAt = performance.now(); });
   watchServer();
+  watchUpdates();  // the update state, and the toast after a restart by an update
   // the live games: each change replaces the view and tells the views; a drop forgets it; a save fills in its id
   socket.on("lgame", (m) => {
     const g = m.game;

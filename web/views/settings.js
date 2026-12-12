@@ -1,14 +1,21 @@
 // Settings: appearance (with the language), the board, the library (your names), analysis (auto-analyse and the
 // depth), the data folder, the engine, the Lichess account (sign in or out; #/settings/lichess scrolls to it) with a
-// pointer to the Explorer (Live sync, Other games and the contact email), and about.
+// pointer to the Explorer (Live sync, Other games and the contact email), updates (this version, the latest, Check for
+// updates, the install, and whether to look on start; #/settings/update scrolls to it) and about.
 // The engine section follows the engine's status live (onEngine): its state (with the install dialog via
 // ensureEngine, the download's progress, or why it can't start), threads and hash (PATCH /api/settings), the user's
 // own engine (POST / DELETE /api/engine/custom), and Stockfish's licence and source.
-import { S, app, THEMES, MOTIONS, PRESETS, languages } from "../state.js";
+// The updates section follows the update state live (onUpdate, update.js): the latest version and when it was looked
+// for, the Check for updates button (always there), and the button that installs, with its progress, the reasons it
+// can't (a Lichess game, a folder it can't write to, a development build) and a confirmation when it would cut
+// something short.
+import { S, app, THEMES, MOTIONS, PRESETS, languages, fairLocked } from "../state.js";
 import { api, ask, dropdown, esc, toast } from "../ui.js";
 import { onEngine, ensureEngine, progressWords, mb } from "../engine.js";
+import { onUpdate, checkForUpdates, installUpdate, updateWords } from "../update.js";
+import { ACTIVE } from "../accounts.js";
 import { loadAccount, onAccount, signOut, startSignin } from "../lichess.js";
-import { isoDate, longDate, resultText } from "../words.js";
+import { isoDate, longDate, resultText, ago } from "../words.js";
 import { t, th, num } from "../i18n/i18n.js";
 
 // the board's checkboxes: setting name, and its words in app.set.<name> (the caption), …Box (what the box says) and
@@ -75,9 +82,15 @@ export default {
           <div class="set-li-note" data-signin-note></div></div>
         <div class="set-row"><span class="label faint">${th("app.set.sites")}</span><span><a class="set-link" href="#/explorer" data-tip="${esc(t("app.view.explorer"))}">${th("app.set.sitesHere")}</a></span><p class="faint">${th("app.set.sitesNote")}</p></div>
       </div>
+      <h2 class="bar" id="set-update-h">${th("app.set.update")}</h2>
+      <div class="pad set-rows" id="set-update">
+        <div class="set-row"><span class="label faint">${th("app.set.thisVersion")}</span><span class="num" data-upd-version>${esc(S.info.version)}</span><p class="faint">${esc(S.info.os)} · ${esc(S.info.arch)}</p></div>
+        <div class="set-row"><span class="label faint">${th("app.set.latest")}</span><div class="set-eng-state" data-upd-latest role="status"></div><div class="set-eng-note" data-upd-note></div></div>
+        <div class="set-row" data-upd-row hidden><span class="label faint">${th("app.set.updateRow")}</span><div class="set-eng-state" data-upd-state></div><div class="set-eng-note" data-upd-state-note></div></div>
+        <div class="set-row"><span class="label faint">${th("app.set.checkUpdates")}</span><label class="check" data-tip="${esc(t("app.set.checkUpdatesBox"))}"><input type="checkbox" data-set="checkUpdates"> ${th("app.set.checkUpdatesBox")}</label><p class="faint">${th("app.set.checkUpdatesNote")}</p></div>
+      </div>
       <h2 class="bar">${th("app.set.about")}</h2>
       <div class="pad set-rows">
-        <div class="set-row"><span class="label faint">${th("app.set.version")}</span><span class="num">${esc(S.info.version)}</span><p class="faint">${esc(S.info.os)} · ${esc(S.info.arch)}</p></div>
         <div class="set-row"><span class="label faint">${th("app.set.licence")}</span><span>MIT</span><p class="faint">${th("app.set.appLicence")}</p></div>
       </div>`;
 
@@ -167,12 +180,12 @@ export default {
     liSignal.addEventListener("abort", offAccount);
     const accountP = loadAccount(liSignal);
     accountP.then((a) => { if (!liSignal.aborted) drawSignin(a); });
-    // #/settings/lichess (or #/settings/signin/<outcome>, the sign-in's return): scroll the section into view after the
-    // view's entrance animation, as the Explorer does for Other games
-    const scrollLichess = () => {
-      const sec = $("#set-lichess-h");
+    // #/settings/lichess (or #/settings/signin/<outcome>, the sign-in's return) and #/settings/update (Home's "Update to …"):
+    // scroll the section into view after the view's entrance animation, as the Explorer does for Other games
+    const scrollTo = (heading, ...settled) => {
+      const sec = $(heading);
       const enter = document.getAnimations().filter((a) => a.animationName === "view-in").map((a) => a.finished);
-      Promise.allSettled(enter).then(() => { if (!liSignal.aborted) sec.scrollIntoView({ block: "start", behavior: "instant" }); });
+      Promise.allSettled([...enter, ...settled]).then(() => { if (!liSignal.aborted) sec.scrollIntoView({ block: "start", behavior: "instant" }); });
     };
     if (args[0] === "signin") {
       const outcome = args[1];
@@ -184,8 +197,14 @@ export default {
           : outcome === "expired" ? t("sync.in.expired") : t("sync.in.failed"));
       });
     }
-    if (args[0] === "signin" || args[0] === "lichess") scrollLichess();
+    let scrollUpdate = () => {};
+    if (args[0] === "signin" || args[0] === "lichess") scrollTo("#set-lichess-h");
+    // the Updates section is below the trash and the engine, which fill in after the page is drawn and push it down: scroll
+    // once they have (or after a second at most), and only then
+    if (args[0] === "update") scrollUpdate = () => scrollTo("#set-update-h", engineSeen, trashLoaded, new Promise((r) => setTimeout(r, 1000)));
 
+    let engineFirst;
+    const engineSeen = new Promise((r) => (engineFirst = r));  // the engine's first status has been drawn
     let status = null, busy = false, dead = false;  // the engine's last status; a custom path or reset on its way
     // ── the trash: deleted games, kept 30 days, restored here or emptied for good ──
     const trashLine = $("[data-trash-line]"), trashList = $("[data-trash-list]");
@@ -247,7 +266,7 @@ export default {
       if (id) toast(t("app.set.trashRestored"), { action: [t("app.set.trashOpen"), () => app.go("analyse", id)] });
       loadTrash();
     });
-    loadTrash();
+    const trashLoaded = loadTrash();
     // ── the engine: threads and hash are settings; their choices fill in once the engine says how many cores ──
     const threadOpts = [{ value: 0, text: t("app.set.auto") }];
     const hashOpts = [];
@@ -317,6 +336,113 @@ export default {
       return p;
     };
     const actionRow = (...a) => { const p = para("set-acts"); p.append(action(...a)); return p; };
+    // ── updates: the latest version and when it was looked for, Check for updates, and the install ──
+    const updLatest = $("[data-upd-latest]"), updNote = $("[data-upd-note]");
+    const updRow = $("[data-upd-row]"), updState = $("[data-upd-state]"), updStateNote = $("[data-upd-state-note]");
+    let upd = null, updBusy = false, updDead = false;  // the last state; a click's request on its way
+    const httpsLink = (text, href) => (/^https:/i.test(href || "") ? link(text, href) : null);
+    const updButton = (text, act, tip, disabled) => {
+      const b = action(text, act, tip);
+      b.dataset.upd = act;
+      delete b.dataset.eng;
+      b.disabled = !!disabled;
+      return b;
+    };
+    function drawUpdate(st) {
+      upd = st;
+      if (updDead || !st) return;
+      $("[data-upd-version]").textContent = st.current;  // the program's own word: this window may have been open through an update
+      const installing = !!st.install;
+      // the latest version, and when it was looked for
+      updLatest.replaceChildren();
+      const out = st.available || st.noFile;
+      if (st.checking) updLatest.append(para(null, t("app.set.checking")));
+      else if (st.latest) {
+        const line = para(null, t(out ? "app.set.latestOut" : st.release ? "app.set.latestSame" : "app.set.latestDev", { version: st.latest }));
+        const page = httpsLink(t("app.set.releasePage"), st.url);
+        if (page && (out || !st.release)) line.append(" ", page);
+        updLatest.append(line);
+      } else if (!st.error) updLatest.append(para("faint", t("app.set.latestNone")));
+      updNote.replaceChildren();
+      if (st.error) updNote.append(para("set-bad", st.error));
+      if (st.checkedAt && !st.checking) updNote.append(para("faint", t("app.set.checkedAgo", { when: ago(st.checkedAt) })));
+      const p = para("set-acts");
+      p.append(updButton(t("app.set.checkButton"), "check", t("app.set.checkTip"), st.checking || installing || updBusy));
+      updNote.append(p);
+      // what to do about it
+      updState.replaceChildren();
+      updStateNote.replaceChildren();
+      updRow.hidden = false;
+      if (installing) {
+        const frac = st.install.stage === "download" ? (st.install.total > 0 ? Math.min(1, st.install.done / st.install.total) : 0) : 1;
+        const bar = document.createElement("div"), fill = document.createElement("i");
+        bar.className = "eng-bar set-bar";
+        bar.setAttribute("role", "progressbar");
+        bar.setAttribute("aria-label", t("app.set.updateProgress"));
+        bar.setAttribute("aria-valuenow", String(Math.round(frac * 100)));
+        fill.style.width = (frac * 100).toFixed(1) + "%";
+        bar.append(fill);
+        updState.append(bar, para("faint num set-words", updateWords(st.install)));
+      } else if (!st.release) {
+        updState.append(para("faint", t("app.set.updateDev")));
+      } else if (st.available && !st.canWrite) {
+        updState.append(para("set-bad", t("app.set.updateCantWrite")));
+        const page = httpsLink(t("app.set.updateDownload"), st.url);
+        if (page) updStateNote.append(page);
+      } else if (st.available) {
+        const locked = fairLocked();
+        updState.append(updButton(t("app.set.updateButton", { version: st.latest }), "install", t("app.set.updateTip"), locked || updBusy));
+        updStateNote.append(para("faint", t(locked ? "app.set.updateFair" : "app.set.updateNote")));
+      } else if (st.noFile) {
+        updState.append(para("faint", t("app.set.updateNoFile")));
+        const page = httpsLink(t("app.set.updateDownload"), st.url);
+        if (page) updStateNote.append(page);
+      } else {
+        updRow.hidden = true;
+      }
+      if (st.installError && !installing) updStateNote.append(para("set-bad", st.installError));
+    }
+    async function checkUpdate() {
+      if (updBusy) return;
+      updBusy = true;
+      drawUpdate(upd);
+      try {
+        await checkForUpdates();
+      } catch (err) {
+        if (!updDead) toast(err.message);
+      } finally {
+        updBusy = false;
+        drawUpdate(upd);
+      }
+    }
+    // the install; what it would cut short is asked about first (the analysis queue, a sync), and the server refuses it
+    // during a Lichess game
+    async function installUpdateNow() {
+      if (updBusy || !upd?.available) return;
+      updBusy = true;
+      drawUpdate(upd);
+      try {
+        const [queue, players] = await Promise.all([api("/api/analysis/queue").catch(() => null), api("/api/players").catch(() => null)]);
+        if (updDead) return;
+        const analysing = !!(queue && (queue.running || queue.queued?.length));
+        const syncing = !!players?.players?.some((pl) => pl.sync && ACTIVE.has(pl.sync.state));
+        if (analysing || syncing) {
+          const text = [t("app.set.updateAskText"), analysing && t("app.set.updateAskAnalysis"), syncing && t("app.set.updateAskSync")].filter(Boolean).join(" ");
+          if (!(await ask(t("app.set.updateAskTitle"), text, t("app.set.updateAskButton")))) return;
+        }
+        await installUpdate();
+      } catch (err) {
+        if (!updDead) toast(err.message);
+      } finally {
+        updBusy = false;
+        drawUpdate(upd);
+      }
+    }
+    const offUpdate = onUpdate(drawUpdate);
+    const redrawUpdate = () => drawUpdate(upd);
+    document.addEventListener("fairplay", redrawUpdate);  // a Lichess game starts or ends: the button
+    const updTick = setInterval(() => { if (document.visibilityState === "visible") redrawUpdate(); }, 30000);  // "checked 2 min ago"
+
     function draw(st) {
       status = st;
       stateEl.replaceChildren();
@@ -369,6 +495,7 @@ export default {
       if (st.source) links.append(link(t("app.set.sourceLink"), st.source));
       $(".set-threads-note").textContent = st.cores ? t("app.set.threadsNoteCores", { n: st.cores }) : t("app.set.threadsNote");
       fillChoices(st.cores);
+      engineFirst();
     }
 
     function say(bad, text) {
@@ -430,15 +557,22 @@ export default {
       if (act === "use") useCustom();
       if (act === "reset") reset();
       if (act === "install") install();
+      const upAct = e.target.closest("[data-upd]")?.dataset.upd;
+      if (upAct === "check") checkUpdate();
+      if (upAct === "install") installUpdateNow();
     };
     root.addEventListener("click", onClick);
     const onPathKey = (e) => { if (e.key === "Enter") { e.preventDefault(); useCustom(); } };
     pathEl.addEventListener("keydown", onPathKey);
     const off = onEngine(draw);
+    scrollUpdate();
 
     return () => {
-      dead = true;
+      dead = updDead = true;
       off();
+      offUpdate();
+      clearInterval(updTick);
+      document.removeEventListener("fairplay", redrawUpdate);
       liAc.abort();
       root.removeEventListener("click", onClick);
       document.removeEventListener("settings", sync);
