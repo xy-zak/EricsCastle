@@ -65,7 +65,7 @@ const SUITES = {
   },
   play: {
     timeout: 380,
-    web: ["web/views/play.js", "web/views/editor.js", "web/views/settings.js", "web/board/keysback.js"],
+    web: ["web/views/play.js", "web/views/editor.js", "web/views/settings.js", "web/views/settingsengine.js", "web/views/settingsupdate.js", "web/board/keysback.js"],
     paths: ["web/views/play.css", "internal/server/play.go", "internal/server/board.go", "internal/server/clock.go", "internal/store/play.go", "internal/store/settings.go", "internal/pgn/"],
   },
   library: {
@@ -137,7 +137,7 @@ const SUITES = {
   },
   bot: {
     engine: true, timeout: 190,
-    web: ["web/views/play.js", "web/views/playkit.js", "web/views/settings.js", "web/engine.js", "web/liveengine.js"],
+    web: ["web/views/play.js", "web/views/playkit.js", "web/views/settings.js", "web/views/settingsengine.js", "web/views/settingsupdate.js", "web/engine.js", "web/liveengine.js"],
     paths: ["internal/engine/", "internal/server/play.go", "internal/server/engine.go", "internal/server/clock.go", "internal/store/play.go", "internal/store/settings.go"],
   },
   accuracy: {
@@ -147,12 +147,12 @@ const SUITES = {
   },
   analysis: {
     engine: true, timeout: 230,
-    web: ["web/views/analyse.js", "web/views/analysereview.js", "web/views/analysebook.js", "web/views/analyseheaders.js", "web/views/analysestrips.js", "web/analysis/evalgraph.js", "web/analysis/movelist.js", "web/queue.js", "web/board/keysback.js"],
+    web: ["web/views/analyse.js", "web/views/analysereview.js", "web/views/analysebook.js", "web/views/analyseheaders.js", "web/views/analysestrips.js", "web/analysis/evalgraph.js", "web/analysis/movelist.js", "web/analysis/scrollbox.js", "web/queue.js", "web/board/keysback.js"],
     paths: ["web/boardpage.css", "internal/analysis/", "internal/engine/", "internal/server/analysis.go", "internal/store/analysis.go", "internal/store/settings.go"],
   },
   progress: {
     timeout: 70,
-    web: ["web/views/progress.js", "web/views/progressgames.js", "web/views/progresskit.js", "web/views/progressplay.js", "web/views/progressstory.js", "web/views/progresstime.js"],
+    web: ["web/views/progress.js", "web/views/progressgames.js", "web/views/progresskit.js", "web/views/progressplay.js", "web/views/progressstory.js", "web/views/progresstime.js", "web/days.js"],
     paths: ["web/views/progress.css", "internal/index/", "internal/server/progress.go", "internal/analysis/", "internal/store/analysis.go"],
   },
   study: {
@@ -167,7 +167,7 @@ const SUITES = {
   },
   movetree: {
     timeout: 60,
-    web: ["web/analysis/movetree.js"],
+    web: ["web/analysis/movetree.js", "web/analysis/scrollbox.js"],
     paths: ["web/analysis/movetree.css", "internal/pgn/", "internal/study/read.go", "internal/study/chapter.go", "internal/server/study.go", "internal/store/studies.go", "internal/store/studyside.go", "internal/store/studytrash.go", "test/e2e/fixtures/movetree.pgn"],
   },
   studyreader: {
@@ -197,7 +197,7 @@ const SUITES = {
   // (an old and a new build, the new one served from a fake release signed by a test key). It starts its own servers
   update: {
     own: true, timeout: 420,
-    web: ["web/views/home.js", "web/views/settings.js", "web/update.js"],
+    web: ["web/views/home.js", "web/views/settings.js", "web/views/settingsengine.js", "web/views/settingsupdate.js", "web/update.js"],
     paths: ["internal/update/", "internal/server/update.go", "internal/store/settings.go", "internal/server/ws.go"],
   },
   // Analyse's move panel for a game with its own variations and comments (the game payload's tree, drawn with MoveTree)

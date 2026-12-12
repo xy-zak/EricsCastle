@@ -1,6 +1,6 @@
 // The eval graph's geometry (analysis/evalgraph.js draws it): plain functions of the data and the chart's size,
 // returning numbers or SVG path strings. No DOM, so the maths can be read (and tested) on its own.
-import { clamp } from "../format.js";
+import { clamp, monotonePath } from "../format.js";
 import { evalScore, winCp } from "./evalbar.js";
 
 // the eval axis: pawns through asinh (linear near 0, logarithmic further out), ±10 at 90% of the half height, a mate
@@ -40,14 +40,9 @@ export function easeTimeAt(p) {
 export const inOut = (p) => (p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2);
 
 export const p2 = (n) => n.toFixed(2);
-export function curve(xs, ys, m, a = 0, b = xs.length - 1) {
-  let d = `M${p2(xs[a])} ${p2(ys[a])}`;
-  for (let i = a; i < b; i++) {
-    const h = (xs[i + 1] - xs[i]) / 3;
-    d += `C${p2(xs[i] + h)} ${p2(ys[i] + m[i] * h)} ${p2(xs[i + 1] - h)} ${p2(ys[i + 1] - m[i + 1] * h)} ${p2(xs[i + 1])} ${p2(ys[i + 1])}`;
-  }
-  return d;
-}
+// a monotone cubic through the points, from their tangents, over xs[a..b] (format.js's monotonePath, with this
+// graph's two decimals)
+export const curve = (xs, ys, m, a = 0, b = xs.length - 1) => monotonePath(xs, ys, { m, a, b, num: p2 });
 // the area under the line: the line closed down to the middle
 export const areaPath = (line, xs, mid) => line + `L${p2(xs[xs.length - 1])} ${p2(mid)}L${p2(xs[0])} ${p2(mid)}Z`;
 

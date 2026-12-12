@@ -14,11 +14,10 @@
 //   ml.current(ply, vi = 0)   ply: 1 = after plies[0], 0 = the start position (nothing inked). vi > 0: the cursor is
 //                             on the current variation's move vi (1-based), and mainline ply `ply` keeps a hairline frame
 //   ml.destroy()
-import { esc, motion } from "../ui.js";
+import { esc } from "../ui.js";
 import { labelMark } from "./labels.js";
 import { t } from "../i18n/i18n.js";
-
-const FADE = 2.5;  // rem: the depth of the fade at an edge with more beyond it (board.css)
+import { edgeFade, keepInView, scrollBehavior } from "./scrollbox.js";
 
 export class MoveList {
   constructor(el, { onPick, onPickVariation, onVariationAction } = {}) {
@@ -44,14 +43,7 @@ export class MoveList {
       if (b && this.root.contains(b)) this.onPick?.(+b.dataset.ply);
     };
     this.root.addEventListener("click", this.click);
-    this.fade = () => {
-      const r = this.root, more = r.scrollHeight - r.clientHeight;
-      r.classList.toggle("more-start", more > 1 && r.scrollTop > 1);
-      r.classList.toggle("more-end", more > 1 && r.scrollTop < more - 1);
-    };
-    this.root.addEventListener("scroll", this.fade, { passive: true });
-    this.ro = typeof ResizeObserver === "function" ? new ResizeObserver(this.fade) : null;
-    this.ro?.observe(this.root);
+    this.box = edgeFade(this.root);
   }
 
   set(plies, startPly = 0) {
@@ -80,7 +72,7 @@ export class MoveList {
     this.root.innerHTML = this.plies.length ? `<div class="ml-grid" role="list">${h}</div>` : this.vrs.length ? "" : `<p class="ml-empty faint">${esc(t("analyse.noMoves"))}</p>`;
     this.renderVariations();
     this.current(Math.min(this.cur, this.plies.length), this.vi, true);
-    this.fade();
+    this.box.fade();
   }
 
   // every variation as a row of its own, under the mainline move it replaces (or at the end), in order
@@ -138,29 +130,25 @@ export class MoveList {
       main?.classList.add("from");  // where the variation leaves the mainline: a hairline frame
       b = this.root.querySelector(`[data-v="${this.cv}"][data-vi="${this.vi}"]`) || this.root.querySelector(`[data-vi="${this.vi}"]`);
     }
-    const behavior = instant || motion() === "off" ? "instant" : "smooth";
+    const behavior = scrollBehavior(instant);
     // The mainline is one tab stop: the move on show (the view's ← → move it). A variation's moves are each a stop,
     // so they can be picked without a pointer.
     const stop = main || this.root.querySelector("[data-ply]");
     this.root.querySelectorAll("[data-ply]").forEach((x) => x.setAttribute("tabindex", x === stop ? "0" : "-1"));
     if (!b) {
       this.root.scrollTo({ top: 0, behavior });
-      this.fade();
+      this.box.fade();
       return;
     }
     b.classList.add("cur");
     b.setAttribute("aria-current", "step");
-    // keep it in view inside the list only (scrollIntoView would scroll the page too), and out from under the fade
-    const pad = Math.max(b.offsetHeight, FADE * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16)), top = b.offsetTop, view = this.root;
-    if (top - pad < view.scrollTop) view.scrollTo({ top: Math.max(0, top - pad), behavior });
-    else if (top + b.offsetHeight + pad > view.scrollTop + view.clientHeight) view.scrollTo({ top: top + b.offsetHeight + pad - view.clientHeight, behavior });
-    this.fade();
+    keepInView(this.root, b, behavior);
+    this.box.fade();
   }
 
   destroy() {
     this.root.removeEventListener("click", this.click);
-    this.root.removeEventListener("scroll", this.fade);
-    this.ro?.disconnect();
+    this.box.stop();
     this.root.remove();
   }
 }

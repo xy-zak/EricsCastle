@@ -35,33 +35,31 @@
 // .setDomain, and a value keeps its own day through the change. The labels give way to the end labels (shown where a
 // field isn't saying the end already) and to each other; markers don't take clicks and are hidden from screen readers
 // (the thumbs' aria-valuetext says the day, "14 Dec 2026", or the month). The scale's height is reserved from the
-// start, and it goes with the track where the track does (.narrow, a phone).
+// start, and it goes with the track where the track does (.narrow, a phone). Its day and month numbers are days.js's,
+// which it hands on to the views (dayISO, nowMonth, nowDay, monthOfDay).
 import { el } from "./ui.js";
 import { t } from "./i18n/i18n.js";
 import { MONTHS, typedDate } from "./words.js";
+import { dayDate, dayISO, dayOf, monthOfDay, monthStartDay, nowDay, nowMonth } from "./days.js";
+
+// the day and month helpers views have always taken from here (they are days.js's)
+export { dayISO, monthOfDay, nowDay, nowMonth };
 
 const MIN_TRACK = 10;  // rem: a shorter track becomes the typed fields alone
-const DAY = 86400000;
-const pad = (n) => String(n).padStart(2, "0");
-// days are numbers since 1970-01-01 (as Progress's span is), months year * 12 + 0-11; all in UTC, so no zone shifts one
-const dayOf = (y, m, d) => Math.round(Date.UTC(y, m - 1, d) / DAY);  // (m is 1-12)
-export const dayISO = (n) => { const d = new Date(n * DAY); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
-const dayOfISO = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? "")); return m ? dayOf(+m[1], +m[2], +m[3]) : null; };
-const monthStartDay = (mi) => dayOf(Math.floor(mi / 12), (mi % 12) + 1, 1);
+// days are numbers since 1970-01-01, months year * 12 + 0-11; all in UTC, so no zone shifts one (days.js). A typed
+// date's month is 1-12 and dayOf takes it as Date.UTC does (0-11), hence the -1.
+const dayOfISO = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? "")); return m ? dayOf(+m[1], +m[2] - 1, +m[3]) : null; };
 const monthOfISO = (v) => {
   const m = /^(\d{4})(?:[-./](\d{1,2}))?/.exec(String(v ?? "").trim());
   return m ? +m[1] * 12 + (+(m[2] || 1) - 1) : null;
 };
 const monthText = (mi) => t("app.date.my", { month: MONTHS[((mi % 12) + 12) % 12], y: Math.floor(mi / 12) });
-const dayText = (n) => { const d = new Date(n * DAY); return t("app.date.dmy", { d: d.getUTCDate(), month: MONTHS[d.getUTCMonth()], y: d.getUTCFullYear() }); };
+const dayText = (n) => { const d = dayDate(n); return t("app.date.dmy", { d: d.getUTCDate(), month: MONTHS[d.getUTCMonth()], y: d.getUTCFullYear() }); };
 const firstISO = (mi) => dayISO(monthStartDay(mi));
 const lastISO = (mi) => dayISO(monthStartDay(mi + 1) - 1);
-export const nowMonth = () => { const d = new Date(); return d.getFullYear() * 12 + d.getMonth(); };
-export const nowDay = () => { const d = new Date(); return dayOf(d.getFullYear(), d.getMonth() + 1, d.getDate()); };  // (today where the user is)
-export const monthOfDay = (day) => { const d = new Date(day * 86400000); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
 // a day's date n months later (the same day of the month, or the month's last)
 const addMonths = (day, n) => {
-  const d = new Date(day * DAY), mi = d.getUTCFullYear() * 12 + d.getUTCMonth() + n;
+  const d = dayDate(day), mi = d.getUTCFullYear() * 12 + d.getUTCMonth() + n;
   return Math.min(monthStartDay(mi) + d.getUTCDate() - 1, monthStartDay(mi + 1) - 1);
 };
 // the scale for a domain from day a to day b: under 3 months days, over 3 years years, between them months
@@ -88,7 +86,7 @@ export function rangeSlider({
     let m = v;
     if (typeof v !== "number") {
       const x = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(v).trim());
-      if (x) return dayOf(+x[1], +x[2], +x[3]);
+      if (x) return dayOf(+x[1], +x[2] - 1, +x[3]);
       m = monthOfISO(v);
       if (m == null) return null;
     }
@@ -254,7 +252,7 @@ export function rangeSlider({
       }
     } else {
       for (let d = domMin; d <= domMax; d++) {
-        const dt = new Date(d * DAY), dom = dt.getUTCDate();
+        const dt = dayDate(d), dom = dt.getUTCDate();
         if (dom === 1) { tick(d, "maj"); word(d, t("app.date.dm", { d: 1, month: MONTHS[dt.getUTCMonth()] }), { major: true, always: true }); }
         else if ((d + 3) % 7 === 0) { tick(d, "mid"); word(d, String(dom), { n: Math.floor((d + 3) / 7) }); }  // (1970-01-01 was a Thursday)
         else tick(d, "min");

@@ -4,7 +4,7 @@
 import { el } from "../ui.js";
 import { th, t } from "../i18n/i18n.js";
 import { pieceSVG } from "../board/board.js";
-import { moveNumber } from "../words.js";
+import { moveNumber, clockText, colourName } from "../words.js";
 
 export const LOW = 20000;  // under 20 s a clock turns red and pulses
 export const other = (c) => (c === "w" ? "b" : "w");
@@ -84,6 +84,62 @@ export function uciOf(chess, from, to, promotion) {
   if (!moves.length) return "";
   const m = moves.find((x) => !x.promotion) || moves.find((x) => x.promotion === (promotion || "q")) || moves[0];
   return from + to + (m.promotion || "");
+}
+
+// ── the clocks and the strips ──
+// A timed game's clocks for one screen: each side's time left as of `since`. The screen works the times out from its
+// own state (a local game's saved clocks and increment; Lichess's times, aged and counted down locally) and hands
+// them to set(); this keeps the count and shows it.
+export class Clocks {
+  constructor() { this.left = { w: 0, b: 0 }; this.since = performance.now(); }
+  // both sides' time left now: the count starts here
+  set(left) { this.left = { ...left }; this.since = performance.now(); }
+  // what side c has left: the side to move's counts down while the game is running
+  timeLeft(c, running, turn) {
+    const ms = this.left[c] ?? 0;
+    return running && c === turn ? Math.max(0, ms - (performance.now() - this.since)) : ms;
+  }
+  // each strip's clock: its text (none when the game is untimed) and its low-time mark
+  paint(strips, { timed, over, running, turn }) {
+    for (const s of Object.values(strips || {})) {
+      const c = s.dataset.c;
+      if (!c) continue;
+      const ms = this.timeLeft(c, running, turn), clock = s.querySelector(".pl-clock");
+      const text = timed ? clockText(ms) : "";
+      if (clock.textContent !== text) clock.textContent = text;
+      s.classList.toggle("low", !!timed && ms < LOW && !over);
+    }
+  }
+}
+
+// One strip for side c: its king, its captures and material lead (info is material()[c]), its name, the to-move chip,
+// ticking while that side's clock runs, and the clock's spoken label (its time is Clocks.paint's). paintName writes
+// the name: plain text in the local game, a button for the player cards in a live one.
+export function paintStrip(s, c, info, { turn, over, running, paintName }) {
+  s.dataset.c = c;
+  paintCaps(s, info);
+  s.querySelector(".pl-king").innerHTML = pieceSVG(c + "K");
+  paintName(s.querySelector(".pl-name"), c);
+  const on = !over && turn === c;
+  s.classList.toggle("on", on);
+  s.classList.toggle("ticking", on && running);
+  s.querySelector(".pl-clock").setAttribute("aria-label", t("play.clock", { colour: colourName(c) }));
+}
+
+// ── looking back ──
+// The ply to show for a wanted one: clamped to the game, the last ply meaning the live position (null). undefined
+// when that is what is shown already, so the caller draws nothing.
+export function viewPly(host, ply) {
+  if (ply !== null) ply = Math.max(0, Math.min(ply, host.sans.length));
+  if (ply === host.sans.length) ply = null;
+  return ply === host.viewing ? undefined : ply;
+}
+
+// Flip the board and draw again (a live game may have no board yet).
+export function flipBoard(host) {
+  if (!host.board) return;
+  host.board.flip();
+  host.render(false);
 }
 
 // Where the piece of ours (`us`) on `sq` could go next move by how it moves alone, as Lichess offers premoves: a

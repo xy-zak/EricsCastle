@@ -9,6 +9,8 @@
 //                                          resolves true when the engine becomes ready, false if the dialog is
 //                                          closed first (the download carries on). Why it's wanted: "bot",
 //                                          "hints", "analyse" or "all" (app.engine.why.* in i18n/<lang>/app.js).
+//   progressBar(host, {cls, label, wordsCls})  a progress bar and its words, for an install's or an update's progress
+//                                          (the install dialog, Settings)
 //
 // It starts on first use (reading engine.status, onEngine or ensureEngine): GET /api/engine, then the socket's
 // "hello" and "engine" messages. Install progress comes over the socket; without it, the dialog asks every second.
@@ -77,21 +79,40 @@ export function progressWords(p) {
 }
 const WHY = ["bot", "hints", "analyse", "all"];
 
+// A progress bar with its words, for the install dialog and Settings (the engine's download and the update's): the bar
+// and the words are made and put in host at once (role and label on the bar), and set(frac, text) sets the fill's
+// width, aria-valuenow and the words. cls is added to the bar's class ("set-bar" in Settings); words are hidden by the
+// caller that wants them hidden (the dialog), through the returned elements.
+export function progressBar(host, { cls = "", label = t("app.engine.downloadLabel"), wordsCls = "faint num set-words" } = {}) {
+  const bar = el("div", "eng-bar" + (cls ? " " + cls : ""));
+  const fill = el("i");
+  const words = el("p", wordsCls);
+  bar.append(fill);
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-label", label);
+  host.append(bar, words);
+  return {
+    el: bar,
+    words,
+    set(frac, text) {
+      fill.style.width = (frac * 100).toFixed(1) + "%";
+      bar.setAttribute("aria-valuenow", String(Math.round(frac * 100)));
+      words.textContent = text;
+    },
+  };
+}
+
 function installDialog(why) {
   const body = el("div", "eng-dlg");
   const intro = el("p");
   const offer = el("p", "eng-offer");
-  const bar = el("div", "eng-bar");
-  const fill = el("i");
-  const words = el("p", "eng-words num");
   const bad = el("p", "eng-bad");
   const row = el("div", "ask-row");
   const go = button(t("app.engine.download"), install, "do");
-  bar.appendChild(fill);
-  bar.setAttribute("role", "progressbar");
-  bar.setAttribute("aria-label", t("app.engine.downloadLabel"));
   row.appendChild(go);
-  body.append(intro, offer, bar, words, bad, row);
+  body.append(intro, offer);
+  const progress = progressBar(body, { wordsCls: "eng-words num" });
+  body.append(bad, row);
 
   let ok = false, polling = 0;
   const poll = () => { if (!polling) polling = setInterval(() => refresh().catch(() => {}), 1000); };
@@ -114,12 +135,10 @@ function installDialog(why) {
       offer.textContent = t("app.engine.noDownload");
     }
     const p = st.progress;
-    bar.hidden = words.hidden = !installing;
+    progress.el.hidden = progress.words.hidden = !installing;
     if (installing) {
       const frac = p && p.stage === "download" && p.total > 0 ? Math.min(1, p.done / p.total) : p && p.stage !== "download" ? 1 : 0;
-      fill.style.width = (frac * 100).toFixed(1) + "%";
-      bar.setAttribute("aria-valuenow", String(Math.round(frac * 100)));
-      words.textContent = progressWords(p);
+      progress.set(frac, progressWords(p));
     }
     bad.textContent = !installing && st.error && st.state !== "broken" ? st.error : "";
     bad.hidden = !bad.textContent;
