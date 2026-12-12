@@ -252,6 +252,7 @@ func TestStudiesByUser(t *testing.T) {
 	type listed struct {
 		User    string
 		Studies []struct {
+			ID        string
 			Study     string
 			Name      string
 			CreatedAt int64
@@ -263,7 +264,8 @@ func TestStudiesByUser(t *testing.T) {
 	w := do(s, "GET", "/api/studies/lichess/by/Someone", "", nil)
 	got := decode[listed](t, w.Body)
 	if w.Code != 200 || got.User != "Someone" || len(got.Studies) != 2 || got.Studies[0].Study != "ABCDEFGH" || got.Studies[0].Local || got.Studies[0].CreatedAt != 1700000000000 ||
-		got.Studies[1].Study != "OTHERONE" || got.Studies[0].Name != "Study ABCDEFGH" || !slices.Equal(got.Studies[0].Topics, []string{"Endgame"}) {
+		got.Studies[1].Study != "OTHERONE" || got.Studies[0].Name != "Study ABCDEFGH" || !slices.Equal(got.Studies[0].Topics, []string{"Endgame"}) ||
+		got.Studies[0].ID != "st-li-ABCDEFGH" || got.Studies[1].ID != "st-li-OTHERONE" {
 		t.Fatalf("by user: %d %s", w.Code, w.Body)
 	}
 	// one is on the shelf now: it says so

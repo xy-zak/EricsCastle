@@ -5,6 +5,8 @@
 // crowding, bands, the time graph), the hover card and the callbacks (mouse, touch scrubbing, keyboard focus),
 // the cursor, the axis modes, motion, the empty state and destroy, and takes screenshots in both themes at 1400, 900
 // and 390 px (shots/graph-*.png). `ONLY=marks,hover,…` runs a subset.
+const fs = require('fs');
+const path = require('path');
 const { ok, done, launch, watch, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const OUT = __dirname + '/shots/';  // gitignored
@@ -83,6 +85,20 @@ ENDG.times[4] = null;  // White's 3rd move has no clock: a gap in White's time l
   const errors = watch(page, { response: false, dialog: false, ignoreFailed: () => false });
   await page.goto(BASE);
   await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() !== '');
+
+  // the eval bar's win curve and mate decoding against Go's (testdata/contract/wincurve.json)
+  const CURVE = JSON.parse(fs.readFileSync(path.join(__dirname, '../../testdata/contract/wincurve.json'), 'utf8'));
+  const curveBad = await page.evaluate(async (CURVE) => {
+    const { winPct, evalScore } = await import('/static/analysis/evalbar.js');
+    const bad = [];
+    for (const c of CURVE.win) if (Math.abs(winPct(c.cp) - c.win) > 1e-5) bad.push(`winPct(${c.cp}) = ${winPct(c.cp)}, want ${c.win}`);
+    for (const c of CURVE.mate) {
+      const got = evalScore({ cp: c.cp })?.mate;
+      if (got !== c.mate) bad.push(`evalScore({cp:${c.cp}}).mate = ${got}, want ${c.mate}`);
+    }
+    return bad;
+  }, CURVE);
+  ok(!curveBad.length, 'the eval bar agrees with Go\'s win curve and mate encoding' + (curveBad.length ? ': ' + curveBad.join('; ') : ''));
 
   await page.evaluate(async (DATA) => {
     const wrap = document.createElement('div');

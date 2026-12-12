@@ -1,28 +1,26 @@
 // Progress's drawing kit (views/progress.js and its chart modules only): days and months in words, numbers, scales
-// and paths, the hover cards' registry, and a small static board for the galleries. Charts are SVG strings drawn at
-// their panel's real width in px (no viewBox scaling, so the type keeps its size on a phone), in the app's tokens:
-// ink tones everywhere, and the score boxes' colours for a result (won green, drawn grey, lost red), never alone.
+// and paths, the hover cards' registry, and a small static board for the galleries. The day and month numbers are
+// days.js's (it hands them out again, as the Progress modules have always taken them from here). Charts are SVG
+// strings drawn at their panel's real width in px (no viewBox scaling, so the type keeps its size on a phone), in the
+// app's tokens: ink tones everywhere, and the score boxes' colours for a result (won green, drawn grey, lost red),
+// never alone.
 import { esc } from "../ui.js";
 import { t, num } from "../i18n/i18n.js";
 import { MONTHS, longDate } from "../words.js";
 import { pieceSVG } from "../board/board.js";
-import { round1, round2, tangents } from "../format.js";
+import { round1, round2, monotonePath } from "../format.js";
+import { dayDate, dayOf, dayISO, monthOfDay, pad } from "../days.js";
 
 export { esc, t, num };
+// the day numbers the Progress modules have always taken from here (they are days.js's)
+export { dayDate, dayOf, dayISO, monthOfDay };
 
-const pad = (n) => String(n).padStart(2, "0");
-
-// days are whole days since 1970-01-01 (the server's, in this browser's time zone)
-export const dayDate = (d) => new Date(d * 86400000);
+// days are whole days since 1970-01-01 in UTC (the server's numbers), months year * 12 + month
 export const dayPGN = (d) => { const x = dayDate(d); return `${x.getUTCFullYear()}.${pad(x.getUTCMonth() + 1)}.${pad(x.getUTCDate())}`; };
-export const dayISO = (d) => dayPGN(d).replace(/\./g, "-");
 export const dayText = (d) => (d == null || d < 0 ? "?" : longDate(dayPGN(d)));
 export const dayYear = (d) => dayDate(d).getUTCFullYear();
-export const dayOf = (y, m, day) => Math.round(Date.UTC(y, m, day) / 86400000);
-// months are year × 12 + month − 1
 export const monthText = (mo) => t("app.date.my", { month: MONTHS[mo % 12], y: Math.floor(mo / 12) });
 export const monthShort = (mo) => MONTHS[mo % 12];
-export const monthOfDay = (d) => { const x = dayDate(d); return x.getUTCFullYear() * 12 + x.getUTCMonth(); };
 
 // numbers in words: a share (0–1) as a percentage, a signed change, a score
 export const pct = (x, digits = 0) => t("progress.pct", { n: digits ? num(x * 100, digits) : num(Math.round(x * 100)) });
@@ -53,20 +51,9 @@ export function ticks(a, b, n = 5) {
   return out;
 }
 
-// a monotone cubic through the points (Fritsch–Carlson, as the eval graph and the accuracy chart draw): smooth,
-// never overshooting a point
-export function curve(xs, ys) {
-  const n = xs.length;
-  if (!n) return "";
-  if (n === 1) return `M${p2(xs[0])} ${p2(ys[0])}`;
-  const m = tangents(xs, ys);
-  let d = `M${p2(xs[0])} ${p2(ys[0])}`;
-  for (let i = 0; i < n - 1; i++) {
-    const h = (xs[i + 1] - xs[i]) / 3;
-    d += `C${p2(xs[i] + h)} ${p2(ys[i] + m[i] * h)} ${p2(xs[i + 1] - h)} ${p2(ys[i + 1] - m[i + 1] * h)} ${p2(xs[i + 1])} ${p2(ys[i + 1])}`;
-  }
-  return d;
-}
+// a monotone cubic through the points (Fritsch–Carlson, as the eval graph and the accuracy chart draw; format.js's
+// monotonePath): smooth, never overshooting a point
+export const curve = (xs, ys) => monotonePath(xs, ys, { num: p2 });
 export const line = (xs, ys) => xs.map((x, i) => `${i ? "L" : "M"}${p2(x)} ${p2(ys[i])}`).join("");
 
 // ── chart pieces the Progress modules share (they live here so no chart module imports another) ──

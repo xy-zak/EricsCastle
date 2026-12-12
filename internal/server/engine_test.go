@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"ericscastle/internal/engine"
 	"ericscastle/internal/engine/enginetest"
 	"ericscastle/internal/pgn"
 	"ericscastle/internal/store"
@@ -370,5 +371,13 @@ func TestBotClockTime(t *testing.T) {
 		if got := botClockTime(c.left, c.inc, c.elo); got != c.want {
 			t.Errorf("botClockTime(%v, %v, %d) = %v, want %v", c.left, c.inc, c.elo, got, c.want)
 		}
+	}
+}
+
+// The bot's strength range is the engine's (its UCI_Elo clamp) and the store's (what a game's bot may be). The
+// two packages can't import each other, so this test holds their numbers together.
+func TestBotEloRange(t *testing.T) {
+	if engine.MinElo != store.MinElo || engine.MaxElo != store.MaxElo {
+		t.Fatalf("engine's UCI_Elo range %d..%d is not the store's %d..%d", engine.MinElo, engine.MaxElo, store.MinElo, store.MaxElo)
 	}
 }

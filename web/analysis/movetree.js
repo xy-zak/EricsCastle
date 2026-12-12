@@ -42,8 +42,9 @@
 // first child n times, vN takes child N (N ≥ 1) of the current node, or of the chapter's moves at the start;
 // "11.v1.4" is eleven mainline moves, the first variation's first move, then four more. "" is the start position.
 // The helpers below give the same canonical paths as Go and accept what Go's At accepts. `tree` is the chapter JSON.
-import { esc, motion } from "../ui.js";
+import { esc } from "../ui.js";
 import { t, has } from "../i18n/i18n.js";
+import { edgeFade, keepInView, scrollBehavior } from "./scrollbox.js";
 
 // ── the paths (no DOM) ──
 
@@ -331,8 +332,6 @@ function build(chapter, intro, notes, hooks) {
   return w.h;
 }
 
-const FADE = 2.5;  // rem: the depth of the fade at an edge with more beyond it (movetree.css)
-
 export class MoveTree {
   constructor(el, { onPick, intro = true, notes = null, ravAction = null, mark = null } = {}) {
     this.onPick = onPick;
@@ -356,15 +355,8 @@ export class MoveTree {
       this.onPick?.(b.dataset.path, at(this.chapter, b.dataset.path));
     };
     this.root.addEventListener("click", this.click);
-    // where more text lies below (or above) the part in view, that edge fades out (the move list's mask)
-    this.fade = () => {
-      const r = this.root, more = r.scrollHeight - r.clientHeight;
-      r.classList.toggle("more-start", more > 1 && r.scrollTop > 1);
-      r.classList.toggle("more-end", more > 1 && r.scrollTop < more - 1);
-    };
-    this.root.addEventListener("scroll", this.fade, { passive: true });
-    this.ro = typeof ResizeObserver === "function" ? new ResizeObserver(this.fade) : null;
-    this.ro?.observe(this.root);
+    // where more text lies below (or above) the part in view, that edge fades out (the move list's mask, scrollbox.js)
+    this.box = edgeFade(this.root);
   }
 
   set(chapter) {
@@ -372,7 +364,7 @@ export class MoveTree {
     this.cur = "";
     this.draw();
     this.root.scrollTop = 0;
-    this.fade();
+    this.box.fade();
   }
 
   // the text again, for notes that changed: the cursor and the scroll stay where they were
@@ -381,7 +373,7 @@ export class MoveTree {
     this.draw();
     this.current(cur, true);
     this.root.scrollTop = top;
-    this.fade();
+    this.box.fade();
   }
 
   draw() {
@@ -409,23 +401,17 @@ export class MoveTree {
         b.setAttribute("aria-current", "true");
       }
     }
-    const behavior = instant || motion() === "off" ? "instant" : "smooth";
+    const behavior = scrollBehavior(instant);
     if (!b) {
       if (!keepScroll) this.root.scrollTo({ top: 0, behavior });
       return;
     }
-    // keep it in view inside the tree only (scrollIntoView would scroll the page too), and out from under the fade
-    const r = this.root, rr = r.getBoundingClientRect(), br = b.getBoundingClientRect();
-    const pad = Math.max(br.height, FADE * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16));
-    const top = br.top - rr.top + r.scrollTop, bottom = top + br.height;
-    if (top - pad < r.scrollTop) r.scrollTo({ top: Math.max(0, top - pad), behavior });
-    else if (bottom + pad > r.scrollTop + r.clientHeight) r.scrollTo({ top: bottom + pad - r.clientHeight, behavior });
+    keepInView(this.root, b, behavior);
   }
 
   destroy() {
     this.root.removeEventListener("click", this.click);
-    this.root.removeEventListener("scroll", this.fade);
-    this.ro?.disconnect();
+    this.box.stop();
     this.root.remove();
   }
 }

@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"ericscastle/internal/speed"
 )
 
 // Starting games (M6 Step 5): a seek in the lobby (POST /api/board/seek), a challenge to a player or the AI
@@ -91,27 +93,16 @@ func (c *Challenge) UnmarshalJSON(b []byte) error {
 }
 
 // Speed is Lichess's name for a game's pace, from its clock or days per turn: correspondence, ultraBullet,
-// bullet, blitz, rapid or classical.
+// bullet, blitz, rapid or classical. The bands are speed's.
 func Speed(limit, increment, days int) string {
 	if days > 0 {
 		return "correspondence"
 	}
-	est := Estimate(limit, increment)
-	switch {
-	case est < 30:
-		return "ultraBullet"
-	case est < 180:
-		return "bullet"
-	case est < 480:
-		return "blitz"
-	case est < 1500:
-		return "rapid"
-	}
-	return "classical"
+	return speed.Lichess(speed.Of(limit, increment))
 }
 
 // Estimate is a clock's estimated length in seconds: the limit plus 40 seconds for each increment.
-func Estimate(limit, increment int) int { return limit + 40*increment }
+func Estimate(limit, increment int) int { return speed.Estimate(limit, increment) }
 
 // ClockLimit is whether limit (seconds) is one of Lichess's clock bases: 0, 15, 30, 45, 90, or a multiple of 60
 // from 60 to 10800.
@@ -184,7 +175,7 @@ func (c *Client) Seek(ctx context.Context, o SeekOptions) (hold *Hold, postedID 
 		}
 		return nil, body.ID, nil
 	}
-	form.Set("time", minutes(o.Limit))
+	form.Set("time", Minutes(o.Limit))
 	form.Set("increment", strconv.Itoa(o.Increment))
 	res, err := c.postForm(ctx, path, form, "application/x-ndjson", errNotFound)
 	if err != nil {
@@ -193,8 +184,8 @@ func (c *Client) Seek(ctx context.Context, o SeekOptions) (hold *Hold, postedID 
 	return c.hold(res.Body), "", nil
 }
 
-// minutes is a clock limit in minutes, as Lichess's seek form wants it: "10", "0.5", "0.75".
-func minutes(seconds int) string {
+// Minutes is a clock limit in minutes, as Lichess's seek form wants it and a sentence says it: "10", "0.5", "0.75".
+func Minutes(seconds int) string {
 	return strconv.FormatFloat(float64(seconds)/60, 'f', -1, 64)
 }
 

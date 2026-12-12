@@ -157,13 +157,14 @@ var (
 	errClosed    = msg.New("server.search.closed", "Eric's Castle is shutting down.")
 )
 
-// explorerSpeed maps the library's speed word (index.Speeds) to the explorer's.
-var explorerSpeed = map[string]string{
+// lichessPerf maps the library's speed word (index.Speeds) to Lichess's perf name, which its games stream
+// (GamesOptions.Perfs) and the explorer's speeds query both use. Untimed has none.
+var lichessPerf = map[string]string{
 	"ultrabullet": "ultraBullet", "bullet": "bullet", "blitz": "blitz", "rapid": "rapid",
 	"classical": "classical", "correspondence": "correspondence",
 }
 
-// topSpeeds are the speeds a top search takes, as the library spells them.
+// topSpeeds are the speeds a top search takes, as the library spells them: Lichess's explorer has no untimed.
 var topSpeeds = []string{"ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence"}
 
 // Check tidies p (spaces, case) and checks it, with a sentence (wrapping store.ErrInvalid) for what's wrong.
@@ -687,16 +688,12 @@ func (r *run) top(ctx context.Context) error {
 func explorerSpeedsOf(words []string) []string {
 	var out []string
 	for _, s := range words {
-		if e, ok := explorerSpeed[s]; ok {
+		if e, ok := lichessPerf[s]; ok {
 			out = append(out, e)
 		}
 	}
 	return out
 }
-
-// lichessPerfs are the speeds as Lichess's perfTypes; untimed has none.
-var lichessPerfs = map[string]string{"ultrabullet": "ultraBullet", "bullet": "bullet", "blitz": "blitz", "rapid": "rapid",
-	"classical": "classical", "correspondence": "correspondence"}
 
 // lichess streams the player's games newest first, narrowed on Lichess's side as far as it can be.
 func (r *run) lichess(ctx context.Context) error {
@@ -713,7 +710,7 @@ func (r *run) lichess(ctx context.Context) error {
 		opt.Rated = &rated
 	}
 	for _, sp := range p.Speeds {
-		if perf, ok := lichessPerfs[sp]; ok {
+		if perf, ok := lichessPerf[sp]; ok {
 			opt.Perfs = append(opt.Perfs, perf)
 		}
 	}

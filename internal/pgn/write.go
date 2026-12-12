@@ -125,14 +125,45 @@ func Write(tags Tags, start string, uci []string, clocks []int64, result string)
 // MoveNumber is the number before a move at pos: "12." for White's, or "12..." for Black's when need is set
 // (after a comment, or at the start of a game Black moves first in).
 func MoveNumber(pos *chess.Position, need bool) []string {
-	f := strings.Fields(pos.String())
-	if f[1] == "w" {
-		return []string{f[5] + "."}
+	fields, _, black := fenParts(pos)
+	if !black {
+		return []string{fields[5] + "."}
 	}
 	if need {
-		return []string{f[5] + "..."}
+		return []string{fields[5] + "..."}
 	}
 	return nil
+}
+
+// Numbered writes SAN moves played from startPly (half-moves since the start) as text with move numbers, the
+// form openings and Wikibooks show: from ply 0, "1. e4 e5 2. Nf3"; from ply 4, "3. Bb5 a6 4. Ba4"; from ply 5,
+// "3...a6 4. Ba4". A move after a White one gets no number.
+func Numbered(startPly int, sans []string) string {
+	var b strings.Builder
+	for i, s := range sans {
+		p := startPly + i
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		switch {
+		case p%2 == 0:
+			b.WriteString(strconv.Itoa(p/2+1) + ". ")
+		case i == 0:
+			b.WriteString(strconv.Itoa(p/2+1) + "...")
+		}
+		b.WriteString(s)
+	}
+	return b.String()
+}
+
+// StartOrEmpty is a game's start as the app keeps it: "" for the standard start position (spaces around the FEN
+// forgiven, the move counters not: a position with other counters is a set-up one), else start as it is. So a
+// start is "" or a FEN: the same in the browser (position.js's isStart).
+func StartOrEmpty(start string) string {
+	if strings.TrimSpace(start) == StartFEN {
+		return ""
+	}
+	return start
 }
 
 // FormatClock writes ms as h:mm:ss, adding tenths under ten seconds so a

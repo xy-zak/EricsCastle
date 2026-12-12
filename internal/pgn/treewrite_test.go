@@ -113,6 +113,22 @@ func TestTreePGNBlackToMoveAndBare(t *testing.T) {
 	}
 }
 
+func TestCommentSafe(t *testing.T) {
+	text := "A { brace } and [%eval 0.3] read back as text.\r\nSecond line."
+	safe := CommentSafe(text)
+	if strings.ContainsAny(safe, "{}") || strings.Contains(safe, "[%") || strings.Contains(safe, "\r") {
+		t.Fatalf("CommentSafe(%q) = %q", text, safe)
+	}
+	tr := treeOK(t, "[Event \"x\"]\n\n1. e4 { "+safe+" } e5 *\n")
+	n := tr.Moves[0]
+	if n.Eval != "" || n.Clock != nil || len(n.Shapes) != 0 {
+		t.Errorf("the text came back as a command: eval %q, clock %v, shapes %v", n.Eval, n.Clock, n.Shapes)
+	}
+	if !strings.Contains(n.Comment, "[ %eval 0.3]") || !strings.Contains(n.Comment, "A ( brace )") || !strings.Contains(n.Comment, "\nSecond line.") {
+		t.Errorf("comment = %q", n.Comment)
+	}
+}
+
 func TestTreePGNExtras(t *testing.T) {
 	tr := treeOK(t, "[Event \"x\"]\n\n{ The study's own. } 1. e4 { Its note. } e5 ( 1... c5 2. Nf3 ) 2. Nf3 *\n")
 	e4Key, _ := KeyFromFEN(tr.Start)

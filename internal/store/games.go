@@ -2,7 +2,6 @@ package store
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -61,7 +60,7 @@ func (s *Store) listFiles(dir, suffix string) ([]GameFile, error) {
 
 // StatGame is ListGames for one game.
 func (s *Store) StatGame(id string) (GameFile, error) {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return GameFile{}, err
 	}
 	info, err := os.Stat(s.gamePath(id))
@@ -76,7 +75,7 @@ func (s *Store) StatGame(id string) (GameFile, error) {
 
 // ReadGame returns the PGN text of game id.
 func (s *Store) ReadGame(id string) ([]byte, error) {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return nil, err
 	}
 	b, err := os.ReadFile(s.gamePath(id))
@@ -89,7 +88,7 @@ func (s *Store) ReadGame(id string) ([]byte, error) {
 // AddGame writes a new game. It wraps ErrExists if a game with that id is
 // already there, which is how a second import of the same game is found.
 func (s *Store) AddGame(id string, pgn []byte) error {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return err
 	}
 	s.gamesMu.Lock()
@@ -103,7 +102,7 @@ func (s *Store) AddGame(id string, pgn []byte) error {
 // ReplaceGame writes over an existing game, keeping its id. It is how a game's PGN changes after it was saved (a
 // variation added or removed). It wraps ErrNotFound when there is no such game.
 func (s *Store) ReplaceGame(id string, pgn []byte) error {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return err
 	}
 	s.gamesMu.Lock()
@@ -120,7 +119,7 @@ func (s *Store) ReplaceGame(id string, pgn []byte) error {
 // trash/<stamp>-<id>[-n]/, and returns that folder's name (its trash key), by
 // which it can be listed and restored.
 func (s *Store) DeleteGame(id string) (string, error) {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return "", err
 	}
 	s.gamesMu.Lock()
@@ -129,22 +128,10 @@ func (s *Store) DeleteGame(id string) (string, error) {
 	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
 		return "", notFoundGame(id)
 	}
-	stamp := time.Now().UTC().Format("20060102-150405")
-	dir := filepath.Join(s.root, trashDir, stamp+"-"+id)
-	for n := 2; ; n++ {
-		_, err := os.Stat(dir)
-		if errors.Is(err, fs.ErrNotExist) {
-			break
-		}
-		if err != nil || n > 100 { // trash isn't a folder, or can't be read: MkdirAll below says why
-			break
-		}
-		dir = filepath.Join(s.root, trashDir, fmt.Sprintf("%s-%s-%d", stamp, id, n))
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir, err := newTrashDir(filepath.Join(s.root, trashDir), id)
+	if err != nil {
 		return "", err
 	}
-	fsutil.SyncDir(filepath.Dir(dir)) // the new folder in trash/ is durable too
 	// the library's own entry (a favourite, say) goes with it, so a restore can put it back
 	if meta, err := s.gameMeta(id); err != nil {
 		return "", err

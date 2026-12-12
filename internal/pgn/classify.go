@@ -46,6 +46,12 @@ func isResult(s string) bool {
 	return false
 }
 
+// GlyphNAG is the NAG number of an annotation mark ("!", "?!", "⩲", "+/-"), and whether it has one.
+func GlyphNAG(mark string) (int, bool) {
+	n, ok := glyphNAG[mark]
+	return n, ok
+}
+
 // glyphNAG maps the annotation marks to their NAG numbers.
 var glyphNAG = map[string]int{
 	"!": 1, "?": 2, "!!": 3, "??": 4, "!?": 5, "?!": 6, "□": 7, "=": 10, "∞": 13,

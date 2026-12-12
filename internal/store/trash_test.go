@@ -23,6 +23,24 @@ func trashFolder(t *testing.T, s *Store, stamp, id string) string {
 	return dir
 }
 
+// TestNewTrashDirNumbersCopies: a second folder for the same id in the same second gets the -2 suffix.
+func TestNewTrashDirNumbersCopies(t *testing.T) {
+	parent := t.TempDir()
+	// Both calls must land in the same second for the second folder to be numbered: start just after a boundary.
+	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second + 100*time.Millisecond)))
+	first, err := newTrashDir(parent, "im-000000000005")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := newTrashDir(parent, "im-000000000005")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := filepath.Base(second), filepath.Base(first)+"-2"; got != want {
+		t.Errorf("second folder = %q, want %q", got, want)
+	}
+}
+
 func TestTrashDeleteListRestore(t *testing.T) {
 	s, _ := Open(t.TempDir())
 	const id = "im-000000000001"

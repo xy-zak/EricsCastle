@@ -68,7 +68,7 @@ export default {
   `go test ./internal/server -run TestServerCatalog -update` to rewrite `en/server.js`, then translate the new key in
   every other language's `server.js`.
 - **Not translated:** the app's name, PGN files (tags, results and SAN stay standard), opening names (the Lichess
-  list is English), the console window and command-line flags, and keys (`F` flips the board in every language).
+  list is English), the console window and command-line flags, and keys (`f` flips the board in every language).
 
 ## German (de)
 

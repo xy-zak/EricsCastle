@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -53,6 +54,28 @@ func trashStamp(key string) (time.Time, string, bool) {
 func validTrashKey(key string) bool {
 	return key != "" && key != "." && key != ".." && !strings.ContainsAny(key, `/\`) &&
 		filepath.Base(key) == key && !filepath.IsAbs(key)
+}
+
+// newTrashDir makes a new trash folder for id under parent: <stamp>-<id>[-n], the stamp yyyymmdd-hhmmss UTC, and
+// returns it. It is how a deleted game's and a deleted study's folder are named.
+func newTrashDir(parent, id string) (string, error) {
+	stamp := time.Now().UTC().Format("20060102-150405")
+	dir := filepath.Join(parent, stamp+"-"+id)
+	for n := 2; ; n++ {
+		_, err := os.Stat(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if err != nil || n > 100 { // not a folder, or can't be read: MkdirAll says why
+			break
+		}
+		dir = filepath.Join(parent, fmt.Sprintf("%s-%s-%d", stamp, id, n))
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	fsutil.SyncDir(parent)
+	return dir, nil
 }
 
 // numbered is whether rest is id with a copy's number after it ("<id>-2").

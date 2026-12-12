@@ -154,6 +154,11 @@ var (
 	studyLink = regexp.MustCompile(`^(?i:https?://)?(?i:www\.)?(?i:lichess\.org)/study/([A-Za-z0-9]{8})(?:/([A-Za-z0-9]{8}))?(?:\.pgn)?/?$`)
 )
 
+// ValidName reports whether name can be a Lichess player's: 2 to 30 letters, digits, _ or - (userNamePattern, since
+// the address is built from it). The server's challenge route uses it, as does web/views/playsetuplichess.js's
+// isName (for instant feedback; the route still checks).
+func ValidName(name string) bool { return userNamePattern.MatchString(name) }
+
 // ParseStudyRef reads what a person gives to name a Lichess study: its address
 // (https://lichess.org/study/ABCDEFGH, with or without the scheme and www., a /CHAPTER1 after it, a .pgn, a ?… or
 // #…) or the bare 8-character id. chapter is "" unless the address names one. Another site, another path (a game's

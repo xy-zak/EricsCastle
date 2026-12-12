@@ -3,18 +3,18 @@
 // POST /api/lichess/games/<id>/<action>. The server never applies a move: our move shows at once as a pending one and
 // the next stream state is the truth. While it is the opponent's turn our pieces can be picked for a premove, held
 // until their move arrives. No engine or book: the fair-play lock is on while the game runs.
-import { S, app } from "../state.js";
+import { S, app, boardPrefs } from "../state.js";
 import { api, esc, el, toast, ask, withKey } from "../ui.js";
 import { expectGame, markLocal } from "../challenges.js";
-import { speedOf } from "./lichessrules.js";
-import { Board, pieceSVG } from "../board/board.js";
+import { speedOf } from "../lichessrules.js";
+import { Board } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
 import { START, startPly, checkSquare, pinned, replayLine } from "../position.js";
 import { clockText, colourName, speedName, tcText } from "../words.js";
 import { t, th } from "../i18n/i18n.js";
 import { PlayerCards } from "./playercard.js";
-import { LOW, other, side, stripHTML, material, paintCaps, statusButton, lookingBack, uciOf, premoveDests, Premove } from "./playkit.js";
+import { Clocks, other, side, stripHTML, material, paintStrip, statusButton, lookingBack, viewPly, flipBoard, uciOf, premoveDests, Premove } from "./playkit.js";
 import { boardKeysBack } from "../board/keysback.js";
 
 const offerColour = (o) => (o === "white" ? "w" : o === "black" ? "b" : null);
@@ -45,10 +45,11 @@ class LiveGame {
     this.rematchId = null;    // the rematch challenge we sent, while it waits
     this.rematchGone = null;  // {why, reason} once it's declined or expired
     this.localId = null;     // a challenge the result card shows itself, so the global card stays away
+    this.clocks = new Clocks();  // the clocks' time left per side, as of when they were last set (playkit.js)
     this.v = S.lgames.get(id) || null;
 
     this.onLgame = (e) => { if (e.detail?.id === id) this.update(); };
-    this.onSettings = () => { if (this.board) this.board.setOptions(this.boardPrefs()); };
+    this.onSettings = () => { if (this.board) this.board.setOptions(boardPrefs()); };
     this.onChallenges = (e) => this.challengesChanged(e.detail || {});
     document.addEventListener("lgame", this.onLgame);
     document.addEventListener("settings", this.onSettings);
@@ -125,7 +126,7 @@ class LiveGame {
       dests: (sq) => this.dests(sq),
       pinned: (sq) => this.pinnedAt(sq),
       onMove: (from, to, promotion) => this.move(from, to, promotion),
-      ...this.boardPrefs(),
+      ...boardPrefs(),
     });
     this.list = new MoveList(this.root.querySelector(".pl-moves"), { onPick: (ply) => this.look(ply === this.sans.length ? null : ply) });
     this.wire();
@@ -156,10 +157,6 @@ class LiveGame {
     this.root.addEventListener("click", this.onClick);
     this.premove = new Premove(this.board, this.boardHost);
     this.boardKeysBack = boardKeysBack(this.boardHost);  // a click or a move on the board gives ← → back to the view
-  }
-
-  boardPrefs() {
-    return { coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined };
   }
 
   // ── the stream's state ──
@@ -247,20 +244,18 @@ class LiveGame {
     const at = S.lgameAt.get(this.id) ?? performance.now();
     const stateAt = at - (this.v.age || 0);
     const elapsed = Math.max(0, performance.now() - stateAt);
-    this.left = { w: this.v.wtime || 0, b: this.v.btime || 0 };
-    this.since = performance.now();
     this.stateAt = stateAt;
+    this.clocks.set({ w: this.v.wtime || 0, b: this.v.btime || 0 });
     if (this.running()) {
       const turn = this.chess.turn();
-      this.left[turn] = Math.max(0, this.left[turn] - elapsed);
+      this.clocks.left[turn] = Math.max(0, this.clocks.left[turn] - elapsed);
     }
   }
   running() {
     return !!this.v?.clock && this.v.status === "started" && this.sans.length >= 2 && !this.over;
   }
   timeLeft(c) {
-    const ms = this.left?.[c] ?? 0;
-    return this.running() && c === this.chess.turn() ? Math.max(0, ms - (performance.now() - this.since)) : ms;
+    return this.clocks.timeLeft(c, this.running(), this.chess.turn());
   }
   tick() {
     this.raf = requestAnimationFrame(this.tick);
@@ -278,14 +273,7 @@ class LiveGame {
     }
   }
   paintClocks() {
-    for (const s of Object.values(this.strips || {})) {
-      const c = s.dataset.c;
-      if (!c) continue;
-      const ms = this.timeLeft(c), clock = s.querySelector(".pl-clock");
-      const text = this.v?.clock ? clockText(ms) : "";
-      if (clock.textContent !== text) clock.textContent = text;
-      s.classList.toggle("low", !!this.v?.clock && ms < LOW && !this.over);
-    }
+    this.clocks.paint(this.strips, { timed: this.v?.clock, over: this.over, running: this.running(), turn: this.chess.turn() });
   }
   // ── the first move's countdown: each side has a short time for its first move (the view's firstMove: ms left as of its
   // state, and the whole time), or Lichess aborts the game. Aged like the clocks, and ticked by the same frame loop. ──
@@ -381,15 +369,7 @@ class LiveGame {
   }
 
   paintStrip(pos, c, turn, mat) {
-    const s = this.strips[pos];
-    s.dataset.c = c;
-    paintCaps(s, mat);
-    s.querySelector(".pl-king").innerHTML = pieceSVG(c + "K");
-    this.paintName(s.querySelector(".pl-name"), c);
-    const on = !this.over && turn === c;
-    s.classList.toggle("on", on);
-    s.classList.toggle("ticking", on && this.running());
-    s.querySelector(".pl-clock").setAttribute("aria-label", t("play.clock", { colour: colourName(c) }));
+    paintStrip(this.strips[pos], c, mat, { turn, over: this.over, running: this.running(), paintName: (nameEl, c) => this.paintName(nameEl, c) });
   }
 
   // A person's name is a button that opens their card (the computer's, or a side with no name yet, is plain text).
@@ -637,12 +617,12 @@ class LiveGame {
   playMove(uci) {
     if (this.pending || !this.playing()) return;
     const increment = this.v.clock?.increment || 0;
-    const left = this.running() ? this.timeLeft(this.our()) : this.left?.[this.our()] ?? 0;
+    const left = this.running() ? this.timeLeft(this.our()) : this.clocks.left?.[this.our()] ?? 0;
     this.pending = { uci };
     this.posting = true;
     if (this.v.clock) {
-      this.left[this.our()] = Math.max(0, left) + increment;
-      this.since = performance.now();
+      this.clocks.left[this.our()] = Math.max(0, left) + increment;
+      this.clocks.since = performance.now();
     }
     this.rebuild();
     this.render();
@@ -710,16 +690,13 @@ class LiveGame {
 
   // ── looking back, flipping, the end ──
   flip() {
-    if (!this.board) return;
-    this.board.flip();
-    this.render(false);
+    flipBoard(this);
   }
   look(ply) {
     if (!this.built) return;
-    if (ply !== null) ply = Math.max(0, Math.min(ply, this.sans.length));
-    if (ply === this.sans.length) ply = null;
-    if (ply === this.viewing) return;
-    this.viewing = ply;
+    const p = viewPly(this, ply);
+    if (p === undefined) return;
+    this.viewing = p;
     this.render();
   }
   step(d) {

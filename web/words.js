@@ -1,4 +1,5 @@
-// A game's values in words, shared by the views: sides, dates, results, time controls and clocks.
+// A game's values in words, shared by the views: sides, dates, results, time controls (a clock, a challenge's days
+// per turn) and clocks, plus the small word helpers (cap).
 import { t, num, has, LANG } from "./i18n/i18n.js";
 
 export const colourName = (c) => t(c === "w" ? "app.white" : "app.black");  // "w" | "b"
@@ -75,6 +76,9 @@ export const scoreBox = (r) =>
 // plies to the move number a table shows ("1" for one or two plies); a row without a count is 0
 export const movesOf = (plies) => Math.ceil((plies || 0) / 2);
 
+// the library's speed vocabulary, fastest first (speed.All in Go; kept in step by testdata/contract/speeds.json)
+export const SPEEDS = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence", "untimed"];
+
 // a speed's name from the catalog: "" when it has no word for it, so the caller can say the raw value.
 // site: Chess.com calls correspondence "daily", as the live sync does
 export const speedName = (s, site) =>
@@ -88,6 +92,22 @@ export function tcText(base, inc) {
   const min = { 15: "¼", 30: "½", 45: "¾" }[base] || (base % 60 ? (base / 60).toFixed(1) : String(base / 60));
   return `${min}+${inc || 0}`;
 }
+
+// a challenge's or a seek's time control in words: "5+3", "0+2", or a correspondence game's days per turn
+export function timeWords(tc) {
+  if (!tc) return "";
+  if (tc.type === "correspondence") return t("play.live.daysPerTurn", { n: tc.daysPerTurn || 1 });
+  const limit = tc.limit || 0;
+  return limit ? tcText(limit, tc.increment || 0) : `0+${tc.increment || 0}`;
+}
+
+// a word or a speed's raw name with its first letter raised: "blitz" → "Blitz"
+export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
+
+// the number before a move at ply (0-based, from the game's start): "12." before White's move, "12…" before Black's
+// (pgn.Numbered's rule in Go, for the engine's lines and Play's looking-back line; Go writes Black's as "12..." with
+// three dots, this as one "…", as the app's text always has)
+export const moveNumber = (ply) => `${Math.floor(ply / 2) + 1}${ply % 2 ? "…" : "."}`;
 
 // a clock in ms: 298000 → "4:58"; under 10 s with tenths: "0:09.4"; an hour or more: "1:02:03"
 export function clockText(ms) {

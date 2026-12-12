@@ -9,6 +9,7 @@ import (
 	"ericscastle/internal/analysis"
 	"ericscastle/internal/openings"
 	"ericscastle/internal/pgn"
+	"ericscastle/internal/speed"
 )
 
 // Row is one game in the library list.
@@ -123,8 +124,8 @@ func Analysable(variant string) bool {
 	return variant == "" || variant == "standard" || variant == "fromPosition"
 }
 
-// Speeds, fastest first. This is also their sort order.
-var Speeds = []string{"ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence", "untimed"}
+// Speeds, fastest first. This is also their sort order. (speed.All owns the vocabulary.)
+var Speeds = speed.All
 
 // Variants are the ones Lichess has, by its API's names (the PGN's Variant tag: "From Position" is fromPosition).
 // The library reads only standard chess so far (pgn refuses the rest), so a game's is standard or fromPosition.
@@ -401,10 +402,11 @@ func ClockOf(tc string) (base, inc int, ok bool) {
 }
 
 // Speed names a TimeControl tag the way Lichess does, from the estimated
-// game length base + 40 × increment (in seconds): under 30 s ultrabullet,
-// under 3 min bullet, under 8 min blitz, under 25 min rapid, else classical.
-// "-" is correspondence for a Lichess game and untimed for anything else.
-// For a multi-period control like "40/7200:3600" the first period counts.
+// game length base + 40 × increment (in seconds; speed owns the bands): under
+// 30 s ultrabullet, under 3 min bullet, under 8 min blitz, under 25 min rapid,
+// else classical. "-" is correspondence for a Lichess game and untimed for
+// anything else. For a multi-period control like "40/7200:3600" the first
+// period counts.
 func Speed(tc string, lichess bool) string {
 	if tc == "-" || tc == "" || tc == "?" {
 		if lichess && tc == "-" {
@@ -430,15 +432,5 @@ func Speed(tc string, lichess bool) string {
 	if base >= 86400 {
 		return "correspondence" // a day or more per move
 	}
-	switch est := base + 40*inc; {
-	case est < 30:
-		return "ultrabullet"
-	case est < 180:
-		return "bullet"
-	case est < 480:
-		return "blitz"
-	case est < 1500:
-		return "rapid"
-	}
-	return "classical"
+	return speed.Band(int(base + float64(speed.EstimateInc)*inc))
 }

@@ -75,6 +75,7 @@ type Hit struct {
 	Chapter int    `json:"chapter"` // the chapter's number
 	Name    string `json:"name"`    // the chapter's name, "" when it has none
 	Path    string `json:"path"`    // the first node there, as pgn.Tree.At reads it ("" is the start position)
+	Source  string `json:"source"`  // the study's source kind (store.SourceImport, SourceLichess, SourceWikibooks or SourceCatalogue)
 }
 
 // Filter narrows List. Language "" is every language and "none" the studies whose language is unknown; the other
@@ -422,7 +423,7 @@ func (s *Shelf) At(key string) ([]Hit, error) {
 		if i := int(x.chapter) - 1; i >= 0 && i < len(x.e.chapters) {
 			name = x.e.chapters[i].Name
 		}
-		out = append(out, Hit{ID: x.e.id, Title: x.e.meta.Title, Chapter: int(x.chapter), Name: name, Path: x.path})
+		out = append(out, Hit{ID: x.e.id, Title: x.e.meta.Title, Chapter: int(x.chapter), Name: name, Path: x.path, Source: x.e.meta.Source.Kind})
 	}
 	slices.SortFunc(out, func(a, b Hit) int {
 		if c := strings.Compare(fold(a.Title), fold(b.Title)); c != 0 {

@@ -6,17 +6,17 @@
 // #/play               resumes the game in progress, or a Lichess game going on (then the setup sheet)
 // #/play/fen/<FEN>     the setup sheet with that start position chosen (the editor and Analyse link here)
 // #/play/lichess/<id>  a live Lichess game on this board (views/playlive.js)
-import { S, app, fairLocked, fairSentence, liveGame } from "../state.js";
+import { S, app, boardPrefs, fairLocked, fairSentence, liveGame } from "../state.js";
 import { api, esc, el, toast, ask, key, withKey } from "../ui.js";
 import { ensureEngine } from "../engine.js";
-import { Board, pieceSVG } from "../board/board.js";
+import { Board } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
 import { START, startPly, checkSquare, pinned, replayLine } from "../position.js";
-import { clockText, colourName } from "../words.js";
+import { colourName } from "../words.js";
 import { setupScreen } from "./playsetup.js";
 import { liveScreen } from "./playlive.js";
-import { LOW, other, side, stripHTML, material, paintCaps, statusButton, lookingBack, premoveDests, Premove } from "./playkit.js";
+import { Clocks, other, side, stripHTML, material, paintStrip, statusButton, lookingBack, premoveDests, Premove, viewPly, flipBoard } from "./playkit.js";
 import { boardKeysBack } from "../board/keysback.js";
 import { t, th } from "../i18n/i18n.js";
 
@@ -95,6 +95,7 @@ class Game {
     this.botError = "";     // why the bot couldn't move (with a Retry)
     this.hintReq = null;    // a hint on its way: { ac }
     this.shownHint = null;  // { ply, from, to, san }: the hint on the board for that position
+    this.clocks = new Clocks();  // the clocks' time left per side, as of when they were last set (playkit.js)
     this.replay();
     this.draw();
     this.board = new Board(this.root.querySelector(".pl-board"), {
@@ -102,7 +103,7 @@ class Game {
       dests: (sq) => this.dests(sq),
       pinned: (sq) => !this.premoving() && pinned(this.chess, sq),  // a premove may move a pinned piece
       onMove: (from, to, promotion) => this.move(from, to, promotion),
-      ...this.boardPrefs(),
+      ...boardPrefs(),
     });
     this.list = new MoveList(this.root.querySelector(".pl-moves"), { onPick: (ply) => this.look(ply === this.sans.length ? null : ply) });
     this.wire();
@@ -114,10 +115,6 @@ class Game {
     const end = ending(this.chess);
     if (end) this.finish(end);
     else if (this.botTurn()) this.askBot();  // resumed on the bot's move: ask it again
-  }
-
-  boardPrefs() {
-    return { coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined };
   }
 
   // the chess.js game, the SANs, the FEN and last move after every ply, from the saved start and moves
@@ -179,7 +176,7 @@ class Game {
     this.boardKeysBack = boardKeysBack(this.boardHost);  // a click on the board gives ← → back to the view
     // against the bot, a move made while it thinks is a premove, played as soon as its move comes
     this.premove = this.bot ? new Premove(this.board, this.boardHost) : null;
-    this.onSettings = () => this.board.setOptions(this.boardPrefs());
+    this.onSettings = () => this.board.setOptions(boardPrefs());
     document.addEventListener("settings", this.onSettings);
     // the fair-play lock: a bot move in flight stops, the hint's button changes, and a waiting bot goes on when it lifts
     this.onFairplay = () => {
@@ -198,33 +195,27 @@ class Game {
   // ── clocks: time left per side as of `since`; only the side to move's runs, once the first move is made ──
   resetClocks() {
     const tc = this.st.timeControl;
-    this.left = { w: tc?.base ?? 0, b: tc?.base ?? 0 };
-    this.st.clocks.forEach((ms, i) => { this.left[this.moverOf(i)] = ms; });
-    this.since = performance.now();
+    const left = { w: tc?.base ?? 0, b: tc?.base ?? 0 };
+    this.st.clocks.forEach((ms, i) => { left[this.moverOf(i)] = ms; });
+    this.clocks.set(left);
   }
   running() {
     return !!this.st.timeControl && this.st.moves.length > 0 && !this.over && !this.finishing;
   }
   timeLeft(c) {
-    const t = this.left[c];
-    return this.running() && c === this.chess.turn() ? t - (performance.now() - this.since) : t;
+    return this.clocks.timeLeft(c, this.running(), this.chess.turn());
   }
   tick() {
     this.raf = requestAnimationFrame(this.tick);
     const turn = this.chess.turn();
     if (this.running() && this.timeLeft(turn) <= 0) {
-      this.left[turn] = 0;
+      this.clocks.left[turn] = 0;
       this.finish(onTime(this.chess, turn));
     }
     this.paintClocks();
   }
   paintClocks() {
-    for (const s of Object.values(this.strips)) {
-      const c = s.dataset.c, ms = this.timeLeft(c), clock = s.querySelector(".pl-clock");
-      const text = this.st.timeControl ? clockText(ms) : "";
-      if (clock.textContent !== text) clock.textContent = text;
-      s.classList.toggle("low", !!this.st.timeControl && ms < LOW && !this.over);
-    }
+    this.clocks.paint(this.strips, { timed: this.st.timeControl, over: this.over, running: this.running(), turn: this.chess.turn() });
   }
 
   // ── drawing the state ──
@@ -243,15 +234,7 @@ class Game {
     const bottom = this.board.orientation === "white" ? "w" : "b";
     const mat = material(this.caught, this.startTurn, fen, ply);  // what each side has taken by the position on show
     for (const [pos, c] of [["bottom", bottom], ["top", other(bottom)]]) {
-      const s = this.strips[pos];
-      s.dataset.c = c;
-      paintCaps(s, mat[c]);
-      s.querySelector(".pl-king").innerHTML = pieceSVG(c + "K");
-      s.querySelector(".pl-name").textContent = this.nameOf(c);
-      const toMove = !this.over && turn === c;
-      s.classList.toggle("on", toMove);
-      s.classList.toggle("ticking", toMove && this.running());
-      s.querySelector(".pl-clock").setAttribute("aria-label", t("play.clock", { colour: colourName(c) }));
+      paintStrip(this.strips[pos], c, mat[c], { turn, over: this.over, running: this.running(), paintName: (nameEl, c) => (nameEl.textContent = this.nameOf(c)) });
     }
     this.paintClocks();
     this.list.set(this.sans.map((san) => ({ san })), this.startPly);
@@ -340,9 +323,9 @@ class Game {
     const tc = this.st.timeControl;
     if (tc) {
       // the first move of the game is free (the clocks weren't running); after that, time used plus the increment
-      if (this.st.moves.length > 0) this.left[mover] = Math.max(0, this.left[mover] - (now - this.since)) + tc.inc;
-      this.st.clocks.push(Math.round(this.left[mover]));
-      this.since = now;
+      if (this.st.moves.length > 0) this.clocks.left[mover] = Math.max(0, this.clocks.left[mover] - (now - this.clocks.since)) + tc.inc;
+      this.st.clocks.push(Math.round(this.clocks.left[mover]));
+      this.clocks.since = now;
     }
     this.st.moves.push(m.from + m.to + (m.promotion || ""));
     this.fens.push(this.chess.fen());
@@ -510,16 +493,14 @@ class Game {
   }
 
   flip() {
-    this.board.flip();
-    this.render(false);
+    flipBoard(this);
   }
 
   // look(ply): show the position after that ply, still; null: back to the game
   look(ply) {
-    if (ply !== null) ply = Math.max(0, Math.min(ply, this.sans.length));
-    if (ply === this.sans.length) ply = null;
-    if (ply === this.viewing) return;
-    this.viewing = ply;
+    const p = viewPly(this, ply);
+    if (p === undefined) return;
+    this.viewing = p;
     this.render();
   }
   step(d) {
@@ -554,7 +535,7 @@ class Game {
     this.botError = "";
     // the clocks stop where they are
     const turn = this.chess.turn();
-    if (this.running()) this.left[turn] = Math.max(0, this.timeLeft(turn));
+    if (this.running()) this.clocks.left[turn] = Math.max(0, this.timeLeft(turn));
     this.finishing = true;
     this.viewing = null;
     this.render();
@@ -571,7 +552,7 @@ class Game {
       if (this.dead) return;
       toast(err.message);
       this.finishing = false;
-      this.since = performance.now();
+      this.clocks.since = performance.now();
       if (end.termination === "resignation" || end.termination === "agreement") {
         this.render();  // the game goes on
         if (this.botTurn()) this.askBot();

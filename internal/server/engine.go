@@ -10,6 +10,7 @@ import (
 
 	"github.com/corentings/chess/v2"
 
+	"ericscastle/internal/analysis"
 	"ericscastle/internal/engine"
 	"ericscastle/internal/msg"
 	"ericscastle/internal/pgn"
@@ -309,7 +310,7 @@ func (s *Server) apiHint(w http.ResponseWriter, r *http.Request) {
 	if len(pv) == 0 || pv[0] != res.Best {
 		pv = []string{res.Best}
 	}
-	sans := sanLine(pos, pv)
+	sans := analysis.SANLine(pos, pv)
 	if len(sans) > 6 {
 		sans = sans[:6]
 	}
@@ -336,18 +337,4 @@ func (s *Server) searchError(w http.ResponseWriter, r *http.Request, err error) 
 	default:
 		s.engineError(w, err)
 	}
-}
-
-// sanLine writes a line of UCI moves from pos as SAN, stopping at the first move that isn't legal.
-func sanLine(pos *chess.Position, uci []string) []string {
-	out := make([]string, 0, len(uci))
-	for _, u := range uci {
-		m, err := pgn.DecodeUCI(pos, u)
-		if err != nil {
-			break
-		}
-		out = append(out, pgn.SAN(pos, m))
-		pos = pos.Update(m)
-	}
-	return out
 }

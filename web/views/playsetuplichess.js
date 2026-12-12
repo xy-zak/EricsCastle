@@ -4,9 +4,9 @@
 // challenges, the challenges we sent). It remembers its choices with the rest of the setup. playsetup.js mounts it.
 import { S } from "../state.js";
 import { api, esc, el, toast, dropdown, handoff } from "../ui.js";
-import { DAYS, routeCheck } from "./lichessrules.js";
+import { DAYS, routeCheck } from "../lichessrules.js";
 import { colourWord, expectGame, speedWord } from "../challenges.js";
-import { clockText, tcText } from "../words.js";
+import { cap, clockText, tcText, timeWords } from "../words.js";
 import { rangeSlider } from "../range.js";
 import * as lichess from "../lichess.js";
 import { t, th } from "../i18n/i18n.js";
@@ -43,7 +43,7 @@ const TIMES = [
 ];
 const TIME_VALUES = TIMES.map((o) => o.value);
 
-const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
+// mirrors lichess.ValidName (internal/lichess/study.go), for instant feedback; the route still checks the name
 const isName = (n) => /^[A-Za-z0-9_-]{2,30}$/.test(n);
 
 // The Lichess rows, inside the setup's form: the whole block is hidden unless Lichess is the opponent.
@@ -249,14 +249,14 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     for (const c of [...S.challenges.values()].filter((c) => c.direction === "out" && !c.open).sort((a, b) => (a.since || 0) - (b.since || 0))) {
       const secs = Math.max(0, Math.floor((Date.now() - (c.since || Date.now())) / 1000));
       rows.push(line(
-        t("play.lichess.challengeTo", { name: c.destUser?.name || "?", rating: c.destUser?.rating ? ` (${c.destUser.rating})` : "", time: timeWords(c), mode: c.rated ? t("analyse.rated") : t("analyse.casual") }),
+        t("play.lichess.challengeTo", { name: c.destUser?.name || "?", rating: c.destUser?.rating ? ` (${c.destUser.rating})` : "", time: timeWords(c.timeControl || {}), mode: c.rated ? t("analyse.rated") : t("analyse.casual") }),
         " · ", el("span", "num", clockText(secs * 1000)), " ", action(t("play.lichess.cancel"), "cancel", c.id, "", "do stop")));
     }
     for (const c of openOnes()) {
       const link = el("span", "pl-li-link", c.link || "");
       link.dataset.link = c.id;
       rows.push(line(
-        t("play.lichess.openLine", { time: timeWords(c), mode: c.rated ? t("analyse.rated") : t("analyse.casual"), colour: colourWord(c.finalColor || c.color) }),
+        t("play.lichess.openLine", { time: timeWords(c.timeControl || {}), mode: c.rated ? t("analyse.rated") : t("analyse.casual"), colour: colourWord(c.finalColor || c.color) }),
         " · ", link, " ", action(t("play.lichess.copy"), "copy", c.id, t("play.lichess.copy")), " ",
         action(t("play.lichess.cancel"), "cancel", c.id, "", "do stop")));
     }
@@ -268,12 +268,6 @@ export function lichessSection({ root, pref, colours, save, noteChanged }) {
     box.replaceChildren(...rows);
     updateStart();  // a held seek disables another one
   }
-  const timeWords = (c) => {
-    const tc = c.timeControl || {};
-    if (tc.type === "correspondence") return t("play.live.daysPerTurn", { n: tc.daysPerTurn || 1 });
-    const limit = tc.limit || 0;
-    return limit ? tcText(limit, tc.increment || 0) : `0+${tc.increment || 0}`;
-  };
   const needsTick = () => !!S.seek || gone.size > 0 || [...S.challenges.values()].some((c) => c.direction === "out" && !c.open);
   const pruneGone = () => { const now = Date.now(); for (const [id, g] of gone) if (now - g.at > 30000) gone.delete(id); };
 

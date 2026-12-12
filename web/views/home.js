@@ -170,7 +170,6 @@ function thinTitle(h, brand) {
   });
   const setL = (l) => { set(l.el, l.w, 100, 32); l.el.style.letterSpacing = spacing(l.w); };
   L.forEach(setL);
-  const clamp = (x) => Math.max(0, Math.min(1, x));
   const ease = (x) => x * x * (3 - 2 * x);
   const dip = (x) => (x <= 0 || x >= 1 ? 0 : x < 0.14 ? ease(x / 0.14) : 1 - ease((x - 0.14) / 0.86));  // 0 to 1 and back
   let raf = 0, last = 0, bw = 400, br = 30, hot = false;

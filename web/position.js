@@ -8,6 +8,10 @@ import { t } from "./i18n/i18n.js";
 
 export const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
+// Whether fen is the start position, as the Go side keeps it (pgn.StartOrEmpty). The whole FEN counts, counters
+// too: a game's start is "0 1" there, so a position with other counters is a set-up one.
+export const isStart = (fen) => String(fen || "").trim() === START;
+
 // A FEN with its missing trailing fields filled in ("… w KQkq -" is common), and its spaces tidied. "" stays "".
 export function fullFen(fen) {
   const t = String(fen || "").trim().split(/\s+/).filter(Boolean);

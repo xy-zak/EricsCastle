@@ -1,0 +1,22 @@
+{
+  "library": ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence", "untimed"],
+  "cases": [
+    { "base": 0, "inc": 0, "speed": "ultraBullet" },
+    { "base": 29, "inc": 0, "speed": "ultraBullet" },
+    { "base": 30, "inc": 0, "speed": "bullet" },
+    { "base": 179, "inc": 0, "speed": "bullet" },
+    { "base": 180, "inc": 0, "speed": "blitz" },
+    { "base": 479, "inc": 0, "speed": "blitz" },
+    { "base": 480, "inc": 0, "speed": "rapid" },
+    { "base": 1499, "inc": 0, "speed": "rapid" },
+    { "base": 1500, "inc": 0, "speed": "classical" },
+    { "base": 0, "inc": 1, "speed": "bullet" },
+    { "base": 60, "inc": 1, "speed": "bullet" },
+    { "base": 140, "inc": 1, "speed": "blitz" },
+    { "base": 440, "inc": 1, "speed": "rapid" },
+    { "base": 60, "inc": 3, "speed": "blitz" },
+    { "base": 300, "inc": 3, "speed": "blitz" },
+    { "base": 1459, "inc": 1, "speed": "rapid" },
+    { "base": 1460, "inc": 1, "speed": "classical" }
+  ]
+}

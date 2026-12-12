@@ -10,6 +10,8 @@ import (
 //   - game accuracy: the same file, gameAccuracy, with scalalib's Maths.standardDeviation (population),
 //     weightedMean and harmonicMean.
 
+// The win curve and the mate encoding are the browser's too (web/analysis/evalbar.js), kept in step by
+// testdata/contract/wincurve.json.
 const (
 	winMultiplier = -0.00368208 // winningChances' MULTIPLIER
 	cpCeiling     = 1000        // Eval.Cp.CEILING: scores are clamped to ±1000 before win %

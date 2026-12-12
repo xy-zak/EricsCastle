@@ -235,7 +235,7 @@ export default {
   "server.store.start": "the start position can't be used: {why}.",
   "server.store.started": "started must be a time like 2026-12-03T15:04:05Z.",
   "server.store.studyExists": "Study {id} is already on the Study tab.",
-  "server.store.studyLanguage": "\"{language}\" isn't a language code: give two or three lowercase letters such as en or de, or leave it blank.",
+  "server.store.studyLanguage": "\"{language}\" isn't a language code: give two or three lowercase letters such as en or de (a region is fine too, pt-BR), or leave it blank.",
   "server.store.studyTitle": "Give the study a title of 1 to {max} characters.",
   "server.store.studyTopic": "\"{topic}\" isn't a topic: choose from {topics}.",
   "server.store.studyTrashKey": "{key} isn't a deleted study's folder.",

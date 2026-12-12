@@ -64,8 +64,8 @@ func TestSeekMinutes(t *testing.T) {
 		seconds int
 		want    string
 	}{{600, "10"}, {30, "0.5"}, {45, "0.75"}, {0, "0"}, {90, "1.5"}} {
-		if got := minutes(c.seconds); got != c.want {
-			t.Errorf("minutes(%d) = %q, want %q", c.seconds, got, c.want)
+		if got := Minutes(c.seconds); got != c.want {
+			t.Errorf("Minutes(%d) = %q, want %q", c.seconds, got, c.want)
 		}
 	}
 }

@@ -81,6 +81,16 @@ var (
 	errFav    = msg.New("server.index.favourite", "favourite must be yes")
 )
 
+// queryKeys are the parameters ParseQuery reads, and nothing else. The server checks a POST body against them
+// (POST /api/analyse-all, through QueryKeys), so a filter added here is accepted there at once.
+var queryKeys = []string{
+	"q", "player", "colour", "result", "speed", "eco", "source", "owner", "opening", "from", "to", "sort",
+	"analysed", "label", "favourite", "limit", "offset",
+}
+
+// QueryKeys returns the names of the parameters ParseQuery reads.
+func QueryKeys() []string { return slices.Clone(queryKeys) }
+
 // ParseQuery reads a query from URL parameters. Its errors are sentences (msg)
 // for the server to say.
 func ParseQuery(v url.Values) (Query, error) {

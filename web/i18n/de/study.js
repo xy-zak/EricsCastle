@@ -49,7 +49,7 @@ export default {
   "study.lang.other": "Andere …",
   "study.lang.code": "Sprachkürzel",
   "study.lang.codePlaceholder": "Kürzel, z. B. fr",
-  "study.lang.bad": "Ein Sprachkürzel besteht aus zwei oder drei Buchstaben, z. B. fr oder pt.",
+  "study.lang.bad": "Ein Sprachkürzel besteht aus zwei oder drei Buchstaben, z. B. fr oder pt, oder einer Region dahinter, z. B. pt-BR.",
 
   // ── ein leeres Regal und ein Filter, der nichts findet ──
   "study.empty": "Dein Regal ist leer.",

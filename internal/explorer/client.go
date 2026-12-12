@@ -34,8 +34,9 @@ var (
 // DefaultBase is the explorer's address (Client.Base "").
 const DefaultBase = "https://explorer.lichess.ovh"
 
-// Speeds are Lichess's explorer speeds, as its API names them (the library's
-// words are lower case: index.Speeds), fastest first. Empty means all.
+// Speeds are Lichess's explorer speeds, as its API's `speeds` query names them
+// (ultraBullet in camelCase; the library's words are lower case: speed.All),
+// fastest first. Empty means all.
 var Speeds = []string{"ultraBullet", "bullet", "blitz", "rapid", "classical", "correspondence"}
 
 // Ratings are the explorer's rating bands. Empty means all.

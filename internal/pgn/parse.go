@@ -386,13 +386,7 @@ func (p *parser) symbol(t token) {
 }
 
 // moveLabel numbers the move about to be played: "12." or "12...".
-func (p *parser) moveLabel() string {
-	f := strings.Fields(p.pos.String())
-	if f[1] == "w" {
-		return f[5] + "."
-	}
-	return f[5] + "..."
-}
+func (p *parser) moveLabel() string { return moveLabel(p.pos) }
 
 var (
 	command  = regexp.MustCompile(`\[%(\w+)\s*([^\]]*)\]`)

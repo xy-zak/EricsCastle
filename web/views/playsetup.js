@@ -5,7 +5,7 @@ import { S, app, fairLocked, fairSentence, fairGame, fairTime } from "../state.j
 import { esc, el, toast, ask, dropdown, stored } from "../ui.js";
 import { Board } from "../board/board.js";
 import { ensureEngine } from "../engine.js";
-import { START, checkPosition, legalWords, nothingToPlay } from "../position.js";
+import { START, isStart, checkPosition, legalWords, nothingToPlay } from "../position.js";
 import { colourName } from "../words.js";
 import { lichessRows, lichessSection, lichessNote } from "./playsetuplichess.js";
 import { t, th } from "../i18n/i18n.js";
@@ -271,7 +271,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
       // the names left empty are the ones the fields show (in the app's language); they're saved with the game
       const state = {
         white: p.white || t("app.white"), black: p.black || t("app.black"), opponent: "friend", bot: null,
-        start: chosen.fen === START ? "" : chosen.fen, timeControl: time.tc,
+        start: isStart(chosen.fen) ? "" : chosen.fen, timeControl: time.tc,
         options: { takebacks: p.takebacks, autoFlip: p.autoFlip, hints: false },
         moves: [], clocks: [], takebacks: 0, hints: 0, started: "",
       };
@@ -293,7 +293,7 @@ export function setupScreen(ctx, { fen = "", current = null } = {}) {
   timeDD.addEventListener("change", showTime);
   startDD.addEventListener("change", () => {
     // the editor is a view of its own: go there, taking a usable FEN along
-    if (startDD.value === "editor") return app.go("editor", ...(chosen && chosen.fen !== START ? [chosen.fen] : []));
+    if (startDD.value === "editor") return app.go("editor", ...(chosen && !isStart(chosen.fen) ? [chosen.fen] : []));
     showStart();
   });
   oppDD.addEventListener("change", pickOpponent);

@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/corentings/chess/v2"
 
+	"ericscastle/internal/analysis"
 	"ericscastle/internal/engine"
 	"ericscastle/internal/msg"
 	"ericscastle/internal/pgn"
@@ -454,7 +455,7 @@ func liveInfo(s *liveSnapshot) map[string]any {
 	black := s.pos.Turn() == chess.Black
 	lines := make([]liveLine, 0, len(s.info.Lines))
 	for _, l := range s.info.Lines {
-		san := sanLine(s.pos, l.PV)
+		san := analysis.SANLine(s.pos, l.PV)
 		ll := liveLine{MultiPV: l.MultiPV, UCI: l.PV[:len(san)], SAN: san, CP: whiteView(l.CP, black), Mate: whiteView(l.Mate, black)}
 		if ll.UCI == nil {
 			ll.UCI = []string{}
@@ -471,9 +472,6 @@ func whiteView(v *int, black bool) *int {
 	if v == nil {
 		return nil
 	}
-	n := *v
-	if black {
-		n = -n
-	}
+	n := analysis.Flip(*v, black)
 	return &n
 }

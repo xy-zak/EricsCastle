@@ -16,41 +16,39 @@
 // be ticked), Select all / None, and + Add 12 games to the library (POST /api/search/add). Clicking a row previews
 // the game beside the table (below it when narrow): a board stepping through the moves (← →), its move list, the
 // players and result, and + Add this game.
-import { S, app } from "../state.js";
-import { api, el, esc, toast, dropdown, combobox, stored } from "../ui.js";
-import { MONTHS, longDate, movesOf, resultText, scoreBox, shortDate, speedName, tcText } from "../words.js";
+//
+// This file is the view: the form, the position board, the search's state and its progress line. Its helpers, each
+// drawing its part of the page: the results table and its bar is searchresults.js (Results), the game preview
+// searchpreview.js (Preview).
+import { boardPrefs } from "../state.js";
+import { api, esc, toast, dropdown, combobox, stored } from "../ui.js";
+import { MONTHS, SPEEDS as LIBRARY_SPEEDS } from "../words.js";
 import { rangeSlider, nowMonth } from "../range.js";
 import { socket } from "../socket.js";
 import { Board } from "../board/board.js";
-import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
-import { START, checkPosition, checkSquare, pinned, startPly } from "../position.js";
-import { SITES, mmss } from "../accounts.js";
+import { START, isStart, fenKey, checkPosition, checkSquare, pinned } from "../position.js";
+import { Preview } from "./searchpreview.js";
+import { Results, speedWord } from "./searchresults.js";
+import { SITES } from "../accounts.js";
+import { BOOK_SPEEDS, BOOK_RATINGS, SPEEDS as EXPLORER_SPEEDS, RATINGS, SPEEDS_DEFAULT, RATINGS_DEFAULT, storedList } from "../bookfilters.js";
+import { waitProgress, paintProgress } from "../syncprogress.js";
 import * as lichess from "../lichess.js";
 import { t, th, num } from "../i18n/i18n.js";
 
 const KEEP = "ericscastle.search";  // the form's last params, per browser
 const SEP = t("app.listSep");  // between the parts of a progress line, as this language writes it
 const SPEEDS = {
-  lichess: ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence"],
+  lichess: LIBRARY_SPEEDS.filter((s) => s !== "untimed"),  // the library's words: a player search sends these
   chesscom: ["bullet", "blitz", "rapid", "correspondence"],  // Chess.com's daily is the speed word correspondence
 };
-// top games share the Book tab's Lichess filters, remembered under its keys
-const BOOK_SPEEDS = "ericscastle.analyse.book.speeds";
-const BOOK_RATINGS = "ericscastle.analyse.book.ratings";
-const RATINGS = [0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500];
 // the month each site's games start: Lichess June 2010, Chess.com January 2007 (as months since 1970)
 const LAUNCH = { lichess: 2010 * 12 + 5, chesscom: 2007 * 12 };
 const SOURCES = ["masters", "lichess", "player"];
-const SPEEDS_DEFAULT = ["bullet", "blitz", "rapid", "classical"];
-const RATINGS_DEFAULT = [1600, 1800, 2000, 2200, 2500];
 const FINAL = new Set(["done", "error", "cancelled"]);
 const FETCH_MS = 500;   // while a search runs, its results are fetched at most this often
 const SUGGEST = 20;     // openings suggested as you type
 
-const speedWord = (s, site) => speedName(s, site) || s;
-// a FEN without its halfmove and fullmove counters (the explorer ignores them)
-const fenKey = (fen) => String(fen || "").trim().split(/\s+/).slice(0, 4).join(" ");
 // "Mar 2023": the oldest game's month the search has looked at
 const monthYear = (iso) => {
   const d = new Date(iso || "");
@@ -63,12 +61,6 @@ function loadKept() {
   return p && typeof p === "object" ? p : {};
 }
 
-// a remembered filter list (the Book tab's speeds, ratings): only the known values, and never empty
-function storedList(key, fallback, all) {
-  const got = stored.text(key, fallback.join(",")).split(",").map((v) => v.trim()).filter((v) => all.includes(v));
-  return got.length ? got : fallback.slice();
-}
-
 export class Search {
   constructor(box, signal) {
     this.box = box;
@@ -77,12 +69,13 @@ export class Search {
     this.results = [];        // its results so far, newest first
     this.resultsSeq = 0;      // the results list's generation: an older fetch's answer is dropped
     this.ticked = new Set();  // ids ticked to add
-    this.pre = null;          // the game previewed: { id, game, ply }
     this.timers = {};
     this.fetching = false;
     this.lastFetch = 0;
     this.account = null;      // the Lichess account (null: not read yet)
     this.wantRef = "";        // the explorer game id to preview as soon as it arrives (a #/explorer/top/… address)
+    this.preview = new Preview(this);  // the game beside the table (searchpreview.js)
+    this.table = new Results(this);    // the results table and its bar (searchresults.js)
     const kept = loadKept();
     // the tab and source: the new fields, or an old kept form (kind "top" was the position tab, "" the name tab)
     const tab = kept.tab === "position" || kept.tab === "name" ? kept.tab : kept.kind === "top" ? "position" : "name";
@@ -94,7 +87,7 @@ export class Search {
       opponent: kept.opponent || "", opening: kept.opening || "",
       rating: { min: kept.rating?.min || 0, max: kept.rating?.max || 0 }, oppRating: { min: kept.oppRating?.min || 0, max: kept.oppRating?.max || 0 },
     };
-    this.topSpeeds = storedList(BOOK_SPEEDS, SPEEDS_DEFAULT, SPEEDS.lichess);
+    this.topSpeeds = storedList(BOOK_SPEEDS, SPEEDS_DEFAULT, EXPLORER_SPEEDS);
     this.topRatings = storedList(BOOK_RATINGS, RATINGS_DEFAULT.map(String), RATINGS.map(String)).map(Number);
     // the position: a start (the start position, or a pasted FEN) and the moves played on from it
     this.pos = { base: START, moves: [], names: [] };
@@ -115,8 +108,7 @@ export class Search {
     signal.addEventListener("abort", () => {
       for (const k in this.timers) { clearTimeout(this.timers[k]); clearInterval(this.timers[k]); }
       this.board?.destroy();
-      this.preBoard?.destroy();
-      this.ml?.destroy();
+      this.preview.destroy();
     });
   }
 
@@ -299,7 +291,7 @@ export class Search {
   topChips() {
     const speeds = this.$("[data-top-chips]");
     if (!speeds) return;
-    speeds.innerHTML = SPEEDS.lichess.map((s) => `<button class="sy-chip" type="button" data-top-speed="${s}" aria-pressed="${this.topSpeeds.includes(s)}">${esc(speedWord(s, "lichess"))}</button>`).join("");
+    speeds.innerHTML = EXPLORER_SPEEDS.map((s) => `<button class="sy-chip" type="button" data-top-speed="${s}" aria-pressed="${this.topSpeeds.includes(s)}">${esc(speedWord(s, "lichess"))}</button>`).join("");
   }
   // the sign-in line (and the Search button's state) for Lichess top games while signed out
   topSignin() {
@@ -363,14 +355,13 @@ export class Search {
   // ── the position: a small board (the app's), moves from the start or a pasted FEN, the opening's name ──
   drawPosBoard() {
     this.board = new Board(this.$("[data-posboard]"), {
+      ...boardPrefs(),
       coords: false,
-      legalDots: S.settings?.legalDots ?? true,
       interactive: true,
       movable: "both",
       dests: (sq) => this.chess.moves({ square: sq, verbose: true }).map((m) => m.to),
       pinned: (sq) => pinned(this.chess, sq),
       onMove: (from, to, promotion) => this.posMove(from, to, promotion),
-      promote: S.settings?.autoQueen ? () => "q" : undefined,
       userArrows: false,
     });
     this.posShow(false);
@@ -423,7 +414,7 @@ export class Search {
   }
   // the search's FEN: "" for any position (the start with no moves)
   posValue() {
-    return this.pos.base === START && !this.pos.moves.length ? "" : this.chess.fen();
+    return isStart(this.pos.base) && !this.pos.moves.length ? "" : this.chess.fen();
   }
   posShow(animate, lastMove = null) {
     const fen = this.chess.fen(), any = !this.posValue();
@@ -517,20 +508,20 @@ export class Search {
       if (tg.closest("[data-posback]")) return this.posBack();
       if (tg.closest("[data-posclear]")) return this.posClear();
       if (tg.closest("[data-sstop]")) return this.stop();
-      if (tg.closest("[data-sall]")) return this.tickAll(true);
-      if (tg.closest("[data-snone]")) return this.tickAll(false);
-      if (tg.closest("[data-sadd]")) return this.addTicked();
-      if (tg.closest("[data-pre-close]")) return this.closePreview();
-      if (tg.closest("[data-pre-add]")) return this.add([this.pre.id]);
-      if (tg.closest("[data-pre-step]")) return this.step(+tg.closest("[data-pre-step]").dataset.preStep);
+      if (tg.closest("[data-sall]")) return this.table.tickAll(true);
+      if (tg.closest("[data-snone]")) return this.table.tickAll(false);
+      if (tg.closest("[data-sadd]")) return this.table.addTicked();
+      if (tg.closest("[data-pre-close]")) return this.preview.close();
+      if (tg.closest("[data-pre-add]")) return this.table.add([this.preview.id]);
+      if (tg.closest("[data-pre-step]")) return this.preview.step(+tg.closest("[data-pre-step]").dataset.preStep);
       const tr = tg.closest("[data-srows] tr");
-      if (tr && !tg.closest("input, label, a")) this.preview(tr.dataset.id);
+      if (tr && !tg.closest("input, label, a")) this.preview.show(tr.dataset.id);
     }, { signal });
     this.box.addEventListener("change", (e) => {
       if (!e.target.matches("[data-stick]")) return;
       const id = e.target.closest("tr").dataset.id;
       if (e.target.checked) this.ticked.add(id); else this.ticked.delete(id);
-      this.drawBar();
+      this.table.drawBar();
     }, { signal });
   }
   read() {
@@ -614,9 +605,9 @@ export class Search {
     this.state = null;
     this.results = [];
     this.resultsSeq++;
-    this.closePreview();
+    this.preview.close();
     this.drawState();
-    this.drawRows(true);
+    this.table.draw(true);
     return true;
   }
 
@@ -721,7 +712,7 @@ export class Search {
     this.results = res.results || [];
     this.ticked = new Set([...this.ticked].filter((id) => this.results.some((r) => r.id === id && !r.inLibrary)));
     this.drawState();
-    this.drawRows(true);
+    this.table.draw(true);
     if ((this.state.matched || 0) > this.results.length) this.fetchSoon();
   }
   // a new search (this window's, or another's): its results start again
@@ -730,9 +721,9 @@ export class Search {
     this.results = [];
     this.resultsSeq++;
     this.ticked.clear();
-    this.closePreview();
+    this.preview.close();
     this.drawState();
-    this.drawRows(true);
+    this.table.draw(true);
   }
   onState(st) {
     if (this.state && st.id < this.state.id) return;  // an older search's last word
@@ -766,7 +757,7 @@ export class Search {
     // a load() or fresh() reset the list while this was in flight: its offset no longer matches
     if (seq === this.resultsSeq && off === this.results.length && res?.search && res.search.id === id && id === this.state?.id && res.results?.length) {
       this.results.push(...res.results);
-      this.drawRows(false, res.results);
+      this.table.draw(false, res.results);
     }
     if (this.fetchAgain) {
       this.fetchAgain = false;
@@ -795,16 +786,16 @@ export class Search {
         : `<div class="sy-prog-row"><p class="sy-prog-t num" data-sprog-t></p><button class="bk" type="button" data-sstop data-tip="${esc(t("sync.prog.stopTip"))}">${th("sync.prog.stop")}</button></div>` +
           `<div class="an-pbar" role="progressbar" aria-label="${esc(t("sync.prog.label", { name: st.params?.user || "" }))}" aria-valuemin="0" aria-valuemax="100"><i></i></div>`;
     }
-    const text = box.querySelector("[data-sprog-t]"), bar = box.querySelector(".an-pbar"), fill = bar?.querySelector("i");
+    const text = box.querySelector("[data-sprog-t]"), bar = box.querySelector(".an-pbar");
     const bits = [];
     const scanned = st.scanned || 0, matched = st.matched || 0;
     let words = "", p01 = null;
     if (kind === "error") words = st.error || t("sync.prog.failed");
     else if (kind === "waiting") {
-      const until = Date.parse(st.waitUntil || ""), left = isFinite(until) ? until - Date.now() : 0;
-      if (!this.waitFrom || this.waitFrom.until !== until) this.waitFrom = { until, total: Math.max(1000, left) };
-      words = t("sync.run.slow", { site, time: mmss(left) });
-      p01 = Math.max(0, Math.min(1, left / this.waitFrom.total));
+      const w = waitProgress(this.waitFrom, Date.parse(st.waitUntil || ""), site);
+      this.waitFrom = w.wait;
+      words = w.words;
+      p01 = w.p01;
       this.timers.count = setInterval(() => this.drawState(), 1000);
     } else {
       if (kind === "end" && st.state === "cancelled") bits.push(t("sync.prog.cancelled"));
@@ -822,28 +813,13 @@ export class Search {
     }
     if (st.paused && kind !== "end" && kind !== "error") words += SEP + t("sync.prog.paused", { name: st.paused });
     if (text.textContent !== words) text.textContent = words;
-    if (bar) {
-      if (p01 == null) bar.removeAttribute("aria-valuenow");
-      else {
-        bar.setAttribute("aria-valuenow", String(Math.round(p01 * 100)));
-        fill.style.setProperty("--p", p01.toFixed(4));
-      }
-    }
+    paintProgress(bar, p01);
     const capped = this.$("[data-scapped]");
     capped.hidden = !st.capped;
     if (st.capped) capped.textContent = t("sync.res.capped", { count: num(matched) });
   }
 
-  // ── the results: the table (all of it again, or only the new rows), and the bar over it ──
-  drawRows(all, added = this.results) {
-    const res = this.$("[data-sres]"), body = this.$("[data-srows]");
-    res.hidden = !this.results.length;
-    const html = added.map((r) => this.rowHTML(r)).join("");
-    if (all) body.innerHTML = html;
-    else body.insertAdjacentHTML("beforeend", html);
-    this.drawBar();
-    this.checkWantRef();
-  }
+  // ── the results' ref: the game an address asked to preview ──
   // the game an address asked to preview, once the search it started has it (never an older search's result)
   checkWantRef() {
     if (!this.wantRef || !this.wantID || this.state?.id !== this.wantID) return;
@@ -852,153 +828,10 @@ export class Search {
     const r = this.results.find((x) => x.ref === this.wantRef);
     if (!r) return;
     this.wantRef = "";
-    this.preview(r.id);
+    this.preview.show(r.id);
   }
-  rowHTML(r) {
-    const sc = scoreBox(r.result);
-    const score = sc ? sc.map(([v, o]) => `<span class="sc sc-${o}" aria-hidden="true">${v}</span>`).join("") : `<span class="faint" aria-hidden="true">–</span>`;
-    const tc = tcText(r.base, r.inc), on = this.ticked.has(r.id), cur = this.pre?.id === r.id;
-    const pick = r.inLibrary
-      ? `<span class="sy-in" data-tip="${esc(t("sync.res.inTip"))}">${th("sync.res.in")}</span>`
-      : `<input type="checkbox" data-stick${on ? " checked" : ""} aria-label="${esc(t("sync.res.pickTip"))}">`;
-    const site = this.state?.params?.site;
-    // top games say which list they came from (a Lichess position has both)
-    const list = r.list ? ` <span class="faint sy-list">${esc(t(r.list === "recent" ? "sync.res.recent" : "sync.res.top"))}</span>` : "";
-    // a side's cell: its name and its rating in brackets (as the library's), White's right-aligned against the score
-    const player = (name, side, elo) => `<td class="c-player c-${side[0]}"><span class="pn-cell"><span class="pn">${esc(name || "?")}</span>` +
-      (elo ? ` <span class="pn-elo num">(${esc(String(elo))})</span>` : "") + `</span></td>`;
-    return `<tr data-id="${esc(r.id)}" class="${r.inLibrary ? "r-in" : ""}${cur ? " cur" : ""}">` +
-      `<td class="c-pick">${pick}</td><td class="num c-date">${esc(shortDate(r.date))}${list}</td>` +
-      player(r.white, "white", r.whiteElo) +
-      `<td class="c-score num" aria-label="${esc(resultText(r.result))}">${score}</td>` +
-      player(r.black, "black", r.blackElo) +
-      `<td class="c-open">${r.opening ? esc(r.opening) : `<span class="faint">—</span>`}${r.eco ? ` <span class="faint num nw">${esc(r.eco)}</span>` : ""}</td>` +
-      `<td class="c-speed">${esc(speedWord(r.speed, site))}${tc ? ` <span class="faint num">${esc(tc)}</span>` : ""}</td>` +
-      `<td class="c-moves num">${movesOf(r.plies)}</td></tr>`;
-  }
-  drawBar() {
-    const bar = this.$("[data-sbar]"), n = this.ticked.size, open = this.results.filter((r) => !r.inLibrary).length;
-    const shape = `${n} ${open}`;
-    if (bar.dataset.shape === shape) return;
-    bar.dataset.shape = shape;
-    bar.innerHTML = `<span class="sy-res-sel"><button class="inl" type="button" data-sall ${open ? "" : "disabled"} data-tip="${esc(t("sync.res.allTip"))}">${th("sync.res.all")}</button>` +
-      `<button class="inl" type="button" data-snone ${n ? "" : "disabled"} data-tip="${esc(t("sync.res.noneTip"))}">${th("sync.res.none")}</button>` +
-      `<span class="faint num">${th("sync.res.ticked", { n, count: num(n) })}</span></span>` +
-      `<button class="do go" type="button" data-sadd ${n ? "" : "disabled"} data-tip="${esc(t("sync.res.addTip"))}">${n ? th("sync.res.add", { n, count: num(n) }) : th("sync.res.addNone")}</button>`;
-  }
-  tickAll(on) {
-    this.ticked = new Set(on ? this.results.filter((r) => !r.inLibrary).map((r) => r.id) : []);
-    this.box.querySelectorAll("[data-stick]").forEach((b) => (b.checked = this.ticked.has(b.closest("tr").dataset.id)));
-    this.drawBar();
-  }
-  addTicked() {
-    if (this.ticked.size) this.add([...this.ticked]);
-  }
-  async add(ids) {
-    if (this.adding || !ids.length) return;
-    this.adding = true;
-    let res;
-    try {
-      res = await api("/api/search/add", { method: "POST", body: { ids } });
-    } catch (err) {
-      if (!this.signal.aborted) toast(err.message);
-      return;
-    } finally {
-      this.adding = false;
-    }
-    if (this.signal.aborted) return;
-    const set = new Set(ids);
-    for (const r of this.results) if (set.has(r.id)) r.inLibrary = true;
-    for (const id of ids) this.ticked.delete(id);
-    this.drawRows(true);
-    if (this.pre && set.has(this.pre.id)) this.drawPreview();
-    const added = res?.added || 0, seen = res?.seen || 0;
-    const words = [t("sync.res.added", { n: added, count: num(added) })];
-    if (seen) words.push(t("sync.res.seen", { n: seen, count: num(seen) }));
-    toast(words.join(" · "), { action: [t("sync.res.open"), () => app.go("library")] });
-  }
+  // the preview as the Explorer's keys (sync.js) know it: whether one is open, and closing it
+  get pre() { return this.preview.pre; }
+  closePreview() { this.preview.close(); }
 
-  // ── the preview: the game beside the table, stepping through its moves ──
-  async preview(id) {
-    if (this.pre?.id === id) return;
-    const r = this.results.find((x) => x.id === id);
-    if (!r) return;
-    this.pre = { id, game: null, ply: 0 };
-    this.box.querySelectorAll("[data-srows] tr.cur").forEach((tr) => tr.classList.remove("cur"));
-    this.box.querySelector(`[data-srows] tr[data-id="${CSS.escape(id)}"]`)?.classList.add("cur");
-    const aside = this.$("[data-spre]");
-    aside.hidden = false;
-    this.$("[data-sres]").classList.add("has-pre");
-    this.drawPreview();
-    let g;
-    try {
-      g = await api(`/api/search/games/${encodeURIComponent(id)}`);
-    } catch (err) {
-      if (this.pre?.id === id && !this.signal.aborted) aside.querySelector("[data-pre-body]").replaceChildren(el("p", "plr-bad", err.message));
-      return;
-    }
-    if (this.pre?.id !== id || this.signal.aborted) return;
-    this.pre.game = g;
-    this.pre.ply = g.plies.length;
-    this.drawPreview();
-    if (matchMedia("(max-width: 900px)").matches) aside.scrollIntoView({ block: "nearest", behavior: "instant" });
-  }
-  drawPreview() {
-    const aside = this.$("[data-spre]"), pr = this.pre;
-    if (!pr) return;
-    const r = this.results.find((x) => x.id === pr.id) || {}, g = pr.game;
-    const side = (name, elo) => `<span class="sy-pre-pl"><span class="pn">${esc(name || "?")}</span>${elo ? ` <span class="faint num">${elo}</span>` : ""}</span>`;
-    const act = r.inLibrary
-      ? `<span class="faint">${th("sync.pre.inLibrary")}</span><a class="bk" href="#/analyse/${encodeURIComponent(pr.id)}" data-tip="${esc(t("sync.pre.openTip"))}">${th("sync.pre.open")}</a>`
-      : `<button class="do go" type="button" data-pre-add data-tip="${esc(t("sync.pre.addOneTip"))}">${th("sync.pre.addOne")}</button>`;
-    const head = `<div class="sy-pre-head"><h3 class="label" id="sy-pre-h">${th("sync.pre.h")}</h3><button class="bk" type="button" data-pre-close data-tip="${esc(t("sync.pre.closeTip"))}">${th("sync.pre.close")}</button></div>
-      <p class="sy-pre-who">${side(r.white, r.whiteElo)}<span class="num sy-pre-res">${esc(resultText(r.result))}</span>${side(r.black, r.blackElo)}</p>
-      <p class="faint sy-pre-meta">${esc([longDate(r.date), r.opening].filter(Boolean).join(" · "))}</p>`;
-    if (aside.dataset.id !== pr.id || !aside.querySelector("[data-pre-body]")) {
-      this.preBoard?.destroy();
-      this.ml?.destroy();
-      this.preBoard = this.ml = null;
-      aside.dataset.id = pr.id;
-      aside.innerHTML = `<div data-pre-head></div><div data-pre-body><p class="faint">${th("sync.pre.loading")}</p></div>`;
-    }
-    aside.querySelector("[data-pre-head]").innerHTML = head;
-    if (!g) return;
-    const body = aside.querySelector("[data-pre-body]");
-    if (!this.preBoard) {
-      body.innerHTML = `<div class="sy-pre-board" data-pre-board></div>
-        <p class="row sy-pre-ctl"><button class="bk" type="button" data-pre-step="-1" aria-label="${esc(t("sync.pre.prev"))}" data-tip="${esc(t("sync.pre.prev"))}">←</button>
-          <button class="bk" type="button" data-pre-step="1" aria-label="${esc(t("sync.pre.next"))}" data-tip="${esc(t("sync.pre.next"))}">→</button></p>
-        <div class="sy-pre-moves" data-pre-moves></div>
-        <p class="row sy-pre-acts" data-pre-acts></p>`;
-      this.preBoard = new Board(body.querySelector("[data-pre-board]"), { coords: S.settings?.coords ?? true, interactive: false, userArrows: false });
-      this.ml = new MoveList(body.querySelector("[data-pre-moves]"), { onPick: (ply) => this.jump(ply) });
-      this.ml.set(g.plies.map((p) => ({ san: p.san })), startPly(g.start || START));
-      this.jump(pr.ply, false);
-    }
-    body.querySelector("[data-pre-acts]").innerHTML = act;
-  }
-  jump(ply, animate = true) {
-    const pr = this.pre, g = pr?.game;
-    if (!g || !this.preBoard) return;
-    pr.ply = Math.max(0, Math.min(g.plies.length, ply));
-    const p = g.plies[pr.ply - 1];
-    this.preBoard.set(p ? p.fen : g.start || START, { lastMove: p ? [p.uci.slice(0, 2), p.uci.slice(2, 4)] : null, animate });
-    this.ml.current(pr.ply);
-  }
-  step(d) {
-    if (this.pre?.game) this.jump(this.pre.ply + d);
-  }
-  closePreview() {
-    if (!this.pre) return;
-    this.pre = null;
-    this.preBoard?.destroy();
-    this.ml?.destroy();
-    this.preBoard = this.ml = null;
-    const aside = this.$("[data-spre]");
-    aside.hidden = true;
-    aside.replaceChildren();
-    delete aside.dataset.id;
-    this.$("[data-sres]").classList.remove("has-pre");
-    this.box.querySelectorAll("[data-srows] tr.cur").forEach((tr) => tr.classList.remove("cur"));
-  }
 }

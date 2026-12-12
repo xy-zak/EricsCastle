@@ -258,7 +258,7 @@ function studyItem(s, say) {
     act.replaceChildren(el("span", "st-have faint", t("study.by.have")), " ", link(app.href("study", id), "st-ext st-by-open", t("study.by.open")));
     li.dataset.local = "";
   };
-  if (s.local) have("st-li-" + s.study);
+  if (s.local) have(s.id);
   else {
     const add = button(t("study.by.add"), async () => {
       add.disabled = true;

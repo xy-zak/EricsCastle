@@ -252,17 +252,11 @@ func nextMoves(p *Page, pos *chess.Position, plies int) []*pgn.Node {
 			cur, last = n, n
 			p2 = p2.Update(m2)
 		}
-		if nag := evalNAGs[row.Eval]; nag != 0 {
+		if nag, ok := pgn.GlyphNAG(row.Eval); ok {
 			last.NAGs = []int{nag}
 		}
 	}
 	return out
-}
-
-// evalNAGs are the table's evaluation marks as PGN's numeric annotation glyphs.
-var evalNAGs = map[string]int{
-	"=": 10, "∞": 13, "+=": 14, "+/=": 14, "⩲": 14, "=+": 15, "=/+": 15, "⩱": 15,
-	"+/-": 16, "±": 16, "-/+": 17, "∓": 17, "+-": 18, "-+": 19,
 }
 
 // truncate cuts s to n runes, with an ellipsis.

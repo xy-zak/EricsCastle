@@ -54,7 +54,7 @@ func Annotate(g *pgn.Game, a *Analysis, words msg.Words) (string, error) {
 	}
 	b.WriteByte('\n')
 
-	pos, err := pgn.Position(startOf(g.Start))
+	pos, err := pgn.Position(pgn.StartOrEmpty(g.Start))
 	if err != nil {
 		return "", err
 	}
@@ -111,13 +111,6 @@ func Annotate(g *pgn.Game, a *Analysis, words msg.Words) (string, error) {
 	return b.String(), nil
 }
 
-func startOf(start string) string {
-	if strings.TrimSpace(start) == pgn.StartFEN {
-		return ""
-	}
-	return start
-}
-
 // pct writes an accuracy for the comment: one decimal, or – when there is none.
 func pct(v *float64) string {
 	if v == nil {
@@ -162,7 +155,8 @@ func variation(pos *chess.Position, uci []string) []string {
 // comment is a text as one PGN comment, split into words for wrapping.
 func comment(text string) []string { return commentParts([]string{text}) }
 
-// commentParts are texts in one PGN comment. [%…] commands stay whole on a line; braces are taken out of the text.
+// commentParts are texts in one PGN comment. [%…] commands stay whole on a line; braces and [% are taken out of
+// the text (pgn.CommentSafe), so a comment can't end early or be read back as a command.
 func commentParts(parts []string) []string {
 	var out []string
 	for _, p := range parts {
@@ -170,7 +164,7 @@ func commentParts(parts []string) []string {
 			out = append(out, p)
 			continue
 		}
-		clean := strings.NewReplacer("{", "(", "}", ")").Replace(p)
+		clean := pgn.CommentSafe(p)
 		out = append(out, strings.Fields(clean)...)
 	}
 	if len(out) == 0 {

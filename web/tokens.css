@@ -59,6 +59,10 @@
   --pc-b-rim: light-dark(#171717, #ebe8e1);  /* dark: the same as --pc-w-body */
   --pc-b-line: light-dark(#fbfaf7, #c9c6bf);
   --pc-shadow: light-dark(rgba(23, 23, 23, .28), rgba(0, 0, 0, .6));  /* a lifted or dragged piece's shadow */
+  /* Home's board over the title (views/castleboard.js) */
+  --hm-black: light-dark(#171717, #0b0b0a);
+  --hm-white: light-dark(#ffffff, #ecebe7);
+  --on-del: #ffffff;  /* text on --del (the offline bar): white in both themes */
 
   --font: "Allo", system-ui, -apple-system, "Segoe UI", sans-serif;
   --gutter: 1.0625rem;

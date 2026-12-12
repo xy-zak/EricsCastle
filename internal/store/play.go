@@ -139,9 +139,7 @@ func (ps *PlayState) check() (*chess.Position, error) {
 		// kept in one form: six fields, castling and en passant only as the pieces allow
 		ps.Start = pgn.FEN(pos)
 	}
-	if ps.Start == pgn.StartFEN {
-		ps.Start = ""
-	}
+	ps.Start = pgn.StartOrEmpty(ps.Start)
 	if tc := ps.TimeControl; tc != nil {
 		if tc.Base < 0 || tc.Inc < 0 || tc.Base+tc.Inc == 0 || tc.Base > maxClock || tc.Inc > maxClock {
 			return nil, invalid(errTimeControl)

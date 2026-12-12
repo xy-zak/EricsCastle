@@ -4,8 +4,8 @@
 // the global cards leave alone. app.js keeps S.challenges and S.seek from the socket and calls initChallenges once.
 import { S, app } from "./state.js";
 import { api, esc, el, toast, menuButton, handoff } from "./ui.js";
-import { speedKey } from "./views/lichessrules.js";
-import { tcText } from "./words.js";
+import { speedKey } from "./lichessrules.js";
+import { timeWords } from "./words.js";
 import { t, th, has } from "./i18n/i18n.js";
 
 // ── the game we expect ──
@@ -53,12 +53,6 @@ export function markLocal(id, on) {
 // ── words ──
 export const colourWord = (c) => (c === "white" ? t("app.white") : c === "black" ? t("app.black") : t("play.setup.random"));
 export const speedWord = (s) => (s && has(speedKey(s)) ? t(speedKey(s)) : s || "");
-export function timeWords(tc) {
-  if (!tc) return "";
-  if (tc.type === "correspondence") return t("play.live.daysPerTurn", { n: tc.daysPerTurn || 1 });
-  const limit = tc.limit || 0;
-  return limit ? tcText(limit, tc.increment || 0) : `0+${tc.increment || 0}`;
-}
 const nameOf = (u) => u?.name || "?";
 // a variant other than standard chess (Chess960, Atomic…): the app plays standard chess only, so such a challenge
 // is accepted on lichess.org, and declined with Lichess's "I don't play this variant".
