@@ -441,6 +441,7 @@ const LI = 'https://lichess.org/study/FkStudy1';
   await page.goto(BASE + '#/guide');
   await page.waitForSelector('.guide-tiles');
   ok((await page.textContent('.guide-tile[href="#/study"]')).includes('Add studies from Lichess links'), 'the Guide has a Study tile with its points');
+  ok((await page.locator('.guide-step').count()) === 5 && (await page.locator('.guide-step a[href="#/study"]').count()) === 1, 'and a step under Start here that leads to the Study tab');
 
   ok(errors.length === 0, 'no console errors or failed requests' + (errors.length ? ':\n  ' + errors.join('\n  ') : ''));
   await browser.close();

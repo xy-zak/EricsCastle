@@ -102,8 +102,6 @@ type Progress struct {
 	Upsets     Upsets      `json:"upsets"`
 	Flow       Flow        `json:"flow"`
 	Autopsy    Autopsy     `json:"autopsy"`
-	Endings    EndingTally `json:"endings"`
-	Lengths    [][3]int    `json:"lengths"` // per 10 moves (1–10, 11–20 … 101 on): [wins, draws, losses]
 	Accuracy   []AccMonth  `json:"accuracy"`
 	Heat       Heat        `json:"heat"`
 	Labels     LabelSplit  `json:"labels"`
@@ -113,7 +111,6 @@ type Progress struct {
 	Brilliant  []BoardRef  `json:"brilliant"` // the newest Brilliant moves, with the position after each
 	Mates      []BoardRef  `json:"mates"`     // the newest mates given, with the final position
 	Milestones []Milestone `json:"milestones"`
-	Bots       []BotTally  `json:"bots"`
 }
 
 // AccountChoice is one of the players the tab can show: "" (you), "local", or an account.
@@ -223,7 +220,7 @@ type Era struct {
 type Sessions struct {
 	Count   int              `json:"count"`
 	Fatigue []Tally          `json:"fatigue"` // the score by the game's place in its session: 1st, 2nd … (the last is "and on")
-	After   map[string]Tally `json:"after"`   // the score just after a win, a draw, a loss, two losses or more, and first
+	After   map[string]Tally `json:"after"`   // the score just after a win ("win") and after two losses or more ("losses"): the tilt sentence
 }
 
 // Openings: the moves you play as a tree for each side, which openings you play over time, and how each does.
@@ -233,7 +230,6 @@ type Openings struct {
 	Months []int        `json:"months"` // the months of the stream, as year×12 + month−1
 	Stream []Family     `json:"stream"` // the most played families, then "" (every other one)
 	Table  []OpeningRow `json:"table"`
-	Exits  []int        `json:"exits"` // ours: games leaving the book on move 1, 2 … (the last is "and later")
 }
 
 // Node is a move in the openings' tree, with the games through it and the points scored.
@@ -334,13 +330,6 @@ type Autopsy struct {
 	Unknown    int `json:"unknown"`
 }
 
-// EndingTally: how your wins, draws and losses ended (checkmate, resignation, time…).
-type EndingTally struct {
-	Won   map[string]int `json:"won"`
-	Drawn map[string]int `json:"drawn"`
-	Lost  map[string]int `json:"lost"`
-}
-
 // AccMonth is your accuracy in one month: the quartiles of the game accuracy and of each phase's.
 type AccMonth struct {
 	Month  int                   `json:"month"` // year×12 + month−1
@@ -417,13 +406,11 @@ type Style struct {
 	N     map[string]int      `json:"n"`
 }
 
-// Habits: when and which way you castle, and the pieces that give your mates (and the ones that mate you).
+// Habits: which way you castle, and the pieces that give your mates (and the ones that mate you).
 type Habits struct {
 	Short   int            `json:"short"`
 	Long    int            `json:"long"`
-	Never   int            `json:"never"`  // games of 20 moves or more without castling
-	Median  int            `json:"median"` // the move you castle on, in the middle
-	Moves   []int          `json:"moves"`  // games castling on move 1, 2 … (the last is "and later")
+	Never   int            `json:"never"` // games of 20 moves or more without castling
 	Mates   map[string]int `json:"mates"`
 	MatedBy map[string]int `json:"matedBy"`
 }
@@ -442,14 +429,16 @@ type BoardRef struct {
 }
 
 // Milestone is a first on your way: Kind is first, games (N: the count), firstWin, beat (N: the opponent's
-// rating, in hundreds), rating (N: the rating, Key the series), brilliant or streak (N: its length).
+// rating, in hundreds), rating (N: the rating, Key the series), brilliant, streak (N: its length) or bot (the
+// first win against the strongest engine you've beaten: Opp its name, N its Elo to the nearest 100, or Level).
 type Milestone struct {
-	Kind string `json:"kind"`
-	N    int    `json:"n,omitempty"`
-	Key  string `json:"key,omitempty"`
-	Day  int    `json:"day"`
-	ID   string `json:"id"`
-	Opp  string `json:"opp,omitempty"`
+	Kind  string `json:"kind"`
+	N     int    `json:"n,omitempty"`
+	Level int    `json:"level,omitempty"`
+	Key   string `json:"key,omitempty"`
+	Day   int    `json:"day"`
+	ID    string `json:"id"`
+	Opp   string `json:"opp,omitempty"`
 }
 
 // BotTally is your record against one engine at one strength (an Elo to the nearest 100, or a level).
@@ -650,7 +639,6 @@ func (x *Index) Progress(q ProgressQuery) *Progress {
 	p.Style = style(games)
 	p.Habits = habits(games)
 	p.Milestones = milestones(games)
-	p.Bots = bots(games)
 	p.Brilliant, p.Mates = x.boards(games)
 	return p
 }

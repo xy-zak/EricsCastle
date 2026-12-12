@@ -3,12 +3,17 @@
 // here: with more than one, tabs above the filters switch between them (y). The filters (speed, side, rated, dates)
 // live in the address, like the library's, so reload, back and forward keep them.
 //
-// Top to bottom: the career card; Rating (each site and speed's rating over time, its eras, peak and deepest fall);
-// When you play (a calendar year, the hours, how a session goes, the tilt meter); Openings (a sunburst of your moves,
-// the families over time, their table, where you leave the book); Opponents (expected against actual score, the
-// opponents' ratings, rivals, upsets); How games are decided (move 20 to the result, conversion and saves, what lost
-// the losses, how games end and how long they last); Accuracy and errors; The clock; Style and habits; Highlights
-// (brilliant moves, mates, milestones, the engines); Then and now. And the year in review, a card at a time (w).
+// Top to bottom, in four parts (a large h2 each, with a line saying what's in it; a contents under the filters
+// jumps to them), each with its sections (an h3 bar each):
+//   1. Where you stand: the career card; Rating (each site and speed's rating over time, its eras, peak and fall).
+//   2. When and whom you play: When you play (a calendar year, the hours, how a session goes, and when it says
+//      something, the tilt); Opponents (expected against actual score, the opponents' ratings, rivals, upsets).
+//   3. How you play: Openings (a sunburst of your moves, the families over time, their table); How games are decided
+//      (move 20 to the result, conversion and saves, what lost the losses); Accuracy and errors (a month-by-month
+//      chart with a tab for each phase, where errors come); The clock; Style (the radar, how you castle).
+//   4. Looking back: Highlights (brilliant moves, mates and the pieces that gave them, milestones); Then and now.
+// And the year in review, a card at a time (w). A chart takes the page's full width, one a row; only tiles and short
+// lists share a row, and a chart that is wrong stretched (the sunburst, the radar) keeps its size with its key beside.
 //
 // The numbers that need win % (ours, or Lichess's own evaluations) or our own analysis say how many games they rest
 // on, and the coverage line counts them. Each chart is drawn at its panel's width (progresskit.js) and
@@ -17,10 +22,10 @@ import { S, app } from "../state.js";
 import { api, el, esc, dropdown, openDropdown, menuButton, motion, stored } from "../ui.js";
 import { rangeSlider, nowMonth, nowDay, dayISO } from "../range.js";
 import { t, th, num } from "../i18n/i18n.js";
-import { Cards, dayYear, moveHist } from "./progresskit.js";
-import { career, ratingJourney, ratingFacts, calendar, calendarWords, punchcard, fatigue, tilt, seriesName, speedName } from "./progresstime.js";
-import { sunburst, stream, openingTable, expected, expectedWords, scatter, rivals, upsets, flow, rates, autopsy, endings, lengths } from "./progressgames.js";
-import { accuracyBands, heat, labelSplit, panic, spent, clockTiles, radar, habits, gallery, milestones, botLadder } from "./progressplay.js";
+import { Cards, dayYear } from "./progresskit.js";
+import { career, ratingJourney, ratingFacts, calendar, calendarWords, punchcard, fatigue, tiltWords, seriesName, speedName } from "./progresstime.js";
+import { sunburst, stream, openingTable, expected, expectedWords, scatter, rivals, upsets, flow, rates, autopsy } from "./progressgames.js";
+import { accuracyChart, accKinds, heat, panic, spent, clockTiles, radar, castle, matePieces, gallery, milestones } from "./progressplay.js";
 import { yearInReview, compare, compareTable, PERIODS } from "./progressstory.js";
 
 const FILTERS = ["account", "speed", "colour", "rated", "from", "to"];
@@ -31,11 +36,15 @@ const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZo
 const remembered = () => stored.get(LOCAL, {});
 const remember = (patch) => stored.set(LOCAL, { ...remembered(), ...patch });
 
-// the section scaffolding the builders share: a panel's host, a section with its heading, a titled sub-section, and the
-// sentence for a section that needs more games
+// the four parts, in order: each has progress.part.<id>.h (its title, and its button) and .line (what is in it)
+const PARTS = ["stand", "people", "how", "back"];
+
+// the page's scaffolding the builders share: a panel's host, a part (h2, large) with its heading, a section (h3, a
+// bar) with its heading, a titled sub-section (h4), and the sentence for a section that needs more games
 const panel = (name, cls = "") => `<div class="pg-panel ${cls}" data-panel="${name}"></div>`;
-const sec = (id, title, inner) => `<h2 class="bar" id="pg-${id}-h">${esc(title)}</h2><section class="pad pg-sec" aria-labelledby="pg-${id}-h">${inner}</section>`;
-const sub = (title, note, inner, cls = "") => `<div class="pg-sub-sec ${cls}"><h3 class="pg-h3">${esc(title)}</h3>${note ? `<p class="pg-note faint">${esc(note)}</p>` : ""}${inner}</div>`;
+const part = (id, n, inner) => `<section class="pg-part" id="pg-part-${id}" aria-labelledby="pg-part-${id}-h"><header class="pg-part-head"><span class="pg-part-n num" aria-hidden="true">${n}</span><h2 class="pg-part-h" id="pg-part-${id}-h" tabindex="-1">${esc(t(`progress.part.${id}.h`))}</h2><p class="pg-part-line">${esc(t(`progress.part.${id}.line`))}</p></header>${inner}</section>`;
+const sec = (id, title, inner) => `<h3 class="bar" id="pg-${id}-h" tabindex="-1">${esc(title)}</h3><section class="pad pg-sec" aria-labelledby="pg-${id}-h">${inner}</section>`;
+const sub = (title, note, inner, cls = "") => `<div class="pg-sub-sec ${cls}"><h4 class="pg-subh">${esc(title)}</h4>${note ? `<p class="pg-note faint">${esc(note)}</p>` : ""}${inner}</div>`;
 const needs = (p, what, have) => `<p class="pg-needs faint">${esc(t(`progress.needs.${what}`, { n: num(have), of: num(p.games) }))}</p>`;
 
 export default {
@@ -64,6 +73,8 @@ class Progress {
     this.sun = { white: [], black: [] };  // the sunburst's path, per side
     this.cmpKind = PERIODS.includes(mem.cmp) ? mem.cmp : PERIODS[0];
     this.msAll = false;
+    this.openAll = false;   // the openings' table: all of them, not the top few
+    this.acc = "game";      // the accuracy chart's tab
     this.build();
     this.load();
   }
@@ -84,6 +95,7 @@ class Progress {
         <p class="pg-whose faint" data-whose hidden></p>
         <div class="lib-filters pg-filters" data-filters></div>
         <p class="pg-cover" data-cover></p>
+        <nav class="pg-jump" data-jump aria-label="${esc(t("progress.jump"))}" hidden></nav>
       </div>
       <div class="pg-body" data-body aria-live="polite"><p class="pad lede faint">${th("progress.loading")}</p></div>
       <div class="pg-card" aria-hidden="true"></div>`;
@@ -262,6 +274,7 @@ class Progress {
     this.$("[data-scope]").hidden = true;
     this.$("[data-whose]").hidden = true;
     this.$("[data-cover]").innerHTML = "";
+    this.$("[data-jump]").hidden = true;
     this.$("[data-yir-host]").replaceChildren();
     this.yearButton();
     this.$("[data-body]").innerHTML = `<p class="pad lede">${esc(message)}</p>`;
@@ -305,16 +318,22 @@ class Progress {
     const p = this.p, body = this.$("[data-body]");
     for (const pn of this.panels.values()) { this.ro.unobserve(pn.host); pn.ac?.abort(); }
     this.panels.clear();
+    this.$("[data-jump]").hidden = true;
     if (!p.games) return this.empty(body);
     const c = p.coverage;
+    // the sections, by part (PARTS' order)
     const parts = [
-      this.pgCareer(p), this.pgRating(p), this.pgWhen(p), this.pgOpenings(p, c), this.pgOpponents(p),
-      this.pgDecided(p, c), this.pgAccuracy(p, c), this.pgClock(p, c), this.pgStyle(p), this.pgHighlights(p, c), this.pgCompare(),
+      [this.pgCareer(p), this.pgRating(p)],
+      [this.pgWhen(p), this.pgOpponents(p)],
+      [this.pgOpenings(p), this.pgDecided(p, c), this.pgAccuracy(p, c), this.pgClock(p, c), this.pgStyle(p)],
+      [this.pgHighlights(p, c), this.pgCompare()],
     ];
-    body.innerHTML = parts.map((x) => x.html).join("");
-    for (const x of parts) for (const [name, draw] of x.panels) this.registerPanel(name, draw);
+    body.innerHTML = parts.map((xs, i) => part(PARTS[i], i + 1, xs.map((x) => x.html).join(""))).join("");
+    for (const xs of parts) for (const x of xs) for (const [name, draw] of x.panels) this.registerPanel(name, draw);
+    this.jumpBar();
     this.seriesChips();
     this.sideChips();
+    this.accTabs();
     this.calendarBar();
     this.compareBar();
     this.redraw();
@@ -357,42 +376,37 @@ class Progress {
     return {
       html: sec("when", t("progress.h.when"),
         sub(t("progress.cal.h"), "", `<div class="pg-cal-bar"><span class="pg-cal-nav"><button class="bk" type="button" data-year="-1" data-tip="${esc(t("progress.cal.prev"))}">‹</button><b class="num" data-year-now></b><button class="bk" type="button" data-year="1" data-tip="${esc(t("progress.cal.next"))}">›</button></span><span data-cal-mode></span></div>${panel("calendar")}<p class="pg-legend" data-cal-legend></p><p class="pg-say" data-cal-words></p>`) +
-        `<div class="pg-grid2">` +
         sub(t("progress.punch.h"), t("progress.punch.note"), panel("punch") + `<p class="pg-legend"><span><i class="pg-key pg-pc-w"></i>${esc(t("progress.punch.well"))}</span><span><i class="pg-key pg-pc-e"></i>${esc(t("progress.punch.even"))}</span><span><i class="pg-key pg-pc-l"></i>${esc(t("progress.punch.badly"))}</span></p>`) +
-        sub(t("progress.fatigue.h"), t("progress.fatigue.note", { n: num(p.sessions.count) }), panel("fatigue")) + `</div>` +
-        sub(t("progress.tilt.h"), t("progress.tilt.note"), panel("tilt"))),
+        sub(t("progress.fatigue.h"), t("progress.fatigue.note", { n: num(p.sessions.count) }), panel("fatigue"))),
       panels: [
         ["calendar", (w, C) => calendar(p.days, this.year, this.calMode, p.today, w, C)],
         ["punch", (w, C) => punchcard(p.punch, w, C)],
-        ["fatigue", (w, C) => fatigue(p.sessions.fatigue, score, w, C) || this.quiet("fatigue")],
-        ["tilt", () => tilt(p.sessions.after, score) || this.quiet("tilt")],
+        // the tilt sentence goes under the curve, when it says something
+        ["fatigue", (w, C) => { const f = fatigue(p.sessions.fatigue, score, w, C); return f ? f + tiltWords(p.sessions.after, score) : this.quiet("fatigue"); }],
       ],
     };
   }
-  pgOpenings(p, c) {
-    const analysed = c.analysed > 0;
+  pgOpenings(p) {
     return {
       html: sec("openings", t("progress.h.openings"),
-        `<div class="pg-grid2 pg-open-top">` + sub(t("progress.sun.h"), t("progress.sun.note"), `<div class="lib-owner pg-sides" data-sides role="group" aria-label="${esc(t("progress.sun.side"))}"></div>${panel("sun", "pg-sun-host")}`) +
-        sub(t("progress.stream.h"), t("progress.stream.note"), panel("stream")) + `</div>` +
-        sub(t("progress.open.h"), t("progress.open.note"), panel("openTable")) +
-        sub(t("progress.exits.h"), t("progress.exits.note"), analysed ? panel("exits") : needs(p, "analysed", c.analysed))),
+        sub(t("progress.sun.h"), t("progress.sun.note"), `<div class="lib-owner pg-sides" data-sides role="group" aria-label="${esc(t("progress.sun.side"))}"></div>${panel("sun")}`) +
+        sub(t("progress.stream.h"), t("progress.stream.note"), panel("stream")) +
+        sub(t("progress.open.h"), t("progress.open.note"), panel("openTable"))),
       panels: [
         ["sun", (w, C) => {
           const root = this.side === "white" ? p.openings.white : p.openings.black;
           return root.g ? sunburst(root, this.sun[this.side], this.side, w, C, (path) => { this.sun[this.side] = path; this.drawPanel(this.panels.get("sun"), true); }) : this.quiet("sun");
         }],
         ["stream", (w, C) => stream(p.openings.months, p.openings.stream, w, C) || this.quiet("stream")],
-        ["openTable", () => openingTable(p.openings.table) || this.quiet("openTable")],
-        ...(analysed ? [["exits", (w, C) => moveHist(p.openings.exits, w, C, { aria: t("progress.exits.aria"), unit: "progress.onMove" }) || this.quiet("exits")]] : []),
+        ["openTable", () => openingTable(p.openings.table, this.openAll) || this.quiet("openTable")],
       ],
     };
   }
   pgOpponents(p) {
     return {
       html: sec("opponents", t("progress.h.opponents"),
-        `<div class="pg-grid2">` + sub(t("progress.expect.h"), t("progress.expect.note"), panel("expect") + `<p class="pg-say" data-expect-words></p>`) +
-        sub(t("progress.scatter.h"), t("progress.scatter.note"), panel("scatter")) + `</div>` +
+        sub(t("progress.expect.h"), t("progress.expect.note"), panel("expect") + `<p class="pg-say" data-expect-words></p>`) +
+        sub(t("progress.scatter.h"), t("progress.scatter.note"), panel("scatter")) +
         sub(t("progress.rival.h"), t("progress.rival.note"), panel("rivals")) +
         sub(t("progress.ups.h"), t("progress.ups.note"), panel("upsets"))),
       panels: [
@@ -407,15 +421,12 @@ class Progress {
     const evals = c.evals > 0;
     return {
       html: sec("decided", t("progress.h.decided"),
-        (evals ? `<div class="pg-grid2 pg-flow-row">` + sub(t("progress.flow.h"), t("progress.flow.note", { n: num(p.flow.n) }), panel("flow")) + sub(t("progress.rates.h"), t("progress.rates.note"), panel("rates")) + `</div>`
+        (evals ? sub(t("progress.flow.h"), t("progress.flow.note", { n: num(p.flow.n) }), panel("flow")) + sub(t("progress.rates.h"), t("progress.rates.note"), panel("rates"))
           : needs(p, "evals", c.evals)) +
-        sub(t("progress.autopsy.h"), t("progress.autopsy.note"), panel("autopsy")) +
-        `<div class="pg-grid2">` + sub(t("progress.end.h"), t("progress.end.note"), panel("endings")) + sub(t("progress.len.h"), t("progress.len.note"), panel("lengths")) + `</div>`),
+        sub(t("progress.autopsy.h"), t("progress.autopsy.note"), panel("autopsy"))),
       panels: [
         ...(evals ? [["flow", (w, C) => flow(p.flow, w, C)], ["rates", () => rates(p.flow) || this.quiet("rates")]] : []),
         ["autopsy", (w, C) => autopsy(p.autopsy, C) || this.quiet("autopsy")],
-        ["endings", (w, C) => endings(p.endings, w, C) || this.quiet("endings")],
-        ["lengths", (w, C) => lengths(p.lengths, w, C) || this.quiet("lengths")],
       ],
     };
   }
@@ -423,13 +434,12 @@ class Progress {
     const analysed = c.analysed > 0;
     return {
       html: sec("accuracy", t("progress.h.accuracy"), analysed
-        ? sub(t("progress.acc.h"), t("progress.acc.note", { n: num(c.analysed) }), panel("accuracy")) +
-          `<div class="pg-grid2">` + sub(t("progress.heat.h"), t("progress.heat.note"), panel("heat")) + sub(t("progress.ls.h"), t("progress.ls.note"), panel("labels")) + `</div>`
+        ? sub(t("progress.acc.h"), t("progress.acc.note", { n: num(c.analysed) }), `<div class="lib-owner pg-series" data-acc-tabs role="group" aria-label="${esc(t("progress.acc.which"))}"></div>${panel("accuracy")}`) +
+          sub(t("progress.heat.h"), t("progress.heat.note"), panel("heat"))
         : needs(p, "analysed", c.analysed)),
       panels: analysed ? [
-        ["accuracy", (w, C) => accuracyBands(p.accuracy, w, C) || this.quiet("accuracy")],
+        ["accuracy", (w, C) => accuracyChart(p.accuracy, this.acc, w, C) || this.quiet("accuracy")],
         ["heat", (w, C) => heat(p.heat, C) || this.quiet("heat")],
-        ["labels", () => labelSplit(p.labels) || this.quiet("labels")],
       ] : [],
     };
   }
@@ -437,8 +447,8 @@ class Progress {
     const analysed = c.analysed > 0;
     return {
       html: sec("clock", t("progress.h.clock"), p.clock.n
-        ? panel("clockTiles") + `<div class="pg-grid2">` + sub(t("progress.spent.h"), t("progress.spent.note", { n: num(p.clock.n) }), panel("spent")) +
-          sub(t("progress.clock.h"), t("progress.clock.note"), analysed ? panel("panic") : needs(p, "analysed", c.analysed)) + `</div>`
+        ? panel("clockTiles") + sub(t("progress.spent.h"), t("progress.spent.note", { n: num(p.clock.n) }), panel("spent")) +
+          sub(t("progress.clock.h"), t("progress.clock.note"), analysed ? panel("panic") : needs(p, "analysed", c.analysed))
         : `<p class="pg-needs faint">${esc(t("progress.needs.clocks"))}</p>`),
       panels: p.clock.n ? [
         ["clockTiles", () => clockTiles(p.clock)],
@@ -450,10 +460,10 @@ class Progress {
   pgStyle(p) {
     return {
       html: sec("style", t("progress.h.style"),
-        `<div class="pg-grid2">` + sub(t("progress.style.h"), t("progress.style.note"), panel("radar")) + sub(t("progress.habits.h"), "", panel("habits")) + `</div>`),
+        sub(t("progress.style.h"), t("progress.style.note"), panel("radar")) + sub(t("progress.castle.h"), "", panel("castle"))),
       panels: [
         ["radar", (w, C) => radar(p.style, w, C) || this.quiet("radar")],
-        ["habits", (w, C) => habits(p.habits, w, C) || this.quiet("habits")],
+        ["castle", () => castle(p.habits) || this.quiet("castle")],
       ],
     };
   }
@@ -462,19 +472,19 @@ class Progress {
     return {
       html: sec("highlights", t("progress.h.highlights"),
         sub(t("progress.brill.h"), t("progress.brill.note"), p.brilliant.length ? panel("brilliant") : analysed ? `<p class="pg-needs faint">${esc(t("progress.brill.none"))}</p>` : needs(p, "analysed", c.analysed)) +
-        sub(t("progress.mates.h"), t("progress.mates.note"), panel("mates")) +
-        `<div class="pg-grid2">` + sub(t("progress.ms.h"), t("progress.ms.note"), panel("milestones")) + (p.bots.length ? sub(t("progress.bots.h"), t("progress.bots.note"), panel("bots")) : "") + `</div>`),
+        sub(t("progress.mates.h"), t("progress.mates.note"), panel("mates") + panel("matePieces")) +
+        sub(t("progress.ms.h"), t("progress.ms.note"), panel("milestones"))),
       panels: [
         ...(p.brilliant.length ? [["brilliant", () => gallery(p.brilliant, "brilliant")]] : []),
         ["mates", () => gallery(p.mates, "mate") || this.quiet("mates")],
+        ["matePieces", (w, C) => matePieces(p.habits, C)],
         ["milestones", () => milestones(p.milestones, (k) => { const s = p.ratings.find((x) => x.key === k); return s ? seriesName(s) : k; }, this.msAll) || this.quiet("milestones")],
-        ...(p.bots.length ? [["bots", () => botLadder(p.bots)]] : []),
       ],
     };
   }
   pgCompare() {
     return {
-      html: `<h2 class="bar" id="pg-cmp-h">${esc(t("progress.cmp.h"))}</h2><section class="pad pg-sec" aria-labelledby="pg-cmp-h">
+      html: `<h3 class="bar" id="pg-cmp-h" tabindex="-1">${esc(t("progress.cmp.h"))}</h3><section class="pad pg-sec" aria-labelledby="pg-cmp-h">
         <div class="pg-cmp-bar"><span class="label faint">${esc(t("progress.cmp.compare"))}</span><span data-cmp-kind></span></div><div data-cmp><p class="faint">${esc(t("progress.loading"))}</p></div></section>`,
       panels: [],
     };
@@ -504,7 +514,7 @@ class Progress {
         const len = p.getTotalLength?.() || 0;
         if (len) p.animate([{ strokeDasharray: `${len} ${len}`, strokeDashoffset: len }, { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0 }], { duration: dur, easing: "cubic-bezier(.2, .8, .2, 1)" });
       });
-      pn.host.querySelectorAll(".pg-svg, .pg-heat, .pg-waffle, .pg-gallery, .pg-tilt, .pg-career").forEach((s) => s.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: dur * 0.6, easing: "cubic-bezier(.2, .8, .2, 1)" }));
+      pn.host.querySelectorAll(".pg-svg, .pg-heat, .pg-waffle, .pg-gallery, .pg-career").forEach((s) => s.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: dur * 0.6, easing: "cubic-bezier(.2, .8, .2, 1)" }));
     }
     if (pn.name === "rating") this.$("[data-rating-facts]").innerHTML = ratingFacts(this.p.ratings.find((s) => s.key === this.sel), this.p.today);
     if (pn.name === "calendar") {
@@ -518,6 +528,7 @@ class Progress {
         : `<span class="faint">${esc(t("progress.cal.fewer"))}</span><span class="pg-scale"><i class="pg-q0"></i><i class="pg-q1"></i><i class="pg-q2"></i><i class="pg-q3"></i><i class="pg-q4"></i></span><span class="faint">${esc(t("progress.cal.more"))}</span>`;
     }
     if (pn.name === "milestones") pn.host.querySelector("[data-ms-all]")?.addEventListener("click", () => { this.msAll = true; this.drawPanel(pn); }, { signal: pn.ac.signal });
+    if (pn.name === "openTable") pn.host.querySelector("[data-open-all]")?.addEventListener("click", () => { this.openAll = true; this.drawPanel(pn); }, { signal: pn.ac.signal });
     if (pn.name === "openTable") pn.host.querySelectorAll("[data-opening]").forEach((tr) => {
       const go = () => app.go("library", this.libraryFor({ opening: tr.dataset.opening }));
       tr.addEventListener("click", go, { signal: pn.ac.signal });
@@ -537,7 +548,65 @@ class Progress {
     return q.toString().replace(/%3A/gi, ":").replace(/\+/g, "%20");
   }
 
+  // ── the contents under the filters: each part, and under it the sections it has. A button scrolls to its heading (fast)
+  //    and gives it focus (a link's #anchor would leave the route, which holds the filters) ──
+  jumpBar() {
+    const nav = this.$("[data-jump]");
+    nav.innerHTML = `<p class="label faint pg-toc-l">${esc(t("progress.jump"))}</p><ol class="pg-toc">` + PARTS.map((id, i) => {
+      const secs = [...this.root.querySelectorAll(`#pg-part-${id} > h3.bar`)];
+      return `<li class="pg-toc-part"><button class="inl pg-toc-h" type="button" data-jump-to="pg-part-${id}" data-focus="pg-part-${id}-h"><span class="num faint" aria-hidden="true">${i + 1}</span> ${esc(t(`progress.part.${id}.h`))}</button>` +
+        `<ul class="pg-toc-list">${secs.map((h) => `<li><button class="inl" type="button" data-jump-to="${h.id}" data-focus="${h.id}">${esc(h.textContent)}</button></li>`).join("")}</ul></li>`;
+    }).join("") + `</ol>`;
+    nav.hidden = false;
+    nav.querySelectorAll("[data-jump-to]").forEach((b) => b.addEventListener("click", () => this.jump(b.dataset.jumpTo, b.dataset.focus), { signal: this.signal }));
+  }
+  jump(id, focus) {
+    const to = this.$(`#${id}`);
+    if (!to) return;
+    this.$(`#${focus}`)?.focus({ preventScroll: true });
+    this.scrollTo(to);
+  }
+  // a quick scroll to an element, its top under the top bar (the page's scroll-padding): 120–300 ms by distance, eased out;
+  // the reader's own wheel, touch or key takes over at once, and with motion off it is a jump
+  scrollTo(to) {
+    this.scrolling?.();
+    const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    const from = scrollY, max = document.documentElement.scrollHeight - innerHeight;
+    const goal = Math.max(0, Math.min(max, from + to.getBoundingClientRect().top - pad));
+    const dist = Math.abs(goal - from);
+    const dur = motion() === "off" ? 0 : Math.min(300, 120 + dist * 0.06);
+    const go = (y) => scrollTo({ top: y, behavior: "instant" });  // (the page's CSS says smooth: that would be slow)
+    if (!dur || dist < 2) return go(goal);
+    const ac = new AbortController();
+    let raf = 0;
+    const stop = () => { cancelAnimationFrame(raf); ac.abort(); if (this.scrolling === stop) this.scrolling = null; };
+    this.scrolling = stop;
+    for (const ev of ["wheel", "touchstart", "keydown", "pointerdown"]) addEventListener(ev, stop, { once: true, passive: true, signal: ac.signal });
+    this.signal.addEventListener("abort", stop, { once: true });
+    const t0 = performance.now();
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / dur);
+      go(from + (goal - from) * (1 - (1 - k) ** 3));
+      if (k < 1) raf = requestAnimationFrame(step); else stop();
+    };
+    raf = requestAnimationFrame(step);
+  }
+
   // ── the controls inside the sections ──
+  accTabs() {
+    const box = this.$("[data-acc-tabs]");
+    if (!box) return;
+    const kinds = accKinds(this.p.accuracy);
+    if (!kinds.includes(this.acc)) this.acc = kinds[0] || "game";
+    box.innerHTML = kinds.map((k) => `<button class="lib-own${k === this.acc ? " on" : ""}" type="button" aria-pressed="${k === this.acc}" data-acc="${k}">${esc(t(`progress.phase.${k}`))}</button>`).join("");
+    box.querySelectorAll("[data-acc]").forEach((b) => b.addEventListener("click", () => this.pickAcc(b.dataset.acc), { signal: this.signal }));
+  }
+  pickAcc(kind) {
+    if (kind === this.acc) return;
+    this.acc = kind;
+    this.accTabs();
+    this.drawPanel(this.panels.get("accuracy"), true);
+  }
   seriesChips() {
     const box = this.$("[data-series]");
     if (!box) return;
@@ -677,6 +746,7 @@ class Progress {
     this.ac.abort();
     this.req?.abort();
     this.cmpReq?.abort();
+    this.scrolling?.();
     this.ro.disconnect();
     this.io?.disconnect();
     for (const pn of this.panels.values()) pn.ac?.abort();

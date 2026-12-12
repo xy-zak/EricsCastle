@@ -58,7 +58,7 @@
 .guide-go span { display: inline-block; color: var(--faint); transition: translate .25s var(--ease), color .2s; }
 .guide-go:hover, .guide-go:focus-visible { border-bottom-color: var(--ink); }
 .guide-go:hover span, .guide-go:focus-visible span { translate: 0.2em 0; color: var(--ink); }
-.guide-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1.5rem 2.5rem; margin: 0; list-style: none; }
+.guide-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 1.5rem 2.5rem; margin: 0; list-style: none; }
 .guide-step { display: flex; flex-direction: column; min-width: 0; }
 .guide-n { font-size: 3.25rem; font-weight: 200; line-height: 1; letter-spacing: -.03em; color: var(--faint); font-feature-settings: "tnum"; }
 .guide-step h3, .guide-note h3 { margin: 0.5rem 0 0.25rem; font-size: 1.1875rem; font-weight: 600; }

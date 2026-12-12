@@ -18,15 +18,11 @@ const (
 	OpenKids  = 8
 	// StreamFamilies is how many families the stream names (the rest are one band); TableRows the table's rows.
 	StreamFamilies = 6
-	TableRows      = 12
-	// ExitMoves: the book-exit histogram counts moves 1 to ExitMoves (the last is that move and later); CastleMoves
-	// the same for castling.
-	ExitMoves   = 25
-	CastleMoves = 25
+	TableRows      = 30
 )
 
 func openingsOf(games []*pgame) Openings {
-	o := Openings{White: &Node{}, Black: &Node{}, Table: []OpeningRow{}, Exits: make([]int, ExitMoves)}
+	o := Openings{White: &Node{}, Black: &Node{}, Table: []OpeningRow{}}
 	fams := map[string]int{}
 	for _, g := range games {
 		root := o.Black
@@ -54,9 +50,6 @@ func openingsOf(games []*pgame) Openings {
 		}
 		if g.family != "" {
 			fams[g.family]++
-		}
-		if g.f.Book > 0 {
-			o.Exits[min((g.f.Book+1)/2, ExitMoves)-1]++
 		}
 	}
 	for _, root := range []*Node{o.White, o.Black} {
@@ -308,29 +301,14 @@ const (
 	PlayableAt = 40
 	FlagWinAt  = 60
 	TurnAt     = 20
-	// LengthBins: game lengths in tens of moves (the last is 101 and on).
-	LengthBins = 11
 )
 
-// decided: how the games stood after move 20 and how they ended, conversion and saves, what lost the losses, how
-// every game ended and how long it was.
+// decided: how the games stood after move 20 and how they ended, conversion and saves, and what lost the losses.
 func (p *Progress) decided(games []*pgame) {
 	p.Flow.At20 = map[string][3]int{"winning": {}, "level": {}, "losing": {}}
-	p.Endings = EndingTally{Won: map[string]int{}, Drawn: map[string]int{}, Lost: map[string]int{}}
-	p.Lengths = make([][3]int, LengthBins)
 	for _, g := range games {
 		f := g.f
 		col := 1 - g.res // won 0, drawn 1, lost 2
-		p.Lengths[min((g.r.Plies+1)/2/10, LengthBins-1)][col]++
-		end := ending(g)
-		switch g.res {
-		case 1:
-			p.Endings.Won[end]++
-		case 0:
-			p.Endings.Drawn[end]++
-		default:
-			p.Endings.Lost[end]++
-		}
 		if f.Evals == "" || f.Win20 == nil {
 			if g.res < 0 {
 				p.Autopsy.Unknown++ // even a loss on time: the causes are shares of the losses that can tell them all
@@ -363,6 +341,7 @@ func (p *Progress) decided(games []*pgame) {
 		if g.res >= 0 {
 			continue
 		}
+		end := ending(g)
 		switch {
 		case end == "time":
 			p.Autopsy.Time++
@@ -383,7 +362,7 @@ func (p *Progress) decided(games []*pgame) {
 	}
 }
 
-// ending is how g ended, in Endings' words, from its ending tag, else its Termination and its last move.
+// ending is how g ended, in the library's Endings' words, from its ending tag, else its Termination and its last move.
 func ending(g *pgame) string {
 	e := g.r.Ending
 	switch {

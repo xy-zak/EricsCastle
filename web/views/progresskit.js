@@ -77,30 +77,6 @@ export function wdlBar(w, d, l, cls = "") {
   return `<span class="pg-wdl ${cls}" role="img" aria-label="${esc(t("progress.wdlAria", { w: num(w), d: num(d), l: num(l) }))}">${seg("win", w)}${seg("draw", d)}${seg("loss", l)}</span>`;
 }
 
-// a histogram of counts, one column each, with a median line; median given, else the middle game's column
-export function moveHist(counts, Wfull, C, { aria, unit, median: med = null }) {
-  const total = counts.reduce((a, c) => a + c, 0);
-  if (!total) return "";
-  const W = Math.min(Wfull, 720);
-  const padB = 18, padT = 18, H = 120, n = counts.length, cw = W / n;
-  const max = Math.max(...counts);
-  let b = "";
-  counts.forEach((c, i) => {
-    const h = (c / max) * (H - padT - padB);
-    const label = i === n - 1 ? `${i + 1}+` : String(i + 1);
-    if (c) b += `<rect class="pg-col" x="${p2(i * cw + 1)}" y="${p2(H - padB - h)}" width="${p2(Math.max(1, cw - 2))}" height="${p2(h)}" rx="1.5" ${C.c(card(t(unit, { n: label }), t("progress.gamesN", { n: c, count: num(c) }), kv(t("progress.share"), pct(c / total))))}/>`;
-    if (i % (n > 15 && W < 560 ? 5 : n > 15 ? 2 : 1) === 0 || i === n - 1) b += text(i * cw + cw / 2, H - 5, label);
-  });
-  let m = med;
-  if (m == null) {
-    let acc = 0;
-    m = counts.findIndex((c) => (acc += c) >= total / 2) + 1;
-  }
-  const mx = (Math.min(m, n) - 0.5) * cw;
-  b += `<line class="pg-med" x1="${p2(mx)}" x2="${p2(mx)}" y1="${padT - 2}" y2="${H - padB}"/>` + text(mx, padT - 6, t("progress.median", { n: num(m) }), "pg-ax", mx > W - 60 ? "end" : mx < 60 ? "start" : "middle");
-  return svg(W, H, aria, b, "pg-hist");
-}
-
 // an arc of a ring, from angle a0 to a1 (radians, 0 at the top, clockwise), radii r0 (inner) to r1, round (cx, cy)
 export function arc(cx, cy, r0, r1, a0, a1) {
   const pt = (r, a) => `${p2(cx + r * Math.sin(a))} ${p2(cy - r * Math.cos(a))}`;
