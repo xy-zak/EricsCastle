@@ -2,7 +2,6 @@ package store
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -129,22 +128,10 @@ func (s *Store) DeleteGame(id string) (string, error) {
 	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
 		return "", notFoundGame(id)
 	}
-	stamp := time.Now().UTC().Format("20060102-150405")
-	dir := filepath.Join(s.root, trashDir, stamp+"-"+id)
-	for n := 2; ; n++ {
-		_, err := os.Stat(dir)
-		if errors.Is(err, fs.ErrNotExist) {
-			break
-		}
-		if err != nil || n > 100 { // trash isn't a folder, or can't be read: MkdirAll below says why
-			break
-		}
-		dir = filepath.Join(s.root, trashDir, fmt.Sprintf("%s-%s-%d", stamp, id, n))
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir, err := newTrashDir(filepath.Join(s.root, trashDir), id)
+	if err != nil {
 		return "", err
 	}
-	fsutil.SyncDir(filepath.Dir(dir)) // the new folder in trash/ is durable too
 	// the library's own entry (a favourite, say) goes with it, so a restore can put it back
 	if meta, err := s.gameMeta(id); err != nil {
 		return "", err
