@@ -617,6 +617,39 @@ func TestInstallNeedsAWritableFolder(t *testing.T) {
 	}
 }
 
+// A packaged program is told about the new version, as any release is, but never installs it: the new package does.
+func TestPackagedNeverInstalls(t *testing.T) {
+	f := newFake(t, "1.0.1_2026.12.20")
+	var gets atomic.Int32
+	f.slowFile = func(http.ResponseWriter, *http.Request) bool { gets.Add(1); return false }
+	in := newInstall(t, f, "1.0.0_2026.12.05")
+	in.u.opts.Packaged, in.u.st.Packaged = true, true
+	st := in.u.Check(t.Context())
+	if !st.Packaged || !st.Available || st.Latest != "1.0.1_2026.12.20" {
+		t.Fatalf("state = %+v: a packaged build still finds the update", st)
+	}
+	err := in.u.CanInstall()
+	if err == nil || !strings.Contains(err.Error(), "installed from a package") {
+		t.Errorf("CanInstall = %v", err)
+	}
+	if err := in.u.Install(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "installed from a package") {
+		t.Errorf("Install = %v", err)
+	}
+	if st := in.u.State(); st.Stage != "" || in.program() != "old program" || len(in.leftovers()) != 0 || gets.Load() != 0 {
+		t.Errorf("state %+v, program %q, folder %v, downloads %d: nothing should have been touched", st, in.program(), in.leftovers(), gets.Load())
+	}
+}
+
+func TestPackagedIsOffByDefault(t *testing.T) {
+	in := newInstall(t, newFake(t, "1.0.1_2026.12.20"), "1.0.0_2026.12.05")
+	if in.u.State().Packaged {
+		t.Error("an Updater without the option says it is packaged")
+	}
+	if p := New(Options{Version: "1.0.0_2026.12.05", Packaged: true}); !p.State().Packaged {
+		t.Error("Options.Packaged isn't in the state")
+	}
+}
+
 func TestSwap(t *testing.T) {
 	dir := t.TempDir()
 	exe, fresh := filepath.Join(dir, "app"), filepath.Join(dir, ".ericscastle-update-1")

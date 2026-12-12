@@ -1,6 +1,7 @@
 #!/usr/bin/env sh
-# Makes a release of Eric's Castle (docs/RELEASE.md): picks the next version, builds and signs the six programs, smoke-tests
-# this computer's one, tags the commit and creates the GitHub release with the nine files, as a draft unless --publish.
+# Makes a release of Eric's Castle (docs/RELEASE.md): picks the next version, builds and signs the six programs and the six
+# Linux packages, smoke-tests this computer's program, tags the commit and creates the GitHub release with the 15 files
+# (6 programs, 6 packages, SHA256SUMS, SHA256SUMS.sig and THIRD_PARTY_LICENSES.txt), as a draft unless --publish.
 #
 # Usage: scripts/release.sh [patch|minor|major|X.Y.Z] [--notes FILE] [--publish] [--dry-run]
 #   patch           the default: 1.0.0 → 1.0.1 (fixes)
@@ -25,7 +26,7 @@ while [ $# -gt 0 ]; do
     --notes) [ $# -ge 2 ] || { echo "release: --notes needs a file" >&2; exit 2; }; notes=$2; shift ;;
     --publish) publish=1 ;;
     --dry-run) dry=1 ;;
-    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "release: what is \"$1\"? (scripts/release.sh --help)" >&2; exit 2 ;;
   esac
   shift
@@ -65,12 +66,19 @@ git rev-parse -q --verify "refs/tags/$tag" >/dev/null && { echo "release: the ta
 rm -rf dist
 scripts/build.sh "$version"
 [ -f dist/SHA256SUMS.sig ] || { echo "release: no signature, so it can't be released (see the warning above)" >&2; exit 1; }
+# the six packages build.sh made, each for amd64 and arm64: a release without one isn't uploaded
+for pkg in "ericscastle_${next}-1_amd64.deb" "ericscastle_${next}-1_arm64.deb" \
+  "ericscastle-${next}-1.x86_64.rpm" "ericscastle-${next}-1.aarch64.rpm" \
+  "ericscastle-${next}-1-x86_64.pkg.tar.zst" "ericscastle-${next}-1-aarch64.pkg.tar.zst"; do
+  [ -f "dist/$pkg" ] || { echo "release: dist/$pkg is missing" >&2; exit 1; }
+done
 scripts/smoke.sh "" "$version"
 
 git tag -a "$tag" -m "Eric's Castle $version"
 git push -q origin "$tag"
 if [ -n "$notes" ]; then set -- --notes-file "$notes"; else set -- --generate-notes; fi
-gh release create "$tag" dist/ericscastle-* dist/SHA256SUMS dist/SHA256SUMS.sig THIRD_PARTY_LICENSES.txt \
+gh release create "$tag" dist/ericscastle-windows-* dist/ericscastle-darwin-* dist/ericscastle-linux-* \
+  dist/*.deb dist/*.rpm dist/*.pkg.tar.zst dist/SHA256SUMS dist/SHA256SUMS.sig THIRD_PARTY_LICENSES.txt \
   --draft --title "Eric's Castle $next" "$@"
 if [ "$publish" = 1 ]; then
   gh release edit "$tag" --draft=false --latest >/dev/null

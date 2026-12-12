@@ -150,6 +150,32 @@ func TestUpdateDevBuild(t *testing.T) {
 	}
 }
 
+// A packaged program is told the latest release and that an update is available, but the install is refused.
+func TestUpdatePackaged(t *testing.T) {
+	g := newFakeGitHub(t, "1.0.1_2026.12.20")
+	s, exe := updateServer(t, "1.0.0_2026.12.05", g)
+	s.UseUpdater(update.Options{API: g.srv.URL, Key: g.pub, Exe: exe, Packaged: true})
+	if m := getJSON(t, s, "GET", "/api/update", 200); m["packaged"] != true {
+		t.Errorf("state = %v, want packaged", m)
+	}
+	m := getJSON(t, s, "POST", "/api/update/check", 200)
+	if m["packaged"] != true || m["available"] != true || m["latest"] != "1.0.1_2026.12.20" {
+		t.Errorf("check = %v", m)
+	}
+	w := do(s, "POST", "/api/update/install", "", jsonHdr)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "installed from a package") {
+		t.Fatalf("install of a packaged build: %d %s", w.Code, w.Body)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "old program" {
+		t.Errorf("the program changed: %q", b)
+	}
+	// the state says it is not packaged otherwise
+	s2, _ := updateServer(t, "1.0.0_2026.12.05", g)
+	if m := getJSON(t, s2, "GET", "/api/update", 200); m["packaged"] != false {
+		t.Errorf("an ordinary build says packaged: %v", m)
+	}
+}
+
 func TestUpdateInstallNeedsAnUpdate(t *testing.T) {
 	g := newFakeGitHub(t, "1.0.1_2026.12.20")
 	s, _ := updateServer(t, "1.0.0_2026.12.05", g)

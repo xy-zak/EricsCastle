@@ -5,11 +5,11 @@ The short tour of the code: where everything lives and what the rules are. [ARCH
 **In short:**
 - **One Go program** (no cgo) serves the app to a browser on the same computer and listens on `127.0.0.1` only.
 - **The UI** is plain HTML, CSS and ES modules embedded in the binary. No build step, no framework.
-- **The data folder** is plain files: one `.pgn` per game, JSON for settings, analysis and caches.
+- **The data folder** is plain files: one `.pgn` per game, JSON for settings, analysis and caches. It is `data/` next to the program, or `~/.local/share/ericscastle` for a Linux package.
 - **Stockfish** is downloaded on first use, checked against a pinned SHA-256 and driven over UCI.
 - **Lichess and Chess.com** are read through their public APIs. A Lichess sign-in adds the explorer and live play, and the server enforces the fair-play lock.
 - **Studies** are PGN files in the data folder, with your own notes kept beside them (rules 77–82, [STUDY.md](STUDY.md)).
-- **Updates** are only the button in Settings: a signed release file, checked, swapped in, then a restart (rules 83–85, [UPDATES.md](UPDATES.md)).
+- **Updates** are only the button in Settings: a signed release file, checked, swapped in, then a restart (rules 83–85, [UPDATES.md](UPDATES.md)). A program installed from a Linux package only says a new one is out: the new package brings it.
 
 | Section | What's in it |
 |---|---|
@@ -39,7 +39,7 @@ Eric's Castle is one program that runs on the user's own computer. It serves the
 
 | Package | What it does |
 |---|---|
-| `cmd/ericscastle` | Flags, banner, browser launch, the index watcher, the engine manager, shutdown, the restart after an update. |
+| `cmd/ericscastle` | Flags, banner, browser launch, the index watcher, the engine manager, shutdown, the restart after an update; the `packaged` build flag and the default data folder. |
 | `internal/msg` | The sentences a person reads: a key and the English, said in a language by the server. |
 | `internal/pgn` | PGN read and write with its own tokenizer, move trees for studies, FEN and position keys; the chess library only checks legality and SAN. |
 | `internal/openings` | The embedded Lichess openings list: position key to ECO and name, "book" moves, suggestions. |
@@ -117,7 +117,8 @@ Eric's Castle is one program that runs on the user's own computer. It serves the
 
 | Path | What it does |
 |---|---|
-| `scripts/release.sh`, `build.sh` | Make a release: the next version, all six targets, the signed `SHA256SUMS`, the tag ([RELEASE.md](RELEASE.md)). |
+| `scripts/release.sh`, `build.sh` | Make a release: the next version, all six targets and (for a release version) the six Linux packages, the signed `SHA256SUMS`, the tag ([RELEASE.md](RELEASE.md)). |
+| `packaging/linux/` | The Linux packages: `nfpm.yaml` and the `.desktop` file, built into `.deb`, `.rpm` and Arch packages by `build.sh`. |
 | `scripts/relsign/` | Signs a file with the release key, writing `<file>.sig`. |
 | `scripts/gotest` | `go test` queued behind every other heavy run. |
 | `scripts/wikibooks-index/` | Rebuilds the embedded Wikibooks title index; run by hand, not part of the build. |
@@ -258,7 +259,7 @@ Eric's Castle is one program that runs on the user's own computer. It serves the
 
 ### Updates
 
-83. **An update is only ever the button in Settings.** The check runs once at start and on request, never on a timer.
+83. **An update is only ever the button in Settings.** The check runs once at start and on request, never on a timer. A program built with `-X main.packaged=yes` (the one in the Linux packages) is told about a new version but never installs it: the state says `packaged` and the install route answers 409.
 84. **Nothing is installed that the release key hasn't signed.** The signature, then the SHA-256, then a swap by renaming.
 85. **The restart goes through `main`.** `run` closes everything as Ctrl+C does and returns the function that starts the new file.
 
@@ -323,6 +324,8 @@ Eric's Castle is one program that runs on the user's own computer. It serves the
 
 ## Data folder
 
+`data/` next to the program; in a Linux package (`main.packaged`), `$XDG_DATA_HOME/ericscastle`, else `~/.local/share/ericscastle`; `--data` overrides both.
+
 ```
 data/
   config.json           settings, written on the first change
@@ -351,7 +354,7 @@ data/
 ### Go tests
 
 - `go test ./...` runs them all. For a long run use `scripts/gotest ./...`, which queues behind other heavy runs; for one package, `go test ./internal/<pkg>/`.
-- They cover: PGN reading and writing, the store and its safety rules, the index and filters, the clients against fake sites, the sync and search, the study shelf, the engine and the analysis maths, the server's routes, guard and fair-play lock, updates, and the language catalogues.
+- They cover: PGN reading and writing, the store and its safety rules, the index and filters, the clients against fake sites, the sync and search, the study shelf, the engine and the analysis maths, the server's routes, guard and fair-play lock, updates (a packaged build never installs), the default data folder, and the language catalogues.
 - `enginetest` is a fake UCI engine: the test binary runs itself as the engine.
 - `go test -race ./...` where the machine supports it. The Raspberry Pi can't run the race detector.
 

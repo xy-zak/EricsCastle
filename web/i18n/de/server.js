@@ -286,6 +286,7 @@ export default {
   "server.update.noExe": "Der Ort, von dem dieses Programm läuft, wurde nicht gefunden.",
   "server.update.none": "Es gibt kein Update zu installieren.",
   "server.update.notListed": "Das Update steht nicht in der Prüfsummen-Liste des Releases und wurde deshalb nicht installiert.",
+  "server.update.packaged": "Dieses Programm wurde aus einem Paket installiert und wird von hier aus nicht aktualisiert. Lad das neue Paket von der Release-Seite herunter und installier es genauso.",
   "server.update.stalled": "Der Download empfängt keine Daten mehr. Prüf deine Internetverbindung und versuch es noch einmal.",
   "server.update.swap": "Die neue Version ließ sich nicht an die Stelle dieses Programms setzen. Schließ alles, was es benutzt, und versuch es noch einmal.",
   "server.update.swapStuck": "Die neue Version ließ sich nicht einsetzen, und die alte ließ sich nicht zurücksetzen: Sie ist die Datei {path}. Gib ihr wieder den Namen des Programms.",

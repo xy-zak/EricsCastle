@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Eric's Castle
+Comment=Chess library and analysis tool that runs on your own computer
+Exec=ericscastle
+Icon=ericscastle
+Terminal=true
+Categories=Game;BoardGame;

@@ -26,7 +26,7 @@ The **Guide** tab in the app explains the rest. Sign in to Lichess under *Settin
 | Windows | `ericscastle-windows-amd64.exe` (`-arm64` for ARM laptops) |
 | Mac (Apple silicon) | `ericscastle-darwin-arm64` |
 | Mac (Intel) | `ericscastle-darwin-amd64` |
-| Linux | `ericscastle-linux-amd64` (`-arm64` for a Raspberry Pi and similar) |
+| Linux | `ericscastle-linux-amd64` (`-arm64` for a Raspberry Pi and similar), or a package for Debian, Fedora or Arch (below) |
 
 **2. Put it in a folder of its own**, for example `Documents/EricsCastle/`. Your games will be kept next to it.
 
@@ -53,9 +53,19 @@ The app opens in your browser. A console window shows its address and where your
 
 To stop it, close the console window or press Ctrl+C.
 
+**On Linux, you can install a package instead.** Download the package for your computer from [Releases](https://github.com/xy-zak/EricsCastle/releases) and install it. `amd64` is a normal PC, `arm64` a Raspberry Pi and similar (Fedora and Arch name them `x86_64` and `aarch64`). The file names carry the version: use the one you downloaded.
+
+```sh
+sudo apt install ./ericscastle_1.0.1-1_amd64.deb              # Debian, Ubuntu and friends
+sudo dnf install ./ericscastle-1.0.1-1.x86_64.rpm             # Fedora
+sudo pacman -U ericscastle-1.0.1-1-x86_64.pkg.tar.zst         # Arch Linux
+```
+
+Then start *Eric's Castle* from your app menu, or run `ericscastle` in a terminal. Your data is kept in `~/.local/share/ericscastle`, and a new version comes as a new package, installed the same way.
+
 **Good to know**
 
-- Everything is saved as you go, in the `data` folder next to the program. To back up, copy that folder.
+- Everything is saved as you go, in the `data` folder next to the program (`~/.local/share/ericscastle` for a Linux package). To back up, copy that folder.
 - Eric's Castle only answers on this computer: nothing else on your network can reach it.
 - The first time you turn the engine on or play the bot, it offers to download Stockfish (about 80 MB) from its official release.
 
@@ -63,13 +73,13 @@ To stop it, close the console window or press Ctrl+C.
 
 Home and *Settings → Updates* say when a new version is out. *Update to … and restart* downloads it, checks that it is signed by the release key, puts it in place and restarts, with your data as it was. Nothing installs by itself.
 
-The app looks for a new version once, a few seconds after it starts. That request goes to GitHub and carries only the app's name and version; untick *Check on start* to turn it off. If the program's folder can't be written to, Settings links to the release so you can download it by hand. How it works: [docs/UPDATES.md](docs/UPDATES.md).
+The app looks for a new version once, a few seconds after it starts. That request goes to GitHub and carries only the app's name and version; untick *Check on start* to turn it off. If the program's folder can't be written to, or it was installed from a Linux package, Settings links to the release so you can download the new file or package by hand. How it works: [docs/UPDATES.md](docs/UPDATES.md).
 
 ## Options
 
 ```
 ericscastle --port 9000        # another port (default 8484; tries the next few if it is busy)
-ericscastle --data D:\chess    # keep the data somewhere else (default: "data" next to the program)
+ericscastle --data D:\chess    # keep the data somewhere else (default: "data" next to the program; ~/.local/share/ericscastle for a Linux package)
 ericscastle --no-browser       # don't open the browser on start
 ericscastle --allow-host NAME  # also answer to NAME, for a proxy on this computer (repeatable)
 ```
@@ -94,7 +104,7 @@ You need [Go](https://go.dev/dl/) 1.25 or newer. The UI is plain HTML, CSS and J
 ```sh
 go run ./cmd/ericscastle     # run from source (data/ in the current folder)
 go test ./...                # the Go tests
-scripts/build.sh [version]   # every platform into dist/ (scripts\build.ps1 on Windows)
+scripts/build.sh [version]   # every platform into dist/, and for a release version the Linux packages (scripts\build.ps1 on Windows: no packages)
 scripts/smoke.sh             # check this computer's build on an empty data folder
 ```
 

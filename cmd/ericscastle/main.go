@@ -31,12 +31,17 @@ import (
 
 var version = "dev"
 
+// packaged is "yes" in the programs inside the Linux packages (scripts/build.sh sets it with -X main.packaged=yes) and
+// empty in every other build. A packaged program lives in /usr/bin, which it can't write to: its data goes to the
+// person's own data folder, and an update comes as a new package, not from the app (docs/UPDATES.md).
+var packaged = ""
+
 // updateCheckDelay is how long after the start the one update check waits, so it never slows the start.
 const updateCheckDelay = 5 * time.Second
 
 func main() {
 	port := flag.Int("port", 8484, "port to listen on (tries the next few if busy)")
-	dataDir := flag.String("data", "", "data folder (default: \"data\" next to the program)")
+	dataDir := flag.String("data", "", dataHelp(packaged != ""))
 	noBrowser := flag.Bool("no-browser", false, "don't open the app in a browser on start")
 	var allow []string
 	flag.Func("allow-host", "also answer to this `name` or address, for a proxy such as Tailscale serve (repeatable, or comma-separated)", func(v string) error {
@@ -70,19 +75,42 @@ func main() {
 	}
 }
 
-// defaultDataDir puts data next to the executable so double-clicking works
-// regardless of the working directory. `go run` builds into a temp folder,
-// so in that case the current directory is used instead.
+// dataHelp is the --data flag's help text: where the data is when it isn't given.
+func dataHelp(packaged bool) string {
+	if packaged {
+		return "data folder (default: ericscastle in $XDG_DATA_HOME, else in ~/.local/share)"
+	}
+	return "data folder (default: \"data\" next to the program)"
+}
+
+// defaultDataDir is where the data goes when --data isn't given: dataDirFor with this program's place and environment.
 func defaultDataDir() string {
-	exe, err := os.Executable()
-	if err == nil {
+	exeDir := ""
+	if exe, err := os.Executable(); err == nil {
 		if real, err := filepath.EvalSymlinks(exe); err == nil {
 			exe = real
 		}
-		dir := filepath.Dir(exe)
-		if !strings.Contains(dir, string(filepath.Separator)+"go-build") {
-			return filepath.Join(dir, "data")
+		exeDir = filepath.Dir(exe)
+	}
+	home, _ := os.UserHomeDir()
+	return dataDirFor(packaged != "", os.Getenv("XDG_DATA_HOME"), home, exeDir)
+}
+
+// dataDirFor chooses the default data folder. A packaged program (in /usr/bin) keeps it in $XDG_DATA_HOME/ericscastle,
+// else ~/.local/share/ericscastle (xdg counts only as an absolute path, as the XDG rules say). Any other program keeps
+// it in data/ next to itself, so double-clicking works whatever the working directory; `go run` builds into a temp
+// folder, so there (and where the program's place or the home folder is unknown) the current directory is used instead.
+func dataDirFor(packaged bool, xdg, home, exeDir string) string {
+	if packaged {
+		if filepath.IsAbs(xdg) {
+			return filepath.Join(xdg, "ericscastle")
 		}
+		if home != "" {
+			return filepath.Join(home, ".local", "share", "ericscastle")
+		}
+	}
+	if exeDir != "" && !strings.Contains(exeDir, string(filepath.Separator)+"go-build") {
+		return filepath.Join(exeDir, "data")
 	}
 	return "data"
 }
@@ -195,7 +223,7 @@ func run(port int, dataDir string, openBrowser bool, allow []string) (restart fu
 		Wikibooks: os.Getenv("ERICSCASTLE_WIKIBOOKS_URL"),
 	})
 	// updates (internal/update): the API and the key are the real ones unless a test points them elsewhere
-	upOpts := update.Options{API: os.Getenv("ERICSCASTLE_UPDATE_API")}
+	upOpts := update.Options{API: os.Getenv("ERICSCASTLE_UPDATE_API"), Packaged: packaged != ""}
 	if k := os.Getenv("ERICSCASTLE_UPDATE_KEY"); k != "" {
 		key, err := update.ParseKey(k)
 		if err != nil {

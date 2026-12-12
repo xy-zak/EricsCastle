@@ -2,6 +2,7 @@
 # SHA-256, names only, sorted) and signs it with the release key (dist\SHA256SUMS.sig), which the app checks before it
 # installs an update. The key is the file ERICSCASTLE_SIGN_KEY names, else ~\.config\ericscastle\release.ed25519
 # (docs/RELEASE.md). Without it the build is for testing only: it can't be released.
+# It makes no Linux packages (.deb, .rpm, Arch): those come from scripts/build.sh only (docs/RELEASE.md).
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\build.ps1 [version]
 param([string]$Version = "dev")  # a release version is "1.0.1_2026.12.20" (scripts/release.sh picks it on the Pi)
 $ErrorActionPreference = "Stop"

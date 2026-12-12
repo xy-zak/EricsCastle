@@ -1,7 +1,7 @@
 // Updates as the views see them: the update state, kept fresh, and the toast after a restart (docs/UPDATES.md).
 //
 //   update.state                          the last known state (null until known): { current, release, latest, url,
-//                                         available, noFile, checking, checkedAt?, error?, canWrite, os, arch,
+//                                         available, noFile, checking, checkedAt?, error?, canWrite, packaged, os, arch,
 //                                         install?: { stage, done, total }, installError?, updatedFrom? }
 //   const off = onUpdate((state) => …)    on every change, and at once if the state is known
 //   await checkForUpdates()               asks GitHub (POST /api/update/check); the state follows by the socket

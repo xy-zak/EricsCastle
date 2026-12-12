@@ -1,8 +1,8 @@
 // Settings' updates section (imported only by views/settings.js): this version, the latest and when it was looked
 // for, Check for updates, and the button that installs, with its progress, the reasons it can't (a Lichess game, a
-// folder it can't write to, a development build) and a confirmation when it would cut something short. It follows
-// the update state live (onUpdate, update.js) and draws into the section settings.js has laid out: updateHTML is its
-// markup, mountUpdate its behaviour.
+// folder it can't write to, a development build, a program installed from a package) and a confirmation when it
+// would cut something short. It follows the update state live (onUpdate, update.js) and draws into the section
+// settings.js has laid out: updateHTML is its markup, mountUpdate its behaviour.
 import { S, fairLocked } from "../state.js";
 import { api, ask, el, esc, extLink, toast } from "../ui.js";
 import { progressBar } from "../engine.js";
@@ -69,6 +69,10 @@ export function mountUpdate(root, { scrollTo, ready }) {
       progressBar(updState, { cls: "set-bar", label: t("app.set.updateProgress") }).set(frac, updateWords(st.install));
     } else if (!st.release) {
       updState.append(para("faint", t("app.set.updateDev")));
+    } else if (st.available && st.packaged) {  // installed from a package: the new package brings the update
+      updState.append(para("faint", t("app.set.updatePackaged")));
+      const page = httpsLink(t("app.set.updateDownload"), st.url);
+      if (page) updStateNote.append(page);
     } else if (st.available && !st.canWrite) {
       updState.append(para("set-bad", t("app.set.updateCantWrite")));
       const page = httpsLink(t("app.set.updateDownload"), st.url);

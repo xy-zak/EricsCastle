@@ -14,7 +14,7 @@ import (
 //	GET  /api/update          the state now (updateView)
 //	POST /api/update/check    asks GitHub for the latest release and answers the state when that ends
 //	POST /api/update/install  starts the install and answers 202 with the state; refused with 409 while a Lichess game is
-//	                          in progress, for a development build, with no update to install, or one already installing
+//	                          in progress, for a development build or a packaged one, with no update to install, or one already installing
 //	server → client  {t:"update", …the state}   on every change (also the install's progress), and to a new connection
 //
 // When the new file is in place the app closes as Ctrl+C closes it and main starts the new one (Restarting).
@@ -39,7 +39,7 @@ func (s *Server) updateView() map[string]any {
 	st := s.updater.State()
 	m := map[string]any{
 		"current": st.Current, "release": st.Release, "latest": st.Latest, "url": st.URL,
-		"available": st.Available, "noFile": st.NoFile, "checking": st.Checking, "canWrite": st.CanWrite,
+		"available": st.Available, "noFile": st.NoFile, "checking": st.Checking, "canWrite": st.CanWrite, "packaged": st.Packaged,
 		"os": runtime.GOOS, "arch": runtime.GOARCH,
 	}
 	if !st.CheckedAt.IsZero() {

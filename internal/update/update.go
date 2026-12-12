@@ -54,6 +54,7 @@ var (
 	errCheckRead    = msg.New("server.update.checkRead", "GitHub's answer about the latest version couldn't be read.")
 	errNoUpdate     = msg.New("server.update.none", "There is no update to install.")
 	errDevBuild     = msg.New("server.update.devBuild", "This is a development build, which isn't updated from here.")
+	errPackaged     = msg.New("server.update.packaged", "This program was installed from a package, which isn't updated from here. Download the new package from the release page and install it the same way.")
 	errBusy         = msg.New("server.update.busy", "An update is already being installed.")
 	errCantWrite    = msg.New("server.update.cantWrite", "This program's folder can't be written to, so it can't be updated from here. Download the new version from its release page.")
 	errNoExe        = msg.New("server.update.noExe", "The place this program runs from couldn't be found.")
@@ -79,6 +80,7 @@ type Options struct {
 	Exe      string            // the file that is running (tests: a plain file); "" asks the operating system
 	GOOS     string            // the platform the file is for (tests); "" is this one
 	GOARCH   string
+	Packaged bool   // installed from a Linux package: updates are looked for but never installed (a new package is)
 	OnChange func() // called when the state changed (never with the Updater's lock held)
 }
 
@@ -102,6 +104,7 @@ type State struct {
 	Checking  bool
 	Err       error // why the last check failed
 	CanWrite  bool  // the program's folder can be written to, so the update can be put there
+	Packaged  bool  // installed from a package: an update is shown, but a new package brings it, not the app
 
 	Stage       string // the install's stage, "" when none is under way
 	Done, Total int64  // the download's progress
@@ -134,7 +137,7 @@ func New(o Options) *Updater {
 	if o.GOARCH == "" {
 		u.opts.GOARCH = runtime.GOARCH
 	}
-	u.st = State{Current: o.Version, Release: IsRelease(o.Version), UpdatedFrom: os.Getenv(EnvUpdated)}
+	u.st = State{Current: o.Version, Release: IsRelease(o.Version), Packaged: o.Packaged, UpdatedFrom: os.Getenv(EnvUpdated)}
 	u.st.CanWrite = u.writable()
 	return u
 }

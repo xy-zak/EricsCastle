@@ -286,6 +286,7 @@ export default {
   "server.update.noExe": "The place this program runs from couldn't be found.",
   "server.update.none": "There is no update to install.",
   "server.update.notListed": "The update isn't in the release's list of checksums, so it wasn't installed.",
+  "server.update.packaged": "This program was installed from a package, which isn't updated from here. Download the new package from the release page and install it the same way.",
   "server.update.stalled": "The download stopped receiving data. Check your internet connection and try again.",
   "server.update.swap": "The new version couldn't be put in place of this program. Close anything using it and try again.",
   "server.update.swapStuck": "The new version couldn't be put in place, and the old one couldn't be put back: it is the file {path}. Rename it to the program's name.",

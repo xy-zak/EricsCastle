@@ -118,7 +118,7 @@ func (u *Updater) Install(ctx context.Context, ready func() error) (err error) {
 }
 
 // CanInstall is nil when Install would start now, else the sentence for why it wouldn't: no release version to update,
-// no update found, or an install (or a check) already under way.
+// a packaged program, no update found, or an install (or a check) already under way.
 func (u *Updater) CanInstall() error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -129,6 +129,8 @@ func (u *Updater) canInstall() error {
 	switch {
 	case !u.st.Release:
 		return errDevBuild.With()
+	case u.st.Packaged:
+		return errPackaged.With()
 	case u.st.Stage != "" || u.inflight != nil:
 		return errBusy.With()
 	case !u.st.Available || u.rel == nil:

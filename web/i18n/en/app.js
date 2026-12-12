@@ -317,6 +317,7 @@ export default {
   "app.set.updateProgress": "The update's progress",
   "app.set.updateDev": "This is a development build, which isn't updated from here.",
   "app.set.updateCantWrite": "This program's folder can't be written to, so it can't update itself here.",
+  "app.set.updatePackaged": "Installed from a package: download the new package from the release page and install it the same way.",
   "app.set.updateDownload": "Download it from the release page",
   "app.set.updateNoFile": "There is no update for this computer.",
   "app.set.updateAskTitle": "Update and restart?",

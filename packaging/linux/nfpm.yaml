@@ -1,0 +1,74 @@
+# The Linux packages (.deb, .rpm and Arch .pkg.tar.zst) of Eric's Castle, made by scripts/build.sh with nfpm
+# (docs/RELEASE.md). Run from the repository's root. build.sh sets:
+#   PKG_VERSION  the release number without its date, "1.0.1"
+#   PKG_ARCH     amd64 or arm64 (nfpm turns it into what each format calls it)
+#   PKG_PROGRAM  the program built for that arch with -X main.packaged=yes
+# No depends: the program is one static file, and Stockfish is downloaded into the data folder.
+name: ericscastle
+arch: ${PKG_ARCH}
+platform: linux
+version: ${PKG_VERSION}
+version_schema: none
+release: "1"
+section: games
+priority: optional
+maintainer: Zak Silver-Lennard
+vendor: Zak Silver-Lennard
+homepage: https://github.com/xy-zak/EricsCastle
+license: MIT
+description: Chess library and analysis tool that runs on your own computer
+
+# xdg-utils opens the browser when the program starts; without it the console says the address to open
+recommends:
+  - xdg-utils
+overrides:
+  archlinux:
+    # pacman's optional dependencies carry the reason after a colon
+    recommends:
+      - "xdg-utils: opens the browser when the program starts"
+
+contents:
+  - src: ${PKG_PROGRAM}
+    dst: /usr/bin/ericscastle
+    expand: true
+    file_info:
+      mode: 0755
+  - src: packaging/linux/ericscastle.desktop
+    dst: /usr/share/applications/ericscastle.desktop
+    file_info:
+      mode: 0644
+  - src: web/img/icon.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/ericscastle.svg
+    file_info:
+      mode: 0644
+  # the licences: /usr/share/licenses is Arch's place, /usr/share/doc is Debian's and Fedora's
+  - src: LICENSE
+    dst: /usr/share/licenses/ericscastle/LICENSE
+    packager: archlinux
+    file_info:
+      mode: 0644
+  - src: THIRD_PARTY_LICENSES.txt
+    dst: /usr/share/licenses/ericscastle/THIRD_PARTY_LICENSES.txt
+    packager: archlinux
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/ericscastle/LICENSE
+    packager: rpm
+    file_info:
+      mode: 0644
+  - src: THIRD_PARTY_LICENSES.txt
+    dst: /usr/share/doc/ericscastle/THIRD_PARTY_LICENSES.txt
+    packager: rpm
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/ericscastle/copyright
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: THIRD_PARTY_LICENSES.txt
+    dst: /usr/share/doc/ericscastle/THIRD_PARTY_LICENSES.txt
+    packager: deb
+    file_info:
+      mode: 0644

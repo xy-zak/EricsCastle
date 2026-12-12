@@ -309,6 +309,7 @@ export default {
   "app.set.updateProgress": "Fortschritt des Updates",
   "app.set.updateDev": "Das ist ein Entwicklungsbuild, der von hier aus nicht aktualisiert wird.",
   "app.set.updateCantWrite": "In den Ordner dieses Programms kann nicht geschrieben werden, deshalb kann es sich hier nicht selbst aktualisieren.",
+  "app.set.updatePackaged": "Aus einem Paket installiert: Lad das neue Paket von der Release-Seite herunter und installier es genauso.",
   "app.set.updateDownload": "Von der Release-Seite herunterladen",
   "app.set.updateNoFile": "Für diesen Computer gibt es kein Update.",
   "app.set.updateAskTitle": "Aktualisieren und neu starten?",

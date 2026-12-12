@@ -8,10 +8,10 @@ scripts/release.sh                       # the next patch, 1.0.0 → 1.0.1, as a
 scripts/release.sh minor --notes notes.md   # or major, or a number (1.2.0); notes from a file
 ```
 
-The script picks the version, builds and signs the six programs, smoke-tests this computer's one, tags the commit, pushes
-the tag and creates a **draft** GitHub release with nine files. Then:
+The script picks the version, builds and signs the six programs and the six Linux packages, smoke-tests this computer's
+program, tags the commit, pushes the tag and creates a **draft** GitHub release with 15 files. Then:
 
-1. Check the draft by hand on Windows, a Mac and Linux, with the [checklist](#4-by-hand-on-each-computer).
+1. Check the draft by hand on Windows, a Mac and Linux (and each kind of Linux package), with the [checklist](#4-by-hand-on-each-computer).
 2. Read the notes over. Without `--notes`, GitHub writes them from the pull requests since the last release.
 3. Publish: `gh release edit <tag> --draft=false --latest`. Only then is it offered to people in Settings ([UPDATES.md](UPDATES.md)).
 
@@ -39,10 +39,28 @@ scripts/build.sh 1.0.1_2026.12.20   # scripts\build.ps1 1.0.1_2026.12.20 on Wind
 ```
 
 This writes `dist/ericscastle-<os>-<arch>[.exe]` for Windows, macOS and Linux, on amd64 and arm64. It needs only Go, so
-any one computer (the Pi too) builds every target. Then it writes:
+any one computer (the Pi too) builds every target. `scripts\build.ps1` does the same for the six programs, but makes no
+packages: they come from `build.sh` only.
 
-- `dist/SHA256SUMS`: one line per program, `<sha256>  <name>`, as `sha256sum` writes it;
-- `dist/SHA256SUMS.sig`: the base64 Ed25519 signature of `SHA256SUMS`, made with `go run ./scripts/relsign dist/SHA256SUMS`.
+For a release version (`1.0.1_2026.12.20`, not `dev`) `build.sh` then makes the Linux packages with
+[nfpm](https://nfpm.goreleaser.com), from [`packaging/linux/`](../packaging/linux/): a `.deb`, an `.rpm` and an Arch
+`.pkg.tar.zst`, each for amd64 and arm64. It builds nfpm into a temporary folder (its version is `NFPM_VERSION` at the top
+of `build.sh`; pick one at least two weeks old), so nothing is installed and `go.mod` doesn't change. The program inside a
+package is built again, with `-X main.packaged=yes`, into a temporary folder: it keeps its data in
+`~/.local/share/ericscastle` and never updates itself ([UPDATES.md](UPDATES.md#packaged-builds)). The package's version is
+the number alone, release 1, so `1.0.1_2026.12.20` makes:
+
+```
+ericscastle_1.0.1-1_amd64.deb            ericscastle_1.0.1-1_arm64.deb
+ericscastle-1.0.1-1.x86_64.rpm           ericscastle-1.0.1-1.aarch64.rpm
+ericscastle-1.0.1-1-x86_64.pkg.tar.zst   ericscastle-1.0.1-1-aarch64.pkg.tar.zst
+```
+
+Packages left in `dist/` by an earlier build are deleted first. Then `build.sh` writes:
+
+- `dist/SHA256SUMS`: one line per program and package, `<sha256>  <name>`, as `sha256sum` writes it;
+- `dist/SHA256SUMS.sig`: the base64 Ed25519 signature of `SHA256SUMS`, made with `go run ./scripts/relsign dist/SHA256SUMS`,
+  so it covers the packages too.
 
 ### The release key
 
@@ -71,7 +89,8 @@ your own data folder.
 ## 4. By hand, on each computer
 
 The smoke test can't open a browser or download Stockfish. On **Windows**, a **Mac (Apple silicon)** and **Linux**, run
-that computer's program from a new, empty folder and check:
+that computer's program from a new, empty folder and check the table below. Then install each kind of Linux package
+(the last three rows).
 
 | Check | What to look for |
 |---|---|
@@ -84,17 +103,23 @@ that computer's program from a new, empty folder and check:
 | Closing | Close the console window: the page says Eric's Castle has stopped. Start it again: the page reconnects. |
 | Update from the previous release | Once the release is published (GitHub's "latest" ignores drafts): run the **previous** release from a folder with some games, open *Settings → Updates* and press *Check for updates*. *Update to … and restart* brings the same console window and open page back on the new version, with "Updated to …". The games are still there and no `.old` file is left. **Mac:** no Gatekeeper warning, and it still runs after the restart. **Windows:** no SmartScreen or antivirus complaint; the console stays open and shows the restart. |
 
+| Install the `.deb` | On Debian or Ubuntu: `sudo apt install ./ericscastle_<version>-1_<arch>.deb` installs it (`xdg-utils` comes with it as a recommended package). *Eric's Castle* is in the app menu, with its icon, and opens in a terminal; `ericscastle` works in a terminal. The browser opens, the console says the data folder is `~/.local/share/ericscastle`, and a game imported there is still there after a restart. *Settings → Updates* shows no install button and says the app was installed from a package. `sudo apt remove ericscastle` takes it away and leaves the data folder. |
+| Install the `.rpm` | The same on Fedora: `sudo dnf install ./ericscastle-<version>-1.<arch>.rpm`, and `sudo dnf remove ericscastle`. |
+| Install the Arch package | The same on Arch Linux: `sudo pacman -U ericscastle-<version>-1-<arch>.pkg.tar.zst`; `pacman -Qi ericscastle` lists `xdg-utils` as an optional dependency, and `sudo pacman -R ericscastle` removes it. |
+
 Write down anything odd in the release notes or an issue before publishing.
 
 ## 5. The GitHub release
 
 ```sh
 git tag -a v1.0.1_2026.12.20 -m "Eric's Castle 1.0.1_2026.12.20" && git push origin v1.0.1_2026.12.20
-gh release create v1.0.1_2026.12.20 dist/ericscastle-* dist/SHA256SUMS dist/SHA256SUMS.sig THIRD_PARTY_LICENSES.txt \
+gh release create v1.0.1_2026.12.20 dist/ericscastle-windows-* dist/ericscastle-darwin-* dist/ericscastle-linux-* \
+  dist/*.deb dist/*.rpm dist/*.pkg.tar.zst dist/SHA256SUMS dist/SHA256SUMS.sig THIRD_PARTY_LICENSES.txt \
   --draft --title "Eric's Castle 1.0.1" --notes-file notes.md
 ```
 
 The notes say, in a few lines, what's new, anything to know when upgrading, and which computers were checked by hand.
-Before publishing, check the draft has its nine files: six programs, `SHA256SUMS`, `SHA256SUMS.sig` and
-`THIRD_PARTY_LICENSES.txt`. Upload from the same `dist/` that `build.sh` just wrote: `SHA256SUMS` must match these very
+Before publishing, check the draft has its 15 files: six programs, six packages, `SHA256SUMS`, `SHA256SUMS.sig` and
+`THIRD_PARTY_LICENSES.txt`. The `ericscastle-*` names of the rpm and Arch packages would match a plain `dist/ericscastle-*`
+twice, so the programs are named by platform. Upload from the same `dist/` that `build.sh` just wrote: `SHA256SUMS` must match these very
 files.
