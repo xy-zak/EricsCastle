@@ -1,5 +1,7 @@
 # The Study tab: plan
 
+> **Done (M8).** This was the plan, kept for history. The code as it is now is in [ARCHITECTURE.md](ARCHITECTURE.md) (rules 77–82, the API and the data folder); where the build differs from this plan is in [AS-BUILT.md](AS-BUILT.md#the-study-tab-studymd).
+
 A new tab, **Study**, between Analyse and Play: a shelf of annotated studies (book studies of openings, endgames, middlegames and famous games, in chapters, with notes and side lines), and a reader for them, with Eric's own notes. The material comes from sources that already exist, never written by us: Lichess studies, Wikibooks' *Chess Opening Theory*, public-domain books, and Eric's own PGN files (purchased books among them).
 
 This is the plan to follow, step by step, on the `study-tab` branch. What was actually built, and where it differs, goes into [AS-BUILT.md](AS-BUILT.md) as each step lands; the finished design moves into [ARCHITECTURE.md](ARCHITECTURE.md).

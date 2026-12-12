@@ -1,5 +1,7 @@
 # The Progress tab: fewer charts, grouped by kind
 
+> **Done.** This was the plan, kept for history. The code as it is now is in [ARCHITECTURE.md](ARCHITECTURE.md); where the build differs from this plan is in [AS-BUILT.md](AS-BUILT.md#the-progress-tab-regrouped).
+
 The Progress tab (`#/progress`) had eleven sections and about thirty panels, often two charts side by side, each at
 half the page's width. This branch cuts the panels that say least, groups the rest into four parts by the kind of
 question they answer, and gives every chart the page's full width.

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestRoutesDocumented holds docs/ARCHITECTURE.md's API table to the mux: every route routes() registers is a row
+// TestRoutesDocumented holds docs/ARCHITECTURE-DETAILED.md's API table to the mux: every route routes() registers is a row
 // there, so a client author can find it. The table writes a route loosely (a query string, the annotated PGN's
 // suffix, /static/…) and the mux exactly, so both sides are normalised to "METHOD /path" before they are compared.
 func TestRoutesDocumented(t *testing.T) {
@@ -25,7 +25,7 @@ func TestRoutesDocumented(t *testing.T) {
 		t.Fatal("no routes found in server.go")
 	}
 
-	doc, err := os.ReadFile("../../docs/ARCHITECTURE.md")
+	doc, err := os.ReadFile("../../docs/ARCHITECTURE-DETAILED.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestRoutesDocumented(t *testing.T) {
 
 	for r := range registered {
 		if !documented[r] {
-			t.Errorf("route not in docs/ARCHITECTURE.md's API table: %s", r)
+			t.Errorf("route not in docs/ARCHITECTURE-DETAILED.md's API table: %s", r)
 		}
 	}
 }

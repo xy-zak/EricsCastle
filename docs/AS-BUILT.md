@@ -1,17 +1,21 @@
 # Eric's Castle: as built
 
-Where the code differs from [PLAN.md](PLAN.md), milestone by milestone: the choices made while building, and what was found on the way. [ARCHITECTURE.md](ARCHITECTURE.md) describes the code as it is now; this file says why it ended up that way.
+Where the build differs from the plans ([PLAN.md](PLAN.md), [STUDY.md](STUDY.md), [PROGRESS.md](PROGRESS.md), [UPDATES.md](UPDATES.md)): the choices made while building, and what was found on the way. A history, kept for the reasons behind the code; [ARCHITECTURE.md](ARCHITECTURE.md) describes the code as it is now, and wins wherever they disagree.
 
-**In short:**
+**In short**, section by section:
 - **M1–M2:** the game in progress lives in the store, not a `play` package; any sensible file name is a game id; a pasted Lichess game counts as an import.
 - **M3:** the engine package hides UCI behind a `Manager`; the bot always thinks for a fixed time; Chess.com is read through its public monthly archives.
 - **M4:** Brilliant and Great are stricter than first planned; every label is a dot; synced games aren't auto-analysed in bulk.
-- **M5:** the Sync tab became the **Explorer**; Other games is a search, not a sync; Progress and Home became views of their own.
+- **M5:** the Sync tab became the **Explorer**; Other games is a search, not a sync.
+- **After M5:** Home and Progress became views of their own.
 - **M6:** sign-in is a POST from the page, so it works behind Tailscale; the server enforces the fair-play lock; bullet is handed to lichess.org.
-- **M7:** see its section at the end.
-- **M8, the Study tab:** see its section at the end (it is planned in [STUDY.md](STUDY.md)).
-- **Updates from the app:** see the last section (planned in [UPDATES.md](UPDATES.md)).
-- **After M7 (UI tweaks):** green and red action rules, range sliders, sign-in in Settings, Other games by name or position, Library pages, a calmer Analyse, captured pieces in Play, an analysis queue that says how long it has left, and Analyse game that starts at once.
+- **M7:** `/` opens the Library's search; the Guide redesigned; polish before the first release.
+- **After M7 (UI tweaks):** green and red action rules, range sliders, sign-in in Settings, Other games by name or position, Library pages, a calmer Analyse, captured pieces in Play, an analysis queue that says how long it has left.
+- **Lichess live play:** player cards in a live game.
+- **Test runs:** one lock for every heavy run, targeted suites, lighter runs on the Pi.
+- **M8, the Study tab:** where it differs from STUDY.md, its known limits and its reviews.
+- **The Progress tab, regrouped:** where it differs from PROGRESS.md.
+- **Updates from the app:** how the build went beyond the first plan, and versions numbered since 1.0.0.
 
 ---
 
@@ -228,7 +232,7 @@ A third pass did what was left. One fetch-and-cache package, `internal/fetchcach
 
 ## Updates from the app
 
-[UPDATES.md](UPDATES.md) is the plan; this is where the build differs from it, and what it leaves open.
+[UPDATES.md](UPDATES.md) began as the plan and now describes how updates work; this is where the build differed from that plan, and what it leaves open.
 
 - **SHA256SUMS and its signature are fetched and checked before the program.** The plan lists the program first; the signature and the list are 64 KB each, so checking them first costs nothing and a release signed by another key is refused before 80 MB are downloaded. The program's SHA-256 is still checked against its line before anything is touched.
 - **The fair-play lock is asked twice**: when the button is pressed (409) and again just before the swap, since a download can take minutes and a Lichess game may begin in them.

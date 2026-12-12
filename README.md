@@ -1,25 +1,25 @@
 # Eric's Castle
 
-Eric's Castle is a chess library and analysis tool for Eric Bohlmann, made by Zak Silver-Lennard. It runs on your own computer: bring in your games from Lichess, Chess.com or any PGN file, go through each one with the Stockfish engine, read annotated studies, and play a friend, the bot or a game on Lichess. One program, nothing to install, and everything kept as plain files.
+A chess library and analysis tool that runs on your own computer. Bring in your games from Lichess, Chess.com or any PGN file, go through each one with the Stockfish engine, read annotated studies, and play a friend, the bot or a game on Lichess. It is one program with nothing to install, and everything is kept as plain files.
 
-**Status:** M0–M8 are done: every milestone in [the plan](docs/PLAN.md).
+Made by Zak Silver-Lennard for Eric Bohlmann. In English and German.
 
 | Tab | What you can do |
 |---|---|
-| **Explorer** | Keep your Lichess and Chess.com accounts in sync: Lichess accounts with Auto-sync on are checked for new games every minute while the app runs, as well as when it starts. Search anyone's games, by name or by position, and add the good ones. (Sign in to Lichess under Settings.) |
+| **Explorer** | Keep your Lichess and Chess.com games in sync, and search anyone's games by name or by position. |
 | **Library** | Every game in one table: search, filter, sort, favourite, analyse or delete (with undo, and a trash kept 30 days). |
-| **Analyse** | Step through a game with opening names, Book moves, the engine's best lines and an eval bar. Analyse the whole game to label every move from Brilliant to Blunder, with accuracy and an eval graph. Save the variations you explore. |
-| **Study** | A shelf of annotated studies, read chapter by chapter with their side lines, the engine, the endgame tablebase and the Wikibooks page for the position. Add studies from a catalogue, a Lichess link or player, Wikibooks' *Chess Opening Theory*, or your own PGN books; they are kept on your computer. Write your own notes beside the book's. Analyse's Book tab shows which studies cover a position. |
-| **Play** | A friend on one screen, the bot (1320–3190 Elo), or a rated or casual game on Lichess. Clocks, takebacks, hints and any start position. Every finished game goes into the library. |
+| **Analyse** | Step through a game with opening names, book moves, the engine's best lines and an eval bar. Analyse a whole game to label every move from Brilliant to Blunder, with accuracy and an eval graph. |
+| **Study** | Read annotated studies chapter by chapter, with the engine, the endgame tablebase and Wikibooks alongside, and write your own notes. Add studies from a catalogue, Lichess, Wikibooks or your own PGN books. |
+| **Play** | A friend on one screen, the bot (1320–3190 Elo), or a rated or casual game on Lichess, with clocks, takebacks and hints. Every finished game goes into the library. |
 | **Progress** | How your play changes over time: ratings, openings, opponents, accuracy, the clock, and a year in review. |
 
-The **Guide** tab inside the app shows how it all fits together. Eric's Castle speaks English and German (*Settings → Appearance → Language*); [docs/TRANSLATING.md](docs/TRANSLATING.md) shows how to add another language.
+The **Guide** tab in the app explains the rest. Sign in to Lichess under *Settings* for its opening explorer and live play.
 
 ---
 
-## Running it
+## Getting started
 
-Download the file for your computer from [Releases](https://github.com/xy-zak/EricsCastle/releases), or build it yourself (below):
+**1. Download** the file for your computer from [Releases](https://github.com/xy-zak/EricsCastle/releases):
 
 | Computer | File |
 |---|---|
@@ -28,19 +28,21 @@ Download the file for your computer from [Releases](https://github.com/xy-zak/Er
 | Mac (Intel) | `ericscastle-darwin-amd64` |
 | Linux | `ericscastle-linux-amd64` (`-arm64` for a Raspberry Pi and similar) |
 
-Put it in its own folder, for example `Documents/EricsCastle/`, and start it:
+**2. Put it in a folder of its own**, for example `Documents/EricsCastle/`. Your games will be kept next to it.
+
+**3. Start it:**
 
 - **Windows:** double-click the `.exe`. If SmartScreen warns you, choose *More info → Run anyway*.
-- **Mac:** the first time, open Terminal in that folder (right-click the folder in Finder → *New Terminal at Folder*) and run:
+- **Mac:** the first time only, open Terminal in that folder (right-click the folder in Finder → *New Terminal at Folder*) and run:
   ```sh
-  chmod +x ericscastle-darwin-arm64
-  xattr -d com.apple.quarantine ericscastle-darwin-arm64
+  chmod +x ericscastle-darwin-arm64                      # make it runnable
+  xattr -d com.apple.quarantine ericscastle-darwin-arm64 # the app isn't signed by Apple: allow it
   ./ericscastle-darwin-arm64
   ```
-  The first line makes the downloaded file runnable. The second tells macOS it's safe, since the app isn't signed. After that, double-click the file in Finder: it opens in a Terminal window. These steps are needed for the first download only: a new version updates itself from Settings (below), and a file the app downloads itself isn't stopped by macOS.
+  After that, double-click it in Finder. Updates made from inside the app don't need these steps again.
 - **Linux:** `chmod +x ericscastle-linux-amd64 && ./ericscastle-linux-amd64`
 
-The app opens in your browser, and a console window shows its address:
+The app opens in your browser. A console window shows its address and where your data is:
 
 ```
   ERIC'S CASTLE 1.0.0_2026.12.12
@@ -49,63 +51,82 @@ The app opens in your browser, and a console window shows its address:
   Data folder    /Users/you/Documents/EricsCastle/data
 ```
 
-Close the console window, or press Ctrl+C, to stop it. Everything is saved as you go, in the `data` folder next to the program. Eric's Castle only answers on this computer: nothing on your network can reach it. The first time you turn the engine on or play the bot, it offers to download Stockfish (about 80 MB) from its official release.
+To stop it, close the console window or press Ctrl+C.
 
-### Updates
+**Good to know**
 
-The app looks for a new version a few seconds after it starts, and says so on Home ("Version 1.0.0 (12 Dec 2026) · Update to 1.0.1") and in *Settings → Updates*. Nothing is installed by itself: *Update to … and restart* in Settings downloads the file for your computer from the latest [release](https://github.com/xy-zak/EricsCastle/releases), checks that it is signed by the release key and matches its SHA-256, puts it in place of the running program and restarts it, in the same window, with your data as it was. *Check for updates* asks again whenever you like; *Check on start* turns the automatic look off (it asks GitHub, and sends only the app's name and version). If the program's folder can't be written to (installed where only an administrator can change it), Settings says so and links to the release to download by hand, and a development build is never offered an update.
+- Everything is saved as you go, in the `data` folder next to the program. To back up, copy that folder.
+- Eric's Castle only answers on this computer: nothing else on your network can reach it.
+- The first time you turn the engine on or play the bot, it offers to download Stockfish (about 80 MB) from its official release.
 
-### Options
+## Updating
+
+Home and *Settings → Updates* say when a new version is out. *Update to … and restart* downloads it, checks that it is signed by the release key, puts it in place and restarts, with your data as it was. Nothing installs by itself.
+
+The app looks for a new version once, a few seconds after it starts. That request goes to GitHub and carries only the app's name and version; untick *Check on start* to turn it off. If the program's folder can't be written to, Settings links to the release so you can download it by hand. How it works: [docs/UPDATES.md](docs/UPDATES.md).
+
+## Options
 
 ```
-ericscastle --port 9000        # use another port (default 8484; tries the next few if busy)
-ericscastle --data D:\chess    # keep the library somewhere else (default: "data" next to the program)
+ericscastle --port 9000        # another port (default 8484; tries the next few if it is busy)
+ericscastle --data D:\chess    # keep the data somewhere else (default: "data" next to the program)
 ericscastle --no-browser       # don't open the browser on start
 ericscastle --allow-host NAME  # also answer to NAME, for a proxy on this computer (repeatable)
 ```
 
-### Reaching it from another device
+### Using it from another device
 
-Eric's Castle still listens on this computer only, but a proxy running here can pass other devices through. It answers only to the names it is told to, so give the proxy's name with `--allow-host`. With [Tailscale](https://tailscale.com), for example, on the computer running it:
+Eric's Castle listens on this computer only, but a proxy running on it can let other devices in. Give the proxy's name with `--allow-host`. With [Tailscale](https://tailscale.com), for example:
 
 ```sh
 ericscastle --no-browser --allow-host my-pc.example.ts.net
 tailscale serve --bg --https=8484 http://127.0.0.1:8484
 ```
 
-Then open `https://my-pc.example.ts.net:8484/` on any device in your tailnet. Writes from other websites, framing and foreign scripts stay refused as before.
+Then open `https://my-pc.example.ts.net:8484/` on any device in your tailnet.
 
 ---
 
 ## Building from source
 
-You need [Go](https://go.dev/dl/) 1.25 or newer.
+You need [Go](https://go.dev/dl/) 1.25 or newer. The UI is plain HTML, CSS and JavaScript with no build step, embedded in the program.
 
 ```sh
-go run ./cmd/ericscastle          # run while developing (data/ in the current folder)
-go test ./...                     # Go tests (browser tests: test/e2e, see docs/ARCHITECTURE.md)
-scripts/build.sh [version]        # all six platforms into dist/ (macOS/Linux; scripts\build.ps1 on Windows); a release: scripts/release.sh (docs/RELEASE.md)
-scripts/smoke.sh                  # starts this computer's build and checks it works, on an empty data folder
+go run ./cmd/ericscastle     # run from source (data/ in the current folder)
+go test ./...                # the Go tests
+scripts/build.sh [version]   # every platform into dist/ (scripts\build.ps1 on Windows)
+scripts/smoke.sh             # check this computer's build on an empty data folder
 ```
 
-The UI is plain HTML, CSS and JavaScript with no build step, embedded in the binary. A build you make yourself runs fine; it can only be *released* (and so offered as an update) when the release key signed its `SHA256SUMS` ([docs/RELEASE.md](docs/RELEASE.md)), and `build.sh` says so when it can't sign.
+The browser tests are in `test/e2e/` (see [Testing](docs/ARCHITECTURE-DETAILED.md#testing)). A build you make yourself runs fine, but only a release signed with the release key is offered as an update; `scripts/release.sh` makes one ([docs/RELEASE.md](docs/RELEASE.md)).
+
+## Documentation
+
+**Working on the code**
 
 | Document | What's in it |
 |---|---|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the code is put together, its rules, the API and the data folder |
-| [docs/PLAN.md](docs/PLAN.md) | The plan: what Eric's Castle is for, the decisions and the milestones |
-| [docs/AS-BUILT.md](docs/AS-BUILT.md) | Where the build differs from the plan, milestone by milestone |
-| [docs/RELEASE.md](docs/RELEASE.md) | How to make a release (and sign it), and what to check by hand first |
-| [docs/UPDATES.md](docs/UPDATES.md) | How the app updates itself from Settings |
-| [docs/TRANSLATING.md](docs/TRANSLATING.md) | Adding a language |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the code is put together: the parts, the rules, the API, the data folder and the tests, in short |
+| [ARCHITECTURE-DETAILED.md](docs/ARCHITECTURE-DETAILED.md) | The same sections in full, for deep work on the code |
+| [TRANSLATING.md](docs/TRANSLATING.md) | Adding a language, and how text is handled in the code |
+| [RELEASE.md](docs/RELEASE.md) | Making and signing a release, and what to check by hand first |
+| [UPDATES.md](docs/UPDATES.md) | How the app updates itself |
+
+**Plans and history**
+
+| Document | What's in it |
+|---|---|
+| [PLAN.md](docs/PLAN.md) | The original plan: what Eric's Castle is for, the decisions, and milestones M0–M8 (all done) |
+| [STUDY.md](docs/STUDY.md) | The plan for the Study tab (M8) |
+| [PROGRESS.md](docs/PROGRESS.md) | The plan for regrouping the Progress tab |
+| [AS-BUILT.md](docs/AS-BUILT.md) | Where the build differs from those plans, and why |
+| [reviews/](docs/reviews/) | Whole-codebase reviews and their findings |
 
 ---
 
 ## Licence
 
-Eric's Castle is released under the [MIT License](LICENSE).
-
-It includes:
+Eric's Castle is released under the [MIT License](LICENSE). It includes:
 
 - [Allo](https://joshpuckett.me) by Josh Puckett, a variable font under the SIL Open Font License 1.1 (`web/fonts/OFL.txt`);
 - [chess.js](https://github.com/jhlywa/chess.js) 1.4.0 by Jeff Hlywa, under the BSD 2-Clause License (`web/vendor/chess.js.LICENSE`);
@@ -113,10 +134,8 @@ It includes:
 - [corentings/chess](https://github.com/corentings/chess), a Go module under the MIT License, compiled into the program;
 - [coder/websocket](https://github.com/coder/websocket), a Go module under the ISC License, compiled into the program.
 
-The two Go modules' licence texts are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt), which goes with every release.
-
-The chess pieces are our own.
+The two Go modules' licence texts are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt), which goes with every release. The chess pieces are our own.
 
 **Stockfish** isn't part of this repository or the program. The first time the engine is needed, Eric's Castle downloads Stockfish 19 unchanged from its [official release](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19), checks it against a pinned SHA-256, and keeps it in the data folder (`engine/stockfish-19/`, with its licence text, `Copying.txt`). Stockfish is free software by the Stockfish developers under the GNU General Public License version 3; its source is at [github.com/official-stockfish/Stockfish](https://github.com/official-stockfish/Stockfish). Settings links to both, and can use any other UCI engine you have instead.
 
-**Studies** you fetch are their authors' work, kept in your data folder (`studies/`) for your own use and never part of the program: a Lichess study is fetched from lichess.org when you ask for it, and the catalogue only points to studies there. Pages of [Wikibooks' *Chess Opening Theory*](https://en.wikibooks.org/wiki/Chess_Opening_Theory) are CC BY-SA 4.0 and fetched the same way, with their attribution kept in the text; only the list of page titles is built in.
+**Studies** you fetch are their authors' work, kept in your data folder (`studies/`) for your own use and never part of the program. A Lichess study is fetched from lichess.org when you ask for it, and the catalogue only points to studies there. Pages of [Wikibooks' *Chess Opening Theory*](https://en.wikibooks.org/wiki/Chess_Opening_Theory) are CC BY-SA 4.0 and fetched the same way, with their attribution kept in the text; only the list of page titles is built in.

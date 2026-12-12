@@ -1,140 +1,113 @@
 # Updates from the app
 
-Eric's Castle is one file per computer, published on GitHub's Releases (see [RELEASE.md](RELEASE.md)). This plan adds
-an update check when the app starts, a line on Home that shows the version (and the new one, when there is one), and an
-**Update** section in Settings that downloads the right file, checks it, puts it in place of the running program and
-restarts. Nothing installs by itself: only the button in Settings does.
+How Eric's Castle updates itself. The code is `internal/update` (the check and the install), `internal/server/update.go`
+(the routes) and `web/update.js` with `web/views/settingsupdate.js` (what the page shows). The rules are 83–85 in
+[ARCHITECTURE-DETAILED.md](ARCHITECTURE-DETAILED.md#updates); how a release is made is in [RELEASE.md](RELEASE.md).
 
-## Decisions
+**In short:**
+- The app **checks** GitHub's latest release once, a few seconds after it starts, and when *Check for updates* is pressed. Never on a timer.
+- It **installs** only when the *Update to … and restart* button in Settings is pressed. Never by itself.
+- It installs **only what the release key signed**: the signature over `SHA256SUMS`, then the program's SHA-256 against its line.
+- The new file is **renamed into place** beside the old one, and the program **restarts** in the same window. The data folder is never touched.
 
-- **The check is automatic, on start.** Once, a few seconds after the app starts, and again from the Settings button.
-  Never on a timer. A Settings checkbox turns it off (it tells GitHub this computer's address); it's on by default.
-- **Installing is only ever the Settings button.** Never on start, never by itself.
-- **Releases stay as they are**: the six single files, built on the Pi with `scripts/build.sh`, a draft checked by
-  hand and then published. No installers, no `.app` bundle, no GitHub Actions.
-- **No paid signing** (Apple Developer ID, Windows Authenticode). A file the app downloads itself isn't marked as
-  downloaded, so the Mac's Gatekeeper and Windows' SmartScreen don't stop an update the way they stop the first
-  download. Our own signature (below) is what makes an update safe.
-- **Only the standard library.** No update package: `crypto/ed25519`, `crypto/sha256`, `net/http`.
+## Design decisions
 
-## The release gains two files
+- **Releases stay simple:** six single files, built on the Pi with `scripts/build.sh`. No installers, no `.app` bundle, no GitHub Actions.
+- **No paid code signing** (Apple Developer ID, Windows Authenticode). A file the app downloads itself isn't marked as downloaded, so Gatekeeper and SmartScreen don't stop an update the way they stop the first download. Our own signature is what makes an update safe.
+- **Standard library only:** `crypto/ed25519`, `crypto/sha256`, `net/http`. No update package.
 
-`scripts/build.sh` (and `build.ps1`) also write:
+## What a release carries
 
-- `dist/SHA256SUMS`: one line per binary, `<sha256 hex>  <file name>`, as `sha256sum` writes it.
-- `dist/SHA256SUMS.sig`: the Ed25519 signature of `SHA256SUMS`, base64, by the release key.
+Nine files: the six programs, `THIRD_PARTY_LICENSES.txt`, and two that `scripts/build.sh` (and `build.ps1`) write for updates:
 
-The release key's private half is the file `~/.config/ericscastle/release.ed25519` on the Pi (base64 of the 32-byte
-seed; a copy in `/srv/work/keys/`), or the path in `ERICSCASTLE_SIGN_KEY`. A small Go program,
-`scripts/relsign` (`go run ./scripts/relsign dist/SHA256SUMS`), signs. Without the key, `build.sh` says so and writes
-no `.sig`: such a build can't be released (the app refuses an update with no valid signature). The public half is
-compiled into the app (`internal/update`):
+- `SHA256SUMS`: one line per program, `<sha256 hex>  <file name>`, as `sha256sum` writes it.
+- `SHA256SUMS.sig`: the base64 Ed25519 signature of `SHA256SUMS`, made by the release key.
+
+The public half of the release key is compiled into the app (`update.PublicKey`):
 
 ```
 +90wNYyWViWxnh6dIFNYr1toq/N2OXPBh8T4wV1153s=
 ```
 
-The release has nine files: six binaries, `SHA256SUMS`, `SHA256SUMS.sig` and `THIRD_PARTY_LICENSES.txt`. RELEASE.md's
-steps and checklist say so.
+Where the private half lives and how it signs is in [RELEASE.md](RELEASE.md#2-build). A build made without it has no
+`.sig` and can't be released.
+
+## Versions
+
+A release version is a number and the day it was built, `1.0.1_2026.12.20`; the git tag adds a `v`. Versions are
+compared by the number, part by part (`1.0.10` is newer than `1.0.9`), then by the date. The very first release was a
+bare date (`2026.12.12`), which still reads, as 0.0.0. Anything else (`dev`, a hand-made build) is a development build
+and is never offered an update: Settings says so and shows the latest release without the button.
 
 ## The check
 
-`GET https://api.github.com/repos/xy-zak/EricsCastle/releases/latest` (GitHub never answers it with a draft or a
-pre-release, so only what was published is offered), with `Accept: application/vnd.github+json`, the app's
-User-Agent **without** the contact address (`useragent.String(version, "")`), a 15 s timeout, and nothing else.
-Unsigned, GitHub allows 60 of these an hour per address: one per start is far inside it.
+`GET https://api.github.com/repos/xy-zak/EricsCastle/releases/latest`, with `Accept: application/vnd.github+json`, a
+15 s timeout, and the app's User-Agent **without** the contact address (`useragent.String(version, "")`). Nothing else
+is sent. GitHub never answers this with a draft or a pre-release, so only a published release is offered. Unsigned,
+GitHub allows 60 requests an hour per address; one per start is far inside that.
 
-From the answer: `tag_name` (`v1.0.1_2026.12.20` → `1.0.1_2026.12.20`), `html_url` (the release page, linked from Settings), and the
-assets' names and `browser_download_url`s. The release notes (`body`) aren't shown in the app; the link is.
+From the answer the app takes `tag_name` (the version), `html_url` (the release page, linked from Settings) and the
+assets. The asset for this computer is `ericscastle-<GOOS>-<GOARCH>` (`.exe` on Windows). A release without it, or
+without `SHA256SUMS` and its `.sig`, shows as "no update for this computer".
 
-**Versions** are a number and the build's day, `1.0.1_2026.12.20` (changed after the first release, which was a bare
-date; see RELEASE.md, "The version"), compared by the number part by part, then the date. A version that isn't one (`dev`,
-a hand-made build) is never offered an update: Settings says it's a development build and shows what the latest
-release is, without the button.
+The result is kept in memory, not on disk. A failed check (offline, rate-limited, GitHub down) is quiet on Home and
+said plainly in Settings, and keeps the last answer: an update already found stays offered.
 
-**The file for this computer** is `ericscastle-<GOOS>-<GOARCH>` (`.exe` on Windows), as `build.sh` names them. A
-release without it, or without `SHA256SUMS` and its `.sig`, is shown as "no update for this computer".
+*Check on start* (`checkUpdates` in `config.json`, on by default) turns off the automatic check. The button still works.
 
-The result is kept in memory (not on disk): `{current, latest, url, available, checkedAt, error}`. A failed check
-(offline, rate-limited, GitHub down) is quiet on Home and said plainly in Settings, with the button to try again.
+## What the user sees
 
-## Home: a version line
+**Home** shows a faint line under the library's: `Version 1.0.0 (12 Dec 2026)`, and when there is an update,
+`· Update to 1.0.1`, linking to `#/settings/update`.
 
-Under the library's line on Home, small and faint:
-
-- `Version 1.0.0 (12 Dec 2026)`
-- with an update: `Version 1.0.0 (12 Dec 2026) · Update to 1.0.1`, where "Update to 1.0.1" is a link to
-  `#/settings/update`, which scrolls Settings to its Update section (as `#/settings/lichess` does for the account).
-
-It follows the check's result as it arrives (the check finishes a few seconds after start; the socket says so).
-
-## Settings: the Update section
-
-A section of its own just above About (bar heading "Updates", `id="set-update-h"`), rows as the others:
+**Settings → Updates**, just above About:
 
 | Row | What it shows |
 |---|---|
-| This version | `1.0.0 (12 Dec 2026)`, `windows · amd64` (moved here from About, which keeps the licence) |
-| Latest | "1.0.1 (20 Dec 2026) is out" with a link to its release page; or "You have the latest version"; or why the check failed; "Checked 2 min ago". A **Check for updates** button, always there (also with the check on start turned off). |
-| Update | **Update to 1.0.1 and restart**, when there is one. Then the download's progress (as the Stockfish download shows it), "Checking the file…", "Restarting…". |
-| Check on start | A checkbox, on by default: "Look for a new version when the app starts". The note says it asks GitHub and sends nothing about you. |
+| This version | `1.0.0 (12 Dec 2026)` and the platform, `windows · amd64` |
+| Latest | "1.0.1 (20 Dec 2026) is out" with a link to its release page, "You have the latest version", or why the check failed; when it last checked; the **Check for updates** button |
+| Update | **Update to 1.0.1 and restart** when there is one, then its progress: downloading, checking the file, putting it in place, restarting |
+| Check on start | The checkbox for the automatic check |
 
-The button asks first when something would be cut short: an analysis running or queued ("The analysis queue stops and
-carries on after the restart"), a sync running. During a Lichess game it's disabled with the reason, and the server
-refuses it too (409), as the fair-play lock refuses other things.
+The button asks first when something would be cut short: a running analysis (it stops; auto-analyse picks up after the
+restart, games queued by hand need asking for again) or a sync (it carries on next time). During a Lichess game the
+button is disabled and the server refuses it (409). When the program's folder can't be written to, the row says so and
+links to the release page instead.
 
-When the program's folder can't be written to (installed somewhere only an administrator can change), the row says so
-and links to the release page to download it by hand.
+After the restart, every window that saw the install begin shows a toast, "Updated to 1.0.1". The open page isn't
+reloaded; Home and Settings read the version from the update state, so they are right at once.
 
 ## Installing
 
-`POST /api/update/install` starts it; the socket's `update` messages carry its state and progress; `GET /api/update`
-is the state now. In `internal/update`:
+`POST /api/update/install` starts it, `GET /api/update` is the state now, and the socket's `update` messages carry its
+progress. The sentences in the state are already in the person's language.
 
-1. **Download** the binary to `<exe dir>/.ericscastle-update-<random>` (same folder, so the rename below stays on one
-   disk), and `SHA256SUMS` and `SHA256SUMS.sig` into memory (each at most 64 KB; the binary at most 200 MB), with
-   progress and the stall timeout the Stockfish download uses.
-2. **Verify**: the signature over `SHA256SUMS` with the compiled-in key, then the binary's SHA-256 against its line.
-   Any failure deletes the download and says why; nothing else is touched.
-3. **Put it in place**, where `os.Executable()` (with symlinks resolved) says the running program is:
-   - Mark it executable (0755) on Linux and the Mac.
-   - Linux and Mac: rename the running file to `ericscastle.old` beside it (its name plus `.old`), then rename the new
-     file to the program's name. Always a rename, never writing over the file: the Mac kills a program whose file was
-     overwritten in place.
-   - Windows: the same two renames (a running `.exe` can be renamed but not overwritten; `name.old.exe`), retried a
-     few times over a second or two, since an antivirus may hold a new file briefly.
-   - If the second rename fails, the first is undone.
-4. **Restart**: the server closes as Ctrl+C closes it (syncs saved, the analysis queue and the sockets closed), then
-   `main` starts the new file with the same arguments plus an environment variable `ERICSCASTLE_UPDATED=<old version>`:
-   - Linux and Mac: `syscall.Exec`, so it's the same process in the same terminal window.
-   - Windows: a new process in the same console (stdin, stdout, stderr passed on), then the old one exits.
-   - The new process doesn't open a browser (the tab that's open reconnects), and it waits up to 5 s for its port to
-     be free rather than moving to the next one, so that tab finds it again.
-   - If starting the new file fails, the old file is put back and the old program starts again the same way.
-5. **On the new program's start**: with `ERICSCASTLE_UPDATED` set, it deletes the `.old` file once it is serving, and
-   the page, reconnected, says "Updated to 1.0.1" in a toast. The `.old` file of an update that never finished
-   is deleted on the next normal start.
+1. **Download and verify.** `SHA256SUMS` and `SHA256SUMS.sig` first (at most 64 KB each), checking the signature with the
+   compiled-in key, so a release signed by another key is refused before the program is fetched. Then the program (at most
+   200 MB) to `<program's folder>/.ericscastle-update-<random>`, on the same disk as the program, with the same 60 s stall
+   timeout as the Stockfish download, and its SHA-256 checked against its line. Any failure deletes the download and
+   touches nothing else.
+2. **Check the fair-play lock again**, since a download can take minutes and a Lichess game may have begun.
+3. **Put it in place**, where `os.Executable()` (symlinks resolved) says the program is. Mark it executable (0755) on
+   Linux and the Mac. Rename the running file to `<name>.old` (`name.old.exe` on Windows), then the new file to the
+   program's name. Always renames, never writing over the file: the Mac kills a program whose file was overwritten. On
+   Windows the renames are retried for a second or two, since an antivirus may hold a new file briefly. If the second
+   rename fails, the first is undone.
+4. **Restart** (through `main`). The server closes as Ctrl+C closes it, then starts the new file with the same arguments
+   and `ERICSCASTLE_UPDATED=<old version>`: on Linux and the Mac with `syscall.Exec` (same process, same terminal), on
+   Windows as a new process in the same console before the old one exits. The new program opens no browser and waits up
+   to 5 s for the same port, so the open tab reconnects to it. If it can't be started, the old file is put back and
+   started the same way.
+5. **On the new program's start**, it deletes the `.old` file once it is serving and tells the open windows. Any other
+   start deletes a leftover `.old` file or half-finished download.
 
-The data folder is never touched: it stays next to the program. A newer version must keep reading an older data
-folder, as it does today.
+A newer version must keep reading an older data folder.
 
 ## Testing
 
-- **Go** (`internal/update`): version parsing and comparison; picking the asset; `SHA256SUMS` parsing; the signature
-  (good, bad, missing, wrong key); a download that stalls, is too big or has the wrong hash; the swap and its undo in a
-  temp folder (with a fake "running" file); all against an `httptest` GitHub. The API address and the public key are
-  options of the updater; the app takes them from `ERICSCASTLE_UPDATE_API` and `ERICSCASTLE_UPDATE_KEY` when set (as
-  the engine takes `ERICSCASTLE_DOWNLOAD_BASE`), which is how the browser suite points it at a fake.
-- **Server**: the routes, the 409 during a Lichess game, the socket message.
-- **Browser** (a new `update` suite): the Home line with and without an update, its link to the section, the Settings
-  section's states (latest, available, failed, dev build), Check for updates, the checkbox. And one real update on Linux: the
-  suite builds the app twice (an old and a new version, with `-X main.version`), serves the new one from a fake
-  release signed by a test key, presses the button and checks that the page comes back on the new version and the
-  `.old` file is gone.
-- **By hand** (RELEASE.md's checklist gains a row): update from the previous release on Windows, a Mac and Linux.
+- **Go** (`internal/update`, `internal/server`): versions, picking the asset, `SHA256SUMS` parsing, signatures (good, bad, missing, wrong key), downloads that stall, are too big or have the wrong hash, the swap and its undo, the routes, and the 409 during a Lichess game, all against an `httptest` GitHub.
+- **Browser** (the `update` suite): the Home line and every Settings state, and one real update on Linux: two builds of the app, the new one served from a fake release signed by a test key.
+- **By hand:** RELEASE.md's checklist has a row for updating from the previous release on Windows, a Mac and Linux. The Windows restart and the Mac's handling of the replaced file have only been tested this way.
 
-## Docs
-
-README (updates; the Mac steps are needed only for the first download), RELEASE.md (the key, the nine files, the new
-check), ARCHITECTURE (`internal/update`, the routes, the restart), AS-BUILT (what differs from this plan), the Guide's
-Settings line, and both languages' strings.
+To try an update without GitHub, point the app at a fake with `ERICSCASTLE_UPDATE_API=http://127.0.0.1:<port>` and
+`ERICSCASTLE_UPDATE_KEY=<base64 public key>` (the `update` suite's fake does this).

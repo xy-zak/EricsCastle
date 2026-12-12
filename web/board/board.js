@@ -15,7 +15,7 @@
 //   b.flip(orientation?)  b.setOptions({ … })  b.arrows([{ from, to, colour }])  b.marks([{ square, colour }])
 //   b.premove(from, to | null)  b.badge(square, labelId | null)  b.askPromotion(square, colour)  b.select(square | null)  b.sqAt(x, y)
 //   b.orientation  b.root  b.destroy()
-// The options are described at DEFAULTS; docs/ARCHITECTURE.md has the whole contract.
+// The options are described at DEFAULTS; docs/ARCHITECTURE-DETAILED.md has the whole contract.
 import { motion } from "../ui.js";
 import { playIntro } from "./intro.js";
 import { label, labelMark } from "../analysis/labels.js";
