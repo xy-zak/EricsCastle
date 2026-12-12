@@ -126,7 +126,7 @@ folder, as it does today.
   the engine takes `ERICSCASTLE_DOWNLOAD_BASE`), which is how the browser suite points it at a fake.
 - **Server**: the routes, the 409 during a Lichess game, the socket message.
 - **Browser** (a new `update` suite): the Home line with and without an update, its link to the section, the Settings
-  section's states (latest, available, failed, dev build), Check now, the checkbox. And one real update on Linux: the
+  section's states (latest, available, failed, dev build), Check for updates, the checkbox. And one real update on Linux: the
   suite builds the app twice (an old and a new version, with `-X main.version`), serves the new one from a fake
   release signed by a test key, presses the button and checks that the page comes back on the new version and the
   `.old` file is gone.
