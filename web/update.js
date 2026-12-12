@@ -6,6 +6,7 @@
 //   const off = onUpdate((state) => …)    on every change, and at once if the state is known
 //   await checkForUpdates()               asks GitHub (POST /api/update/check); the state follows by the socket
 //   await installUpdate()                 starts the install (POST /api/update/install); progress follows by the socket
+//   versionName(v, long)                  a version as the page says it: "1.0.0", or with long "1.0.0 (12 Dec 2026)"
 //   updateWords(install)                  the install's progress in words: "Downloading · 12.5 of 80 MB", "Restarting…"
 //   watchUpdates()                        app.js starts it: the state is read, and the toast "Updated to 2026.12.20" is
 //                                         said once the app has restarted by an update this window saw begin
@@ -16,6 +17,7 @@
 import { api, toast } from "./ui.js";
 import { socket } from "./socket.js";
 import { mb } from "./engine.js";
+import { longDate } from "./words.js";
 import { t } from "./i18n/i18n.js";
 
 let state = null, started = false, installing = false, expecting = false;
@@ -28,7 +30,7 @@ function set(st) {
   if (st.install?.stage === "restart") expecting = true;
   if (expecting && st.updatedFrom && !st.install && st.updatedFrom !== st.current) {
     expecting = false;
-    toast(t("app.update.done", { version: st.current }));
+    toast(t("app.update.done", { version: versionName(st.current) }));
   }
   for (const fn of [...subs]) {
     try { fn(st); } catch (err) { queueMicrotask(() => { throw err; }); }
@@ -66,6 +68,16 @@ export async function installUpdate() {
   const st = await api("/api/update/install", { method: "POST", body: {} });
   set(st);
   return st;
+}
+
+// A release version is its number and the day it was built, "1.0.0_2026.12.12" (internal/update/version.go). The number
+// is what the page says; long adds the date. Anything else (the first release's bare date, "dev") is said as it is.
+const NUMBERED = /^(\d+\.\d+\.\d+)_(\d{4})\.(\d{1,2})\.(\d{1,2})$/;
+export function versionName(v, long = false) {
+  const s = String(v || ""), m = NUMBERED.exec(s);
+  if (!m) return s;
+  const date = long ? longDate(`${m[2]}.${m[3].padStart(2, "0")}.${m[4].padStart(2, "0")}`) : "";
+  return date ? t("app.versionDated", { number: m[1], date }) : m[1];
 }
 
 const STAGES = ["download", "verify", "install", "restart"];

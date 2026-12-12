@@ -24,20 +24,28 @@ import (
 
 func TestParseVersion(t *testing.T) {
 	for in, want := range map[string]Version{
-		"2026.12.05":   {2026, 12, 5, 0},
-		"v2026.12.20":  {2026, 12, 20, 0},
-		"2026.12.20.2": {2026, 12, 20, 2},
+		"1.0.0_2026.12.12":   {1, 0, 0, 2026, 12, 12, 0},
+		"v1.2.30_2027.01.05": {1, 2, 30, 2027, 1, 5, 0},
+		"10.0.1_2026.1.2":    {10, 0, 1, 2026, 1, 2, 0},
+		// the first release's bare dates: number 0.0.0
+		"2026.12.05":   {0, 0, 0, 2026, 12, 5, 0},
+		"v2026.12.20":  {0, 0, 0, 2026, 12, 20, 0},
+		"2026.12.20.2": {0, 0, 0, 2026, 12, 20, 2},
 	} {
 		if got, ok := ParseVersion(in); !ok || got != want {
 			t.Errorf("ParseVersion(%q) = %v, %v; want %v", in, got, ok, want)
 		}
 	}
-	for _, bad := range []string{"", "dev", "2026", "2026.12", "2026.13.01", "2026.12.00", "2026.12.05-rc1", "2026.12.05.", "1.2.3.4.5", "latest", "2026.12.05 "} {
-		if _, ok := ParseVersion(bad); ok && bad != "2026.12.05 " { // surrounding space is trimmed
+	for _, bad := range []string{"", "dev", "2026", "2026.12", "2026.13.01", "2026.12.00", "2026.12.05-rc1", "2026.12.05.", "1.2.3.4.5", "latest",
+		"1.0.0", "1.0_2026.12.12", "1.0.0-2026.12.12", "1.0.0_2026.12", "1.0.0_2026.13.01", "1.0.0_2026.12.12.2", "1.0.0_", "v1.0.0 _2026.12.12"} {
+		if _, ok := ParseVersion(bad); ok {
 			t.Errorf("ParseVersion(%q) is a release version", bad)
 		}
 	}
-	if IsRelease("dev") || !IsRelease("2026.01.02") {
+	if _, ok := ParseVersion(" 1.0.0_2026.12.12 "); !ok { // surrounding space is trimmed
+		t.Error("ParseVersion with spaces")
+	}
+	if IsRelease("dev") || !IsRelease("2026.01.02") || !IsRelease("1.0.0_2026.01.02") {
 		t.Error("IsRelease")
 	}
 }
@@ -47,15 +55,19 @@ func TestNewer(t *testing.T) {
 		a, b string
 		want bool
 	}{
+		{"1.0.1_2026.12.20", "1.0.0_2026.12.12", true},
+		{"1.0.0_2026.12.12", "1.0.1_2026.12.20", false},
+		{"1.0.0_2026.12.12", "1.0.0_2026.12.12", false},
+		{"1.1.0_2026.12.12", "1.0.9_2026.12.30", true}, // the number decides, not the date
+		{"2.0.0_2026.01.01", "1.9.9_2027.01.01", true},
+		{"1.0.10_2026.12.12", "1.0.9_2026.12.12", true}, // number by number, not as text
+		{"1.0.0_2026.12.13", "1.0.0_2026.12.12", true},  // one number built twice: the later date
+		{"1.0.0_2026.12.12", "2026.12.12", true},        // every numbered release is newer than a bare date
+		{"2026.12.31", "1.0.0_2026.12.12", false},
 		{"2026.12.20", "2026.12.05", true},
-		{"2026.12.05", "2026.12.20", false},
-		{"2026.12.05", "2026.12.05", false},
 		{"2026.12.05.2", "2026.12.05", true},
-		{"2026.12.05", "2026.12.05.2", false},
-		{"2026.12.05.10", "2026.12.05.9", true}, // number by number, not as text
-		{"2027.01.01", "2026.12.31", true},
-		{"2026.12.20", "dev", false},
-		{"dev", "2026.12.05", false},
+		{"1.0.0_2026.12.12", "dev", false},
+		{"dev", "1.0.0_2026.12.12", false},
 	} {
 		if got := Newer(c.a, c.b); got != c.want {
 			t.Errorf("Newer(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
@@ -226,13 +238,13 @@ func (in *install) program() string {
 }
 
 func TestCheck(t *testing.T) {
-	f := newFake(t, "2026.12.20")
-	in := newInstall(t, f, "2026.12.05")
+	f := newFake(t, "1.0.1_2026.12.20")
+	in := newInstall(t, f, "1.0.0_2026.12.05")
 	st := in.u.Check(t.Context())
-	if st.Err != nil || !st.Available || st.NoFile || st.Latest != "2026.12.20" || st.URL != f.html || st.CheckedAt.IsZero() || st.Checking {
+	if st.Err != nil || !st.Available || st.NoFile || st.Latest != "1.0.1_2026.12.20" || st.URL != f.html || st.CheckedAt.IsZero() || st.Checking {
 		t.Fatalf("state = %+v", st)
 	}
-	if ua, want := f.lastUA.Load(), useragent.String("2026.12.05", ""); ua != want {
+	if ua, want := f.lastUA.Load(), useragent.String("1.0.0_2026.12.05", ""); ua != want {
 		t.Errorf("User-Agent = %q, want %q (the app, its version and the repo, nothing personal)", ua, want)
 	}
 	if f.lastAcc.Load() != "application/vnd.github+json" {
@@ -249,12 +261,13 @@ func TestCheckVersions(t *testing.T) {
 		available       bool
 		release         bool
 	}{
-		{"2026.12.05", "2026.12.20", true, true},
-		{"2026.12.20", "2026.12.20", false, true}, // the latest
-		{"2026.12.25", "2026.12.20", false, true}, // newer than the latest: nothing to offer
-		{"2026.12.20", "2026.12.20.2", true, true},
-		{"dev", "2026.12.20", false, false}, // a development build is never offered an update, only told the latest
-		{"", "2026.12.20", false, false},
+		{"1.0.0_2026.12.05", "1.0.1_2026.12.20", true, true},
+		{"1.0.1_2026.12.20", "1.0.1_2026.12.20", false, true}, // the latest
+		{"1.2.0_2026.12.25", "1.0.1_2026.12.20", false, true}, // newer than the latest: nothing to offer
+		{"2026.12.12", "1.0.0_2026.12.12", true, true},        // the first release, a bare date: every numbered one is newer
+		{"1.0.0_2026.12.12", "2026.12.31", false, true},       // and never the other way
+		{"dev", "1.0.1_2026.12.20", false, false},             // a development build is never offered an update, only told the latest
+		{"", "1.0.1_2026.12.20", false, false},
 	} {
 		f := newFake(t, c.latest)
 		in := newInstall(t, f, c.current)
@@ -272,17 +285,17 @@ func TestCheckVersions(t *testing.T) {
 
 func TestCheckNoFileForThisComputer(t *testing.T) {
 	for name, hide := range map[string]string{"no program": "ericscastle-linux-amd64", "no sums": "SHA256SUMS", "no signature": "SHA256SUMS.sig"} {
-		f := newFake(t, "2026.12.20")
+		f := newFake(t, "1.0.1_2026.12.20")
 		f.hide[hide] = true
-		st := newInstall(t, f, "2026.12.05").u.Check(t.Context())
-		if st.Available || !st.NoFile || st.Latest != "2026.12.20" || st.Err != nil {
+		st := newInstall(t, f, "1.0.0_2026.12.05").u.Check(t.Context())
+		if st.Available || !st.NoFile || st.Latest != "1.0.1_2026.12.20" || st.Err != nil {
 			t.Errorf("%s: %+v", name, st)
 		}
 	}
 	// a release that's no newer, without the file, says nothing about it
-	f := newFake(t, "2026.12.05")
+	f := newFake(t, "1.0.0_2026.12.05")
 	f.hide["ericscastle-linux-amd64"] = true
-	if st := newInstall(t, f, "2026.12.05").u.Check(t.Context()); st.NoFile || st.Available {
+	if st := newInstall(t, f, "1.0.0_2026.12.05").u.Check(t.Context()); st.NoFile || st.Available {
 		t.Errorf("same version: %+v", st)
 	}
 }
@@ -307,9 +320,9 @@ func TestCheckFailures(t *testing.T) {
 		"429":          {status: 429, word: "too many requests"},
 		"not found":    {status: 404, word: "404"},
 	} {
-		f := newFake(t, "2026.12.20")
+		f := newFake(t, "1.0.1_2026.12.20")
 		f.status, f.headers = c.status, c.headers
-		in := newInstall(t, f, "2026.12.05")
+		in := newInstall(t, f, "1.0.0_2026.12.05")
 		st := in.u.Check(t.Context())
 		if st.Err == nil || !strings.Contains(st.Err.Error(), c.word) || st.Available || st.CheckedAt.IsZero() {
 			t.Errorf("%s: %+v", name, st)
@@ -318,7 +331,7 @@ func TestCheckFailures(t *testing.T) {
 	// unreadable answers, and a tag that isn't a version
 	for name, body := range map[string]string{"not json": "<html>", "no tag": `{"assets":[]}`, "odd tag": `{"tag_name":"nightly"}`} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, body) }))
-		u := New(Options{Version: "2026.12.05", API: srv.URL})
+		u := New(Options{Version: "1.0.0_2026.12.05", API: srv.URL})
 		if st := u.Check(t.Context()); st.Err == nil || st.Available || st.Latest != "" {
 			t.Errorf("%s: %+v", name, st)
 		}
@@ -328,19 +341,19 @@ func TestCheckFailures(t *testing.T) {
 	dead := httptest.NewServer(http.NotFoundHandler())
 	url := dead.URL
 	dead.Close()
-	if st := New(Options{Version: "2026.12.05", API: url}).Check(t.Context()); st.Err == nil {
+	if st := New(Options{Version: "1.0.0_2026.12.05", API: url}).Check(t.Context()); st.Err == nil {
 		t.Errorf("an unreachable GitHub: %+v", st)
 	}
 }
 
 // A failed check keeps what an earlier one found.
 func TestFailedCheckKeepsTheLastAnswer(t *testing.T) {
-	f := newFake(t, "2026.12.20")
-	in := newInstall(t, f, "2026.12.05")
+	f := newFake(t, "1.0.1_2026.12.20")
+	in := newInstall(t, f, "1.0.0_2026.12.05")
 	in.u.Check(t.Context())
 	f.status = 500
 	st := in.u.Check(t.Context())
-	if st.Err == nil || !st.Available || st.Latest != "2026.12.20" {
+	if st.Err == nil || !st.Available || st.Latest != "1.0.1_2026.12.20" {
 		t.Errorf("%+v", st)
 	}
 	f.status = 0
@@ -351,9 +364,9 @@ func TestFailedCheckKeepsTheLastAnswer(t *testing.T) {
 
 // Only a web address is kept as the release's page: Settings links to it.
 func TestReleasePageMustBeHTTPS(t *testing.T) {
-	f := newFake(t, "2026.12.20")
+	f := newFake(t, "1.0.1_2026.12.20")
 	f.html = "javascript:alert(1)"
-	if st := newInstall(t, f, "2026.12.05").u.Check(t.Context()); st.URL != "" || !st.Available {
+	if st := newInstall(t, f, "1.0.0_2026.12.05").u.Check(t.Context()); st.URL != "" || !st.Available {
 		t.Errorf("%+v", st)
 	}
 }
@@ -367,15 +380,15 @@ func TestCheckTimesOut(t *testing.T) {
 	checkTimeout = 150 * time.Millisecond
 	defer func() { checkTimeout = old }()
 	start := time.Now()
-	if st := New(Options{Version: "2026.12.05", API: srv.URL}).Check(t.Context()); st.Err == nil || time.Since(start) > 3*time.Second {
+	if st := New(Options{Version: "1.0.0_2026.12.05", API: srv.URL}).Check(t.Context()); st.Err == nil || time.Since(start) > 3*time.Second {
 		t.Errorf("a check that hangs: %+v after %v", st, time.Since(start))
 	}
 }
 
 // Two checks at once ask GitHub once.
 func TestChecksAreCoalesced(t *testing.T) {
-	f := newFake(t, "2026.12.20")
-	in := newInstall(t, f, "2026.12.05")
+	f := newFake(t, "1.0.1_2026.12.20")
+	in := newInstall(t, f, "1.0.0_2026.12.05")
 	var wg sync.WaitGroup
 	for range 5 {
 		wg.Add(1)
@@ -388,8 +401,8 @@ func TestChecksAreCoalesced(t *testing.T) {
 }
 
 func TestInstall(t *testing.T) {
-	f := newFake(t, "2026.12.20")
-	in := newInstall(t, f, "2026.12.05")
+	f := newFake(t, "1.0.1_2026.12.20")
+	in := newInstall(t, f, "1.0.0_2026.12.05")
 	in.u.Check(t.Context())
 	var stages []string
 	var mu sync.Mutex
@@ -455,8 +468,8 @@ func TestInstallFailuresChangeNothing(t *testing.T) {
 			f.slowFile = func(w http.ResponseWriter, r *http.Request) bool { http.NotFound(w, r); return true }
 		}, word: "404"},
 	} {
-		f := newFake(t, "2026.12.20")
-		in := newInstall(t, f, "2026.12.05")
+		f := newFake(t, "1.0.1_2026.12.20")
+		in := newInstall(t, f, "1.0.0_2026.12.05")
 		in.u.Check(t.Context())
 		if c.arrange != nil {
 			c.arrange(f, in)
@@ -485,7 +498,7 @@ func TestInstallTooBig(t *testing.T) {
 			maxProgram = 10
 		},
 	} {
-		f := newFake(t, "2026.12.20")
+		f := newFake(t, "1.0.1_2026.12.20")
 		if name == "length not known" {
 			f.slowFile = func(w http.ResponseWriter, r *http.Request) bool { // chunked: no Content-Length
 				w.Write([]byte("0123456789"))
@@ -494,7 +507,7 @@ func TestInstallTooBig(t *testing.T) {
 				return true
 			}
 		}
-		in := newInstall(t, f, "2026.12.05")
+		in := newInstall(t, f, "1.0.0_2026.12.05")
 		in.u.Check(t.Context())
 		old := maxProgram
 		big()
@@ -507,7 +520,7 @@ func TestInstallTooBig(t *testing.T) {
 }
 
 func TestInstallStalls(t *testing.T) {
-	f := newFake(t, "2026.12.20")
+	f := newFake(t, "1.0.1_2026.12.20")
 	release := make(chan struct{})
 	defer close(release)
 	f.slowFile = func(w http.ResponseWriter, r *http.Request) bool {
@@ -520,7 +533,7 @@ func TestInstallStalls(t *testing.T) {
 		}
 		return true
 	}
-	in := newInstall(t, f, "2026.12.05")
+	in := newInstall(t, f, "1.0.0_2026.12.05")
 	in.u.Check(t.Context())
 	old := stallTimeout
 	stallTimeout = 200 * time.Millisecond
@@ -532,7 +545,7 @@ func TestInstallStalls(t *testing.T) {
 }
 
 func TestInstallCancelled(t *testing.T) {
-	f := newFake(t, "2026.12.20")
+	f := newFake(t, "1.0.1_2026.12.20")
 	started := make(chan struct{})
 	f.slowFile = func(w http.ResponseWriter, r *http.Request) bool {
 		w.Header().Set("Content-Length", "1000")
@@ -542,7 +555,7 @@ func TestInstallCancelled(t *testing.T) {
 		<-r.Context().Done()
 		return true
 	}
-	in := newInstall(t, f, "2026.12.05")
+	in := newInstall(t, f, "1.0.0_2026.12.05")
 	in.u.Check(t.Context())
 	ctx, cancel := context.WithCancel(t.Context())
 	go func() { <-started; cancel() }()
@@ -552,12 +565,12 @@ func TestInstallCancelled(t *testing.T) {
 }
 
 func TestInstallReportsProgress(t *testing.T) {
-	f := newFake(t, "2026.12.20")
+	f := newFake(t, "1.0.1_2026.12.20")
 	f.program = make([]byte, 3<<20)
 	for i := range f.program {
 		f.program[i] = byte(i)
 	}
-	in := newInstall(t, f, "2026.12.05")
+	in := newInstall(t, f, "1.0.0_2026.12.05")
 	in.u.Check(t.Context())
 	var seen []int64
 	var total int64
@@ -587,8 +600,8 @@ func TestInstallNeedsAWritableFolder(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can write anywhere")
 	}
-	f := newFake(t, "2026.12.20")
-	in := newInstall(t, f, "2026.12.05")
+	f := newFake(t, "1.0.1_2026.12.20")
+	in := newInstall(t, f, "1.0.0_2026.12.05")
 	in.u.Check(t.Context())
 	if !in.u.State().CanWrite {
 		t.Fatal("a temp folder can't be written to?")
@@ -679,8 +692,8 @@ func TestOldName(t *testing.T) {
 }
 
 func TestCleanLeftoversAndRemoveOld(t *testing.T) {
-	f := newFake(t, "2026.12.20")
-	in := newInstall(t, f, "2026.12.05")
+	f := newFake(t, "1.0.1_2026.12.20")
+	in := newInstall(t, f, "1.0.0_2026.12.05")
 	for _, n := range []string{".ericscastle-update-123", ".ericscastle-update-abc", "ericscastle.old", "data.txt"} {
 		os.WriteFile(filepath.Join(in.dir, n), []byte("x"), 0o644)
 	}
@@ -697,8 +710,8 @@ func TestCleanLeftoversAndRemoveOld(t *testing.T) {
 
 // A restart that can't start the new file puts the old one back and starts that.
 func TestRestartRollsBack(t *testing.T) {
-	f := newFake(t, "2026.12.20")
-	in := newInstall(t, f, "2026.12.05")
+	f := newFake(t, "1.0.1_2026.12.20")
+	in := newInstall(t, f, "1.0.0_2026.12.05")
 	in.u.Check(t.Context())
 	if err := in.u.Install(t.Context(), nil); err != nil {
 		t.Fatal(err)
@@ -721,7 +734,7 @@ func TestRestartRollsBack(t *testing.T) {
 		t.Fatalf("started %v: want the new file, then the old one", started)
 	}
 	for _, s := range started {
-		if s[2] != "ericscastle --port 8484" || s[3] != "2026.12.05" {
+		if s[2] != "ericscastle --port 8484" || s[3] != "1.0.0_2026.12.05" {
 			t.Errorf("started with args %q and %s=%q", s[2], EnvUpdated, s[3])
 		}
 	}
@@ -731,8 +744,8 @@ func TestRestartRollsBack(t *testing.T) {
 }
 
 func TestRestartStartsTheNewFile(t *testing.T) {
-	f := newFake(t, "2026.12.20")
-	in := newInstall(t, f, "2026.12.05")
+	f := newFake(t, "1.0.1_2026.12.20")
+	in := newInstall(t, f, "1.0.0_2026.12.05")
 	in.u.Check(t.Context())
 	in.u.Install(t.Context(), nil)
 	old := start
@@ -757,11 +770,11 @@ func envValue(env []string, k string) string {
 }
 
 func TestUpdatedFromComesFromTheEnvironment(t *testing.T) {
-	t.Setenv(EnvUpdated, "2026.12.05")
-	if got := New(Options{Version: "2026.12.20"}).State().UpdatedFrom; got != "2026.12.05" {
+	t.Setenv(EnvUpdated, "1.0.0_2026.12.05")
+	if got := New(Options{Version: "1.0.1_2026.12.20"}).State().UpdatedFrom; got != "1.0.0_2026.12.05" {
 		t.Errorf("UpdatedFrom = %q", got)
 	}
-	if env := restartEnv("2026.12.20"); envValue(env, EnvUpdated) != "2026.12.20" || countKey(env, EnvUpdated) != 1 {
+	if env := restartEnv("1.0.1_2026.12.20"); envValue(env, EnvUpdated) != "1.0.1_2026.12.20" || countKey(env, EnvUpdated) != 1 {
 		t.Errorf("restartEnv left %d values, %q", countKey(env, EnvUpdated), envValue(env, EnvUpdated))
 	}
 }

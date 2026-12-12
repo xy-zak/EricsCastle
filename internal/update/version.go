@@ -6,31 +6,43 @@ import (
 	"strings"
 )
 
-// A release version is a date, yyyy.mm.dd, with an optional .n for a second release the same day. Anything else
-// ("dev", a hand-made build) isn't one: it is never offered an update.
-var versionRe = regexp.MustCompile(`^(\d{4})\.(\d{1,2})\.(\d{1,2})(?:\.(\d{1,3}))?$`)
+// A release version is a version number and the day it was built, joined by "_": "1.0.0_2026.12.12" (the git tag adds
+// a "v"). The number decides which release is newer; the date only says when it was made (and orders two builds of one
+// number, which scripts/release.sh never makes). The app's first release went out as a bare date, "2026.12.12" (an
+// optional ".n" for a second that day): such a version still reads, as number 0.0.0, so it is older than every numbered
+// one. Anything else ("dev", a hand-made build) isn't a release version and is never offered an update.
+var (
+	versionRe = regexp.MustCompile(`^(\d{1,4})\.(\d{1,4})\.(\d{1,4})_(\d{4})\.(\d{1,2})\.(\d{1,2})$`)
+	datedRe   = regexp.MustCompile(`^(\d{4})\.(\d{1,2})\.(\d{1,2})(?:\.(\d{1,3}))?$`)
+)
 
-// Version is a parsed release version: year, month, day and the number of the day's release (0 for the first).
-type Version [4]int
+// Version is a parsed release version: major, minor, patch, then the build's year, month, day and the day's release
+// number (only a bare-date version has one).
+type Version [7]int
 
 // ParseVersion reads a release version, with or without the tag's leading "v". ok is false for anything else.
 func ParseVersion(s string) (v Version, ok bool) {
-	m := versionRe.FindStringSubmatch(strings.TrimPrefix(strings.TrimSpace(s), "v"))
-	if m == nil {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "v")
+	var nums []string
+	if m := versionRe.FindStringSubmatch(s); m != nil {
+		nums = m[1:]
+	} else if m := datedRe.FindStringSubmatch(s); m != nil {
+		nums = append([]string{"0", "0", "0"}, m[1:]...)
+	} else {
 		return v, false
 	}
-	for i := range v {
-		if m[i+1] != "" {
-			v[i], _ = strconv.Atoi(m[i+1])
+	for i, n := range nums {
+		if n != "" {
+			v[i], _ = strconv.Atoi(n)
 		}
 	}
-	if v[1] < 1 || v[1] > 12 || v[2] < 1 || v[2] > 31 {
+	if v[4] < 1 || v[4] > 12 || v[5] < 1 || v[5] > 31 {
 		return Version{}, false
 	}
 	return v, true
 }
 
-// Compare is -1, 0 or 1 as v is older than, the same as or newer than w, number by number.
+// Compare is -1, 0 or 1 as v is older than, the same as or newer than w: the number first, then the date.
 func (v Version) Compare(w Version) int {
 	for i := range v {
 		switch {
@@ -56,5 +68,5 @@ func Newer(a, b string) bool {
 	return ok && ok2 && va.Compare(vb) > 0
 }
 
-// Tag is a version as the release's tag writes it without its "v": "v2026.12.20" → "2026.12.20".
+// Tag is a version as the release's tag writes it without its "v": "v1.0.1_2026.12.20" → "1.0.1_2026.12.20".
 func Tag(tag string) string { return strings.TrimPrefix(strings.TrimSpace(tag), "v") }

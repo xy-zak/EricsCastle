@@ -44,10 +44,11 @@ pre-release, so only what was published is offered), with `Accept: application/v
 User-Agent **without** the contact address (`useragent.String(version, "")`), a 15 s timeout, and nothing else.
 Unsigned, GitHub allows 60 of these an hour per address: one per start is far inside it.
 
-From the answer: `tag_name` (`v2026.12.20` → `2026.12.20`), `html_url` (the release page, linked from Settings), and the
+From the answer: `tag_name` (`v1.0.1_2026.12.20` → `1.0.1_2026.12.20`), `html_url` (the release page, linked from Settings), and the
 assets' names and `browser_download_url`s. The release notes (`body`) aren't shown in the app; the link is.
 
-**Versions** are dates, `yyyy.mm.dd` with an optional `.n`, compared number by number. A version that isn't one (`dev`,
+**Versions** are a number and the build's day, `1.0.1_2026.12.20` (changed after the first release, which was a bare
+date; see RELEASE.md, "The version"), compared by the number part by part, then the date. A version that isn't one (`dev`,
 a hand-made build) is never offered an update: Settings says it's a development build and shows what the latest
 release is, without the button.
 
@@ -61,8 +62,8 @@ The result is kept in memory (not on disk): `{current, latest, url, available, c
 
 Under the library's line on Home, small and faint:
 
-- `Version 2026.12.05`
-- with an update: `Version 2026.12.05 · Update to 2026.12.20`, where "Update to 2026.12.20" is a link to
+- `Version 1.0.0 (12 Dec 2026)`
+- with an update: `Version 1.0.0 (12 Dec 2026) · Update to 1.0.1`, where "Update to 1.0.1" is a link to
   `#/settings/update`, which scrolls Settings to its Update section (as `#/settings/lichess` does for the account).
 
 It follows the check's result as it arrives (the check finishes a few seconds after start; the socket says so).
@@ -73,9 +74,9 @@ A section of its own just above About (bar heading "Updates", `id="set-update-h"
 
 | Row | What it shows |
 |---|---|
-| This version | `2026.12.05`, `windows · amd64` (moved here from About, which keeps the licence) |
-| Latest | "2026.12.20 is out" with a link to its release page; or "You have the latest version"; or why the check failed; "Checked 2 min ago". A **Check for updates** button, always there (also with the check on start turned off). |
-| Update | **Update to 2026.12.20 and restart**, when there is one. Then the download's progress (as the Stockfish download shows it), "Checking the file…", "Restarting…". |
+| This version | `1.0.0 (12 Dec 2026)`, `windows · amd64` (moved here from About, which keeps the licence) |
+| Latest | "1.0.1 (20 Dec 2026) is out" with a link to its release page; or "You have the latest version"; or why the check failed; "Checked 2 min ago". A **Check for updates** button, always there (also with the check on start turned off). |
+| Update | **Update to 1.0.1 and restart**, when there is one. Then the download's progress (as the Stockfish download shows it), "Checking the file…", "Restarting…". |
 | Check on start | A checkbox, on by default: "Look for a new version when the app starts". The note says it asks GitHub and sends nothing about you. |
 
 The button asks first when something would be cut short: an analysis running or queued ("The analysis queue stops and
@@ -111,7 +112,7 @@ is the state now. In `internal/update`:
      be free rather than moving to the next one, so that tab finds it again.
    - If starting the new file fails, the old file is put back and the old program starts again the same way.
 5. **On the new program's start**: with `ERICSCASTLE_UPDATED` set, it deletes the `.old` file once it is serving, and
-   the page, reconnected, says "Updated to 2026.12.20" in a toast. The `.old` file of an update that never finished
+   the page, reconnected, says "Updated to 1.0.1" in a toast. The `.old` file of an update that never finished
    is deleted on the next normal start.
 
 The data folder is never touched: it stays next to the program. A newer version must keep reading an older data
