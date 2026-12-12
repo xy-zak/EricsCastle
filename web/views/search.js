@@ -18,32 +18,28 @@
 // players and result, and + Add this game.
 import { S, app, boardPrefs } from "../state.js";
 import { api, el, esc, toast, dropdown, combobox, stored } from "../ui.js";
-import { MONTHS, longDate, movesOf, resultText, scoreBox, shortDate, speedName, tcText } from "../words.js";
+import { MONTHS, longDate, movesOf, resultText, scoreBox, shortDate, speedName, SPEEDS as LIBRARY_SPEEDS, tcText } from "../words.js";
 import { rangeSlider, nowMonth } from "../range.js";
 import { socket } from "../socket.js";
 import { Board } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
 import { START, fenKey, checkPosition, checkSquare, pinned, startPly } from "../position.js";
-import { SITES, mmss } from "../accounts.js";
+import { SITES } from "../accounts.js";
+import { BOOK_SPEEDS, BOOK_RATINGS, SPEEDS as EXPLORER_SPEEDS, RATINGS, SPEEDS_DEFAULT, RATINGS_DEFAULT, storedList } from "../bookfilters.js";
+import { waitProgress, paintProgress } from "../syncprogress.js";
 import * as lichess from "../lichess.js";
 import { t, th, num } from "../i18n/i18n.js";
 
 const KEEP = "ericscastle.search";  // the form's last params, per browser
 const SEP = t("app.listSep");  // between the parts of a progress line, as this language writes it
 const SPEEDS = {
-  lichess: ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence"],
+  lichess: LIBRARY_SPEEDS.filter((s) => s !== "untimed"),  // the library's words: a player search sends these
   chesscom: ["bullet", "blitz", "rapid", "correspondence"],  // Chess.com's daily is the speed word correspondence
 };
-// top games share the Book tab's Lichess filters, remembered under its keys
-const BOOK_SPEEDS = "ericscastle.analyse.book.speeds";
-const BOOK_RATINGS = "ericscastle.analyse.book.ratings";
-const RATINGS = [0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500];
 // the month each site's games start: Lichess June 2010, Chess.com January 2007 (as months since 1970)
 const LAUNCH = { lichess: 2010 * 12 + 5, chesscom: 2007 * 12 };
 const SOURCES = ["masters", "lichess", "player"];
-const SPEEDS_DEFAULT = ["bullet", "blitz", "rapid", "classical"];
-const RATINGS_DEFAULT = [1600, 1800, 2000, 2200, 2500];
 const FINAL = new Set(["done", "error", "cancelled"]);
 const FETCH_MS = 500;   // while a search runs, its results are fetched at most this often
 const SUGGEST = 20;     // openings suggested as you type
@@ -59,12 +55,6 @@ const monthYear = (iso) => {
 function loadKept() {
   const p = stored.get(KEEP, null);
   return p && typeof p === "object" ? p : {};
-}
-
-// a remembered filter list (the Book tab's speeds, ratings): only the known values, and never empty
-function storedList(key, fallback, all) {
-  const got = stored.text(key, fallback.join(",")).split(",").map((v) => v.trim()).filter((v) => all.includes(v));
-  return got.length ? got : fallback.slice();
 }
 
 export class Search {
@@ -92,7 +82,7 @@ export class Search {
       opponent: kept.opponent || "", opening: kept.opening || "",
       rating: { min: kept.rating?.min || 0, max: kept.rating?.max || 0 }, oppRating: { min: kept.oppRating?.min || 0, max: kept.oppRating?.max || 0 },
     };
-    this.topSpeeds = storedList(BOOK_SPEEDS, SPEEDS_DEFAULT, SPEEDS.lichess);
+    this.topSpeeds = storedList(BOOK_SPEEDS, SPEEDS_DEFAULT, EXPLORER_SPEEDS);
     this.topRatings = storedList(BOOK_RATINGS, RATINGS_DEFAULT.map(String), RATINGS.map(String)).map(Number);
     // the position: a start (the start position, or a pasted FEN) and the moves played on from it
     this.pos = { base: START, moves: [], names: [] };
@@ -297,7 +287,7 @@ export class Search {
   topChips() {
     const speeds = this.$("[data-top-chips]");
     if (!speeds) return;
-    speeds.innerHTML = SPEEDS.lichess.map((s) => `<button class="sy-chip" type="button" data-top-speed="${s}" aria-pressed="${this.topSpeeds.includes(s)}">${esc(speedWord(s, "lichess"))}</button>`).join("");
+    speeds.innerHTML = EXPLORER_SPEEDS.map((s) => `<button class="sy-chip" type="button" data-top-speed="${s}" aria-pressed="${this.topSpeeds.includes(s)}">${esc(speedWord(s, "lichess"))}</button>`).join("");
   }
   // the sign-in line (and the Search button's state) for Lichess top games while signed out
   topSignin() {
@@ -792,16 +782,16 @@ export class Search {
         : `<div class="sy-prog-row"><p class="sy-prog-t num" data-sprog-t></p><button class="bk" type="button" data-sstop data-tip="${esc(t("sync.prog.stopTip"))}">${th("sync.prog.stop")}</button></div>` +
           `<div class="an-pbar" role="progressbar" aria-label="${esc(t("sync.prog.label", { name: st.params?.user || "" }))}" aria-valuemin="0" aria-valuemax="100"><i></i></div>`;
     }
-    const text = box.querySelector("[data-sprog-t]"), bar = box.querySelector(".an-pbar"), fill = bar?.querySelector("i");
+    const text = box.querySelector("[data-sprog-t]"), bar = box.querySelector(".an-pbar");
     const bits = [];
     const scanned = st.scanned || 0, matched = st.matched || 0;
     let words = "", p01 = null;
     if (kind === "error") words = st.error || t("sync.prog.failed");
     else if (kind === "waiting") {
-      const until = Date.parse(st.waitUntil || ""), left = isFinite(until) ? until - Date.now() : 0;
-      if (!this.waitFrom || this.waitFrom.until !== until) this.waitFrom = { until, total: Math.max(1000, left) };
-      words = t("sync.run.slow", { site, time: mmss(left) });
-      p01 = Math.max(0, Math.min(1, left / this.waitFrom.total));
+      const w = waitProgress(this.waitFrom, Date.parse(st.waitUntil || ""), site);
+      this.waitFrom = w.wait;
+      words = w.words;
+      p01 = w.p01;
       this.timers.count = setInterval(() => this.drawState(), 1000);
     } else {
       if (kind === "end" && st.state === "cancelled") bits.push(t("sync.prog.cancelled"));
@@ -819,13 +809,7 @@ export class Search {
     }
     if (st.paused && kind !== "end" && kind !== "error") words += SEP + t("sync.prog.paused", { name: st.paused });
     if (text.textContent !== words) text.textContent = words;
-    if (bar) {
-      if (p01 == null) bar.removeAttribute("aria-valuenow");
-      else {
-        bar.setAttribute("aria-valuenow", String(Math.round(p01 * 100)));
-        fill.style.setProperty("--p", p01.toFixed(4));
-      }
-    }
+    paintProgress(bar, p01);
     const capped = this.$("[data-scapped]");
     capped.hidden = !st.capped;
     if (st.capped) capped.textContent = t("sync.res.capped", { count: num(matched) });

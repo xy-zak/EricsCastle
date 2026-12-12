@@ -2,6 +2,8 @@
 // challenge, an open challenge's link, the AI), the waiting lines, the incoming challenge cards, and a rematch.
 // Run by run.js on a server with an EMPTY data folder that asks the fake; or:
 // node livestart.test.js <baseURL> <fakeSitesURL>.
+const fs = require('fs');
+const path = require('path');
 const { ok, done, until, launch, watch, api: pageApi, request, wait, shot: snap } = require('./lib.js');
 const BASE = process.argv[2] || 'http://localhost:8484/';
 const FAKE = process.argv[3];
@@ -44,6 +46,20 @@ if (!FAKE) {
 
   // ── sign in through the fake ──
   await page.goto(BASE);
+  // the setup sheet's speed bands and the library's vocabulary against Go's (testdata/contract/speeds.json)
+  const SPEEDS = JSON.parse(fs.readFileSync(path.join(__dirname, '../../testdata/contract/speeds.json'), 'utf8'));
+  const speedBad = await page.evaluate(async (fx) => {
+    const { speedOf } = await import('/static/lichessrules.js');
+    const { SPEEDS } = await import('/static/words.js');
+    const bad = [];
+    if (SPEEDS.join(',') !== fx.library.join(',')) bad.push(`words SPEEDS = ${SPEEDS.join(',')}, want ${fx.library.join(',')}`);
+    for (const c of fx.cases) {
+      const got = speedOf(c.base, c.inc);
+      if (got !== c.speed) bad.push(`speedOf(${c.base}, ${c.inc}) = ${got}, want ${c.speed}`);
+    }
+    return bad;
+  }, SPEEDS);
+  ok(!speedBad.length, 'the setup agrees with Go\'s speed bands' + (speedBad.length ? ': ' + speedBad.join('; ') : ''));
   const login = await pageApi(page, '/api/lichess/login', { method: 'POST', body: {} });
   ok(login.status === 200 && !!login.body?.url, 'the sign-in starts');
   await page.goto(login.body.url);

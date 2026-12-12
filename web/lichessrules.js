@@ -9,6 +9,7 @@ export const DAYS = [1, 2, 3, 5, 7, 10, 14];
 export const estimate = (limit, inc) => (limit || 0) + 40 * (inc || 0);
 
 // The speed's key, as Lichess names it: a correspondence game is one whatever its clock says.
+// The bands are Go's too (internal/speed), kept in step by testdata/contract/speeds.json.
 export function speedOf(limit, inc, days = 0) {
   if (days > 0) return "correspondence";
   const est = estimate(limit, inc);

@@ -23,6 +23,13 @@ import (
 	"ericscastle/internal/msg"
 )
 
+// The bot's strength range: Stockfish's UCI_Elo. The store keeps the same numbers for a game's bot (a server test
+// holds the two together).
+const (
+	MinElo = 1320
+	MaxElo = 3190
+)
+
 // The engine's errors are sentences for the user (msg, which the server says in the user's language); the package
 // itself speaks no language but English.
 var (
@@ -89,7 +96,7 @@ type Request struct {
 	Moves   []string // UCI moves from FEN
 	Limits  Limits
 	MultiPV int  // 0 = 1
-	Elo     int  // 0 = full strength; 1320..3190 = UCI_LimitStrength with UCI_Elo
+	Elo     int  // 0 = full strength; MinElo..MaxElo = UCI_LimitStrength with UCI_Elo
 	NewGame bool // the first search of a new game: ucinewgame (and isready) before the position
 }
 
@@ -589,7 +596,7 @@ func (m *Manager) searchOn(ctx context.Context, p *proc, req Request, live bool,
 	if req.Elo == 0 {
 		opts = append(opts, option{"UCI_LimitStrength", "false"})
 	} else {
-		opts = append(opts, option{"UCI_LimitStrength", "true"}, option{"UCI_Elo", strconv.Itoa(min(max(req.Elo, 1320), 3190))})
+		opts = append(opts, option{"UCI_LimitStrength", "true"}, option{"UCI_Elo", strconv.Itoa(min(max(req.Elo, MinElo), MaxElo))})
 	}
 	if err := p.prepare(opts); err != nil {
 		return Result{}, err

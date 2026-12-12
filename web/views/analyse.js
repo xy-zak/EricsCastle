@@ -40,6 +40,7 @@ import { BookStudy } from "./analysestudy.js";
 import { TreeMoves } from "./analysetree.js";
 import { START, fullFen, fenKey, startPly, checkSquare, pinned, checkPosition, replayLine } from "../position.js";
 import { longDate, resultText, tcText, clockText, colourName } from "../words.js";
+import { BOOK_SPEEDS, BOOK_RATINGS, SPEEDS, RATINGS, SPEEDS_DEFAULT, RATINGS_DEFAULT, ratingSpan, storedList } from "../bookfilters.js";
 import { syncedToast } from "../accounts.js";
 import * as lichess from "../lichess.js";
 import { socket } from "../socket.js";
@@ -55,12 +56,6 @@ const SITES = ["lichess", "chesscom"];          // a game's source the Explorer 
 const TAB = "ericscastle.analyse.tab";
 // the Book tab's choices, remembered by this browser: the database, and Lichess's filters
 const BOOK_DB = "ericscastle.analyse.book.db";
-const BOOK_SPEEDS = "ericscastle.analyse.book.speeds";
-const BOOK_RATINGS = "ericscastle.analyse.book.ratings";
-const SPEEDS = ["ultraBullet", "bullet", "blitz", "rapid", "classical", "correspondence"];
-const RATINGS = [0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500];
-const SPEEDS_DEFAULT = ["bullet", "blitz", "rapid", "classical"];
-const RATINGS_DEFAULT = [1600, 1800, 2000, 2200, 2500];
 
 // ── what Analyse shows, kept while another view is shown (here) and through a reload (this tab's sessionStorage):
 //    { kind: "game", id, ply, vr, vi, orientation } or { kind: "free", start, main: [uci], ply, vr, vi, orientation },
@@ -1262,16 +1257,6 @@ const lineMoves = (fen, ucis) => replayLine(new Chess(fen), ucis);
 const blank = (m) => ({ ...m, clock: null, comment: "", book: false, opening: null });
 // a game payload's saved variations, their plies as the mainline's
 const savedVariations = (g) => (g.variations || []).map((v) => ({ at: v.at, n: v.n, moves: v.plies.map((p) => ({ ...p, from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) })) }));
-
-// the rating bands from the lowest to the highest of a list: the slider picks a run of bands, so a stored list with
-// holes in it reads as the whole span
-const ratingSpan = (list) => RATINGS.filter((n) => n >= Math.min(...list) && n <= Math.max(...list));
-
-// a remembered filter list (the Book tab's speeds, ratings): only the known values, and never empty
-function storedList(key, fallback, all) {
-  const got = stored.text(key, fallback.join(",")).split(",").map((v) => v.trim()).filter((v) => all.includes(v));
-  return got.length ? [...new Set(got)] : fallback.slice();
-}
 
 // the explorer's UCI move as the board's from / to / promotion. Castling may come as the king's move (e1g1) or to the
 // rook's square (e1h1); played() wants the king's.

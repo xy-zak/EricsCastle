@@ -76,6 +76,9 @@ export const scoreBox = (r) =>
 // plies to the move number a table shows ("1" for one or two plies); a row without a count is 0
 export const movesOf = (plies) => Math.ceil((plies || 0) / 2);
 
+// the library's speed vocabulary, fastest first (speed.All in Go; kept in step by testdata/contract/speeds.json)
+export const SPEEDS = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence", "untimed"];
+
 // a speed's name from the catalog: "" when it has no word for it, so the caller can say the raw value.
 // site: Chess.com calls correspondence "daily", as the live sync does
 export const speedName = (s, site) =>

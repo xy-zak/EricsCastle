@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"ericscastle/internal/speed"
 )
 
 // Starting games (M6 Step 5): a seek in the lobby (POST /api/board/seek), a challenge to a player or the AI
@@ -91,27 +93,16 @@ func (c *Challenge) UnmarshalJSON(b []byte) error {
 }
 
 // Speed is Lichess's name for a game's pace, from its clock or days per turn: correspondence, ultraBullet,
-// bullet, blitz, rapid or classical.
+// bullet, blitz, rapid or classical. The bands are speed's.
 func Speed(limit, increment, days int) string {
 	if days > 0 {
 		return "correspondence"
 	}
-	est := Estimate(limit, increment)
-	switch {
-	case est < 30:
-		return "ultraBullet"
-	case est < 180:
-		return "bullet"
-	case est < 480:
-		return "blitz"
-	case est < 1500:
-		return "rapid"
-	}
-	return "classical"
+	return speed.Lichess(speed.Of(limit, increment))
 }
 
 // Estimate is a clock's estimated length in seconds: the limit plus 40 seconds for each increment.
-func Estimate(limit, increment int) int { return limit + 40*increment }
+func Estimate(limit, increment int) int { return speed.Estimate(limit, increment) }
 
 // ClockLimit is whether limit (seconds) is one of Lichess's clock bases: 0, 15, 30, 45, 90, or a multiple of 60
 // from 60 to 10800.

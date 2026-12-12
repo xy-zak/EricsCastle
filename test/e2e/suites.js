@@ -48,6 +48,8 @@ const EXTRA = [
   { paths: ["web/i18n/", "web/i18n.go", "web/views/"], suites: ["lang"], why: "lang opens every view in German" },
   // the fakes are made from the clients' own test data
   { paths: ["internal/lichess/testdata/", "internal/chesscom/testdata/"], suites: ["sync", "signin", "livegame", "book", "search", "study", "studyfind"], why: "the fake sites' answers are made from this test data" },
+  // the Go/JS contract fixtures: the suites that check the browser side against them
+  { paths: ["testdata/contract/"], suites: ["graph", "livestart"], why: "the shared Go/JS contract fixtures" },
 ];
 
 const SUITES = {
@@ -68,7 +70,7 @@ const SUITES = {
   },
   library: {
     timeout: 220,
-    web: ["web/views/library.js", "web/views/analyse.js", "web/views/import.js", "web/views/home.js"],
+    web: ["web/views/library.js", "web/views/analyse.js", "web/views/import.js", "web/views/home.js", "web/bookfilters.js"],
     paths: ["web/boardpage.css", "web/views/library.css", "web/views/analyse.css", "internal/index/", "internal/pgn/", "internal/openings/", "internal/store/games.go", "internal/store/library.go", "internal/store/trash.go",
       "internal/server/games.go", "internal/server/trash.go", "internal/server/variations.go", "internal/server/pages.go", "test/e2e/fixtures/*.pgn"],
   },
@@ -85,7 +87,7 @@ const SUITES = {
   },
   sync: {
     sites: true, timeout: 90,
-    web: ["web/views/sync.js", "web/views/players.js", "web/views/search.js", "web/accounts.js", "web/views/home.js"],
+    web: ["web/views/sync.js", "web/views/players.js", "web/views/search.js", "web/accounts.js", "web/views/home.js", "web/syncprogress.js"],
     paths: ["web/views/sync.css", "internal/syncer/", "internal/lichess/", "internal/chesscom/", "internal/search/", "internal/server/sync.go", "internal/server/search.go", "internal/server/playercard.go", "internal/store/settings.go", "internal/index/"],
   },
   autosync: {
@@ -115,17 +117,17 @@ const SUITES = {
   },
   search: {
     sites: true, timeout: 90,
-    web: ["web/views/sync.js", "web/views/search.js", "web/views/analyse.js", "web/accounts.js"],
+    web: ["web/views/sync.js", "web/views/search.js", "web/views/analyse.js", "web/accounts.js", "web/bookfilters.js", "web/syncprogress.js"],
     paths: ["web/boardpage.css", "web/views/sync.css", "internal/search/", "internal/lichess/", "internal/chesscom/", "internal/syncer/", "internal/server/search.go", "internal/server/sync.go", "internal/index/"],
   },
   book: {
     sites: true, timeout: 60,
-    web: ["web/views/analyse.js", "web/views/analysestudy.js", "web/views/sync.js", "web/lichess.js"],
+    web: ["web/views/analyse.js", "web/views/analysestudy.js", "web/views/sync.js", "web/lichess.js", "web/bookfilters.js"],
     paths: ["internal/explorer/", "internal/fetchcache/", "internal/lichess/", "internal/server/explorer.go", "internal/server/auth.go", "internal/store/auth.go", "internal/openings/"],
   },
   topgames: {
     sites: true, timeout: 60,
-    web: ["web/views/analyse.js", "web/views/sync.js", "web/views/search.js", "web/lichess.js"],
+    web: ["web/views/analyse.js", "web/views/sync.js", "web/views/search.js", "web/lichess.js", "web/bookfilters.js"],
     paths: ["internal/explorer/", "internal/fetchcache/", "internal/lichess/", "internal/search/", "internal/server/explorer.go", "internal/server/search.go", "internal/server/auth.go", "internal/store/auth.go"],
   },
   engine: {

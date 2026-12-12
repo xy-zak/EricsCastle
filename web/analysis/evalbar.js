@@ -14,6 +14,7 @@ import { num } from "../i18n/i18n.js";
 
 const WIN_K = 0.00368208;  // Lichess's win % curve
 const MATE_CP = 10000;     // analysis.MateCP: a mate n is written as ±(10000 − 10n)
+// Both are Go's too (analysis.Win, analysis.CP), kept in step by testdata/contract/wincurve.json.
 
 // Lichess's win %, as analysis.Win: cp clamped to ±1000 first
 export const winPct = (cp) => {

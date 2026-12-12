@@ -13,7 +13,7 @@
 // about how long they take). Your accuracy over time is the Progress tab's now.
 import { S, app, analysing } from "../state.js";
 import { api, el, esc, motion, toast, ask, dropdown, menuButton, combobox, key, withKey, pgnDropZone } from "../ui.js";
-import { cap, duration, movesOf, resultText, scoreBox, shortDate, speedName, tcText, typedDate } from "../words.js";
+import { cap, duration, movesOf, resultText, scoreBox, shortDate, speedName, SPEEDS, tcText, typedDate } from "../words.js";
 import { rangeSlider, nowMonth, dayISO, nowDay } from "../range.js";
 import { socket } from "../socket.js";
 import { queueShape } from "../queue.js";
@@ -27,7 +27,6 @@ const PAGE = 100;  // rows a page shows (the pager's step)
 const MAX_ANALYSE = 100;  // ticked games Analyse all selected takes at a time (the server refuses more: analysis.go maxAnalyseIDs)
 const FILTERS = ["q", "owner", "player", "result", "opening", "speed", "source", "analysed", "label", "favourite", "from", "to"];
 const OWNERS = ["", "mine", "others"];
-const SPEEDS = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence", "untimed"];
 const SOURCES = { local: t("library.source.local"), import: t("library.source.import"), lichess: "Lichess", chesscom: "Chess.com" };
 // the notable labels: the Label filter's choices and the Accuracy column's marks, best to worst
 const MARKS = ["brilliant", "great", "inaccuracy", "mistake", "miss", "blunder"];

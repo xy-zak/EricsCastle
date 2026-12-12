@@ -22,6 +22,7 @@ import { S, app } from "../state.js";
 import { api, el, esc, dropdown, openDropdown, menuButton, motion, stored } from "../ui.js";
 import { rangeSlider, nowMonth, nowDay, dayISO } from "../range.js";
 import { t, th, num } from "../i18n/i18n.js";
+import { SPEEDS } from "../words.js";
 import { Cards, dayYear } from "./progresskit.js";
 import { career, ratingJourney, ratingFacts, calendar, calendarWords, punchcard, fatigue, tiltWords, seriesName, speedName } from "./progresstime.js";
 import { sunburst, stream, openingTable, expected, expectedWords, scatter, rivals, upsets, flow, rates, autopsy } from "./progressgames.js";
@@ -29,7 +30,6 @@ import { accuracyChart, accKinds, heat, panic, spent, clockTiles, radar, castle,
 import { yearInReview, compare, compareTable, PERIODS } from "./progressstory.js";
 
 const FILTERS = ["account", "speed", "colour", "rated", "from", "to"];
-const SPEEDS = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence", "untimed"];
 const SITES = { lichess: "Lichess", chesscom: "Chess.com" };
 const LOCAL = "ericscastle.progress";  // per browser: the calendar's measure, the then-and-now choice
 const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } };

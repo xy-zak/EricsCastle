@@ -81,7 +81,8 @@ const rateWait = time.Minute
 // tries is how many requests in a row may bring no game (429s, broken streams) before Games gives up.
 const tries = 5
 
-// speeds are the Profile's ratings; the other perfs (variants, puzzles, storm…) aren't the library's.
+// speeds are the Profile's ratings, as GET /api/user's perfs names them (ultraBullet in camelCase); the other
+// perfs (variants, puzzles, storm…) aren't the library's.
 var speeds = []string{"ultraBullet", "bullet", "blitz", "rapid", "classical", "correspondence"}
 
 // User checks a player exists and reads their ratings: GET /api/user/{name}. 404 → ErrNoPlayer.

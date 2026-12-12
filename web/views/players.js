@@ -19,7 +19,8 @@ import { api, el, esc, toast, ask, dropdown, stored } from "../ui.js";
 import { MONTHS_LONG, ago, isoDate, speedName } from "../words.js";
 import { socket } from "../socket.js";
 import { t, th, num } from "../i18n/i18n.js";
-import { SITES, ACTIVE, ENDED, keyOf, mmss } from "../accounts.js";
+import { SITES, ACTIVE, ENDED, keyOf } from "../accounts.js";
+import { waitProgress, paintProgress } from "../syncprogress.js";
 import * as lichess from "../lichess.js";
 
 // the ratings a row shows, the first three an account has, in this order (Lichess: ultraBullet…correspondence;
@@ -290,16 +291,17 @@ export class Players {
       }
       li.append(line);
     }
-    const text = line.querySelector("p"), bar = line.querySelector(".an-pbar"), fill = bar?.querySelector("i");
+    const text = line.querySelector("p"), bar = line.querySelector(".an-pbar");
     if (kind === "error") return void (text.textContent = st.error || t("sync.run.failed"));
     let words = "", p01 = null;
     if (kind === "queued") words = t("sync.run.queued");
     else if (kind === "paused") words = t("sync.run.paused");
     else if (kind === "waiting") {
-      const w = this.waits.get(keyOf(p.site, p.name));
-      const left = w ? w.until - Date.now() : 0;
-      words = t("sync.run.slow", { site: SITES[p.site] || p.site, time: mmss(left) });
-      p01 = w ? Math.max(0, Math.min(1, left / w.total)) : 0;  // the line drains as the wait runs out
+      const k = keyOf(p.site, p.name);
+      const w = waitProgress(this.waits.get(k), Date.parse(st.waitUntil || ""), SITES[p.site] || p.site);
+      this.waits.set(k, w.wait);
+      words = w.words;
+      p01 = w.p01;  // the line drains as the wait runs out
     } else {
       const bits = [];
       if (kind === "months") {
@@ -312,11 +314,7 @@ export class Players {
       words = st.added || st.latest || kind === "months" ? bits.join(SEP) : t("sync.run.start", { site: SITES[p.site] || p.site });
     }
     if (text.textContent !== words) text.textContent = words;
-    if (p01 == null) bar.removeAttribute("aria-valuenow");
-    else {
-      bar.setAttribute("aria-valuenow", String(Math.round(p01 * 100)));
-      fill.style.setProperty("--p", p01.toFixed(4));
-    }
+    paintProgress(bar, p01);
   }
 
   // the times in words again (every 30 s)
