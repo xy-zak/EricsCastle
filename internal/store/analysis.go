@@ -25,7 +25,7 @@ func (s *Store) analysisPath(id string) string {
 // ReadAnalysis reads game id's analysis. It wraps ErrNotFound when there is none; a file that won't parse is set
 // aside (<name>.broken-<time>) and counts as none, and so does one of another format version (left as it is).
 func (s *Store) ReadAnalysis(id string) (*analysis.Analysis, error) {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return nil, err
 	}
 	var a analysis.Analysis
@@ -42,7 +42,7 @@ func (s *Store) ReadAnalysis(id string) (*analysis.Analysis, error) {
 // WriteAnalysis saves game id's analysis, replacing any before it. It wraps ErrNotFound when the game isn't in the
 // library (deleted while it was being analysed), so no analysis outlives its game.
 func (s *Store) WriteAnalysis(id string, a *analysis.Analysis) error {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(a, "", " ")
@@ -59,7 +59,7 @@ func (s *Store) WriteAnalysis(id string, a *analysis.Analysis) error {
 
 // StatAnalysis is game id's analysis file's size and time (ErrNotFound when there is none).
 func (s *Store) StatAnalysis(id string) (GameFile, error) {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return GameFile{}, err
 	}
 	info, err := os.Stat(s.analysisPath(id))

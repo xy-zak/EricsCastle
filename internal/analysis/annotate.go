@@ -162,7 +162,8 @@ func variation(pos *chess.Position, uci []string) []string {
 // comment is a text as one PGN comment, split into words for wrapping.
 func comment(text string) []string { return commentParts([]string{text}) }
 
-// commentParts are texts in one PGN comment. [%…] commands stay whole on a line; braces are taken out of the text.
+// commentParts are texts in one PGN comment. [%…] commands stay whole on a line; braces and [% are taken out of
+// the text (pgn.CommentSafe), so a comment can't end early or be read back as a command.
 func commentParts(parts []string) []string {
 	var out []string
 	for _, p := range parts {
@@ -170,7 +171,7 @@ func commentParts(parts []string) []string {
 			out = append(out, p)
 			continue
 		}
-		clean := strings.NewReplacer("{", "(", "}", ")").Replace(p)
+		clean := pgn.CommentSafe(p)
 		out = append(out, strings.Fields(clean)...)
 	}
 	if len(out) == 0 {

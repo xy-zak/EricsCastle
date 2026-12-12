@@ -61,7 +61,7 @@ func (s *Store) listFiles(dir, suffix string) ([]GameFile, error) {
 
 // StatGame is ListGames for one game.
 func (s *Store) StatGame(id string) (GameFile, error) {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return GameFile{}, err
 	}
 	info, err := os.Stat(s.gamePath(id))
@@ -76,7 +76,7 @@ func (s *Store) StatGame(id string) (GameFile, error) {
 
 // ReadGame returns the PGN text of game id.
 func (s *Store) ReadGame(id string) ([]byte, error) {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return nil, err
 	}
 	b, err := os.ReadFile(s.gamePath(id))
@@ -89,7 +89,7 @@ func (s *Store) ReadGame(id string) ([]byte, error) {
 // AddGame writes a new game. It wraps ErrExists if a game with that id is
 // already there, which is how a second import of the same game is found.
 func (s *Store) AddGame(id string, pgn []byte) error {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return err
 	}
 	s.gamesMu.Lock()
@@ -103,7 +103,7 @@ func (s *Store) AddGame(id string, pgn []byte) error {
 // ReplaceGame writes over an existing game, keeping its id. It is how a game's PGN changes after it was saved (a
 // variation added or removed). It wraps ErrNotFound when there is no such game.
 func (s *Store) ReplaceGame(id string, pgn []byte) error {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return err
 	}
 	s.gamesMu.Lock()
@@ -120,7 +120,7 @@ func (s *Store) ReplaceGame(id string, pgn []byte) error {
 // trash/<stamp>-<id>[-n]/, and returns that folder's name (its trash key), by
 // which it can be listed and restored.
 func (s *Store) DeleteGame(id string) (string, error) {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return "", err
 	}
 	s.gamesMu.Lock()

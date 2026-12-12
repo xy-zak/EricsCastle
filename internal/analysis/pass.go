@@ -153,7 +153,7 @@ func Build(g Game, results []Result) (*Analysis, error) {
 	wins := make([]float64, n+1) // White's win %
 	for k, pos := range positions {
 		stm[k], evals[k] = score(pos, results[k])
-		wins[k] = Win(flip(stm[k], pos.Turn() == chess.Black))
+		wins[k] = Win(Flip(stm[k], pos.Turn() == chess.Black))
 	}
 
 	a := &Analysis{Version: Version, Moves: MovesHash(g), Plies: make([]Ply, n)}
@@ -269,7 +269,7 @@ func score(pos *chess.Position, res Result) (int, Eval) {
 		return l.cp(), whiteEval(l.CP, l.Mate, black)
 	}
 	if pos.Status() == chess.Checkmate {
-		return -MateCP, Eval{CP: ptr(flip(-MateCP, black))}
+		return -MateCP, Eval{CP: ptr(Flip(-MateCP, black))}
 	}
 	return 0, Eval{CP: ptr(0)}
 }
@@ -277,10 +277,11 @@ func score(pos *chess.Position, res Result) (int, Eval) {
 // pointOf is a searched position as the graph draws it: its Eval and White's win %, as Build saves them.
 func pointOf(pos *chess.Position, res Result) Point {
 	cp, e := score(pos, res)
-	return Point{Eval: e, Win: round1(Win(flip(cp, pos.Turn() == chess.Black)))}
+	return Point{Eval: e, Win: round1(Win(Flip(cp, pos.Turn() == chess.Black)))}
 }
 
-func flip(v int, black bool) int {
+// Flip turns a score from the side to move's view into White's (black says Black is to move), or back.
+func Flip(v int, black bool) int {
 	if black {
 		return -v
 	}
@@ -290,9 +291,9 @@ func flip(v int, black bool) int {
 func whiteEval(cp, mate *int, black bool) Eval {
 	var e Eval
 	if mate != nil {
-		e.Mate = ptr(flip(*mate, black))
+		e.Mate = ptr(Flip(*mate, black))
 	} else if cp != nil {
-		e.CP = ptr(flip(*cp, black))
+		e.CP = ptr(Flip(*cp, black))
 	} else {
 		e.CP = ptr(0)
 	}

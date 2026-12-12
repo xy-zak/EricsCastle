@@ -266,6 +266,32 @@ func TestFlightWaiterCanLeave(t *testing.T) {
 	}
 }
 
+// A waiter that gives up still gets the old copy UseStale allows, as the flight's own answer would.
+func TestCancelledWaiterGetsTheStaleCopy(t *testing.T) {
+	ctx := context.Background()
+	ck, st, s := newClock(), &memStore{}, &site{}
+	c := newCache(st, ck)
+	c.MaxAge = time.Hour
+	c.UseStale = func(error) bool { return true }
+	if _, err := c.Get(ctx, req("a", s)); err != nil {
+		t.Fatal(err)
+	}
+	ck.add(2 * time.Hour) // expired, but still there for UseStale
+	s.gate, s.started = make(chan struct{}), make(chan struct{}, 4)
+	first := make(chan error, 1)
+	go func() { _, err := c.Get(ctx, req("a", s)); first <- err }()
+	<-s.started
+	wctx, cancel := context.WithCancel(ctx)
+	cancel()
+	if w, err := c.Get(wctx, req("a", s)); err != nil || w.Text != "text-a" {
+		t.Errorf("cancelled waiter: %+v %v", w, err)
+	}
+	close(s.gate)
+	if err := <-first; err != nil {
+		t.Errorf("first: %v", err)
+	}
+}
+
 func TestFetchSurvivesTheCallersCancellation(t *testing.T) {
 	ck, s := newClock(), &site{delay: 30 * time.Millisecond}
 	c := newCache(&memStore{}, ck)

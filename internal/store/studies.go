@@ -90,20 +90,16 @@ func ValidStudyID(id string) bool {
 	return len(id) > len("st-") && strings.HasPrefix(id, "st-") && ValidID(id)
 }
 
-func checkStudyID(id string) error {
+// CheckStudyID is nil for a valid study id, else the sentence saying it isn't one (wrapping ErrInvalid).
+func CheckStudyID(id string) error {
 	if !ValidStudyID(id) {
 		return invalid(errBadStudyID, "id", id)
 	}
 	return nil
 }
 
-// CheckStudyID is nil for a valid study id, else the sentence saying it isn't one (wrapping ErrInvalid).
-func CheckStudyID(id string) error { return checkStudyID(id) }
-
-func notFoundStudy(id string) error { return errNoStudy.Wrap(ErrNotFound, "id", id) }
-
 // NoStudy is the sentence for a study that isn't on the shelf (wrapping ErrNotFound).
-func NoStudy(id string) error { return notFoundStudy(id) }
+func NoStudy(id string) error { return errNoStudy.Wrap(ErrNotFound, "id", id) }
 
 // CheckStudyMeta is nil when m can be kept: a title, a language that is blank or a short code, and known topics.
 // It also tidies m: the title trimmed, topics without repeats, and lists that are never nil.
@@ -177,7 +173,7 @@ func (s *Store) Studies() (map[string]StudyMeta, error) {
 
 // Study is one study's metadata. It wraps ErrNotFound when there is no such study.
 func (s *Store) Study(id string) (StudyMeta, error) {
-	if err := checkStudyID(id); err != nil {
+	if err := CheckStudyID(id); err != nil {
 		return StudyMeta{}, err
 	}
 	all, err := s.Studies()
@@ -186,19 +182,19 @@ func (s *Store) Study(id string) (StudyMeta, error) {
 	}
 	m, ok := all[id]
 	if !ok {
-		return StudyMeta{}, notFoundStudy(id)
+		return StudyMeta{}, NoStudy(id)
 	}
 	return m, nil
 }
 
 // ReadStudyPGN is a study's PGN text as it was imported or fetched.
 func (s *Store) ReadStudyPGN(id string) ([]byte, error) {
-	if err := checkStudyID(id); err != nil {
+	if err := CheckStudyID(id); err != nil {
 		return nil, err
 	}
 	b, err := os.ReadFile(s.studyPath(id, ".pgn"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, notFoundStudy(id)
+		return nil, NoStudy(id)
 	}
 	return b, err
 }
@@ -207,12 +203,12 @@ func (s *Store) ReadStudyPGN(id string) ([]byte, error) {
 // checked against, as the library index is checked against its games' files. It wraps ErrNotFound when the study
 // has no file.
 func (s *Store) StudyFileStat(id string) (size int64, modified time.Time, err error) {
-	if err := checkStudyID(id); err != nil {
+	if err := CheckStudyID(id); err != nil {
 		return 0, time.Time{}, err
 	}
 	fi, err := os.Stat(s.studyPath(id, ".pgn"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return 0, time.Time{}, notFoundStudy(id)
+		return 0, time.Time{}, NoStudy(id)
 	}
 	if err != nil {
 		return 0, time.Time{}, err
@@ -222,7 +218,7 @@ func (s *Store) StudyFileStat(id string) (size int64, modified time.Time, err er
 
 // StudySide is Eric's side file of a study (studies/<id>.json) as the JSON it holds, or nil when there is none.
 func (s *Store) StudySide(id string) (json.RawMessage, error) {
-	if err := checkStudyID(id); err != nil {
+	if err := CheckStudyID(id); err != nil {
 		return nil, err
 	}
 	b, err := os.ReadFile(s.studyPath(id, ".json"))
@@ -244,7 +240,7 @@ func (s *Store) StudySide(id string) (json.RawMessage, error) {
 // isn't a JSON object is set aside (<name>.broken-<time>) and counts as none, as readJSON does. fn may return nil
 // to keep its change or an error to write nothing. It wraps ErrNotFound when there is no such study.
 func (s *Store) UpdateStudySide(id string, fn func(side map[string]json.RawMessage) error) error {
-	if err := checkStudyID(id); err != nil {
+	if err := CheckStudyID(id); err != nil {
 		return err
 	}
 	s.studiesMu.Lock()
@@ -254,7 +250,7 @@ func (s *Store) UpdateStudySide(id string, fn func(side map[string]json.RawMessa
 		return err
 	}
 	if _, ok := f.Studies[id]; !ok {
-		return notFoundStudy(id)
+		return NoStudy(id)
 	}
 	path := s.studyPath(id, ".json")
 	side := map[string]json.RawMessage{}
@@ -273,7 +269,7 @@ func (s *Store) UpdateStudySide(id string, fn func(side map[string]json.RawMessa
 // AddStudy puts a new study on the shelf: its PGN first, then its metadata. It wraps ErrExists when the id is
 // already there, and ErrInvalid for a bad id or metadata (CheckStudyMeta).
 func (s *Store) AddStudy(id string, meta StudyMeta, pgn []byte) error {
-	if err := checkStudyID(id); err != nil {
+	if err := CheckStudyID(id); err != nil {
 		return err
 	}
 	if err := CheckStudyMeta(&meta); err != nil {
@@ -300,7 +296,7 @@ func (s *Store) AddStudy(id string, meta StudyMeta, pgn []byte) error {
 // the old PGN (and metadata) go back. It returns the metadata as saved and wraps ErrNotFound when there is no such
 // study.
 func (s *Store) ReplaceStudy(id string, pgn []byte, fn func(*StudyMeta), side func(map[string]json.RawMessage) error) (StudyMeta, error) {
-	if err := checkStudyID(id); err != nil {
+	if err := CheckStudyID(id); err != nil {
 		return StudyMeta{}, err
 	}
 	s.studiesMu.Lock()
@@ -311,7 +307,7 @@ func (s *Store) ReplaceStudy(id string, pgn []byte, fn func(*StudyMeta), side fu
 	}
 	m, ok := f.Studies[id]
 	if !ok {
-		return StudyMeta{}, notFoundStudy(id)
+		return StudyMeta{}, NoStudy(id)
 	}
 	fn(&m)
 	if err := CheckStudyMeta(&m); err != nil {
@@ -365,14 +361,14 @@ func (s *Store) ReplaceStudy(id string, pgn []byte, fn func(*StudyMeta), side fu
 // UpdateStudyMeta changes a study's metadata with fn, under the lock, and returns it as saved. fn's change must
 // pass CheckStudyMeta, else nothing is written. It wraps ErrNotFound when there is no such study.
 func (s *Store) UpdateStudyMeta(id string, fn func(*StudyMeta)) (StudyMeta, error) {
-	if err := checkStudyID(id); err != nil {
+	if err := CheckStudyID(id); err != nil {
 		return StudyMeta{}, err
 	}
 	var out StudyMeta
 	err := s.updateStudies(func(f *studyFile) error {
 		m, ok := f.Studies[id]
 		if !ok {
-			return notFoundStudy(id)
+			return NoStudy(id)
 		}
 		fn(&m)
 		if err := CheckStudyMeta(&m); err != nil {
@@ -388,14 +384,14 @@ func (s *Store) UpdateStudyMeta(id string, fn func(*StudyMeta)) (StudyMeta, erro
 // DeleteStudy moves a study (its PGN, its side file and its entry) to trash/studies/<stamp>-<id>[-n]/ and returns
 // that folder's name, its trash key, by which RestoreStudy puts it back.
 func (s *Store) DeleteStudy(id string) (string, error) {
-	if err := checkStudyID(id); err != nil {
+	if err := CheckStudyID(id); err != nil {
 		return "", err
 	}
 	dir := ""
 	err := s.updateStudies(func(f *studyFile) error {
 		meta, ok := f.Studies[id]
 		if !ok {
-			return notFoundStudy(id)
+			return NoStudy(id)
 		}
 		var err error
 		if dir, err = s.newStudyTrash(id); err != nil {

@@ -213,7 +213,7 @@ type Era struct {
 	Games   int     `json:"games"`
 	Score   float64 `json:"score"`
 	Opening string  `json:"opening"` // its most played opening family
-	Speedup float64 `json:"perWeek"` // games a week
+	PerWeek float64 `json:"perWeek"` // games a week
 }
 
 // Sessions: games played one after another (a gap of over half an hour after a game ends a session).

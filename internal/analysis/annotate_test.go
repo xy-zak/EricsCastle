@@ -81,4 +81,33 @@ func TestAnnotate(t *testing.T) {
 	}
 }
 
+// A comment's own text is escaped, so a [%eval] in it isn't read back as a command and a brace doesn't end it.
+func TestAnnotateCommentTextIsSafe(t *testing.T) {
+	g := &pgn.Game{Tags: pgn.Tags{}, Start: pgn.StartFEN, Result: "*", Plies: []pgn.Ply{
+		{SAN: "e4", UCI: "e2e4", Comment: "A note with [%eval 9.9], a } brace and a { one."},
+		{SAN: "a5", UCI: "a7a5"},
+	}}
+	a := &Analysis{Engine: "Fake", Plies: []Ply{
+		{Ply: 1, Eval: Eval{CP: ptr(20)}, Label: Best},
+		{Ply: 2, Eval: Eval{CP: ptr(30)}, Label: Best},
+	}}
+	out, err := Annotate(g, a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	games, errs := pgn.Parse(out)
+	if len(errs) > 0 || len(games) != 1 {
+		t.Fatalf("parse back: %d games, %v\n%s", len(games), errs, out)
+	}
+	p := games[0].Plies[0]
+	if p.Eval != "0.20" {
+		t.Errorf("eval = %q, want the analysis's 0.20, not the text's 9.9", p.Eval)
+	}
+	for _, want := range []string{"[ %eval 9.9]", "a ) brace", "a ( one"} {
+		if !strings.Contains(p.Comment, want) {
+			t.Errorf("no %q in comment %q", want, p.Comment)
+		}
+	}
+}
+
 func ptrInt64(v int64) *int64 { return &v }

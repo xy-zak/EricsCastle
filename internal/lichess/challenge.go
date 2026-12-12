@@ -184,7 +184,7 @@ func (c *Client) Seek(ctx context.Context, o SeekOptions) (hold *Hold, postedID 
 		}
 		return nil, body.ID, nil
 	}
-	form.Set("time", minutes(o.Limit))
+	form.Set("time", Minutes(o.Limit))
 	form.Set("increment", strconv.Itoa(o.Increment))
 	res, err := c.postForm(ctx, path, form, "application/x-ndjson", errNotFound)
 	if err != nil {
@@ -193,8 +193,8 @@ func (c *Client) Seek(ctx context.Context, o SeekOptions) (hold *Hold, postedID 
 	return c.hold(res.Body), "", nil
 }
 
-// minutes is a clock limit in minutes, as Lichess's seek form wants it: "10", "0.5", "0.75".
-func minutes(seconds int) string {
+// Minutes is a clock limit in minutes, as Lichess's seek form wants it and a sentence says it: "10", "0.5", "0.75".
+func Minutes(seconds int) string {
 	return strconv.FormatFloat(float64(seconds)/60, 'f', -1, 64)
 }
 

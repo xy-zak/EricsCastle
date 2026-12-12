@@ -160,7 +160,7 @@ func eras(points [][2]int, games []*pgame) []Era {
 		}
 		e.Opening = topKey(fams)
 		if weeks := float64(e.To-e.From+1) / 7; weeks > 0 {
-			e.Speedup = round1(float64(e.Games) / weeks)
+			e.PerWeek = round1(float64(e.Games) / weeks)
 		}
 		out = append(out, e)
 	}

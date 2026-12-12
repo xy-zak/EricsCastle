@@ -181,7 +181,7 @@ func (c *Cache[V]) Get(ctx context.Context, r Request[V]) (V, error) {
 		case <-waiting.done:
 			return c.orStale(waiting.v, waiting.err, old)
 		case <-ctx.Done():
-			return v, ctx.Err()
+			return c.orStale(v, ctx.Err(), old)
 		}
 	}
 	fl := &flight[V]{done: make(chan struct{})}

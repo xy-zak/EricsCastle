@@ -125,12 +125,12 @@ func Write(tags Tags, start string, uci []string, clocks []int64, result string)
 // MoveNumber is the number before a move at pos: "12." for White's, or "12..." for Black's when need is set
 // (after a comment, or at the start of a game Black moves first in).
 func MoveNumber(pos *chess.Position, need bool) []string {
-	f := strings.Fields(pos.String())
-	if f[1] == "w" {
-		return []string{f[5] + "."}
+	fields, _, black := fenParts(pos)
+	if !black {
+		return []string{fields[5] + "."}
 	}
 	if need {
-		return []string{f[5] + "..."}
+		return []string{fields[5] + "..."}
 	}
 	return nil
 }

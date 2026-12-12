@@ -132,7 +132,11 @@ func (w *treeWriter) line(sibs []*Node, key string, i int) {
 // would be read back as a command.
 var noteReplacer = strings.NewReplacer("{", "(", "}", ")", "[%", "[ %", "\r\n", "\n", "\r", "\n")
 
-func noteText(s string) string { return strings.TrimSpace(noteReplacer.Replace(s)) }
+// CommentSafe makes a comment's text safe to put between braces: a brace would end the comment, and a [%…] would be
+// read back as a command. Line breaks are kept as \n.
+func CommentSafe(text string) string { return noteReplacer.Replace(text) }
+
+func noteText(s string) string { return strings.TrimSpace(CommentSafe(s)) }
 
 // commentWord is a comment holding text, shapes, clock and evaluation, as "{ … }"; "" when there is nothing to say.
 // A comment of paragraphs is written with its line breaks as they are.

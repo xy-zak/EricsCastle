@@ -239,9 +239,15 @@ func (t *Tree) play(l *level, m *chess.Move) *Node {
 // moveCount is the full-move number of the move about to be played in pos,
 // and whether Black plays it.
 func moveCount(pos *chess.Position) (int, bool) {
-	f := strings.Fields(pos.String())
-	n, _ := strconv.Atoi(f[5])
-	return n, f[1] == "b"
+	_, n, black := fenParts(pos)
+	return n, black
+}
+
+// fenParts reads pos's FEN fields, its full-move number and whether Black is to move.
+func fenParts(pos *chess.Position) (fields []string, number int, black bool) {
+	fields = strings.Fields(pos.String())
+	number, _ = strconv.Atoi(fields[5])
+	return fields, number, fields[1] == "b"
 }
 
 // moveLabel numbers the move about to be played in pos: "12." or "12...".
