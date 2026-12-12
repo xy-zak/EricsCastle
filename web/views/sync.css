@@ -165,7 +165,7 @@ a.plr-name:hover, a.plr-name:focus-visible { border-bottom-color: var(--ink); --
   .sy-first-row { grid-template-columns: minmax(0, 1fr); }
   .sy-pos-board-col { max-width: none; }
   .sy-row { gap: 0.875rem 1.25rem; }
-  .sy-f-user, .sy-f-opening, .sy-f-date, .sy-row > .lib-f:has(.lib-in) { flex: 1 1 100%; }
+  .sy-f-user, .sy-f-opening, .sy-row > .lib-f:has(.lib-in) { flex: 1 1 100%; }
   .sy-f-user .lib-in, .sy-f-opening .lib-in, .sy-row .lib-in { width: 100%; }
   .plr-headrow { flex-wrap: wrap; }
   /* narrow: each game is a small card (the tick, the players and their ratings with the score, then the opening,

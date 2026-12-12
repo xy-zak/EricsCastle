@@ -262,6 +262,7 @@ web/                 the UI, embedded:
                        from Live sync first" sentence and toast, mmss
   lichess.js           the Lichess sign-in for every view that needs it (a view may not import another view): startSignin,
                        signOut, loadAccount, onAccount, signedIn; the token never reaches the browser
+  lichessrules.js      Lichess's speed and time-control rules per route (pure), shared by the setup and the rematch
   app.js               entry: start-up, router (#/view/args), settings
   board/               the chessboard
     board.js             Board: layers, set() and the position diff, input (drag, click-click, keys, right button),
@@ -404,7 +405,6 @@ web/                 the UI, embedded:
     playsetup.js         Play's setup sheet: opponent, the bot's strength and your colour, names, time, start, options
     playsetuplichess.js  the setup sheet's Lichess part: the route (seek, challenge, open challenge, AI), player, level,
                          time with its speed, rated, colour, rating range, Start and the waiting lines
-    lichessrules.js      Lichess's speed and time-control rules per route (pure), shared by the setup and the rematch
     playlive.js          Play's live Lichess game (#/play/lichess/<id>): the board from the streamed boardView, our
                          optimistic move, premoves, Lichess's clocks aged and counted down, draw/takeback offers,
                          claims, the result card and its saving, the rematch; no engine or book

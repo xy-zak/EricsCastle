@@ -105,7 +105,7 @@ const SUITES = {
   },
   livegame: {
     sites: true, timeout: 190,
-    web: ["web/views/play.js", "web/views/playlive.js", "web/views/playercard.js", "web/views/lichessrules.js", "web/challenges.js", "web/lichess.js", "web/board/keysback.js"],
+    web: ["web/views/play.js", "web/views/playlive.js", "web/views/playercard.js", "web/lichessrules.js", "web/challenges.js", "web/lichess.js", "web/board/keysback.js"],
     paths: ["internal/lichess/", "internal/server/live.go", "internal/server/challenge.go", "internal/server/playercard.go", "internal/server/auth.go", "internal/store/auth.go", "internal/store/play.go"],
   },
   livestart: {

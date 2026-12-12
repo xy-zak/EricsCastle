@@ -7,12 +7,13 @@
 // the view and returns its cleanup.
 import { app, fairLocked, fairSentence } from "../state.js";
 import { api, el, button, toast, ask, extLink } from "../ui.js";
+import { START } from "../position.js";
 import { movesOf } from "../words.js";
 import { t, num } from "../i18n/i18n.js";
 import { langName, topicName, sourceName, lichessURL, studyTitle, chapterName, dateText, langPicker, topicBoxes, deleteStudy, field, submitButton, badLine } from "./studykit.js";
 
-// the pieces of the standard start position: a chapter that starts from it is "from the start"
-const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+// the start position's placement: a chapter whose placement is exactly this is "from the start"
+const START_PLACEMENT = START.split(" ")[0];
 
 // a study that can be fetched again: from a link, an author's list or the catalogue
 const fromLichess = (s) => (s.source?.kind === "lichess" || s.source?.kind === "catalogue") && !!s.source.study;
@@ -261,7 +262,7 @@ class Page {
     for (const c of s.chapters) {
       const tr = el("tr");
       tr.dataset.chapter = c.number;
-      const fresh = !c.start || c.start.startsWith(START);  // the game's own start, not a set position
+      const fresh = !c.start || c.start.split(" ")[0] === START_PLACEMENT;  // the game's own start, not a set position
       const black = (c.start || "").split(" ")[1] === "b";
       const open = [c.eco, c.opening].filter((x) => x && x !== "?").join(" · ");
       const cell = (cls, what) => {

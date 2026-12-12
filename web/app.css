@@ -29,7 +29,7 @@
    as wide as it), standing on the title; sized, placed and painted by the script, which also moves the two pieces. The
    canvas is a whole board, its top row as crisp as the rest; the pieces are above it, the text above them. A click on
    the page, or on the name in the top bar, plays it. */
-.view-home { cursor: pointer; --hm-black: light-dark(#171717, #0b0b0a); --hm-white: light-dark(#ffffff, #ecebe7); }
+.view-home { cursor: pointer; }
 .hero { position: relative; }
 .hero-main { position: relative; z-index: 1; }
 .hm { position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 0; overflow: clip; pointer-events: none; user-select: none; }

@@ -13,7 +13,7 @@
 // about how long they take). Your accuracy over time is the Progress tab's now.
 import { S, app, analysing } from "../state.js";
 import { api, el, esc, motion, toast, ask, dropdown, menuButton, combobox, key, withKey, pgnDropZone } from "../ui.js";
-import { duration, movesOf, resultText, scoreBox, shortDate, speedName, tcText, typedDate } from "../words.js";
+import { cap, duration, movesOf, resultText, scoreBox, shortDate, speedName, tcText, typedDate } from "../words.js";
 import { rangeSlider, nowMonth, dayISO, nowDay } from "../range.js";
 import { socket } from "../socket.js";
 import { queueShape } from "../queue.js";
@@ -1170,9 +1170,6 @@ function starHTML(r) {
   const tip = t(r.favourite ? "library.fav.on" : "library.fav.off");
   return `<button class="lib-star${r.favourite ? " on" : ""}" type="button" data-star aria-pressed="${!!r.favourite}" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${r.favourite ? "★" : "☆"}</button>`;
 }
-
-// ── small words ──
-const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
 // ── the library's keys (registered once; they act on the library on screen) ──
 const on = (fn) => () => lib && fn(lib);

@@ -16,7 +16,7 @@
 // be ticked), Select all / None, and + Add 12 games to the library (POST /api/search/add). Clicking a row previews
 // the game beside the table (below it when narrow): a board stepping through the moves (← →), its move list, the
 // players and result, and + Add this game.
-import { S, app } from "../state.js";
+import { S, app, boardPrefs } from "../state.js";
 import { api, el, esc, toast, dropdown, combobox, stored } from "../ui.js";
 import { MONTHS, longDate, movesOf, resultText, scoreBox, shortDate, speedName, tcText } from "../words.js";
 import { rangeSlider, nowMonth } from "../range.js";
@@ -24,7 +24,7 @@ import { socket } from "../socket.js";
 import { Board } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
-import { START, checkPosition, checkSquare, pinned, startPly } from "../position.js";
+import { START, fenKey, checkPosition, checkSquare, pinned, startPly } from "../position.js";
 import { SITES, mmss } from "../accounts.js";
 import * as lichess from "../lichess.js";
 import { t, th, num } from "../i18n/i18n.js";
@@ -49,8 +49,6 @@ const FETCH_MS = 500;   // while a search runs, its results are fetched at most 
 const SUGGEST = 20;     // openings suggested as you type
 
 const speedWord = (s, site) => speedName(s, site) || s;
-// a FEN without its halfmove and fullmove counters (the explorer ignores them)
-const fenKey = (fen) => String(fen || "").trim().split(/\s+/).slice(0, 4).join(" ");
 // "Mar 2023": the oldest game's month the search has looked at
 const monthYear = (iso) => {
   const d = new Date(iso || "");
@@ -363,14 +361,13 @@ export class Search {
   // ── the position: a small board (the app's), moves from the start or a pasted FEN, the opening's name ──
   drawPosBoard() {
     this.board = new Board(this.$("[data-posboard]"), {
+      ...boardPrefs(),
       coords: false,
-      legalDots: S.settings?.legalDots ?? true,
       interactive: true,
       movable: "both",
       dests: (sq) => this.chess.moves({ square: sq, verbose: true }).map((m) => m.to),
       pinned: (sq) => pinned(this.chess, sq),
       onMove: (from, to, promotion) => this.posMove(from, to, promotion),
-      promote: S.settings?.autoQueen ? () => "q" : undefined,
       userArrows: false,
     });
     this.posShow(false);

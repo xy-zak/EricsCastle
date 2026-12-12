@@ -40,6 +40,10 @@ export const liveGame = () => {
   return null;
 };
 
+// The board options every view's board starts with, from the settings: one object, so a new board setting is added
+// here once instead of in each view's constructor and its "settings" listener.
+export const boardPrefs = () => ({ coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined });
+
 // the settings' choices, as dropdown options
 export const THEMES = [
   { value: "system", text: t("app.theme.system"), note: t("app.theme.systemNote") },

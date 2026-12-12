@@ -28,7 +28,7 @@
 // the cursor from the view: game analysis is analysereview.js (Review), the Book tab's studies and Wikibooks page
 // analysestudy.js (BookStudy), an imported game's own tree in place of the move list analysetree.js (TreeMoves). The
 // live engine is web/liveengine.js (LiveEngine), shared with the Study reader.
-import { S, app, ANALYSE_PLACE, fairLocked, fairSentence } from "../state.js";
+import { S, app, ANALYSE_PLACE, boardPrefs, fairLocked, fairSentence } from "../state.js";
 import { api, esc, motion, toast, ask, key, withKey, stored } from "../ui.js";
 import { Chess } from "../vendor/chess.js";
 import { Board, pieceSVG } from "../board/board.js";
@@ -38,7 +38,7 @@ import { LiveEngine } from "../liveengine.js";
 import { Review, reviewHTML } from "./analysereview.js";
 import { BookStudy } from "./analysestudy.js";
 import { TreeMoves } from "./analysetree.js";
-import { START, fullFen, startPly, checkSquare, pinned, checkPosition, replayLine } from "../position.js";
+import { START, fullFen, fenKey, startPly, checkSquare, pinned, checkPosition, replayLine } from "../position.js";
 import { longDate, resultText, tcText, clockText, colourName } from "../words.js";
 import { syncedToast } from "../accounts.js";
 import * as lichess from "../lichess.js";
@@ -307,14 +307,12 @@ class Analysis {
     this.boardHost = this.$("[data-board]");
     this.b = new Board(this.boardHost, {
       orientation,
-      coords: S.settings?.coords ?? true,
-      legalDots: S.settings?.legalDots ?? true,
+      ...boardPrefs(),
       interactive: true,
       movable: null,
       dests: (sq) => this.pos.moves({ square: sq, verbose: true }).map((m) => m.to),
       pinned: (sq) => pinned(this.pos, sq),
       onMove: (from, to, promotion) => this.played(from, to, promotion),
-      promote: S.settings?.autoQueen ? () => "q" : undefined,
     });
     this.ml = new MoveList(this.$("[data-moves]"), {
       onPick: (ply) => this.jump(ply),
@@ -857,7 +855,7 @@ class Analysis {
       <button class="an-bk-db" type="button" data-db="lichess" aria-pressed="${db === "lichess"}">${th("analyse.book.lichess")}</button>
     </div>`;
     if (db === "lichess") h += `<div class="an-bk-filters">
-      <p class="an-bk-frow"><span class="label faint">${th("analyse.book.speeds")}</span><span class="an-bk-chips">${SPEEDS.map((sp) => chip("data-speed", sp, this.bookSpeeds.includes(sp), this.speedName(sp))).join("")}</span></p>
+      <p class="an-bk-frow"><span class="label faint">${th("analyse.book.speeds")}</span><span class="an-bk-chips">${SPEEDS.map((sp) => chip("data-speed", sp, this.bookSpeeds.includes(sp), speedWord(sp))).join("")}</span></p>
       <div class="an-bk-frow an-bk-rating"><span class="label faint">${th("analyse.book.ratings")}</span><span class="an-bk-range" data-bk-range></span></div>
     </div>`;
     return h;
@@ -877,10 +875,6 @@ class Analysis {
       this.bookNow();
     });
     host.appendChild(sl);
-  }
-  speedName(sp) {
-    const k = "analyse.speed." + sp.toLowerCase();
-    return has(k) ? t(k) : sp;
   }
   // the table (the last one, dimmed, while another comes) or the sign-in line
   bookPanelHTML(key) {
@@ -1205,7 +1199,7 @@ class Analysis {
     // a click or drag on the board focuses it, and a focused board keeps ← → for its own cursor: give them back
     this.boardKeysBack = boardKeysBack(this.boardHost);
     this.onSettings = () => {
-      this.b.setOptions({ coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined });
+      this.b.setOptions(boardPrefs());
       this.review?.depthHere();  // the depth as saved
     };
     document.addEventListener("settings", this.onSettings);
@@ -1251,7 +1245,12 @@ class Analysis {
 
 // ── a game's words from its data: the speed ("blitz") and the PGN's Termination ("Time forfeit"), in this
 //    language when the catalog knows them (analyse.speed.<speed>, analyse.termination.<termination in camelCase>) ──
-const speedWord = (sp) => (sp && has("analyse.speed." + sp) ? t("analyse.speed." + sp) : sp || "");
+// a speed's name from the catalog, whatever its case ("ultraBullet", "blitz"): the catalog's keys are lowercase.
+// A speed it has no word for stays as it came, and no speed is "".
+const speedWord = (sp) => {
+  const k = "analyse.speed." + String(sp || "").toLowerCase();
+  return sp && has(k) ? t(k) : sp || "";
+};
 function terminationWord(term) {
   const low = term.toLowerCase(), k = "analyse.termination." + low.replace(/ (\w)/g, (_, c) => c.toUpperCase());
   return has(k) ? t(k) : low;
@@ -1273,9 +1272,6 @@ function storedList(key, fallback, all) {
   const got = stored.text(key, fallback.join(",")).split(",").map((v) => v.trim()).filter((v) => all.includes(v));
   return got.length ? [...new Set(got)] : fallback.slice();
 }
-
-// a FEN without its halfmove and fullmove counters: the explorer ignores them, so requests (and the memo) do too
-const fenKey = (fen) => fen.split(" ").slice(0, 4).join(" ");
 
 // the explorer's UCI move as the board's from / to / promotion. Castling may come as the king's move (e1g1) or to the
 // rook's square (e1h1); played() wants the king's.

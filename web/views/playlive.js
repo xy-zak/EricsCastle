@@ -3,10 +3,10 @@
 // POST /api/lichess/games/<id>/<action>. The server never applies a move: our move shows at once as a pending one and
 // the next stream state is the truth. While it is the opponent's turn our pieces can be picked for a premove, held
 // until their move arrives. No engine or book: the fair-play lock is on while the game runs.
-import { S, app } from "../state.js";
+import { S, app, boardPrefs } from "../state.js";
 import { api, esc, el, toast, ask, withKey } from "../ui.js";
 import { expectGame, markLocal } from "../challenges.js";
-import { speedOf } from "./lichessrules.js";
+import { speedOf } from "../lichessrules.js";
 import { Board, pieceSVG } from "../board/board.js";
 import { MoveList } from "../analysis/movelist.js";
 import { Chess } from "../vendor/chess.js";
@@ -48,7 +48,7 @@ class LiveGame {
     this.v = S.lgames.get(id) || null;
 
     this.onLgame = (e) => { if (e.detail?.id === id) this.update(); };
-    this.onSettings = () => { if (this.board) this.board.setOptions(this.boardPrefs()); };
+    this.onSettings = () => { if (this.board) this.board.setOptions(boardPrefs()); };
     this.onChallenges = (e) => this.challengesChanged(e.detail || {});
     document.addEventListener("lgame", this.onLgame);
     document.addEventListener("settings", this.onSettings);
@@ -125,7 +125,7 @@ class LiveGame {
       dests: (sq) => this.dests(sq),
       pinned: (sq) => this.pinnedAt(sq),
       onMove: (from, to, promotion) => this.move(from, to, promotion),
-      ...this.boardPrefs(),
+      ...boardPrefs(),
     });
     this.list = new MoveList(this.root.querySelector(".pl-moves"), { onPick: (ply) => this.look(ply === this.sans.length ? null : ply) });
     this.wire();
@@ -156,10 +156,6 @@ class LiveGame {
     this.root.addEventListener("click", this.onClick);
     this.premove = new Premove(this.board, this.boardHost);
     this.boardKeysBack = boardKeysBack(this.boardHost);  // a click or a move on the board gives ← → back to the view
-  }
-
-  boardPrefs() {
-    return { coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined };
   }
 
   // ── the stream's state ──

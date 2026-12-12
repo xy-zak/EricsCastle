@@ -26,7 +26,7 @@
 //
 // The keys are Analyse's small set, for this view only: ← →, Home End, f, and Esc to leave an explored line. They
 // stay out of a text area (ui.js's key() leaves typing alone), and Esc there gives the focus back.
-import { S, app, fairLocked, fairSentence, fairGame } from "../state.js";
+import { S, app, boardPrefs, fairLocked, fairSentence, fairGame } from "../state.js";
 import { api, el, esc, dropdown, key, withKey, stored, extLink } from "../ui.js";
 import { Chess } from "../vendor/chess.js";
 import { Board } from "../board/board.js";
@@ -234,14 +234,12 @@ class Reader {
     this.boardHost = this.$("[data-board]");
     this.b = new Board(this.boardHost, {
       orientation,
-      coords: S.settings?.coords ?? true,
-      legalDots: S.settings?.legalDots ?? true,
+      ...boardPrefs(),
       interactive: true,
       movable: null,
       dests: (sq) => (this.pos ? this.pos.moves({ square: sq, verbose: true }).map((m) => m.to) : []),
       pinned: (sq) => !!this.pos && pinned(this.pos, sq),
       onMove: (from, to, promotion) => this.played(from, to, promotion),
-      promote: S.settings?.autoQueen ? () => "q" : undefined,
     });
     this.b.root.dataset.orientation = orientation;  // the board names its side only once flipped; the page (and its tests) want it from the start
     this.mountTree();
@@ -606,7 +604,7 @@ class Reader {
     this.root.addEventListener("click", onClick, { signal });
     // a click or drag on the board focuses it, and a focused board keeps ← → for its own cursor: give them back
     this.boardKeysBack = boardKeysBack(this.boardHost);
-    document.addEventListener("settings", () => this.b.setOptions({ coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined }), { signal });
+    document.addEventListener("settings", () => this.b.setOptions(boardPrefs()), { signal });
   }
   chapter(n) {
     if (n >= 1 && n <= this.study.chapters.length) app.go("study", this.id, String(n));

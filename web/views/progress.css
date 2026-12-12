@@ -138,7 +138,7 @@
 .pg-svg text { font-feature-settings: "tnum"; }
 .pg-ax { fill: var(--faint); font-size: 0.6875rem; }
 .pg-grid { stroke: var(--line); stroke-width: 1; shape-rendering: crispEdges; }
-.pg-tick, .pg-axis { stroke: var(--line-2); stroke-width: 1; shape-rendering: crispEdges; }
+.pg-tick { stroke: var(--line-2); stroke-width: 1; shape-rendering: crispEdges; }
 .pg-line { fill: none; stroke-linejoin: round; stroke-linecap: round; }
 .pg-line-s { stroke: var(--ink); stroke-width: 1.75; }
 .pg-line-o { stroke: var(--faint); stroke-width: 1.25; }
@@ -160,10 +160,8 @@
 .pg-hit:hover { fill: color-mix(in srgb, var(--ink) 5%, transparent); }
 [data-c] { cursor: default; }
 [data-go] { cursor: pointer; }
-.pg-bar.pg-win, .pg-wdl i.pg-win { fill: var(--green); }
-.pg-bar.pg-loss { fill: var(--del); }
-.pg-bar.pg-draw { fill: color-mix(in srgb, var(--ink) 30%, var(--bg)); }
-.pg-bar:hover, .pg-arc:hover, .pg-band:hover, .pg-rib:hover { opacity: .8; }
+.pg-wdl i.pg-win { fill: var(--green); }
+.pg-arc:hover, .pg-band:hover, .pg-rib:hover { opacity: .8; }
 
 /* a score's shade, from far below even (red) through grey to far above (green) */
 .pg-s-w2 { fill: color-mix(in srgb, var(--green) 85%, var(--bg)); background: color-mix(in srgb, var(--green) 85%, var(--bg)); }

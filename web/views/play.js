@@ -6,7 +6,7 @@
 // #/play               resumes the game in progress, or a Lichess game going on (then the setup sheet)
 // #/play/fen/<FEN>     the setup sheet with that start position chosen (the editor and Analyse link here)
 // #/play/lichess/<id>  a live Lichess game on this board (views/playlive.js)
-import { S, app, fairLocked, fairSentence, liveGame } from "../state.js";
+import { S, app, boardPrefs, fairLocked, fairSentence, liveGame } from "../state.js";
 import { api, esc, el, toast, ask, key, withKey } from "../ui.js";
 import { ensureEngine } from "../engine.js";
 import { Board, pieceSVG } from "../board/board.js";
@@ -102,7 +102,7 @@ class Game {
       dests: (sq) => this.dests(sq),
       pinned: (sq) => !this.premoving() && pinned(this.chess, sq),  // a premove may move a pinned piece
       onMove: (from, to, promotion) => this.move(from, to, promotion),
-      ...this.boardPrefs(),
+      ...boardPrefs(),
     });
     this.list = new MoveList(this.root.querySelector(".pl-moves"), { onPick: (ply) => this.look(ply === this.sans.length ? null : ply) });
     this.wire();
@@ -114,10 +114,6 @@ class Game {
     const end = ending(this.chess);
     if (end) this.finish(end);
     else if (this.botTurn()) this.askBot();  // resumed on the bot's move: ask it again
-  }
-
-  boardPrefs() {
-    return { coords: S.settings.coords, legalDots: S.settings.legalDots, promote: S.settings.autoQueen ? () => "q" : undefined };
   }
 
   // the chess.js game, the SANs, the FEN and last move after every ply, from the saved start and moves
@@ -179,7 +175,7 @@ class Game {
     this.boardKeysBack = boardKeysBack(this.boardHost);  // a click on the board gives ← → back to the view
     // against the bot, a move made while it thinks is a premove, played as soon as its move comes
     this.premove = this.bot ? new Premove(this.board, this.boardHost) : null;
-    this.onSettings = () => this.board.setOptions(this.boardPrefs());
+    this.onSettings = () => this.board.setOptions(boardPrefs());
     document.addEventListener("settings", this.onSettings);
     // the fair-play lock: a bot move in flight stops, the hint's button changes, and a waiting bot goes on when it lifts
     this.onFairplay = () => {

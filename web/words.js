@@ -1,4 +1,5 @@
-// A game's values in words, shared by the views: sides, dates, results, time controls and clocks.
+// A game's values in words, shared by the views: sides, dates, results, time controls (a clock, a challenge's days
+// per turn) and clocks, plus the small word helpers (cap).
 import { t, num, has, LANG } from "./i18n/i18n.js";
 
 export const colourName = (c) => t(c === "w" ? "app.white" : "app.black");  // "w" | "b"
@@ -88,6 +89,17 @@ export function tcText(base, inc) {
   const min = { 15: "¼", 30: "½", 45: "¾" }[base] || (base % 60 ? (base / 60).toFixed(1) : String(base / 60));
   return `${min}+${inc || 0}`;
 }
+
+// a challenge's or a seek's time control in words: "5+3", "0+2", or a correspondence game's days per turn
+export function timeWords(tc) {
+  if (!tc) return "";
+  if (tc.type === "correspondence") return t("play.live.daysPerTurn", { n: tc.daysPerTurn || 1 });
+  const limit = tc.limit || 0;
+  return limit ? tcText(limit, tc.increment || 0) : `0+${tc.increment || 0}`;
+}
+
+// a word or a speed's raw name with its first letter raised: "blitz" → "Blitz"
+export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
 // a clock in ms: 298000 → "4:58"; under 10 s with tenths: "0:09.4"; an hour or more: "1:02:03"
 export function clockText(ms) {
