@@ -22,20 +22,51 @@
 .lib-qhost { grid-column: 2; min-width: 0; display: flex; justify-content: center; }
 .lib-q { width: 100%; }
 .lib-bar .bar-end { grid-column: 3; justify-self: end; margin-left: 0; }
-.hero-main { min-width: 0; --ts: clamp(3.25rem, min(10.5vw, 16vh), 10rem); }
+.hero-main { min-width: 0; text-align: center; --ts: clamp(3.25rem, min(10.5vw, 16vh), 10rem); }  /* centred under the board */
 .hero-head { display: inline-block; max-width: 100%; }
 .title { margin: 0; font-size: var(--ts); line-height: .9; font-weight: 900; white-space: nowrap; }
-/* the board over the title (views/castleboard.js): the bottom half of a chessboard across the whole window (the hero is
-   as wide as it), standing on the title; sized, placed and painted by the script, which also moves the two pieces. The
-   canvas is a whole board, its top row as crisp as the rest; the pieces are above it, the text above them. A click on
-   the page, or on the name in the top bar, plays it. */
+/* the board over the title (views/openingboard.js): four ranks of a chessboard, centred and standing on the title, an
+   opening on them; sized, placed and painted by the script, which also moves the pieces. The canvas is a whole board,
+   its top row as crisp as the rest; the pieces are above it, the text above them. A piece may rise over the board's
+   top as it hops. A click on the page, or on the name in the top bar, plays it. */
 .view-home { cursor: pointer; }
 .hero { position: relative; }
 .hero-main { position: relative; z-index: 1; }
-.hm { position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 0; overflow: clip; pointer-events: none; user-select: none; }
+.hm { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 0; overflow: visible; pointer-events: none; user-select: none;
+  --pc-b-rim: light-dark(#fbfaf7, #ebe8e1); }  /* a black piece on a black square keeps its outline */
 .hm-c { display: block; width: 100%; }
-.hm-p { position: absolute; left: 0; opacity: 0; transform-origin: 50% 89%; will-change: transform, opacity; }
-.hm-r { z-index: 1; }  /* the rook leaps over the king */
+.hm-p { position: absolute; left: 0; top: 0; opacity: 0; transform-origin: 50% 89%; will-change: transform, opacity; }
+/* the info button, beside the finished board's bottom rank (placed by home.js), and its card */
+.hm-i { position: absolute; z-index: 2; display: grid; place-items: center; width: var(--b, 1.75rem); height: var(--b, 1.75rem); padding: 0;
+  border: 0.0625rem solid var(--ink); border-radius: 50%; background: var(--bg); color: var(--ink); cursor: pointer;
+  font: inherit; font-size: calc(var(--b, 1.75rem) * 0.56); font-weight: 700; line-height: 1;
+  transition: background .2s, color .2s, opacity .35s var(--ease), scale .35s var(--ease); }
+.hm-i[hidden] { display: none; }
+.hm-i:hover, .hm-i:focus-visible, .hm-i[aria-expanded="true"] { background: var(--ink); color: var(--bg); }
+@starting-style { .hm-i { opacity: 0; scale: .7; } }
+.hm-card { position: fixed; inset: auto; margin: 0; width: min(25rem, calc(100vw - 1rem)); max-height: calc(100vh - 1rem); overflow: auto; padding: 0.875rem 1rem 1rem;
+  border: 0.0625rem solid var(--ink); background: var(--bg); color: var(--ink); box-shadow: var(--shadow); font-size: 0.875rem; line-height: 1.45; cursor: auto;
+  opacity: 0; transform: translateY(4px); transition: opacity .2s var(--ease), transform .2s var(--ease), display .2s allow-discrete, overlay .2s allow-discrete; }
+.hm-card:popover-open { opacity: 1; transform: none; }
+@starting-style { .hm-card:popover-open { opacity: 0; transform: translateY(4px); } }
+.hm-card:focus { outline: none; }
+.hm-card-top { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 0.875rem; align-items: start; }
+.hm-mini { display: grid; grid-template-columns: repeat(8, 1fr); border: 0.0625rem solid var(--ink); }
+.hm-mini i { display: block; aspect-ratio: 1; }
+.hm-mini .l { background: var(--sq-light); }
+.hm-mini .d { background: var(--sq-dark); }
+.hm-card-k { margin: 0; color: var(--faint); font-size: 0.75rem; font-weight: 450; text-transform: uppercase; letter-spacing: .02em; }
+.hm-card-name { margin: 0.25rem 0 0; font-size: 1.1875rem; font-weight: 600; line-height: 1.2; }
+.hm-card-var { margin: 0.125rem 0 0; color: var(--ink-2); }
+.hm-card-moves { margin: 0.75rem 0 0; color: var(--ink-2); font-size: 0.8125rem; font-feature-settings: "tnum"; }
+.hm-card-moves span { white-space: nowrap; }
+.hm-card-game { margin-top: 0.75rem; padding-top: 0.625rem; border-top: 0.0625rem solid var(--line); }
+.hm-card-players { margin: 0; font-weight: 600; }
+.hm-card-where { margin: 0; color: var(--faint); font-size: 0.8125rem; }
+.hm-card-note { margin: 0.375rem 0 0; color: var(--ink-2); }
+.hm-card-go { display: inline-block; margin-top: 0.75rem; color: var(--ink); font-weight: 600; text-decoration: none; border-bottom: 0.0625rem solid var(--line-2); transition: border-color .2s; }
+.hm-card-go:hover, .hm-card-go:focus-visible { border-bottom-color: var(--ink); }
+@media (max-width: 420px) { .hm-card-top { grid-template-columns: 6rem minmax(0, 1fr); } }
 .title .ch { display: inline-block; white-space: pre; }  /* pre: the space between words keeps its width */
 .sub { margin: 1rem 0 0; font-size: clamp(1.125rem, 2.2vw, 1.5rem); letter-spacing: -.01em; }
 .intro { margin: 0.5rem 0 0; color: var(--ink-2); }

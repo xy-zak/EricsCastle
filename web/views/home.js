@@ -1,21 +1,24 @@
 // Home: the title page, a view of its own (#/home, and an empty address: the app opens on it). It rests as the heavy,
-// round title and the text under it. A click on the page plays the board over the title (castleboard.js): a chessboard
-// plotted in from the click, coloured in, a king and a rook stepping and gliding to castle on it. So does a click on the
-// name in the top bar, from any view: on Home it replays, from another view it goes to Home and plays once the view has
-// swapped in (arriving any other way, by reload, a link or the address, shows the resting page). When the pair lands, the
-// title's letters thin and spring back in a ripple out from it (the ripple here, thinTitle), and the top bar's name gains
-// weight with it. The board stays as the resting picture. A click while it plays starts it over from the new point; with
-// motion off a click just shows the finished board.
+// round title and the text under it. A click on the page plays the board over the title (openingboard.js): a
+// chessboard plotted in from the click, coloured in, and on it the opening of a famous game, from White's side or
+// Black's, picked at random (homegames.js), its pieces hopping from where they started to where the opening put them.
+// So does a click on the name in the top bar, from any view: on Home it replays, from another view it goes to Home and
+// plays once the view has swapped in (arriving any other way, by reload, a link or the address, shows the resting
+// page). When the last piece lands, the title's letters thin and spring back in a ripple out from the board (the
+// ripple here, thinTitle), and the top bar's name gains weight with it. The board stays as the resting picture, with
+// a small info button beside it: its card (aboutCard) names the opening and the game it came from. A click while it
+// plays starts it over from the new point, with another game; with motion off a click just shows the finished board.
 //
 // Under the title: what the app is, and the library in a line ("4,212 games · newest from 28 Nov 2026 · 3 accounts ·
 // last sync 2 h ago"), the accounts' part a link to the Explorer; it follows the syncs as they end. Then the version.
-import { api, esc, motion } from "../ui.js";
-import { longDate, ago } from "../words.js";
+import { api, esc, el, motion } from "../ui.js";
+import { longDate, ago, resultText } from "../words.js";
 import { socket } from "../socket.js";
 import { onUpdate, versionName } from "../update.js";
-import { S } from "../state.js";
+import { S, app } from "../state.js";
 import { ENDED } from "../accounts.js";
-import { board, WAVE_SPEED } from "./castleboard.js";
+import { board, WAVE_SPEED } from "./openingboard.js";
+import { pieceSVG } from "../board/board.js";
 import { t, th, num } from "../i18n/i18n.js";
 
 const TITLE = "Eric's Castle";
@@ -46,6 +49,7 @@ export default {
     root.innerHTML = `
       <section class="hero">
         <div class="hm" aria-hidden="true"></div>
+        <button class="hm-i" type="button" hidden aria-haspopup="dialog" aria-expanded="false" aria-label="${esc(t("app.home.about"))}" data-tip="${esc(t("app.home.about"))}">i</button>
         <div class="hero-main">
           <div class="hero-head"><h1 class="title" aria-label="${TITLE}"></h1></div>
           <p class="sub">${th("app.home.sub")}</p>
@@ -55,12 +59,18 @@ export default {
       </section>`;
     const ac = new AbortController(), { signal } = ac;
     const title = thinTitle(root.querySelector(".title"), document.getElementById("brand"));
-    const hm = board(root.querySelector(".hm"), { onHit: (x) => title.ripple(x), onReset: () => title.calm() });
+    const about = aboutCard(root.querySelector(".hm-i"), signal);
+    const hm = board(root.querySelector(".hm"), {
+      onHit: (x) => title.ripple(x),
+      onReset: () => { title.calm(); about.hide(); },
+      onShow: (o) => about.show(o),
+    });
     const play = (x) => hm.play(x);
-    // a click on the page, but not on a link or a control, and not the end of a text selection
+    // a click on the page, but not on a link or a control, not the end of a text selection, and not the click that
+    // closed the info card
     root.addEventListener("click", (e) => {
       if (e.defaultPrevented || e.button !== 0 || e.target.closest?.("a, button, input, select, textarea, [data-tip]")) return;
-      if (getSelection()?.toString().trim()) return;
+      if (getSelection()?.toString().trim() || about.dismissed()) return;
       play(e.clientX);
     }, { signal });
     let moved = 0;
@@ -83,12 +93,124 @@ export default {
     return () => {
       cancelAnimationFrame(moved);
       ac.abort();
+      about.stop();
       hm.stop();
       title.stop();
       home = null;
     };
   },
 };
+
+// ── the info button beside the finished board's bottom rank, and its card: the opening (its ECO code, the side shown, its name,
+//    the whole position and the moves to it), then the game it is from (the players, where and when, the result, a
+//    line about it) and a link to analyse the position. The card is an auto popover (Escape and a click elsewhere close
+//    it), placed over the button and clamped to the window; the click that closes it doesn't also replay the board ──
+function aboutCard(btn, signal) {
+  const card = el("div", "hm-card");
+  card.id = "hm-card";
+  card.tabIndex = -1;
+  card.setAttribute("popover", "auto");
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-label", t("app.home.about"));
+  document.body.appendChild(card);
+  btn.setAttribute("aria-controls", card.id);
+  let cur = null;          // what the board shows: { game, side, fen, sans, slot }
+  let openAtDown = false;  // the card was open when the pointer went down: that click closed it
+  const isOpen = () => card.matches(":popover-open");
+
+  const place = () => {
+    if (!isOpen()) return;
+    const r = btn.getBoundingClientRect(), w = card.offsetWidth, h = card.offsetHeight, M = 8;
+    let y = r.top - h - M;
+    if (y < M) y = Math.min(r.bottom + M, innerHeight - h - M);
+    card.style.left = Math.max(M, Math.min(r.right - w, innerWidth - w - M)) + "px";
+    card.style.top = Math.max(M, y) + "px";
+  };
+  const fill = () => {
+    const { game, side, fen, sans } = cur;
+    const [family, ...rest] = game.opening.split(":");
+    const moves = [];
+    for (let i = 0; i < sans.length; i += 2) moves.push(`<span>${i / 2 + 1}.${esc(sans[i])}${sans[i + 1] ? " " + esc(sans[i + 1]) : ""}</span>`);
+    card.innerHTML = `
+      <div class="hm-card-top">
+        ${miniBoard(fen, side)}
+        <div class="hm-card-op">
+          <p class="hm-card-k">${esc(game.eco)} · ${esc(t(side === "w" ? "app.home.fromWhite" : "app.home.fromBlack"))}</p>
+          <h2 class="hm-card-name">${esc(family.trim())}</h2>
+          ${rest.length ? `<p class="hm-card-var">${esc(rest.join(":").trim())}</p>` : ""}
+        </div>
+      </div>
+      <p class="hm-card-moves">${moves.join(" ")}</p>
+      <div class="hm-card-game">
+        <p class="hm-card-players">${esc(game.white)} <span class="faint">–</span> ${esc(game.black)}</p>
+        <p class="hm-card-where">${esc(t(`app.home.game.${game.id}.where`))} · ${esc(resultText(game.result))}</p>
+        <p class="hm-card-note">${esc(t(`app.home.game.${game.id}.note`))}</p>
+      </div>
+      <a class="hm-card-go" href="${esc(app.href("analyse", "fen", fen))}">${th("app.home.analyse")}</a>`;
+  };
+  const open = () => {
+    if (!cur) return;
+    fill();
+    card.showPopover();
+    btn.setAttribute("aria-expanded", "true");  // at once: the toggle event comes a task later
+    place();
+    card.focus({ preventScroll: true });
+  };
+
+  btn.addEventListener("pointerdown", () => { openAtDown = isOpen(); }, { signal });
+  btn.addEventListener("click", () => {
+    const was = openAtDown || isOpen();
+    openAtDown = false;
+    if (was) { if (isOpen()) card.hidePopover(); }
+    else open();
+  }, { signal });
+  card.addEventListener("toggle", (e) => {
+    const on = e.newState === "open";
+    btn.setAttribute("aria-expanded", String(on));
+    if (!on && card.contains(document.activeElement)) btn.focus({ preventScroll: true });
+  }, { signal });
+  card.addEventListener("click", (e) => { if (e.target.closest("a")) card.hidePopover(); }, { signal });
+  document.addEventListener("pointerdown", (e) => { if (!btn.contains(e.target)) openAtDown = isOpen() && !card.contains(e.target); }, { capture: true, signal });
+  addEventListener("resize", place, { signal });
+  addEventListener("scroll", place, { passive: true, capture: true, signal });
+
+  return {
+    // the board is done (or laid out again): the button beside its bottom rank, centred in the room there
+    show(o) {
+      cur = o;
+      const { left, top, width, height } = o.slot;
+      const b = Math.round(Math.max(24, Math.min(34, height * 0.42, width - 8)));
+      btn.style.setProperty("--b", b + "px");
+      btn.style.left = Math.round(left + (width - b) / 2) + "px";
+      btn.style.top = Math.round(top + (height - b) / 2) + "px";
+      btn.hidden = false;
+      if (isOpen()) { fill(); place(); }
+    },
+    // a new play: the button and its card go
+    hide() {
+      cur = null;
+      btn.hidden = true;
+      if (isOpen()) card.hidePopover();
+    },
+    // the click under way closed the card (so it isn't also a click on the page)
+    dismissed() { const d = openAtDown; openAtDown = false; return d; },
+    stop() { if (isOpen()) card.hidePopover(); card.remove(); },
+  };
+}
+
+// the whole position, small, from the side the board shows (a1, or h8, at the bottom left)
+function miniBoard(fen, side) {
+  const sq = [];
+  fen.split(" ")[0].split("/").forEach((row, ri) => {
+    let f = 0;
+    for (const c of row) {
+      if (/\d/.test(c)) for (let k = 0; k < +c; k++) sq.push({ f: f++, rank: 8 - ri, p: "" });
+      else sq.push({ f: f++, rank: 8 - ri, p: (c === c.toUpperCase() ? "w" : "b") + c.toUpperCase() });
+    }
+  });
+  if (side === "b") sq.reverse();
+  return `<div class="hm-mini" aria-hidden="true">${sq.map((s) => `<i class="${(s.f + s.rank) % 2 ? "d" : "l"}">${s.p ? pieceSVG(s.p) : ""}</i>`).join("")}</div>`;
+}
 
 // ── the library in a line, kept up to date: the games' count and newest (GET /api/library?limit=1), the accounts in
 //    Live sync (GET /api/players); again as a sync ends, and every 30 s for "last sync 2 h ago" ──
@@ -153,7 +275,7 @@ function version(p, signal) {
 }
 
 // The title. Allo is variable in weight (wght 100–900) and roundness (ROND 0–100): the title rests heavy and round. When
-// the rook lands (ripple(x)), each letter dips to wght 180 (a little opened up) and springs back, one after another by
+// the last piece lands (ripple(x)), each letter dips to wght 180 (a little opened up) and springs back, one after another by
 // its distance from x (WAVE_SPEED px a ms), as the board's pulse passes. The top bar's name gains weight and rounds off with
 // it (from the VOPUS Design Changelog), and rounds off when pointed at.
 function thinTitle(h, brand) {
@@ -202,7 +324,7 @@ function thinTitle(h, brand) {
   link.addEventListener("pointerleave", off);
   kick();
   return {
-    // the rook landed at clientX: ripple out from there
+    // the last piece landed at clientX: ripple out from there
     ripple(x) {
       let far = 0;
       for (const l of L) {

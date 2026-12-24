@@ -93,9 +93,9 @@ const OUT = __dirname + '/shots/';  // gitignored
       await page.reload();
       await page.waitForSelector(ready, home ? { state: 'attached' } : {});
       await page.waitForLoadState('networkidle');
-      if (home) {  // Home rests as the title alone: click the page, shoot the pieces mid-castling, then the finished board
+      if (home) {  // Home rests as the title alone: click the page, shoot the pieces mid-hop, then the finished board
         await page.mouse.click(420, 260);
-        await until(async () => (await page.getAttribute('.hm', 'data-state')) === 'castling' && (await page.getAttribute('.hm', 'data-rook')) !== '', 8000, 40);
+        await until(async () => (await page.getAttribute('.hm', 'data-state')) === 'hopping', 8000, 40);
         await page.waitForTimeout(900);
         await page.screenshot({ path: OUT + name + '-hop-' + theme + '.png' });
         await until(async () => (await page.getAttribute('.hm', 'data-state')) === 'done', 12000, 80);

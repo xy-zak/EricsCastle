@@ -97,7 +97,7 @@ Eric's Castle is one program that runs on the user's own computer. It serves the
 
 | View | What it does |
 |---|---|
-| `home.js`, `castleboard.js` | Home, the title page, and its castling board. |
+| `home.js`, `openingboard.js`, `homegames.js` | Home, the title page, its board of a famous game's opening, and the games it picks from. |
 | `library.js`, `librarytable.js`, `libraryqueue.js`, `librarysel.js` | The games table, its filters, the analysis queue's line and the selection bar. |
 | `import.js` | Importing for the Library: paste PGN or FEN, choose or drop files, the report. |
 | `analyse.js`, `analyse*.js` | The game viewer and free board; its review, Book tab, move tree, headers and player strips. |

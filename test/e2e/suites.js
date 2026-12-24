@@ -70,14 +70,14 @@ const SUITES = {
   },
   library: {
     timeout: 220,
-    web: ["web/views/library.js", "web/views/librarytable.js", "web/views/libraryqueue.js", "web/views/librarysel.js", "web/views/analyse.js", "web/views/import.js", "web/views/home.js", "web/bookfilters.js"],
+    web: ["web/views/library.js", "web/views/librarytable.js", "web/views/libraryqueue.js", "web/views/librarysel.js", "web/views/analyse.js", "web/views/import.js", "web/views/home.js", "web/views/openingboard.js", "web/views/homegames.js", "web/bookfilters.js"],
     paths: ["web/boardpage.css", "web/views/library.css", "web/views/analyse.css", "internal/index/", "internal/pgn/", "internal/openings/", "internal/store/games.go", "internal/store/library.go", "internal/store/trash.go",
       "internal/server/games.go", "internal/server/gameload.go", "internal/server/library.go", "internal/server/import.go", "internal/server/openings.go", "internal/server/trash.go", "internal/server/variations.go", "internal/server/pages.go", "test/e2e/fixtures/*.pgn"],
   },
   // runs on library's server and games; changes to either select both
   tour: {
     group: "library", timeout: 90,
-    web: ["web/views/home.js", "web/views/play.js", "web/views/analyse.js", "web/views/library.js", "web/views/sync.js", "web/views/progress.js", "web/views/guide.js", "web/views/settings.js", "web/views/castle.js"],
+    web: ["web/views/home.js", "web/views/play.js", "web/views/analyse.js", "web/views/library.js", "web/views/sync.js", "web/views/progress.js", "web/views/guide.js", "web/views/settings.js", "web/views/openingboard.js", "web/views/homegames.js"],
     paths: ["internal/server/pages.go", "internal/index/"],
   },
   lang: {

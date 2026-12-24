@@ -827,27 +827,44 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
   await snap(page, OUT + 'an-star.png');
 
   // ── Home, the title page (a wide window): its own view, the one the app opens on. It rests as the title and its text;
-  //    a click on the page, or on the name in the top bar from any view, plays the board: drawn, filled, a king and a
-  //    rook castling. Arriving any other way shows the resting page ──
+  //    a click on the page, or on the name in the top bar from any view, plays the board: drawn, filled, and the
+  //    opening of a famous game, from one side, its pieces hopping into place; then an info button with the opening
+  //    and the game. Arriving any other way shows the resting page ──
   {
     const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
     const p = await c.newPage();
     watch(p, { errors });
-    const st = () => p.evaluate(() => { const s = document.querySelector('.hm'); return s && { state: s.dataset.state, k: s.dataset.king, r: s.dataset.rook }; });
+    const st = () => p.evaluate(() => { const s = document.querySelector('.hm'); return s && { state: s.dataset.state, game: s.dataset.game, side: s.dataset.side, fen: s.dataset.fen }; });
     const state = async () => (await st())?.state;
-    const xs = () => p.evaluate(() => {
-      const g = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.left + r.width / 2; };
-      return { k: g('.hm-k'), r: g('.hm-r'), s: document.querySelector('.hm-k').getBoundingClientRect().width };
+    const playing = (s) => ['drawing', 'filling', 'hopping'].includes(s);
+    const reachDone = (ms = 15000) => until(async () => (await state()) === 'done', ms, 80);
+    // the pieces standing on the board (fully shown), as code@square read from where they are on screen, and the
+    // pieces the position (data-fen) has on the four ranks shown
+    const placed = (q = p) => q.evaluate(() => {
+      const s = document.querySelector('.hm'), r = s.getBoundingClientRect(), cell = r.width / 8, side = s.dataset.side;
+      const got = [], want = [];
+      for (const e of document.querySelectorAll('.hm-p')) {
+        if (+getComputedStyle(e).opacity < 0.99) continue;
+        const b = e.getBoundingClientRect(), i = Math.floor((b.left + b.width / 2 - r.left) / cell), row = Math.floor((b.top + b.height / 2 - r.top) / cell);
+        const f = side === 'w' ? i : 7 - i, rank = side === 'w' ? 4 - row : 5 + row;
+        got.push(e.dataset.code + '@' + ('abcdefgh'[f] || '?') + rank);
+      }
+      s.dataset.fen.split(' ')[0].split('/').forEach((row, ri) => {
+        let f = 0;
+        for (const ch of row) {
+          if (/\d/.test(ch)) { f += +ch; continue; }
+          const rank = 8 - ri;
+          if (side === 'w' ? rank <= 4 : rank >= 5) want.push((ch === ch.toUpperCase() ? 'w' : 'b') + ch.toUpperCase() + '@' + 'abcdefgh'[f] + rank);
+          f++;
+        }
+      });
+      return { got: got.sort().join(' '), want: want.sort().join(' ') };
     });
-    const playing = (s) => ['drawing', 'filling', 'castling'].includes(s);
-    // which way round the pair is as the pieces first appear (+1: the king is left of the rook)
-    const startSide = async () => { await until(async () => { const v = await st(); return v.k && v.r; }, 9000, 40); const a = await xs(); return Math.sign(a.r - a.k); };
-    const reachDone = (ms = 12000) => until(async () => (await state()) === 'done', ms, 80);
-    const castled = (a, side) => Math.sign(a.r - a.k) === -side && Math.abs(Math.abs(a.r - a.k) - a.s) < a.s * 0.25;
+    const infoShown = (q = p) => q.evaluate(() => { const b = document.querySelector('.hm-i'); return !!b && !b.hidden && b.getBoundingClientRect().width > 0; });
     await p.goto(BASE);
     await p.waitForSelector('.view-home .hm', { state: 'attached' });
     await wait(600);
-    ok((await state()) === 'idle' && (await p.evaluate(() => getComputedStyle(document.querySelector('.hm-k')).opacity === '0' && getComputedStyle(document.querySelector('.hm-r')).opacity === '0')), 'the app opens on Home: it rests as just the title and its text, no board drawn (data-state idle)');
+    ok((await state()) === 'idle' && !(await p.$('.hm-p')) && !(await infoShown()), 'the app opens on Home: it rests as just the title and its text, no board drawn (data-state idle), no info button');
     ok((await p.title()) === 'Eric\'s Castle' && !(await p.$('.tab[aria-current="page"]')) && !(await p.$('.view-home .lib-table, .view-home [data-lib]')), 'Home: the name alone in the window\'s title, no tab current, none of the Library on it');
     ok(await p.evaluate(() => { const h = document.querySelector('.hero'); return Math.abs(h.offsetHeight - (innerHeight - document.getElementById('top').offsetHeight)) < 2; }), 'the title page fills the window');
     ok(/^\d+ games · newest from /.test(await p.textContent('[data-summary]')) && await p.getAttribute('[data-summary] a', 'href') === '#/explorer', 'the library in a line under the title: ' + await p.textContent('[data-summary]'));
@@ -859,64 +876,88 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
     await wait(400);
     ok((await state()) === 'idle', 'a click on the library line (a link) does not play the board');
 
-    // a click on empty paper plays it: drawing, filling, castling, done
+    // a click on empty paper plays it: drawing, filling, hopping, done
     await p.evaluate(() => { window.__seq = []; new MutationObserver(() => window.__seq.push(document.querySelector('.hm').dataset.state)).observe(document.querySelector('.hm'), { attributes: true, attributeFilter: ['data-state'] }); });
     await p.mouse.click(300, 250);
     await until(async () => playing(await state()), 2000, 30);
-    const side = await startSide();
-    ok(side === 1, 'a click on the left: the king starts on the left, the rook on the right');
+    const first = await st();
+    ok(['w', 'b'].includes(first.side) && first.game && / [wb] /.test(first.fen), `a click plays an opening from one side (${first.game}, ${first.side})`);
+    await until(async () => (await state()) === 'hopping', 6000, 40);
+    ok(!(await infoShown()), 'no info button while the pieces move');
     ok(await reachDone(), 'the board plays through to done');
-    const rest = await xs(), fin = await st();
     const seq = (await p.evaluate(() => window.__seq)).filter((v, i, a) => v !== a[i - 1]).join(' ');
-    ok(seq === 'drawing filling castling done', 'the phases in order: ' + seq);
-    ok(castled(rest, side) && fin.k === String(+fin.r + 1) && (await p.evaluate(() => scrollY)) === 0, `at done the pair is castled: the rook on the king's old side, beside it (king file ${fin.k}, rook ${fin.r})`);
-    ok(await p.evaluate(() => { const r = document.querySelector('.hm').getBoundingClientRect(), t = document.querySelector('.title').getBoundingClientRect(); return r.left === 0 && Math.abs(r.right - innerWidth) < 1 && r.bottom <= t.top + 1 && document.documentElement.scrollWidth <= innerWidth; }), 'the board spans the window and rests above the title, no sideways scroll');
+    ok(seq === 'drawing filling hopping done', 'the phases in order: ' + seq);
+    const at = await placed();
+    ok(at.got === at.want && at.got.length > 0 && (await p.evaluate(() => scrollY)) === 0, `at done every piece stands where the opening put it: ${at.got} (the position: ${at.want})`);
     // the title's letters rippled and came back; the finished board stays
     await until(async () => (await p.evaluate(() => [...document.querySelectorAll('.title .ch')].every((e) => /"wght" (89\d|900)/.test(e.style.fontVariationSettings)))), 5000);
     ok(await p.evaluate(() => [...document.querySelectorAll('.title .ch')].every((e) => /"wght" (89\d|900)/.test(e.style.fontVariationSettings))), 'the title is heavy again once the ripple has passed');
+    ok(await p.evaluate(() => { const r = document.querySelector('.hm').getBoundingClientRect(), t = document.querySelector('.title').getBoundingClientRect(); return r.width <= t.width + 4 && Math.abs(r.left + r.right - innerWidth) < 3 && Math.abs(t.left + t.right - innerWidth) < 3 && r.bottom <= t.top + 1 && document.documentElement.scrollWidth <= innerWidth; }), 'the board and the title are centred, the board no wider than the title and resting on it, no sideways scroll');
 
-    // hovering a square inverts it for a moment (the canvas pixel), then it fades back
+    // the info button: beside the board, its card names the opening and the game, and links to Analyse
+    await until(() => infoShown(), 2000, 40);
+    ok(await p.evaluate(() => {
+      const b = document.querySelector('.hm-i').getBoundingClientRect(), r = document.querySelector('.hm').getBoundingClientRect(), cell = r.width / 8;
+      return b.left >= r.right && b.right <= r.right + cell && b.bottom <= r.top + 4 * cell && b.top >= r.top + 3 * cell;
+    }), 'once done, the info button sits beside the board\'s bottom rank, at its right');
+    await p.click('.hm-i');
+    await until(() => p.evaluate(() => document.getElementById('hm-card')?.matches(':popover-open')), 2000, 30);
+    const card = await p.evaluate(() => { const c = document.getElementById('hm-card'); return { text: c.innerText, href: c.querySelector('.hm-card-go')?.getAttribute('href'), squares: c.querySelectorAll('.hm-mini i').length, expanded: document.querySelector('.hm-i').getAttribute('aria-expanded'), inside: (() => { const r = c.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })() }; });
+    ok(/^[A-E]\d\d · (white|black)'s side/im.test(card.text) && card.squares === 64 && /^1\.\S+/m.test(card.text) && / – /.test(card.text) && card.href?.startsWith('#/analyse/fen/') && decodeURIComponent(card.href.slice(14)) === (await st()).fen && card.expanded === 'true' && card.inside,
+      `the card: ECO and side, the name, the whole position, the moves, the players, a link to analyse it (${JSON.stringify(card).slice(0, 300)})`);
+    await snap(p, OUT + 'home-card.png');
+    // a click on the page with the card open just closes it: the board stays
+    await p.mouse.click(700, 860);
+    await until(() => p.evaluate(() => !document.getElementById('hm-card').matches(':popover-open')), 1500, 30);
+    await wait(300);
+    ok((await state()) === 'done' && (await st()).game === first.game, 'a click elsewhere closes the card and does not replay the board');
+    await p.click('.hm-i');
+    await until(() => p.evaluate(() => document.getElementById('hm-card').matches(':popover-open')), 1500, 30);
+    await p.keyboard.press('Escape');
+    ok(await until(() => p.evaluate(() => !document.getElementById('hm-card').matches(':popover-open') && document.activeElement === document.querySelector('.hm-i')), 1500, 30), 'Escape closes the card, the focus back on the button');
+
+    // hovering a square of the board inverts it for a moment (the canvas pixel), then it fades back
     const px = async (col, row) => p.evaluate(([col, row]) => {
-      const r = document.querySelector('.hm').getBoundingClientRect(), cv = document.querySelector('.hm-c'), cell = r.width / +document.querySelector('.hm').dataset.cols;
+      const r = document.querySelector('.hm').getBoundingClientRect(), cv = document.querySelector('.hm-c'), cell = cv.width / 8, gh = -parseFloat(cv.style.marginTop || 0) * cv.width / r.width;  // gh: the fade over the board
       const t = document.createElement('canvas'); t.width = cv.width; t.height = cv.height;  // a copy: reading the live canvas back warns
       const c2 = t.getContext('2d', { willReadFrequently: true }); c2.drawImage(cv, 0, 0);
-      const d = c2.getImageData(Math.round(col * cell + 8), Math.round(row * cell + 8), 1, 1).data;
+      const d = c2.getImageData(Math.round(col * cell + 8), Math.round(gh + row * cell + 8), 1, 1).data;
       return d[0] + d[1] + d[2];
     }, [col, row]);
-    const sq = await p.evaluate(() => { const r = document.querySelector('.hm').getBoundingClientRect(), cell = r.width / +document.querySelector('.hm').dataset.cols; return { x: r.left + cell * 1.5, y: r.top + cell * 2.5 }; });
-    await p.mouse.move(sq.x + 300, 60); await wait(100);
-    const base = await px(1, 2);
+    const sq = await p.evaluate(() => { const r = document.querySelector('.hm').getBoundingClientRect(), cell = r.width / 8; return { x: r.left + cell * 1.5, y: r.top + cell * 1.5 }; });
+    await p.mouse.move(sq.x + 600, 60); await wait(100);
+    const base = await px(1, 1);
     await p.mouse.move(sq.x, sq.y, { steps: 4 });
     await wait(120);
-    const hot = await px(1, 2);
+    const hot = await px(1, 1);
     await p.mouse.move(sq.x, 60, { steps: 4 });
-    await until(async () => Math.abs((await px(1, 2)) - base) < 6, 2000, 60);
-    ok(Math.abs(hot - base) > 150 && Math.abs((await px(1, 2)) - base) < 6, `pointing at a square inverts it and it fades back (${base} → ${hot} → ${await px(1, 2)})`);
+    await until(async () => Math.abs((await px(1, 1)) - base) < 6, 2000, 60);
+    ok(Math.abs(hot - base) > 150 && Math.abs((await px(1, 1)) - base) < 6, `pointing at a square inverts it and it fades back (${base} → ${hot} → ${await px(1, 1)})`);
 
-    // the name in the top bar, on Home: plays it again (a click on the right: the king comes from the right now)
+    // the name in the top bar, on Home: plays it again, another game
     await p.click('.brand');
-    ok(await until(async () => (await state()) === 'idle' || playing(await state()), 1500, 30), 'the name, on Home: the board clears to play again');
+    ok(await until(async () => (await state()) === 'idle' || playing(await state()), 1500, 30) && !(await infoShown()), 'the name, on Home: the board clears to play again, the info button gone');
     ok((await p.evaluate(() => location.hash)) !== '#/library', 'and stays on Home');
     ok(await until(async () => (await state()) === 'drawing', 2500, 30), 'and draws');
+    const mid = await st();
+    ok(mid.game !== first.game, `another game (${first.game} → ${mid.game})`);
     ok(await reachDone(), 'and plays through');
 
-    // a second click mid-way restarts, from the new point (and the new side)
+    // a second click mid-way restarts, with another game
     await p.mouse.click(1250, 250);
-    await until(async () => playing(await state()), 2500, 30);
-    await until(async () => (await state()) === 'castling', 8000, 40);
-    const before = await startSide();
+    await until(async () => (await state()) === 'hopping', 8000, 40);
+    const before = await st();
     await p.mouse.click(250, 250);
     ok(await until(async () => (await state()) === 'idle', 800, 20) && await until(async () => (await state()) === 'drawing', 1500, 30), 'a click while it plays: it clears quickly and starts over');
-    await until(async () => (await state()) === 'castling', 8000, 40);
-    const after = await startSide();
-    ok(before === -1 && after === 1, `…from the new point: the king came from the right, then from the left (${before}, ${after})`);
-    ok(await reachDone() && castled(await xs(), after), 'and the restart castles too');
+    const after = await st();
+    ok(after.game !== before.game, `…with another game (${before.game}, then ${after.game})`);
+    ok(await reachDone() && (await placed()).got === (await placed()).want, 'and the restart plays through, every piece in place');
 
     // the Library tab: the games at the top, no title page above them
     await p.click('.tab[data-view="library"]');
     await p.waitForSelector('.lib-table tbody tr');
     await p.waitForFunction(() => scrollY === 0);
-    ok((await p.evaluate(() => scrollY)) === 0 && !(await p.$('.view-library .hero, .view-library .hm')) && (await p.title()) === 'Library · Eric\'s Castle', 'the Library tab: the games at the top, no title page');
+    ok((await p.evaluate(() => scrollY)) === 0 && !(await p.$('.view-library .hero, .view-library .hm')) && !(await p.$('#hm-card')) && (await p.title()) === 'Library · Eric\'s Castle', 'the Library tab: the games at the top, no title page (and no card left behind)');
     // typing in the search keeps the page where it is, however few games match
     await p.click('.lib-q input');
     await p.keyboard.type('zzzzzz', { delay: 60 });
@@ -931,7 +972,7 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
     ok(p.url().endsWith('#/home') && !(await p.$('.view-library')), 'the name from the Library: Home');
     ok(await until(async () => (await state()) === 'drawing', 2500, 30), 'and the board draws by itself, once Home has swapped in');
     ok(await reachDone(), 'and plays through');
-    ok((await p.evaluate(() => window.__seq)).filter((v, i, a) => v !== a[i - 1]).join(' ').endsWith('drawing filling castling done'), 'the phases in order: drawing, filling, castling, done');
+    ok((await p.evaluate(() => window.__seq)).filter((v, i, a) => v !== a[i - 1]).join(' ').endsWith('drawing filling hopping done'), 'the phases in order: drawing, filling, hopping, done');
     ok(await p.evaluate(() => getComputedStyle(document.querySelector('.hm-c')).maskImage === 'none' && getComputedStyle(document.querySelector('.hm-c')).webkitMaskImage === 'none'), 'the board is a whole, crisp half-board: no fade on its top row (mask-image none)');
     // the page's own background still plays it from the click, and a plain arrival at Home does not play
     await p.mouse.click(700, 250);
@@ -963,11 +1004,9 @@ const read = (f) => fs.readFileSync(DIR + f, 'utf8');
     await wait(300);
     await q.mouse.click(300, 250);
     await until(async () => (await q.evaluate(() => document.querySelector('.hm').dataset.state)) === 'done', 400, 30);
-    const fo = await q.evaluate(() => {
-      const s = document.querySelector('.hm'), g = (e) => e.getBoundingClientRect(), k = g(document.querySelector('.hm-k')), r = g(document.querySelector('.hm-r'));
-      return { state: s.dataset.state, kx: k.left, rx: r.left, s: k.width, op: getComputedStyle(document.querySelector('.hm-k')).opacity, heavy: [...document.querySelectorAll('.title .ch')].every((e) => /"wght" (89\d|900)/.test(e.style.fontVariationSettings)) };
-    });
-    ok(fo.state === 'done' && fo.op === '1' && fo.rx < fo.kx && Math.abs(fo.kx - fo.rx - fo.s) < fo.s * 0.25 && fo.heavy, `motion off: a click shows the finished board at once, castled, the title heavy (${JSON.stringify(fo)})`);
+    const fo = await q.evaluate(() => ({ state: document.querySelector('.hm').dataset.state, heavy: [...document.querySelectorAll('.title .ch')].every((e) => /"wght" (89\d|900)/.test(e.style.fontVariationSettings)) }));
+    const fp = await placed(q);
+    ok(fo.state === 'done' && fp.got === fp.want && fo.heavy && await infoShown(q), `motion off: a click shows the finished board at once, every piece in place, the info button there, the title heavy (${fp.got})`);
     await off.close();
   }
 
